@@ -33,11 +33,74 @@ export interface StoredUserRecord extends UserAccount {
   lastLoginAt: string | null;
 }
 
+const COLLECTION_KEYS = [
+  'users',
+  'santri',
+  'staff',
+  'perizinan',
+  'hafalan',
+  'nilai',
+  'absensi',
+  'tagihan',
+  'kas',
+  'pengumuman',
+  'kebijakan',
+  'kelas',
+  'laporanPembelajaran',
+  'kedisiplinan',
+  'jadwalHarian',
+  'jadwalPelajaran',
+  'modeLiburan',
+  'kegiatanRumahMaster',
+  'laporanKegiatanRumah',
+  'auditLogs',
+] as const;
+
+type CollectionKey = (typeof COLLECTION_KEYS)[number];
+
+const proxiedObjects = new WeakSet<object>();
+
+function createDeepProxy<T>(target: T, onMutate: () => void): T {
+  if (target === null || typeof target !== 'object') {
+    return target;
+  }
+  if (proxiedObjects.has(target)) {
+    return target;
+  }
+
+  const proxy = new Proxy(target as object, {
+    get(obj, prop, receiver) {
+      const value = Reflect.get(obj, prop, receiver);
+      if (value !== null && typeof value === 'object') {
+        return createDeepProxy(value, onMutate);
+      }
+      return value;
+    },
+    set(obj, prop, value, receiver) {
+      const oldVal = Reflect.get(obj, prop, receiver);
+      const result = Reflect.set(obj, prop, value, receiver);
+      if (result && oldVal !== value) {
+        onMutate();
+      }
+      return result;
+    },
+    deleteProperty(obj, prop) {
+      const result = Reflect.deleteProperty(obj, prop);
+      if (result) {
+        onMutate();
+      }
+      return result;
+    },
+  });
+
+  proxiedObjects.add(proxy);
+  return proxy as T;
+}
+
 /**
- * Modular Database Repository Abstraction (Simulation Mode).
- * All records below are strictly fictional simulation data for initial architecture
- * and multi-role verification. Can be replaced with a PostgreSQL / Prisma / Firestore
- * adapter without changing API route handlers or frontend views.
+ * Modular Database Repository Abstraction with Supabase JSONB Persistence.
+ * Automatically syncs all 20 collections to public.portal_collections on Supabase
+ * whenever SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are configured.
  */
 export class PesantrenStore {
   public users: StoredUserRecord[];
@@ -62,7 +125,20 @@ export class PesantrenStore {
   public auditLogs: AuditLogRecord[];
   private claimedPasscodeHash: string | null = null;
 
+  private supabaseUrl: string;
+  private supabaseKey: string;
+  private dirtyKeys = new Set<string>();
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private isHydrating = false;
+
   constructor() {
+    this.supabaseUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+    this.supabaseKey = (
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.SUPABASE_SECRET_KEY ||
+      ''
+    ).trim();
+
     const envPasscode = (process.env.PORTAL_DEMO_PASSCODE || '').trim();
     const initialHash = envPasscode ? hashPassword(envPasscode) : '';
     if (initialHash) {
@@ -1104,7 +1180,6 @@ export class PesantrenStore {
       timeZone: 'Asia/Jakarta',
     }).format(yesterdayDate);
 
-    // Ensure holiday window spans gracefully around current Jakarta date
     const startLiburan = yesterdayJkt < '2026-11-28' ? yesterdayJkt : '2026-11-28';
     const endDateObj = new Date(Date.now() + 6 * 86400000);
     const endLiburan = new Intl.DateTimeFormat('en-CA', {
@@ -1212,7 +1287,6 @@ export class PesantrenStore {
     ];
 
     this.laporanKegiatanRumah = [
-      // Muhammad Farhan Al-Ayyubi (snt-01) — Today (5 completed so user can check off more!)
       {
         id: 'lkr-01',
         periodeLiburanId: this.modeLiburan.id,
@@ -1273,7 +1347,6 @@ export class PesantrenStore {
         waktuPengisian: `${todayJkt}T15:35:00`,
         catatan: null,
       },
-      // Farhan — Yesterday (8 of 9 completed)
       ...['kgr-01', 'kgr-02', 'kgr-03', 'kgr-04', 'kgr-05', 'kgr-06', 'kgr-08', 'kgr-09'].map(
         (kId, idx) => {
           const item = this.kegiatanRumahMaster.find((k) => k.id === kId)!;
@@ -1291,7 +1364,6 @@ export class PesantrenStore {
           };
         }
       ),
-      // Aisyah Humaira Hidayat (snt-05) — Today (8 of 9 completed)
       ...['kgr-01', 'kgr-02', 'kgr-03', 'kgr-04', 'kgr-05', 'kgr-06', 'kgr-08', 'kgr-09'].map(
         (kId, idx) => {
           const item = this.kegiatanRumahMaster.find((k) => k.id === kId)!;
@@ -1309,7 +1381,6 @@ export class PesantrenStore {
           };
         }
       ),
-      // Sulaiman Rifqi Hakim (snt-03) — Today (6 of 9 completed)
       ...['kgr-01', 'kgr-02', 'kgr-04', 'kgr-05', 'kgr-06', 'kgr-08'].map((kId, idx) => {
         const item = this.kegiatanRumahMaster.find((k) => k.id === kId)!;
         return {
@@ -1325,7 +1396,6 @@ export class PesantrenStore {
           catatan: null,
         };
       }),
-      // Ahmad Zaki Pratama (snt-02) — Today (4 of 9 completed)
       ...['kgr-01', 'kgr-04', 'kgr-05', 'kgr-06'].map((kId, idx) => {
         const item = this.kegiatanRumahMaster.find((k) => k.id === kId)!;
         return {
@@ -1341,7 +1411,6 @@ export class PesantrenStore {
           catatan: null,
         };
       }),
-      // Nadia Salma (snt-06) — Today (7 of 9 completed)
       ...['kgr-01', 'kgr-02', 'kgr-03', 'kgr-04', 'kgr-05', 'kgr-06', 'kgr-09'].map((kId, idx) => {
         const item = this.kegiatanRumahMaster.find((k) => k.id === kId)!;
         return {
@@ -1357,7 +1426,6 @@ export class PesantrenStore {
           catatan: null,
         };
       }),
-      // Rayhan Naufal Saputra (snt-04) — Yesterday only (0 today -> shows "Belum mengisi" today!)
       ...['kgr-01', 'kgr-04', 'kgr-06'].map((kId, idx) => {
         const item = this.kegiatanRumahMaster.find((k) => k.id === kId)!;
         return {
@@ -1488,6 +1556,158 @@ export class PesantrenStore {
         status: 'peringatan',
       },
     ];
+
+    this.setupReactiveCollections();
+  }
+
+  private isSupabaseEnabled(): boolean {
+    return Boolean(this.supabaseUrl && this.supabaseKey);
+  }
+
+  private getSupabaseHeaders(extra?: Record<string, string>): Record<string, string> {
+    const headers: Record<string, string> = {
+      apikey: this.supabaseKey,
+      'Content-Type': 'application/json',
+      ...extra,
+    };
+    if (this.supabaseKey.startsWith('eyJ')) {
+      headers['Authorization'] = `Bearer ${this.supabaseKey}`;
+    }
+    return headers;
+  }
+
+  private setupReactiveCollections(): void {
+    for (const key of COLLECTION_KEYS) {
+      let current = createDeepProxy(this[key], () => this.markDirty(key));
+      Object.defineProperty(this, key, {
+        configurable: true,
+        enumerable: true,
+        get: () => current,
+        set: (newVal) => {
+          current = createDeepProxy(newVal, () => this.markDirty(key));
+          this.markDirty(key);
+        },
+      });
+    }
+  }
+
+  private markDirty(key: string): void {
+    if (this.isHydrating || !this.isSupabaseEnabled()) {
+      return;
+    }
+    this.dirtyKeys.add(key);
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+    }
+    this.saveTimer = setTimeout(() => {
+      void this.flushNow();
+    }, 400);
+  }
+
+  public async init(): Promise<void> {
+    if (!this.isSupabaseEnabled()) {
+      console.warn(
+        '[Supabase] SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY belum diatur — berjalan dalam mode memori lokal.'
+      );
+      return;
+    }
+
+    try {
+      const res = await fetch(
+        `${this.supabaseUrl}/rest/v1/portal_collections?select=key,data`,
+        {
+          method: 'GET',
+          headers: this.getSupabaseHeaders(),
+        }
+      );
+
+      if (!res.ok) {
+        const errText = await res.text();
+        console.error(`[Supabase] Gagal membaca data awal (${res.status}):`, errText);
+        return;
+      }
+
+      const rows = (await res.json()) as Array<{ key: string; data: unknown }>;
+      if (!Array.isArray(rows) || rows.length === 0) {
+        console.log('[Supabase] Database kosong — menyimpan struktur awal ke Supabase...');
+        for (const key of COLLECTION_KEYS) {
+          this.dirtyKeys.add(key);
+        }
+        this.dirtyKeys.add('system_meta');
+        await this.flushNow();
+        console.log('[Supabase] Sinkronisasi awal selesai (20 modul aktif).');
+        return;
+      }
+
+      this.isHydrating = true;
+      try {
+        for (const row of rows) {
+          if (row.key === 'system_meta' && row.data && typeof row.data === 'object') {
+            const meta = row.data as { claimedPasscodeHash?: string | null };
+            if (meta.claimedPasscodeHash && !this.claimedPasscodeHash) {
+              this.claimedPasscodeHash = meta.claimedPasscodeHash;
+            }
+          } else if ((COLLECTION_KEYS as readonly string[]).includes(row.key)) {
+            (this as unknown as Record<string, unknown>)[row.key] = row.data;
+          }
+        }
+      } finally {
+        this.isHydrating = false;
+      }
+
+      console.log(`[Supabase] Berhasil memuat ${rows.length} koleksi data dari portal-alhikam.`);
+    } catch (err) {
+      console.error('[Supabase] Terjadi kesalahan koneksi saat init:', err);
+    }
+  }
+
+  public async flushNow(): Promise<void> {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    if (!this.isSupabaseEnabled() || this.dirtyKeys.size === 0) {
+      return;
+    }
+
+    const keysToFlush = Array.from(this.dirtyKeys);
+    this.dirtyKeys.clear();
+
+    const nowIso = new Date().toISOString();
+    const payload = keysToFlush.map((key) => ({
+      key,
+      data:
+        key === 'system_meta'
+          ? { claimedPasscodeHash: this.claimedPasscodeHash }
+          : (this as unknown as Record<string, unknown>)[key],
+      updated_at: nowIso,
+    }));
+
+    try {
+      const res = await fetch(
+        `${this.supabaseUrl}/rest/v1/portal_collections?on_conflict=key`,
+        {
+          method: 'POST',
+          headers: this.getSupabaseHeaders({
+            Prefer: 'resolution=merge-duplicates,return=minimal',
+          }),
+          body: JSON.stringify(payload),
+        }
+      );
+
+      if (!res.ok) {
+        const errText = await res.text();
+        console.error(`[Supabase] Gagal menyimpan perubahan (${res.status}):`, errText);
+        for (const k of keysToFlush) {
+          this.dirtyKeys.add(k);
+        }
+      }
+    } catch (err) {
+      console.error('[Supabase] Gagal menghubungi server saat simpan:', err);
+      for (const k of keysToFlush) {
+        this.dirtyKeys.add(k);
+      }
+    }
   }
 
   public getJakartaTodayDate(): string {
@@ -1516,7 +1736,6 @@ export class PesantrenStore {
     const today = this.getJakartaTodayDate();
     let autoDisabled = false;
 
-    // Rule #5: Automatically deactivate Mode Liburan once end date has passed
     if (this.modeLiburan.aktif && today > this.modeLiburan.tanggalBerakhir) {
       this.modeLiburan.aktif = false;
       autoDisabled = true;
@@ -1674,7 +1893,11 @@ export class PesantrenStore {
   }
 
   public isPasscodeConfigured(): boolean {
-    return this.isEnvPasscodeConfigured() || Boolean(this.claimedPasscodeHash);
+    return (
+      this.isEnvPasscodeConfigured() ||
+      Boolean(this.claimedPasscodeHash) ||
+      this.users.some((u) => u.isActivated && Boolean(u.passwordHash))
+    );
   }
 
   public claimInitialPasscode(plainPasscode: string): boolean {
@@ -1683,12 +1906,13 @@ export class PesantrenStore {
     }
     const hashed = hashPassword(plainPasscode);
     this.claimedPasscodeHash = hashed;
-    // Apply only to already-activated accounts; unactivated accounts still require activation code!
     for (const u of this.users) {
       if (u.isActivated && !u.passwordHash) {
         u.passwordHash = hashed;
       }
     }
+    this.markDirty('users');
+    this.markDirty('system_meta');
     return true;
   }
 
@@ -1696,7 +1920,6 @@ export class PesantrenStore {
     if (!u.isActivated) {
       return '';
     }
-    // Individual personal password set during activation or admin reset takes precedence
     if (u.passwordHash) {
       return u.passwordHash;
     }
