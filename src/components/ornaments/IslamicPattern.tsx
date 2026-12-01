@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 export function AlHikamEmblem({
   size = 40,
   variant = 'gold-on-dark',
@@ -5,6 +7,38 @@ export function AlHikamEmblem({
   size?: number;
   variant?: 'gold-on-dark' | 'emerald-on-light';
 }) {
+  const [logoVersion, setLogoVersion] = useState<number>(() => Date.now());
+  const [useFallback, setUseFallback] = useState<boolean>(false);
+
+  useEffect(() => {
+    const onLogoUpdated = () => {
+      setUseFallback(false);
+      setLogoVersion(Date.now());
+    };
+    window.addEventListener('alhikam-logo-updated', onLogoUpdated);
+    return () => window.removeEventListener('alhikam-logo-updated', onLogoUpdated);
+  }, []);
+
+  if (!useFallback) {
+    const frameClass =
+      variant === 'gold-on-dark'
+        ? 'bg-white ring-1 ring-[#E3BA54]/60 shadow-sm'
+        : 'bg-white ring-1 ring-[#DCE5E0] shadow-xs';
+    return (
+      <div
+        style={{ width: size, height: size }}
+        className={`shrink-0 rounded-xl p-1 flex items-center justify-center overflow-hidden ${frameClass}`}
+      >
+        <img
+          src={`/api/branding/logo?v=${logoVersion}`}
+          alt="Logo Resmi Pondok Pesantren Al-Hikam Kemayoran"
+          onError={() => setUseFallback(true)}
+          className="w-full h-full object-contain"
+        />
+      </div>
+    );
+  }
+
   const strokeMain = variant === 'gold-on-dark' ? '#E3BA54' : '#0C3B2E';
   const strokeAccent = variant === 'gold-on-dark' ? '#F3FAF6' : '#B88A24';
   const bgFill = variant === 'gold-on-dark' ? '#134E3D' : '#E5F3EC';

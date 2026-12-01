@@ -17,16 +17,16 @@ import {
   loginStaf,
   loginWali,
 } from '../../lib/api';
-import { AlHikamEmblem, GeometricDivider } from '../ornaments/IslamicPattern';
+import { GeometricDivider } from '../ornaments/IslamicPattern';
 
 const COURTYARD_IMG = '/src/assets/images/pesantren_courtyard_1796092530087.jpg';
 
 type LoginTab = 'staf' | 'santri' | 'wali' | 'aktivasi';
 
 const DEMO_REFERENCE_STAFF = [
-  { role: 'Dewan Pengasuh', id: 'DP-001', username: 'pengasuh.utama', nama: 'KH. Ahmad Fauzi Al-Hikam' },
-  { role: 'Pengurus', id: 'PG-014', username: 'pengurus.keamanan', nama: 'Ust. Mochammad Ridwan' },
-  { role: 'Asatidz', id: 'AS-022', username: 'ustadz.haris', nama: 'Ust. Haris Maulana, Lc.' },
+  { role: 'Dewan Pengasuh', id: 'DP-001', username: 'pengasuh.utama', nama: 'KH. Ahmad Fauzan, M.Ag.' },
+  { role: 'Pengurus', id: 'PG-014', username: 'pengurus.keamanan', nama: 'Ust. Fajar Ramadhan' },
+  { role: 'Asatidz', id: 'AS-022', username: 'ustadz.haris', nama: 'Ust. Haris Munandar, Lc.' },
 ];
 
 export function PortalLogin({
@@ -39,7 +39,7 @@ export function PortalLogin({
   onClearNotice?: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<LoginTab>('staf');
-  const [passcodeConfigured, setPasscodeConfigured] = useState<boolean>(true);
+  const [passcodeConfigured, setPasscodeConfigured] = useState<boolean | null>(null);
   const [newPasscode, setNewPasscode] = useState('');
 
   // Staf fields (Dewan Pengasuh / Pengurus / Asatidz)
@@ -69,7 +69,7 @@ export function PortalLogin({
   const [passwordBaru, setPasswordBaru] = useState('');
   const [konfirmasiPassword, setKonfirmasiPassword] = useState('');
 
-  const [showDemoGuide, setShowDemoGuide] = useState(false);
+  const [showDemoGuide, setShowDemoGuide] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -101,7 +101,7 @@ export function PortalLogin({
       setPasscodeConfigured(true);
       setNewPasscode('');
       setInfo(
-        'Kata sandi awal akun aktif simulasi berhasil diaktifkan dengan enkripsi scrypt. Silakan masuk sesuai kategori akun Anda.'
+        'Kata sandi awal akun aktif simulasi berhasil diaktifkan dengan enkripsi scrypt. Gunakan kata sandi yang baru saja Anda buat tersebut untuk masuk dengan ID Pengguna & Username (atau NIS) dari daftar panduan di bawah.'
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan kata sandi awal.');
@@ -211,9 +211,13 @@ export function PortalLogin({
 
         {/* Top Emblem & Exact Institutional Identity */}
         <div className="relative z-10 p-6 sm:p-10 flex items-center gap-3.5">
-          <AlHikamEmblem size={44} variant="gold-on-dark" />
+          <img
+            src="/LOGO AL HIKAM.png"
+            alt="Logo Pondok Pesantren Al-Hikam Kemayoran"
+            className="w-[52px] h-[52px] object-contain shrink-0"
+          />
           <div>
-            <div className="font-display text-base font-bold tracking-wide text-white">
+            <div className="font-display brand-title text-base font-bold text-white">
               PORTAL AL-HIKAM
             </div>
             <div className="text-xs text-[#E3BA54] font-medium">
@@ -224,7 +228,7 @@ export function PortalLogin({
 
         {/* Center Institutional Identity Block (Strictly Exact Hierarchy) */}
         <div className="relative z-10 px-6 sm:px-10 py-6 lg:py-0 max-w-xl">
-          <h1 className="font-display text-3xl sm:text-4xl font-bold leading-tight tracking-tight text-white">
+          <h1 className="font-display brand-title text-3xl sm:text-4xl font-bold leading-tight text-white">
             PORTAL AL-HIKAM
           </h1>
           <div className="mt-2 font-display text-lg sm:text-xl font-semibold text-[#E3BA54]">
@@ -264,7 +268,7 @@ export function PortalLogin({
         <div className="w-full max-w-xl mx-auto">
           <div>
             <h2 className="font-display text-2xl font-bold text-[#0C3B2E]">
-              Masuk ke PORTAL AL-HIKAM
+              Masuk ke <span className="brand-title">PORTAL AL-HIKAM</span>
             </h2>
             <p className="text-sm text-[#526B61] mt-1">
               Masuk menggunakan kredensial resmi Anda. Sistem akan mengarahkan otomatis ke portal
@@ -329,7 +333,7 @@ export function PortalLogin({
           )}
 
           {/* First-Run Passcode Initialization for Activated Demo Accounts */}
-          {!passcodeConfigured && activeTab !== 'aktivasi' && (
+          {passcodeConfigured === false && activeTab !== 'aktivasi' && (
             <form
               onSubmit={handleSetupPasscode}
               className="mb-5 p-4 rounded-lg bg-[#F3FAF6] border border-[#BBDCC9] space-y-3"
@@ -426,7 +430,7 @@ export function PortalLogin({
 
               <button
                 type="submit"
-                disabled={submitting || !passcodeConfigured}
+                disabled={submitting || passcodeConfigured !== true}
                 className="w-full py-2.5 px-4 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
               >
                 <KeyRound className="w-4 h-4 text-[#E3BA54]" />

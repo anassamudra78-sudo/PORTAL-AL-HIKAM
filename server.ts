@@ -13,7 +13,7 @@ async function startServer() {
   const PORT = 3000;
 
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '5mb' }));
 
   // Baseline security headers (omits X-Frame-Options to remain compatible with embedded previews)
   app.use((_req, res, next) => {

@@ -1111,6 +1111,17 @@ export function DewanPengasuhPortal({
               </DataPanel>
             </div>
           )}
+
+          {/* SECTION 5: MANAJEMEN AKUN & AUDIT KEAMANAN */}
+          {section === 'manajemen_akun' && (
+            <ManajemenAkunModule
+              currentUser={user}
+              accounts={accounts}
+              auditLogs={auditLogs}
+              santriList={santri}
+              onReload={loadData}
+            />
+          )}
         </>
       )}
 

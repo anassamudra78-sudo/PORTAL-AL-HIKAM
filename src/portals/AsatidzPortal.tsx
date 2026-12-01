@@ -457,13 +457,14 @@ export function AsatidzPortal({
                           <td className="py-3 px-4 whitespace-nowrap">
                             <div className="font-semibold text-[#0C3B2E]">{jp.hari}</div>
                             <div className="font-mono text-[11px] text-[#647D73]">
-                              {jp.jamMulai}–{jp.jamSelesai} WIB
+                              {jp.waktu}
                             </div>
                           </td>
-                          <td className="py-3 px-4 font-semibold text-[#14241E]">
-                            {jp.mataPelajaran}
+                          <td className="py-3 px-4">
+                            <div className="font-semibold text-[#14241E]">{jp.mataPelajaran}</div>
+                            <div className="text-[11px] text-[#597067]">{jp.kitab}</div>
                           </td>
-                          <td className="py-3 px-4 text-[#597067]">{jp.bidang}</td>
+                          <td className="py-3 px-4 text-[#597067]">{jp.kategori}</td>
                           <td className="py-3 px-4 text-[#4C635A]">{jp.ustadzNama}</td>
                           <td className="py-3 px-4 text-[#597067]">{jp.ruang}</td>
                         </tr>

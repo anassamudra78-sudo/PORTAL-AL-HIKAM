@@ -576,11 +576,12 @@ export function SantriPortal({
                             <td className="py-3.5 px-4 whitespace-nowrap">
                               <div className="font-semibold text-[#0C3B2E]">{jp.hari}</div>
                               <div className="font-mono text-[11px] text-[#597067]">
-                                {jp.waktuMulai}–{jp.waktuSelesai} WIB
+                                {jp.waktu}
                               </div>
                             </td>
-                            <td className="py-3.5 px-4 font-semibold text-[#14241E]">
-                              {jp.mataPelajaran}
+                            <td className="py-3.5 px-4">
+                              <div className="font-semibold text-[#14241E]">{jp.mataPelajaran}</div>
+                              <div className="text-[11px] text-[#597067]">{jp.kitab}</div>
                             </td>
                             <td className="py-3.5 px-4 text-[#597067]">{jp.kategori}</td>
                             <td className="py-3.5 px-4 text-[#4C635A]">{jp.ustadzNama}</td>
@@ -930,63 +931,6 @@ export function SantriPortal({
                                 >
                                   Buka Rincian →
                                 </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </DataPanel>
-              )}
-
-              {riwayatTab === 'absensi' && (
-                <DataPanel
-                  title="Riwayat Kehadiran / Absensi Pribadi"
-                  subtitle="Rekap kehadiran halaqah dan kelas diniyah yang dicatat oleh Asatidz."
-                  noPadding
-                >
-                  {absensi.length === 0 ? (
-                    <EmptyState
-                      title="Belum ada catatan absensi"
-                      description="Kehadiran harian Anda akan tampil setelah dicatat oleh pengajar."
-                    />
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead>
-                          <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
-                            <th className="py-3 px-4">Tanggal</th>
-                            <th className="py-3 px-4">Kelas &amp; Sesi</th>
-                            <th className="py-3 px-4">Status</th>
-                            <th className="py-3 px-4">Keterangan &amp; Pengajar</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#EBF1EE]">
-                          {absensi.map((a) => (
-                            <tr key={a.id}>
-                              <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
-                                {formatDateId(a.tanggal)}
-                              </td>
-                              <td className="py-3 px-4">
-                                <div className="font-semibold text-[#0C3B2E]">{a.namaKelas}</div>
-                                <div className="text-[#597067]">{a.sesi}</div>
-                              </td>
-                              <td className="py-3 px-4">
-                                <StatusIndicator
-                                  label={a.status.toUpperCase()}
-                                  tone={
-                                    a.status === 'hadir'
-                                      ? 'success'
-                                      : a.status === 'alpa'
-                                      ? 'danger'
-                                      : 'warning'
-                                  }
-                                />
-                              </td>
-                              <td className="py-3 px-4 text-[#4C635A]">
-                                <div>{a.keterangan}</div>
-                                <div className="text-[11px] text-[#647D73]">Oleh {a.dicatatOleh}</div>
                               </td>
                             </tr>
                           ))}

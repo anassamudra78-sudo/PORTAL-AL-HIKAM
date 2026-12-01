@@ -65,6 +65,9 @@ export class PesantrenStore {
   constructor() {
     const envPasscode = (process.env.PORTAL_DEMO_PASSCODE || '').trim();
     const initialHash = envPasscode ? hashPassword(envPasscode) : '';
+    if (initialHash) {
+      this.claimedPasscodeHash = initialHash;
+    }
 
     this.users = [
       {
@@ -1619,22 +1622,23 @@ export class PesantrenStore {
   }
 
   public findStoredStaffUser(kodeIdentitas: string, username: string): StoredUserRecord | undefined {
-    const cleanId = kodeIdentitas.trim().toLowerCase();
+    const normalizeId = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, '');
+    const cleanId = normalizeId(kodeIdentitas);
     const cleanUser = username.trim().toLowerCase();
     const staffRoles: UserAccount['role'][] = ['dewan_pengasuh', 'pengurus', 'asatidz'];
     return this.users.find(
       (u) =>
         staffRoles.includes(u.role) &&
-        u.kodeIdentitas.toLowerCase() === cleanId &&
+        normalizeId(u.kodeIdentitas) === cleanId &&
         u.username.toLowerCase() === cleanUser
     );
   }
 
   public findStoredSantriUser(namaLengkap: string, nis: string): StoredUserRecord | undefined {
-    const cleanNama = namaLengkap.trim().toLowerCase();
+    const cleanNama = namaLengkap.trim().replace(/\s+/g, ' ').toLowerCase();
     const cleanNis = nis.trim();
     const santri = this.santri.find(
-      (s) => s.nis === cleanNis && s.nama.trim().toLowerCase() === cleanNama
+      (s) => s.nis === cleanNis && s.nama.trim().replace(/\s+/g, ' ').toLowerCase() === cleanNama
     );
     if (!santri) return undefined;
     return this.users.find((u) => u.role === 'santri' && u.santriId === santri.id);
@@ -1695,10 +1699,6 @@ export class PesantrenStore {
     // Individual personal password set during activation or admin reset takes precedence
     if (u.passwordHash) {
       return u.passwordHash;
-    }
-    const envPasscode = (process.env.PORTAL_DEMO_PASSCODE || '').trim();
-    if (envPasscode) {
-      return hashPassword(envPasscode);
     }
     return this.claimedPasscodeHash || '';
   }

@@ -120,7 +120,7 @@ export function createApiRouter(): Router {
   router.post('/auth/login/staf', (req, res) => {
     const kodeIdentitas = cleanStr(req.body?.kodeIdentitas, 40);
     const username = cleanStr(req.body?.username, 80);
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
 
     if (!kodeIdentitas || !username || !password) {
       res.status(400).json({
@@ -164,8 +164,8 @@ export function createApiRouter(): Router {
       });
       res.status(fail.locked ? 429 : 401).json({
         error: fail.locked
-          ? 'Akun dibatasi sementara karena terlalu banyak percobaan gagal.'
-          : 'ID Pengguna, Username, atau Password tidak sesuai.',
+          ? 'Terlalu banyak percobaan gagal. Akses dibatasi selama 10 menit.'
+          : `ID Pengguna, Username, atau Password tidak sesuai. Sisa percobaan: ${fail.remainingAttempts}.`,
       });
       return;
     }
@@ -226,7 +226,7 @@ export function createApiRouter(): Router {
   router.post('/auth/login/santri', (req, res) => {
     const namaLengkap = cleanStr(req.body?.namaLengkap, 120);
     const nis = cleanStr(req.body?.nis, 40);
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
 
     if (!namaLengkap || !nis || !password) {
       res.status(400).json({
@@ -329,7 +329,7 @@ export function createApiRouter(): Router {
     const namaWali = cleanStr(req.body?.namaWali, 120);
     const namaAnak = cleanStr(req.body?.namaAnak, 120);
     const nisAnak = cleanStr(req.body?.nisAnak, 40);
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
 
     if (!namaWali || !namaAnak || !nisAnak || !password) {
       res.status(400).json({
@@ -2336,7 +2336,7 @@ export function createApiRouter(): Router {
           nama,
           role: 'wali_santri',
           jabatan: `Wali Santri (${hubunganWali})`,
-          unit: unit || 'Keluarga Santri Ponpes Al-Hikam Kemayoran',
+          unit: unit || 'Keluarga Santri Pondok Pesantren Al-Hikam Kemayoran',
           kodeIdentitas,
           anakIds: validAnakIds,
           hubunganWali,

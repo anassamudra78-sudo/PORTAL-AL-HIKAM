@@ -51,9 +51,11 @@ export function PortalShell({
       <div className="islamic-geo-dark px-5 pt-5 pb-4 border-b border-[#185443]">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">
-            <AlHikamEmblem size={38} variant="gold-on-dark" className="mt-0.5" />
+            <div className="mt-0.5 shrink-0">
+              <AlHikamEmblem size={44} variant="gold-on-dark" />
+            </div>
             <div className="min-w-0">
-              <div className="font-display text-sm font-bold tracking-wide text-white truncate">
+              <div className="font-display brand-title text-sm font-bold text-white truncate">
                 PORTAL AL-HIKAM
               </div>
               <div className="text-[11px] text-[#E3BA54] font-medium leading-snug">
@@ -175,7 +177,7 @@ export function PortalShell({
             </button>
 
             <div className="flex items-center gap-1.5 text-xs sm:text-sm text-[#597067] min-w-0">
-              <span className="hidden sm:inline font-display font-bold text-[#0C3B2E] whitespace-nowrap">
+              <span className="hidden sm:inline font-display brand-title font-bold text-[#0C3B2E] whitespace-nowrap">
                 PORTAL AL-HIKAM
               </span>
               <ChevronRight className="hidden sm:inline w-3.5 h-3.5 text-[#9BB0A7] shrink-0" />
