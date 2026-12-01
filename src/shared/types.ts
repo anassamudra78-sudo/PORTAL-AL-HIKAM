@@ -1,0 +1,450 @@
+export type UserRole =
+  | 'dewan_pengasuh'
+  | 'wali_santri'
+  | 'santri'
+  | 'pengurus'
+  | 'asatidz';
+
+export interface UserAccount {
+  id: string;
+  username: string;
+  nama: string;
+  role: UserRole;
+  jabatan: string;
+  unit: string;
+  kodeIdentitas: string;
+  santriId?: string;
+  anakIds?: string[];
+  hubunganWali?: 'Ayah' | 'Ibu' | 'Wali';
+  isActivated?: boolean;
+  isActive?: boolean;
+}
+
+export interface AdminAccountView extends UserAccount {
+  nisTerkait: string | null;
+  namaAnakTerkait: string[];
+  activationCode: string | null;
+  mustChangePassword: boolean;
+  lastLoginAt: string | null;
+}
+
+export interface AuditLogRecord {
+  id: string;
+  waktu: string;
+  aksi: string;
+  kategori: 'Autentikasi' | 'Manajemen Akun' | 'Perizinan' | 'Mode Liburan' | 'Keuangan' | 'Administrasi';
+  aktorId: string;
+  aktorNama: string;
+  aktorRole: UserRole | 'sistem' | 'anonim';
+  target: string;
+  detail: string;
+  status: 'berhasil' | 'ditolak' | 'peringatan';
+}
+
+export interface JadwalPelajaranItem {
+  id: string;
+  hari: 'Senin' | 'Selasa' | 'Rabu' | 'Kamis' | 'Jumat' | 'Sabtu';
+  waktu: string;
+  mataPelajaran: string;
+  kitab: string;
+  kelasId: string;
+  namaKelas: string;
+  ustadzNama: string;
+  ruang: string;
+  kategori: 'Diniyah' | 'Tahfidz' | 'Kitab Kuning' | 'Umum';
+}
+
+export interface SantriRecord {
+  id: string;
+  nis: string;
+  nama: string;
+  jenisKelamin: 'Putra' | 'Putri';
+  asrama: string;
+  kamar: string;
+  jenjang: string;
+  kelasId: string;
+  namaKelas: string;
+  waliId: string;
+  namaWali: string;
+  kontakWali: string;
+  status: 'aktif' | 'cuti' | 'pendaftar_baru';
+  tahunMasuk: number;
+  qrCodeToken: string;
+  poinKedisiplinan: number;
+  targetJuz: number;
+  capaianJuz: number;
+  kotaAsal: string;
+}
+
+export interface StaffRecord {
+  id: string;
+  nip: string;
+  nama: string;
+  kategori: 'pengasuh' | 'asatidz' | 'pengurus';
+  jabatan: string;
+  bidang: string;
+  statusKehadiran: 'hadir' | 'tugas_luar' | 'izin';
+  kelasDiampu?: string;
+}
+
+export type VerificationMethod = 'qr_code' | 'face_recognition_sim' | 'manual';
+
+export type PerizinanStatus =
+  | 'menunggu_persetujuan'
+  | 'disetujui'
+  | 'sedang_keluar'
+  | 'kembali_tepat_waktu'
+  | 'kembali_terlambat'
+  | 'ditolak';
+
+export interface PerizinanRecord {
+  id: string;
+  kodeIzin: string;
+  santriId: string;
+  namaSantri: string;
+  nisSantri: string;
+  asrama: string;
+  jenisIzin: 'Izin Pulang' | 'Izin Berobat' | 'Izin Urusan Keluarga' | 'Izin Kegiatan Luar';
+  tujuan: string;
+  alasan: string;
+  penjemput: string;
+  diajukanOleh: string;
+  disetujuiOleh: string | null;
+  tanggalPengajuan: string;
+  waktuKeluarRencana: string;
+  batasKembali: string;
+  waktuKeluarAktual: string | null;
+  waktuKembaliAktual: string | null;
+  metodeVerifikasiKeluar: VerificationMethod | null;
+  petugasKeluar: string | null;
+  alasanManualKeluar: string | null;
+  metodeVerifikasiKembali: VerificationMethod | null;
+  petugasKembali: string | null;
+  alasanManualKembali: string | null;
+  keterlambatanMenit: number;
+  status: PerizinanStatus;
+  catatanPetugas: string | null;
+}
+
+export interface HafalanRecord {
+  id: string;
+  santriId: string;
+  namaSantri: string;
+  juz: number;
+  surah: string;
+  ayatMulai: number;
+  ayatSelesai: number;
+  tanggal: string;
+  jenisSetoran: 'Ziyadah' | 'Murajaah';
+  ustadzPenguji: string;
+  predikat: 'Mumtaz' | 'Jayyid Jiddan' | 'Jayyid' | 'Perlu Murajaah' | 'Menunggu Uji';
+  statusVerifikasi: 'menunggu' | 'terverifikasi';
+  catatan: string;
+}
+
+export interface NilaiRecord {
+  id: string;
+  santriId: string;
+  namaSantri: string;
+  kelasId: string;
+  mataPelajaran: string;
+  kategori: 'Diniyah' | 'Tahfidz' | 'Kitab Kuning' | 'Umum';
+  nilaiTugas: number;
+  nilaiUjian: number;
+  nilaiAkhir: number;
+  predikat: 'A' | 'B+' | 'B' | 'C+' | 'C';
+  semester: string;
+  ustadzNama: string;
+  catatan: string;
+}
+
+export interface AbsensiRecord {
+  id: string;
+  santriId: string;
+  namaSantri: string;
+  kelasId: string;
+  namaKelas: string;
+  tanggal: string;
+  sesi: string;
+  status: 'hadir' | 'izin' | 'sakit' | 'alpa';
+  keterangan: string;
+  dicatatOleh: string;
+}
+
+export interface TagihanRecord {
+  id: string;
+  kodeTagihan: string;
+  santriId: string;
+  namaSantri: string;
+  nisSantri: string;
+  periode: string;
+  jenisTagihan: string;
+  nominal: number;
+  jatuhTempo: string;
+  status: 'lunas' | 'belum_bayar' | 'menunggu_verifikasi';
+  tanggalBayar: string | null;
+  metodeBayar: string | null;
+  catatan: string | null;
+}
+
+export interface KasRecord {
+  id: string;
+  tanggal: string;
+  kategori: string;
+  jenis: 'pemasukan' | 'pengeluaran';
+  nominal: number;
+  keterangan: string;
+  dicatatOleh: string;
+}
+
+export interface PengumumanRecord {
+  id: string;
+  judul: string;
+  isi: string;
+  kategori: 'Akademik' | 'Keamanan' | 'Keuangan' | 'Kegiatan' | 'Kebijakan';
+  targetPeran: UserRole[] | 'semua';
+  penulis: string;
+  jabatanPenulis: string;
+  tanggalPublikasi: string;
+  prioritas: 'normal' | 'penting';
+}
+
+export interface KebijakanRecord {
+  id: string;
+  nomorSurat: string;
+  judul: string;
+  bidang: 'Pendidikan' | 'Keamanan & Perizinan' | 'Keuangan' | 'Kesantrian';
+  ringkasan: string;
+  status: 'berlaku' | 'dalam_tinjauan' | 'arsip';
+  tanggalEfektif: string;
+  disahkanOleh: string;
+}
+
+export interface KelasRecord {
+  id: string;
+  namaKelas: string;
+  program: 'Tahfidz Al-Quran' | 'Madrasah Diniyah' | 'Kajian Kitab Kuning';
+  ustadzId: string;
+  ustadzNama: string;
+  jadwal: string;
+  ruang: string;
+  kapasitas: number;
+}
+
+export interface LaporanPembelajaranRecord {
+  id: string;
+  kelasId: string;
+  namaKelas: string;
+  tanggal: string;
+  materi: string;
+  jumlahHadir: number;
+  totalSantri: number;
+  kendala: string;
+  rekomendasi: string;
+  ustadzNama: string;
+}
+
+export interface KedisiplinanRecord {
+  id: string;
+  santriId: string;
+  namaSantri: string;
+  tanggal: string;
+  jenis: 'apresiasi' | 'pelanggaran';
+  kategori: string;
+  poin: number;
+  keterangan: string;
+  petugas: string;
+}
+
+export interface JadwalHarianItem {
+  id: string;
+  waktuMulai: string;
+  waktuSelesai: string;
+  kegiatan: string;
+  bagian: 'Pagi' | 'Siang' | 'Sore' | 'Malam';
+  lokasi: string;
+  penanggungJawab: string;
+}
+
+export type KelompokLiburanTipe =
+  | 'semua_aktif'
+  | 'putra'
+  | 'putri'
+  | 'asrama'
+  | 'pilihan';
+
+export interface ModeLiburanConfig {
+  id: string;
+  aktif: boolean;
+  namaPeriode: string;
+  tanggalMulai: string; // YYYY-MM-DD
+  tanggalBerakhir: string; // YYYY-MM-DD
+  kelompokTipe: KelompokLiburanTipe;
+  asramaTarget: string | null;
+  santriIdsPilihan: string[];
+  targetHarianPersen: number;
+  catatanKebijakan: string;
+  diperbaruiOleh: string;
+  diperbaruiPada: string;
+  // Computed server-side fields:
+  statusEfektif?: 'aktif' | 'terjadwal' | 'berakhir' | 'nonaktif';
+  autoNonaktifKarenaBerakhir?: boolean;
+  pesertaSantriIds?: string[];
+}
+
+export interface KegiatanRumahItem {
+  id: string;
+  nama: string;
+  jadwalWaktu: string;
+  target: string;
+  kategori: 'Ibadah Wajib' | 'Ibadah Sunnah' | 'Al-Quran' | 'Belajar';
+  wajib: boolean;
+  urutan: number;
+}
+
+export interface LaporanKegiatanRumahRecord {
+  id: string;
+  periodeLiburanId: string;
+  santriId: string;
+  namaSantri: string;
+  tanggal: string; // YYYY-MM-DD
+  kegiatanId: string;
+  namaKegiatan: string;
+  status: 'sudah' | 'belum';
+  waktuPengisian: string | null; // ISO timestamp
+  catatan: string | null;
+}
+
+export interface PemantauanSantriPulangRow {
+  santriId: string;
+  nis: string;
+  namaSantri: string;
+  jenjang: string;
+  namaKelas: string;
+  asrama: string;
+  kodeIzin: string | null;
+  jenisIzin: PerizinanRecord['jenisIzin'] | 'Liburan Resmi';
+  waktuKeluar: string | null;
+  batasKembali: string | null;
+  waktuKembaliAktual: string | null;
+  alasanPulang: string;
+  tujuan: string;
+  disetujuiOleh: string | null;
+  statusPerizinan: PerizinanStatus | 'liburan_resmi';
+  statusKepulangan:
+    | 'masih_di_pondok'
+    | 'sedang_pulang'
+    | 'belum_kembali_terlambat'
+    | 'izin_keluar_biasa'
+    | 'sudah_kembali'
+    | 'menunggu_keberangkatan';
+  keterlambatanMenit: number;
+  ikutModeLiburan: boolean;
+}
+
+export interface PemantauanPulangSummary {
+  totalSantri: number;
+  diPesantren: number;
+  sedangPulang: number;
+  izinKeluar: number;
+  belumKembaliSesuaiJadwal: number;
+  daftar: PemantauanSantriPulangRow[];
+}
+
+export interface SantriKegiatanMonitorRow {
+  santriId: string;
+  nis: string;
+  namaSantri: string;
+  jenjang: string;
+  namaKelas: string;
+  asrama: string;
+  sudahSelesai: number;
+  belumSelesai: number;
+  totalKegiatan: number;
+  persentase: number;
+  sudahMengisiTanggalIni: boolean;
+  waktuPengisianTerakhir: string | null;
+  detailHarian: {
+    kegiatanId: string;
+    nama: string;
+    jadwalWaktu: string;
+    target: string;
+    kategori: KegiatanRumahItem['kategori'];
+    status: 'sudah' | 'belum';
+    waktuPengisian: string | null;
+  }[];
+  riwayatPerTanggal: {
+    tanggal: string;
+    sudah: number;
+    belum: number;
+    total: number;
+    persentase: number;
+    waktuTerakhir: string | null;
+  }[];
+}
+
+export interface MonitoringLiburanResponse {
+  config: ModeLiburanConfig;
+  kegiatanMaster: KegiatanRumahItem[];
+  tanggalTerpilih: string;
+  hariIni: string;
+  ringkasan: {
+    totalSantriLiburan: number;
+    santriSudahMengisi: number;
+    santriBelumMengisi: number;
+    persentasePelaksanaan: number;
+  };
+  santriReports: SantriKegiatanMonitorRow[];
+}
+
+export interface PortalRoleMeta {
+  role: UserRole;
+  label: string;
+  shortLabel: string;
+  description: string;
+  demoUsername: string;
+  demoAccountName: string;
+}
+
+export const PORTAL_ROLES: PortalRoleMeta[] = [
+  {
+    role: 'dewan_pengasuh',
+    label: 'Dewan Pengasuh',
+    shortLabel: 'Pengasuh',
+    description: 'Statistik menyeluruh, monitoring SDM, laporan terpadu, dan pengawasan kebijakan.',
+    demoUsername: 'pengasuh.utama',
+    demoAccountName: 'KH. Ahmad Fauzan, M.Ag.',
+  },
+  {
+    role: 'wali_santri',
+    label: 'Wali Santri',
+    shortLabel: 'Wali Santri',
+    description: 'Pantau perkembangan ananda, absensi, hafalan, tagihan SPP, dan pengajuan izin.',
+    demoUsername: 'wali.hidayat',
+    demoAccountName: 'Bapak Ir. H. Bambang Hidayat',
+  },
+  {
+    role: 'santri',
+    label: 'Santri',
+    shortLabel: 'Santri',
+    description: 'Jadwal harian pesantren, raport nilai, catatan setoran hafalan, dan riwayat kegiatan.',
+    demoUsername: 'santri.farhan',
+    demoAccountName: 'Muhammad Farhan Al-Ayyubi',
+  },
+  {
+    role: 'pengurus',
+    label: 'Pengurus',
+    shortLabel: 'Pengurus',
+    description: 'Administrasi santri, PSB, perizinan 3 metode verifikasi, keamanan, dan keuangan.',
+    demoUsername: 'pengurus.keamanan',
+    demoAccountName: 'Ust. Fajar Ramadhan',
+  },
+  {
+    role: 'asatidz',
+    label: 'Asatidz',
+    shortLabel: 'Asatidz',
+    description: 'Pengelolaan kelas, absensi santri, input nilai, verifikasi hafalan, dan laporan belajar.',
+    demoUsername: 'ustadz.haris',
+    demoAccountName: 'Ust. Haris Munandar, Lc.',
+  },
+];

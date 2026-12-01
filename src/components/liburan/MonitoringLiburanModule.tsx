@@ -1,0 +1,1008 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Calendar,
+  CheckCircle2,
+  ClipboardList,
+  Edit3,
+  Eye,
+  Plus,
+  Search,
+  Settings2,
+  Trash2,
+} from 'lucide-react';
+import type {
+  KegiatanRumahItem,
+  KelompokLiburanTipe,
+  MonitoringLiburanResponse,
+  SantriKegiatanMonitorRow,
+  SantriRecord,
+} from '../../shared/types';
+import { apiRequest } from '../../lib/api';
+import { formatDateId, formatDateTimeId } from '../../lib/format';
+import {
+  DataPanel,
+  EmptyState,
+  HorizontalBarStat,
+  MetricTile,
+  Modal,
+  StatusIndicator,
+} from '../ui/Primitives';
+
+const KELOMPOK_LABELS: Record<KelompokLiburanTipe, string> = {
+  semua_aktif: 'Seluruh Santri Aktif',
+  putra: 'Seluruh Santri Putra',
+  putri: 'Seluruh Santri Putri',
+  asrama: 'Berdasarkan Asrama Tertentu',
+  pilihan: 'Pilihan Santri Tertentu',
+};
+
+export function MonitoringLiburanModule({
+  data,
+  santriAll,
+  canManage,
+  selectedDate,
+  onChangeDate,
+  onReload,
+}: {
+  data: MonitoringLiburanResponse;
+  santriAll: SantriRecord[];
+  canManage: boolean;
+  selectedDate: string;
+  onChangeDate: (tgl: string) => void;
+  onReload: (tgl?: string) => Promise<void>;
+}) {
+  const [subTab, setSubTab] = useState<'monitoring' | 'jadwal'>('monitoring');
+  const [search, setSearch] = useState('');
+  const [fillFilter, setFillFilter] = useState<'semua' | 'sudah' | 'belum'>('semua');
+  const [detailSantri, setDetailSantri] = useState<SantriKegiatanMonitorRow | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  // Mode Liburan Config Modal
+  const [configModalOpen, setConfigModalOpen] = useState(false);
+  const [cfgAktif, setCfgAktif] = useState(data.config.aktif);
+  const [cfgNama, setCfgNama] = useState(data.config.namaPeriode);
+  const [cfgMulai, setCfgMulai] = useState(data.config.tanggalMulai);
+  const [cfgBerakhir, setCfgBerakhir] = useState(data.config.tanggalBerakhir);
+  const [cfgKelompok, setCfgKelompok] = useState<KelompokLiburanTipe>(
+    data.config.kelompokTipe
+  );
+  const [cfgAsrama, setCfgAsrama] = useState(
+    data.config.asramaTarget || 'Asrama Al-Farabi'
+  );
+  const [cfgPilihanIds, setCfgPilihanIds] = useState<string[]>(
+    data.config.santriIdsPilihan
+  );
+  const [cfgTargetPersen, setCfgTargetPersen] = useState(data.config.targetHarianPersen);
+  const [cfgCatatan, setCfgCatatan] = useState(data.config.catatanKebijakan);
+
+  // Kegiatan Master Modal (Add / Edit)
+  const [kegiatanModalOpen, setKegiatanModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<KegiatanRumahItem | null>(null);
+  const [kegNama, setKegNama] = useState('');
+  const [kegWaktu, setKegWaktu] = useState('');
+  const [kegTarget, setKegTarget] = useState('');
+  const [kegKategori, setKegKategori] =
+    useState<KegiatanRumahItem['kategori']>('Ibadah Wajib');
+  const [kegWajib, setKegWajib] = useState(true);
+
+  const openConfigModal = () => {
+    setCfgAktif(data.config.aktif);
+    setCfgNama(data.config.namaPeriode);
+    setCfgMulai(data.config.tanggalMulai);
+    setCfgBerakhir(data.config.tanggalBerakhir);
+    setCfgKelompok(data.config.kelompokTipe);
+    setCfgAsrama(data.config.asramaTarget || 'Asrama Al-Farabi');
+    setCfgPilihanIds(data.config.santriIdsPilihan);
+    setCfgTargetPersen(data.config.targetHarianPersen);
+    setCfgCatatan(data.config.catatanKebijakan);
+    setErrorMsg(null);
+    setConfigModalOpen(true);
+  };
+
+  const openAddKegiatan = () => {
+    setEditingItem(null);
+    setKegNama('');
+    setKegWaktu('06:00 – 07:00 WIB');
+    setKegTarget('Dilaksanakan rutin di rumah');
+    setKegKategori('Ibadah Wajib');
+    setKegWajib(true);
+    setErrorMsg(null);
+    setKegiatanModalOpen(true);
+  };
+
+  const openEditKegiatan = (item: KegiatanRumahItem) => {
+    setEditingItem(item);
+    setKegNama(item.nama);
+    setKegWaktu(item.jadwalWaktu);
+    setKegTarget(item.target);
+    setKegKategori(item.kategori);
+    setKegWajib(item.wajib);
+    setErrorMsg(null);
+    setKegiatanModalOpen(true);
+  };
+
+  const handleSaveConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      await apiRequest('/api/liburan/config', {
+        method: 'PATCH',
+        body: {
+          aktif: cfgAktif,
+          namaPeriode: cfgNama,
+          tanggalMulai: cfgMulai,
+          tanggalBerakhir: cfgBerakhir,
+          kelompokTipe: cfgKelompok,
+          asramaTarget: cfgKelompok === 'asrama' ? cfgAsrama : null,
+          santriIdsPilihan: cfgKelompok === 'pilihan' ? cfgPilihanIds : [],
+          targetHarianPersen: Number(cfgTargetPersen),
+          catatanKebijakan: cfgCatatan,
+        },
+      });
+      setConfigModalOpen(false);
+      await onReload(selectedDate);
+      setNotice('Pengaturan Mode Liburan / Pulangan Pesantren berhasil diperbarui.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveKegiatan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      if (editingItem) {
+        await apiRequest(`/api/liburan/kegiatan/${editingItem.id}`, {
+          method: 'PATCH',
+          body: {
+            nama: kegNama,
+            jadwalWaktu: kegWaktu,
+            target: kegTarget,
+            kategori: kegKategori,
+            wajib: kegWajib,
+          },
+        });
+        setNotice(`Kegiatan "${kegNama}" berhasil diperbarui.`);
+      } else {
+        await apiRequest('/api/liburan/kegiatan', {
+          method: 'POST',
+          body: {
+            nama: kegNama,
+            jadwalWaktu: kegWaktu,
+            target: kegTarget,
+            kategori: kegKategori,
+            wajib: kegWajib,
+          },
+        });
+        setNotice(`Kegiatan baru "${kegNama}" berhasil ditambahkan ke jadwal santri.`);
+      }
+      setKegiatanModalOpen(false);
+      await onReload(selectedDate);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan kegiatan.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteKegiatan = async (item: KegiatanRumahItem) => {
+    setNotice(null);
+    try {
+      await apiRequest(`/api/liburan/kegiatan/${item.id}`, { method: 'DELETE' });
+      await onReload(selectedDate);
+      setNotice(`Kegiatan "${item.nama}" telah dihapus dari daftar harian.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus kegiatan.');
+    }
+  };
+
+  const filteredReports = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return data.santriReports.filter((row) => {
+      if (
+        q &&
+        !row.namaSantri.toLowerCase().includes(q) &&
+        !row.nis.includes(q) &&
+        !row.asrama.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      if (fillFilter === 'sudah' && !row.sudahMengisiTanggalIni) return false;
+      if (fillFilter === 'belum' && row.sudahMengisiTanggalIni) return false;
+      return true;
+    });
+  }, [data.santriReports, search, fillFilter]);
+
+  const asramaOptions = useMemo(
+    () => Array.from(new Set(santriAll.map((s) => s.asrama))),
+    [santriAll]
+  );
+
+  const statusConfigLabel =
+    data.config.statusEfektif === 'aktif'
+      ? { label: 'Mode Liburan Aktif', tone: 'success' as const }
+      : data.config.statusEfektif === 'berakhir'
+      ? { label: 'Otomatis Nonaktif · Masa Liburan Berakhir', tone: 'warning' as const }
+      : data.config.statusEfektif === 'terjadwal'
+      ? { label: 'Terjadwal Akan Berlangsung', tone: 'info' as const }
+      : { label: 'Mode Liburan Nonaktif', tone: 'neutral' as const };
+
+  return (
+    <div className="space-y-6">
+      {/* Mode Liburan Policy & Status Banner */}
+      <div className="bg-white border border-[#DCE5E0] rounded-lg p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <StatusIndicator
+              label={statusConfigLabel.label}
+              tone={statusConfigLabel.tone}
+            />
+            <span className="text-xs text-[#597067] font-mono tabular-nums">
+              {formatDateId(data.config.tanggalMulai)} – {formatDateId(data.config.tanggalBerakhir)}
+            </span>
+            <span className="text-xs text-[#597067]">
+              · Target Harian {data.config.targetHarianPersen}%
+            </span>
+          </div>
+          <h2 className="font-display text-base sm:text-lg font-bold text-[#0C3B2E]">
+            {data.config.namaPeriode}
+          </h2>
+          <p className="text-xs text-[#4C635A] max-w-3xl leading-relaxed">
+            Kelompok peserta:{' '}
+            <span className="font-semibold text-[#14241E]">
+              {KELOMPOK_LABELS[data.config.kelompokTipe]}
+              {data.config.kelompokTipe === 'asrama' && data.config.asramaTarget
+                ? ` (${data.config.asramaTarget})`
+                : ''}
+            </span>
+            . {data.config.catatanKebijakan}
+          </p>
+          <p className="text-[11px] text-[#785914] bg-[#FFFBEB] border border-[#F59E0B]/30 rounded-md px-3 py-1.5 inline-block">
+            Catatan Pembinaan: Fitur ini hanya aktif pada masa liburan resmi pesantren (bukan izin
+            pulang biasa/berobat). Centang santri merupakan laporan mandiri santri sebagai sarana
+            pembinaan, bukan bukti verifikasi lapangan.
+          </p>
+        </div>
+
+        {canManage && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={openConfigModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+            >
+              <Settings2 className="w-3.5 h-3.5 text-[#E3BA54]" />
+              <span>Atur Mode Liburan</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSubTab('jadwal');
+                openAddKegiatan();
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#0C3B2E] text-[#0C3B2E] hover:bg-[#F3FAF6] text-xs font-semibold cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Tambah Kegiatan</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {notice && (
+        <div className="p-3.5 rounded-lg bg-[#E5F3EC] border border-[#BBDCC9] text-xs font-medium text-[#0C3B2E]">
+          {notice}
+        </div>
+      )}
+
+      {/* 4 Required Holiday Monitoring Metrics */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <MetricTile
+          label="Total Santri Mengikuti Liburan"
+          value={data.ringkasan.totalSantriLiburan}
+          detail={`${data.kegiatanMaster.length} kegiatan harian ditetapkan`}
+          accent="emerald"
+        />
+        <MetricTile
+          label="Santri Sudah Mengisi Laporan"
+          value={data.ringkasan.santriSudahMengisi}
+          detail={`Pada tanggal ${formatDateId(data.tanggalTerpilih)}`}
+          accent="emerald"
+        />
+        <MetricTile
+          label="Santri Belum Mengisi Laporan"
+          value={data.ringkasan.santriBelumMengisi}
+          detail="Perlu pengingat musyrif / wali"
+          accent={data.ringkasan.santriBelumMengisi > 0 ? 'gold' : 'emerald'}
+        />
+        <MetricTile
+          label="Persentase Pelaksanaan Kegiatan"
+          value={`${data.ringkasan.persentasePelaksanaan}%`}
+          detail={`Target ponpes minimal ${data.config.targetHarianPersen}%`}
+          accent="gold"
+        />
+      </div>
+
+      {/* Sub-navigation between Monitoring Reports and Master Activity Schedule */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg self-start">
+          <button
+            type="button"
+            onClick={() => setSubTab('monitoring')}
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+              subTab === 'monitoring'
+                ? 'bg-white text-[#0C3B2E] shadow-xs'
+                : 'text-[#526B61] hover:text-[#0C3B2E]'
+            }`}
+          >
+            Monitoring Laporan Santri
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('jadwal')}
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+              subTab === 'jadwal'
+                ? 'bg-white text-[#0C3B2E] shadow-xs'
+                : 'text-[#526B61] hover:text-[#0C3B2E]'
+            }`}
+          >
+            Daftar Kegiatan Harian ({data.kegiatanMaster.length})
+          </button>
+        </div>
+
+        {subTab === 'monitoring' && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative flex items-center">
+              <Calendar className="w-3.5 h-3.5 text-[#647D73] absolute left-3 pointer-events-none" />
+              <input
+                type="date"
+                aria-label="Pilih tanggal monitoring kegiatan"
+                value={selectedDate}
+                onChange={(e) => onChangeDate(e.target.value)}
+                className="pl-8 pr-2.5 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1] bg-white"
+              />
+            </div>
+
+            <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg">
+              {[
+                { id: 'semua' as const, label: 'Semua' },
+                { id: 'sudah' as const, label: 'Sudah Isi' },
+                { id: 'belum' as const, label: 'Belum Isi' },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setFillFilter(f.id)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer ${
+                    fillFilter === f.id
+                      ? 'bg-white text-[#0C3B2E] font-semibold shadow-xs'
+                      : 'text-[#526B61]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#647D73] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari santri..."
+                className="w-44 sm:w-52 pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* TAB A: MONITORING LAPORAN KEGIATAN SANTRI */}
+      {subTab === 'monitoring' && (
+        <DataPanel
+          title={`Rekap Laporan Kegiatan Santri — ${formatDateId(data.tanggalTerpilih)}`}
+          subtitle="Riwayat pengisian tetap tersimpan meskipun masa liburan telah berakhir."
+          noPadding
+        >
+          {filteredReports.length === 0 ? (
+            <EmptyState
+              title="Belum ada laporan santri yang cocok"
+              description="Periksa pengaturan kelompok peserta Mode Liburan atau ubah filter pencarian."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                    <th className="py-3 px-4">Nama Santri</th>
+                    <th className="py-3 px-4 text-right">Sudah Selesai</th>
+                    <th className="py-3 px-4 text-right">Belum Selesai</th>
+                    <th className="py-3 px-4 min-w-[180px]">Persentase Laporan</th>
+                    <th className="py-3 px-4">Riwayat & Update Terakhir</th>
+                    <th className="py-3 px-4 text-right">Detail</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                  {filteredReports.map((row) => (
+                    <tr key={row.santriId} className="hover:bg-[#FAFDFB]">
+                      <td className="py-3.5 px-4">
+                        <div className="font-semibold text-[#0C3B2E]">{row.namaSantri}</div>
+                        <div className="text-[11px] text-[#597067]">
+                          {row.jenjang} · {row.asrama} · NIS {row.nis}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#157347]">
+                        {row.sudahSelesai}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono font-semibold tabular-nums text-[#9A6700]">
+                        {row.belumSelesai}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <HorizontalBarStat
+                          label={`${row.sudahSelesai}/${row.totalKegiatan} kegiatan`}
+                          valueLabel={`${row.persentase}%`}
+                          percentage={row.persentase}
+                          tone={
+                            row.persentase >= data.config.targetHarianPersen
+                              ? 'emerald'
+                              : row.persentase > 0
+                              ? 'gold'
+                              : 'muted'
+                          }
+                        />
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <StatusIndicator
+                          label={
+                            row.sudahMengisiTanggalIni
+                              ? 'Sudah Mengisi'
+                              : 'Belum Mengisi Hari Ini'
+                          }
+                          tone={row.sudahMengisiTanggalIni ? 'success' : 'warning'}
+                        />
+                        <div className="text-[11px] font-mono text-[#647D73] mt-0.5 tabular-nums">
+                          {row.waktuPengisianTerakhir
+                            ? `Terakhir ${formatDateTimeId(row.waktuPengisianTerakhir)}`
+                            : `${row.riwayatPerTanggal.length} hari tercatat sebelumnya`}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setDetailSantri(row)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#CBD7D1] text-[#0C3B2E] hover:bg-[#F3FAF6] text-[11px] font-semibold cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Detail Laporan</span>
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </DataPanel>
+      )}
+
+      {/* TAB B: MASTER JADWAL KEGIATAN HARIAN DI RUMAH */}
+      {subTab === 'jadwal' && (
+        <DataPanel
+          title="Jadwal Kegiatan Harian Santri di Rumah"
+          subtitle="Daftar kegiatan yang ditampilkan di Portal Santri selama Mode Liburan / Pulangan Resmi aktif."
+          action={
+            canManage ? (
+              <button
+                type="button"
+                onClick={openAddKegiatan}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
+                <span>Tambah Kegiatan</span>
+              </button>
+            ) : undefined
+          }
+          noPadding
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                  <th className="py-3 px-4 w-12">No</th>
+                  <th className="py-3 px-4">Nama Kegiatan</th>
+                  <th className="py-3 px-4">Jadwal Waktu</th>
+                  <th className="py-3 px-4">Target Pelaksanaan</th>
+                  <th className="py-3 px-4">Kategori</th>
+                  {canManage && <th className="py-3 px-4 text-right">Kelola</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                {data.kegiatanMaster.map((item, idx) => (
+                  <tr key={item.id} className="hover:bg-[#FAFDFB]">
+                    <td className="py-3.5 px-4 font-mono text-[#647D73] tabular-nums">
+                      {String(idx + 1).padStart(2, '0')}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="font-semibold text-[#0C3B2E]">{item.nama}</div>
+                      <div className="text-[11px] text-[#647D73]">
+                        {item.wajib ? 'Kegiatan Wajib' : 'Sunnah / Terjadwal'}
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 font-mono text-[11px] text-[#14241E] whitespace-nowrap">
+                      {item.jadwalWaktu}
+                    </td>
+                    <td className="py-3.5 px-4 text-[#4C635A]">{item.target}</td>
+                    <td className="py-3.5 px-4 text-[#526B61] whitespace-nowrap">
+                      {item.kategori}
+                    </td>
+                    {canManage && (
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditKegiatan(item)}
+                            className="p-1.5 rounded-md border border-[#CBD7D1] text-[#0C3B2E] hover:bg-[#F3FAF6] cursor-pointer"
+                            aria-label={`Ubah ${item.nama}`}
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteKegiatan(item)}
+                            className="p-1.5 rounded-md border border-[#F2CACA] text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
+                            aria-label={`Hapus ${item.nama}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </DataPanel>
+      )}
+
+      {/* DETAIL MODAL PER SANTRI */}
+      <Modal
+        open={detailSantri !== null}
+        onClose={() => setDetailSantri(null)}
+        title={detailSantri ? `Detail Laporan — ${detailSantri.namaSantri}` : ''}
+        subtitle={
+          detailSantri
+            ? `NIS ${detailSantri.nis} · ${detailSantri.jenjang} · ${detailSantri.asrama} · Tanggal ${formatDateId(data.tanggalTerpilih)}`
+            : undefined
+        }
+        maxWidth="max-w-2xl"
+      >
+        {detailSantri && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-3 gap-3">
+              <div className="p-3.5 rounded-lg border border-[#DCE5E0] bg-[#FAFDFB]">
+                <div className="text-[11px] text-[#597067]">Sudah Dilaksanakan</div>
+                <div className="font-display text-xl font-bold text-[#157347] tabular-nums mt-0.5">
+                  {detailSantri.sudahSelesai}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-lg border border-[#DCE5E0] bg-[#FAFDFB]">
+                <div className="text-[11px] text-[#597067]">Belum Dilaksanakan</div>
+                <div className="font-display text-xl font-bold text-[#9A6700] tabular-nums mt-0.5">
+                  {detailSantri.belumSelesai}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-lg border border-[#DCE5E0] bg-[#FAFDFB]">
+                <div className="text-[11px] text-[#597067]">Persentase Harian</div>
+                <div className="font-display text-xl font-bold text-[#0C3B2E] tabular-nums mt-0.5">
+                  {detailSantri.persentase}%
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div className="text-xs font-bold text-[#0C3B2E] mb-2.5 flex items-center gap-1.5">
+                <ClipboardList className="w-4 h-4 text-[#9A721A]" />
+                <span>Rincian Kegiatan Tanggal {formatDateId(data.tanggalTerpilih)}</span>
+              </div>
+              <div className="border border-[#DCE5E0] rounded-lg divide-y divide-[#EBF1EE]">
+                {detailSantri.detailHarian.map((item) => (
+                  <div
+                    key={item.kegiatanId}
+                    className="px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs"
+                  >
+                    <div>
+                      <div className="font-semibold text-[#14241E]">{item.nama}</div>
+                      <div className="text-[11px] text-[#597067]">
+                        {item.jadwalWaktu} · {item.target}
+                      </div>
+                    </div>
+                    <div className="sm:text-right shrink-0">
+                      <StatusIndicator
+                        label={
+                          item.status === 'sudah'
+                            ? 'Sudah dilaksanakan'
+                            : 'Belum dilaksanakan'
+                        }
+                        tone={item.status === 'sudah' ? 'success' : 'neutral'}
+                      />
+                      {item.waktuPengisian && (
+                        <div className="text-[11px] font-mono text-[#647D73] mt-0.5 tabular-nums">
+                          {formatDateTimeId(item.waktuPengisian)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-xs font-bold text-[#0C3B2E] mb-2.5 flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-[#157347]" />
+                <span>Riwayat Pengisian Berdasarkan Tanggal</span>
+              </div>
+              {detailSantri.riwayatPerTanggal.length === 0 ? (
+                <div className="text-xs text-[#597067] p-4 border border-[#DCE5E0] rounded-lg">
+                  Santri belum memiliki riwayat pengisian laporan kegiatan.
+                </div>
+              ) : (
+                <div className="border border-[#DCE5E0] rounded-lg overflow-hidden">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[#F9FBFA] border-b border-[#E3EAE6] text-[11px] text-[#526B61]">
+                        <th className="py-2.5 px-3.5">Tanggal</th>
+                        <th className="py-2.5 px-3.5 text-right">Selesai</th>
+                        <th className="py-2.5 px-3.5 text-right">Belum</th>
+                        <th className="py-2.5 px-3.5 text-right">Persentase</th>
+                        <th className="py-2.5 px-3.5">Waktu Terakhir</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EBF1EE]">
+                      {detailSantri.riwayatPerTanggal.map((rw) => (
+                        <tr key={rw.tanggal}>
+                          <td className="py-2.5 px-3.5 font-mono text-[11px]">
+                            {formatDateId(rw.tanggal)}
+                          </td>
+                          <td className="py-2.5 px-3.5 text-right font-mono font-semibold text-[#157347] tabular-nums">
+                            {rw.sudah}
+                          </td>
+                          <td className="py-2.5 px-3.5 text-right font-mono text-[#9A6700] tabular-nums">
+                            {rw.belum}
+                          </td>
+                          <td className="py-2.5 px-3.5 text-right font-mono font-bold text-[#0C3B2E] tabular-nums">
+                            {rw.persentase}%
+                          </td>
+                          <td className="py-2.5 px-3.5 font-mono text-[11px] text-[#597067]">
+                            {formatDateTimeId(rw.waktuTerakhir)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* CONFIG MODAL: MODE LIBURAN / PULANGAN PESANTREN */}
+      <Modal
+        open={configModalOpen}
+        onClose={() => setConfigModalOpen(false)}
+        title="Pengaturan Mode Liburan / Pulangan Pesantren"
+        subtitle="Mode liburan otomatis dinonaktifkan apabila tanggal berakhir telah terlewati."
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleSaveConfig} className="space-y-4">
+          <div className="p-3.5 rounded-lg bg-[#F3FAF6] border border-[#CFE4D8] flex items-center justify-between gap-4">
+            <div>
+              <div className="text-xs font-bold text-[#0C3B2E]">
+                Aktifkan Mode Liburan / Pulangan Resmi
+              </div>
+              <div className="text-[11px] text-[#4C635A] mt-0.5">
+                Jika aktif dan berada dalam rentang tanggal, Portal Santri menampilkan menu
+                Kegiatan Selama Liburan.
+              </div>
+            </div>
+            <label className="inline-flex items-center gap-2 cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={cfgAktif}
+                onChange={(e) => setCfgAktif(e.target.checked)}
+                className="w-4 h-4 accent-[#0C3B2E]"
+              />
+              <span className="text-xs font-semibold text-[#0C3B2E]">
+                {cfgAktif ? 'Aktif' : 'Nonaktif'}
+              </span>
+            </label>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              Nama Periode Liburan / Pulangan
+            </label>
+            <input
+              type="text"
+              required
+              value={cfgNama}
+              onChange={(e) => setCfgNama(e.target.value)}
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                Tanggal Mulai
+              </label>
+              <input
+                type="date"
+                required
+                value={cfgMulai}
+                onChange={(e) => setCfgMulai(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                Tanggal Berakhir
+              </label>
+              <input
+                type="date"
+                required
+                value={cfgBerakhir}
+                onChange={(e) => setCfgBerakhir(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                Target Harian (%)
+              </label>
+              <input
+                type="number"
+                min={10}
+                max={100}
+                required
+                value={cfgTargetPersen}
+                onChange={(e) => setCfgTargetPersen(Number(e.target.value))}
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                Kelompok Santri Peserta Liburan
+              </label>
+              <select
+                value={cfgKelompok}
+                onChange={(e) =>
+                  setCfgKelompok(e.target.value as KelompokLiburanTipe)
+                }
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+              >
+                <option value="semua_aktif">Seluruh Santri Aktif</option>
+                <option value="putra">Santri Putra Saja</option>
+                <option value="putri">Santri Putri Saja</option>
+                <option value="asrama">Berdasarkan Asrama Tertentu</option>
+                <option value="pilihan">Pilih Santri Secara Manual</option>
+              </select>
+            </div>
+
+            {cfgKelompok === 'asrama' && (
+              <div>
+                <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                  Pilih Asrama
+                </label>
+                <select
+                  value={cfgAsrama}
+                  onChange={(e) => setCfgAsrama(e.target.value)}
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                >
+                  {asramaOptions.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          {cfgKelompok === 'pilihan' && (
+            <div className="p-3.5 rounded-lg border border-[#DCE5E0] bg-[#FAFDFB] space-y-2">
+              <div className="text-xs font-semibold text-[#0C3B2E]">
+                Centang Santri yang Mendapatkan Liburan Resmi:
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto">
+                {santriAll
+                  .filter((s) => s.status === 'aktif')
+                  .map((s) => {
+                    const checked = cfgPilihanIds.includes(s.id);
+                    return (
+                      <label
+                        key={s.id}
+                        className="flex items-center gap-2 text-xs text-[#14241E] cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setCfgPilihanIds((prev) => [...prev, s.id]);
+                            } else {
+                              setCfgPilihanIds((prev) => prev.filter((id) => id !== s.id));
+                            }
+                          }}
+                          className="accent-[#0C3B2E]"
+                        />
+                        <span className="truncate">
+                          {s.nama} ({s.asrama})
+                        </span>
+                      </label>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              Catatan Kebijakan Liburan
+            </label>
+            <textarea
+              rows={2}
+              value={cfgCatatan}
+              onChange={(e) => setCfgCatatan(e.target.value)}
+              className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1]"
+            />
+          </div>
+
+          {errorMsg && (
+            <div className="p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]">
+              {errorMsg}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#E7EEEA]">
+            <button
+              type="button"
+              onClick={() => setConfigModalOpen(false)}
+              className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold text-[#4C635A] cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+            >
+              {saving ? 'Menyimpan...' : 'Simpan Pengaturan Mode Liburan'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* ADD / EDIT KEGIATAN HARIAN MODAL */}
+      <Modal
+        open={kegiatanModalOpen}
+        onClose={() => setKegiatanModalOpen(false)}
+        title={
+          editingItem
+            ? 'Ubah Kegiatan Harian di Rumah'
+            : 'Tambah Kegiatan Harian di Rumah'
+        }
+        subtitle="Perubahan jadwal langsung tampil di daftar centang Portal Santri."
+      >
+        <form onSubmit={handleSaveKegiatan} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              Nama Kegiatan
+            </label>
+            <input
+              type="text"
+              required
+              value={kegNama}
+              onChange={(e) => setKegNama(e.target.value)}
+              placeholder="Contoh: Salat Tahajud / Membaca Al-Ma'tsurat"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                Jadwal Waktu
+              </label>
+              <input
+                type="text"
+                required
+                value={kegWaktu}
+                onChange={(e) => setKegWaktu(e.target.value)}
+                placeholder="04:30 – 05:15 WIB"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                Kategori
+              </label>
+              <select
+                value={kegKategori}
+                onChange={(e) =>
+                  setKegKategori(e.target.value as KegiatanRumahItem['kategori'])
+                }
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+              >
+                <option value="Ibadah Wajib">Ibadah Wajib</option>
+                <option value="Ibadah Sunnah">Ibadah Sunnah</option>
+                <option value="Al-Quran">Al-Quran</option>
+                <option value="Belajar">Belajar</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              Target / Keterangan Pelaksanaan
+            </label>
+            <input
+              type="text"
+              required
+              value={kegTarget}
+              onChange={(e) => setKegTarget(e.target.value)}
+              placeholder="Contoh: Berjamaah di masjid atau rumah"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+            />
+          </div>
+
+          <label className="flex items-center gap-2 text-xs text-[#14241E] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={kegWajib}
+              onChange={(e) => setKegWajib(e.target.checked)}
+              className="accent-[#0C3B2E]"
+            />
+            <span>Tandai sebagai kegiatan wajib harian</span>
+          </label>
+
+          {errorMsg && (
+            <div className="p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]">
+              {errorMsg}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setKegiatanModalOpen(false)}
+              className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer"
+            >
+              {saving ? 'Menyimpan...' : editingItem ? 'Simpan Perubahan' : 'Tambahkan Kegiatan'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

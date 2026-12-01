@@ -1,0 +1,966 @@
+import React, { useMemo, useState } from 'react';
+import {
+  KeyRound,
+  Link2,
+  Plus,
+  Search,
+  ShieldCheck,
+  UserCheck,
+  UserX,
+} from 'lucide-react';
+import type {
+  AdminAccountView,
+  AuditLogRecord,
+  SantriRecord,
+  UserAccount,
+  UserRole,
+} from '../../shared/types';
+import { apiRequest } from '../../lib/api';
+import { formatDateTimeId, getRoleDisplayLabel } from '../../lib/format';
+import {
+  DataPanel,
+  EmptyState,
+  MetricTile,
+  Modal,
+  StatusIndicator,
+} from '../ui/Primitives';
+
+export function ManajemenAkunModule({
+  currentUser,
+  accounts,
+  auditLogs,
+  santriList,
+  onReload,
+}: {
+  currentUser: UserAccount;
+  accounts: AdminAccountView[];
+  auditLogs: AuditLogRecord[];
+  santriList: SantriRecord[];
+  onReload: () => Promise<void>;
+}) {
+  const [tab, setTab] = useState<'akun' | 'audit'>('akun');
+  const [roleFilter, setRoleFilter] = useState<'semua' | UserRole>('semua');
+  const [search, setSearch] = useState('');
+  const [auditCat, setAuditCat] = useState<string>('semua');
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Create Account Modal
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newRole, setNewRole] = useState<UserRole>('wali_santri');
+  const [newNama, setNewNama] = useState('');
+  const [newKodeId, setNewKodeId] = useState('');
+  const [newUsername, setNewUsername] = useState('');
+  const [newJabatan, setNewJabatan] = useState('');
+  const [newUnit, setNewUnit] = useState('');
+  const [newInitialPassword, setNewInitialPassword] = useState('');
+  const [newSantriId, setNewSantriId] = useState(santriList[0]?.id ?? '');
+  const [newHubunganWali, setNewHubunganWali] = useState<'Ayah' | 'Ibu' | 'Wali'>('Ibu');
+  const [newAnakIds, setNewAnakIds] = useState<string[]>(santriList[0] ? [santriList[0].id] : []);
+
+  // Reset Password Modal
+  const [resetTarget, setResetTarget] = useState<AdminAccountView | null>(null);
+  const [resetMode, setResetMode] = useState<'kode' | 'password'>('kode');
+  const [resetPasswordVal, setResetPasswordVal] = useState('');
+
+  // Link Wali-Anak Modal
+  const [linkTarget, setLinkTarget] = useState<AdminAccountView | null>(null);
+  const [linkAnakIds, setLinkAnakIds] = useState<string[]>([]);
+  const [linkHubungan, setLinkHubungan] = useState<'Ayah' | 'Ibu' | 'Wali'>('Ayah');
+
+  const filteredAccounts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return accounts.filter((acc) => {
+      if (roleFilter !== 'semua' && acc.role !== roleFilter) return false;
+      if (
+        q &&
+        !acc.nama.toLowerCase().includes(q) &&
+        !acc.kodeIdentitas.toLowerCase().includes(q) &&
+        !acc.username.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [accounts, roleFilter, search]);
+
+  const filteredAudit = useMemo(() => {
+    if (auditCat === 'semua') return auditLogs;
+    return auditLogs.filter((l) => l.kategori === auditCat);
+  }, [auditLogs, auditCat]);
+
+  const activeCount = accounts.filter((a) => a.isActive).length;
+  const pendingActivationCount = accounts.filter((a) => !a.isActivated).length;
+  const waliCount = accounts.filter((a) => a.role === 'wali_santri').length;
+
+  const handleCreateAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      const body: Record<string, unknown> = {
+        role: newRole,
+        nama: newNama,
+        jabatan: newJabatan,
+        unit: newUnit,
+      };
+      if (newRole === 'santri') {
+        body.santriId = newSantriId;
+      } else if (newRole === 'wali_santri') {
+        body.hubunganWali = newHubunganWali;
+        body.anakIds = newAnakIds;
+      } else {
+        body.kodeIdentitas = newKodeId;
+        body.username = newUsername;
+        body.initialPassword = newInitialPassword;
+      }
+
+      const res = await apiRequest<{ data: AdminAccountView }>('/api/admin/accounts', {
+        method: 'POST',
+        body,
+      });
+
+      setCreateOpen(false);
+      setNewNama('');
+      setNewKodeId('');
+      setNewUsername('');
+      setNewJabatan('');
+      setNewUnit('');
+      setNewInitialPassword('');
+      await onReload();
+      setFeedback(
+        res.data.activationCode
+          ? `Akun ${res.data.nama} (${getRoleDisplayLabel(res.data.role)}) berhasil dibuat. Kode Aktivasi Resmi: ${res.data.activationCode}`
+          : `Akun staf ${res.data.nama} (${res.data.kodeIdentitas}) berhasil dibuat dengan peran ${getRoleDisplayLabel(res.data.role)}.`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat akun baru.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    setSubmitting(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      const isStaff =
+        resetTarget.role === 'dewan_pengasuh' ||
+        resetTarget.role === 'pengurus' ||
+        resetTarget.role === 'asatidz';
+      const payload =
+        isStaff || resetMode === 'password' ? { newPassword: resetPasswordVal } : {};
+
+      const res = await apiRequest<{ data: AdminAccountView }>(
+        `/api/admin/accounts/${resetTarget.id}/reset-password`,
+        {
+          method: 'POST',
+          body: payload,
+        }
+      );
+
+      setResetTarget(null);
+      setResetPasswordVal('');
+      await onReload();
+      setFeedback(
+        res.data.activationCode
+          ? `Password ${res.data.nama} direset dan sesi aktif dicabut. Kode Aktivasi Baru: ${res.data.activationCode}`
+          : `Password ${res.data.nama} berhasil diperbarui oleh administrator dan seluruh sesi lama dicabut.`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mereset password.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSaveWaliLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkTarget) return;
+    setSubmitting(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/admin/accounts/${linkTarget.id}/link-wali`, {
+        method: 'PATCH',
+        body: {
+          anakIds: linkAnakIds,
+          hubunganWali: linkHubungan,
+        },
+      });
+      setLinkTarget(null);
+      await onReload();
+      setFeedback(`Tautan resmi anak untuk ${linkTarget.nama} berhasil diperbarui.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui tautan wali.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleToggleActive = async (acc: AdminAccountView) => {
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/admin/accounts/${acc.id}/status`, {
+        method: 'PATCH',
+        body: { isActive: !acc.isActive },
+      });
+      await onReload();
+      setFeedback(
+        !acc.isActive
+          ? `Akun ${acc.nama} diaktifkan kembali.`
+          : `Akun ${acc.nama} dinonaktifkan dan seluruh sesi aktif dicabut.`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengubah status akun.');
+    }
+  };
+
+  const santriNameMap = useMemo(
+    () => new Map(santriList.map((s) => [s.id, `${s.nama} (${s.nis})`])),
+    [santriList]
+  );
+
+  return (
+    <div className="space-y-6">
+      {/* Top Security Metrics */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <MetricTile
+          label="Total Akun Terdaftar"
+          value={accounts.length}
+          detail={`${activeCount} akun berstatus aktif`}
+          accent="emerald"
+        />
+        <MetricTile
+          label="Menunggu Aktivasi Pertama"
+          value={pendingActivationCount}
+          detail="Memerlukan kode aktivasi pengurus"
+          accent={pendingActivationCount > 0 ? 'gold' : 'emerald'}
+        />
+        <MetricTile
+          label="Akun Wali Santri Terhubung"
+          value={waliCount}
+          detail="Mendukung akun terpisah Ayah & Ibu"
+          accent="emerald"
+        />
+        <MetricTile
+          label="Catatan Audit Log"
+          value={auditLogs.length}
+          detail="Autentikasi, izin & perubahan admin"
+        />
+      </div>
+
+      {/* Sub-Tabs & Action */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg self-start">
+          <button
+            type="button"
+            onClick={() => setTab('akun')}
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
+              tab === 'akun'
+                ? 'bg-white text-[#0C3B2E] shadow-xs'
+                : 'text-[#526B61] hover:text-[#0C3B2E]'
+            }`}
+          >
+            Manajemen Akun &amp; Kode Aktivasi ({accounts.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('audit')}
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
+              tab === 'audit'
+                ? 'bg-white text-[#0C3B2E] shadow-xs'
+                : 'text-[#526B61] hover:text-[#0C3B2E]'
+            }`}
+          >
+            Audit Log Keamanan ({auditLogs.length})
+          </button>
+        </div>
+
+        {tab === 'akun' && (
+          <button
+            type="button"
+            onClick={() => {
+              setErrorMsg(null);
+              setCreateOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer self-start sm:self-auto"
+          >
+            <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
+            <span>Buat Akun Baru</span>
+          </button>
+        )}
+      </div>
+
+      {feedback && (
+        <div className="p-3.5 rounded-lg bg-[#E5F3EC] border border-[#BBDCC9] text-xs font-medium text-[#0C3B2E]">
+          {feedback}
+        </div>
+      )}
+
+      {errorMsg && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]"
+        >
+          {errorMsg}
+        </div>
+      )}
+
+      {tab === 'akun' && (
+        <div className="space-y-4">
+          {/* Role Filter + Search */}
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+            <div className="flex flex-wrap gap-1 p-1 bg-[#EDF3F0] rounded-lg w-fit">
+              {(
+                [
+                  { id: 'semua', label: 'Semua Peran' },
+                  { id: 'dewan_pengasuh', label: 'Dewan Pengasuh' },
+                  { id: 'pengurus', label: 'Pengurus' },
+                  { id: 'asatidz', label: 'Asatidz' },
+                  { id: 'santri', label: 'Santri' },
+                  { id: 'wali_santri', label: 'Wali Santri' },
+                ] as const
+              ).map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => setRoleFilter(r.id)}
+                  className={`px-2.5 py-1.5 text-xs font-medium rounded-md cursor-pointer ${
+                    roleFilter === r.id
+                      ? 'bg-white text-[#0C3B2E] font-semibold shadow-xs'
+                      : 'text-[#526B61] hover:text-[#0C3B2E]'
+                  }`}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#647D73] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari nama, ID/NIS, atau username..."
+                className="w-full sm:w-64 pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+              />
+            </div>
+          </div>
+
+          <DataPanel
+            title="Daftar Akun Pengguna Resmi PORTAL AL-HIKAM"
+            subtitle="Role ditetapkan administrator. Akun ganda berdasarkan NIS ditolak otomatis. Wali (Ayah/Ibu) dapat memiliki akun terpisah untuk anak yang sama."
+            noPadding
+          >
+            {filteredAccounts.length === 0 ? (
+              <EmptyState
+                title="Tidak ada akun yang cocok"
+                description="Ubah filter peran atau kata kunci pencarian."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                      <th className="py-3 px-4">Nama &amp; Identitas</th>
+                      <th className="py-3 px-4">Peran &amp; Kredensial</th>
+                      <th className="py-3 px-4">Tautan Anak / Kode Aktivasi</th>
+                      <th className="py-3 px-4">Status &amp; Login Terakhir</th>
+                      <th className="py-3 px-4 text-right">Aksi Admin</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                    {filteredAccounts.map((acc) => (
+                      <tr key={acc.id} className="hover:bg-[#FAFDFB] align-top">
+                        <td className="py-3.5 px-4">
+                          <div className="font-semibold text-[#0C3B2E]">{acc.nama}</div>
+                          <div className="text-[11px] text-[#597067]">{acc.jabatan}</div>
+                          <div className="text-[11px] font-mono text-[#647D73] mt-0.5">
+                            {acc.role === 'santri' ? `NIS ${acc.kodeIdentitas}` : `ID ${acc.kodeIdentitas}`}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="font-medium text-[#14241E]">
+                            {getRoleDisplayLabel(acc.role)}
+                          </div>
+                          <div className="text-[11px] font-mono text-[#597067] mt-0.5">
+                            {acc.username}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 max-w-[260px]">
+                          {acc.role === 'wali_santri' && acc.anakIds && acc.anakIds.length > 0 && (
+                            <div className="space-y-0.5 mb-1.5">
+                              {acc.anakIds.map((id) => (
+                                <div key={id} className="text-[11px] text-[#14241E]">
+                                  · {santriNameMap.get(id) ?? id}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          {acc.activationCode ? (
+                            <div className="inline-block px-2 py-0.5 rounded bg-[#FEF3C7] border border-[#F59E0B]/30 font-mono text-[11px] font-semibold text-[#92400E]">
+                              Kode: {acc.activationCode}
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-[#647D73]">
+                              {acc.isActivated ? 'Password pribadi aktif' : '—'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <div className="flex flex-col gap-1">
+                            <StatusIndicator
+                              label={
+                                !acc.isActive
+                                  ? 'Dinonaktifkan'
+                                  : acc.isActivated
+                                  ? 'Aktif'
+                                  : 'Menunggu Aktivasi'
+                              }
+                              tone={
+                                !acc.isActive
+                                  ? 'danger'
+                                  : acc.isActivated
+                                  ? 'success'
+                                  : 'warning'
+                              }
+                            />
+                            <span className="text-[11px] font-mono text-[#647D73]">
+                              {acc.lastLoginAt
+                                ? `Login ${formatDateTimeId(acc.lastLoginAt)}`
+                                : 'Belum pernah login'}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex flex-wrap justify-end gap-1.5">
+                            {acc.role === 'wali_santri' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setLinkTarget(acc);
+                                  setLinkAnakIds(acc.anakIds ?? []);
+                                  setLinkHubungan(acc.hubunganWali ?? 'Ayah');
+                                  setErrorMsg(null);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#CBD7D1] text-[#0C3B2E] hover:bg-[#F3FAF6] text-[11px] font-semibold cursor-pointer"
+                              >
+                                <Link2 className="w-3 h-3" />
+                                <span>Tautkan Anak</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setResetTarget(acc);
+                                setResetMode(
+                                  acc.role === 'santri' || acc.role === 'wali_santri'
+                                    ? 'kode'
+                                    : 'password'
+                                );
+                                setResetPasswordVal('');
+                                setErrorMsg(null);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#CBD7D1] text-[#0C3B2E] hover:bg-[#F3FAF6] text-[11px] font-semibold cursor-pointer"
+                            >
+                              <KeyRound className="w-3 h-3 text-[#9A721A]" />
+                              <span>Reset Sandi</span>
+                            </button>
+                            {acc.id !== currentUser.id && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleActive(acc)}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[11px] font-semibold cursor-pointer ${
+                                  acc.isActive
+                                    ? 'border-[#F2CACA] text-[#B91C1C] hover:bg-[#FEF2F2]'
+                                    : 'border-[#BBDCC9] text-[#157347] hover:bg-[#E5F3EC]'
+                                }`}
+                              >
+                                {acc.isActive ? (
+                                  <>
+                                    <UserX className="w-3 h-3" />
+                                    <span>Nonaktifkan</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <UserCheck className="w-3 h-3" />
+                                    <span>Aktifkan</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </DataPanel>
+        </div>
+      )}
+
+      {tab === 'audit' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1 p-1 bg-[#EDF3F0] rounded-lg w-fit">
+            {[
+              'semua',
+              'Autentikasi',
+              'Manajemen Akun',
+              'Perizinan',
+              'Keuangan',
+              'Mode Liburan',
+              'Akademik',
+            ].map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setAuditCat(cat)}
+                className={`px-2.5 py-1.5 text-xs font-medium rounded-md cursor-pointer ${
+                  auditCat === cat
+                    ? 'bg-white text-[#0C3B2E] font-semibold shadow-xs'
+                    : 'text-[#526B61]'
+                }`}
+              >
+                {cat === 'semua' ? 'Semua Kategori' : cat}
+              </button>
+            ))}
+          </div>
+
+          <DataPanel
+            title="Audit Log Aktivitas & Keamanan Sistem"
+            subtitle="Mencatat setiap upaya login, aktivasi akun, reset password, verifikasi perizinan manual/QR, dan perubahan administratif."
+            noPadding
+          >
+            {filteredAudit.length === 0 ? (
+              <EmptyState
+                title="Belum ada catatan log pada kategori ini"
+                description="Aktivitas keamanan tercatat otomatis oleh server."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                      <th className="py-3 px-4">Waktu</th>
+                      <th className="py-3 px-4">Aktor &amp; Peran</th>
+                      <th className="py-3 px-4">Kategori &amp; Aksi</th>
+                      <th className="py-3 px-4">Target &amp; Keterangan</th>
+                      <th className="py-3 px-4">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                    {filteredAudit.map((log) => (
+                      <tr key={log.id} className="hover:bg-[#FAFDFB] align-top">
+                        <td className="py-3 px-4 font-mono text-[11px] text-[#597067] whitespace-nowrap">
+                          {formatDateTimeId(log.waktu)}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-[#0C3B2E]">{log.aktorNama}</div>
+                          <div className="text-[11px] text-[#647D73]">{log.aktorRole}</div>
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <div className="font-medium text-[#14241E]">{log.kategori}</div>
+                          <div className="text-[11px] font-mono text-[#597067]">{log.aksi}</div>
+                        </td>
+                        <td className="py-3 px-4 max-w-[340px]">
+                          <div className="font-medium text-[#14241E]">{log.target}</div>
+                          <div className="text-[#4C635A] mt-0.5 leading-snug">{log.detail}</div>
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <StatusIndicator
+                            label={
+                              log.status === 'berhasil'
+                                ? 'Berhasil'
+                                : log.status === 'peringatan'
+                                ? 'Peringatan'
+                                : 'Ditolak'
+                            }
+                            tone={
+                              log.status === 'berhasil'
+                                ? 'success'
+                                : log.status === 'peringatan'
+                                ? 'warning'
+                                : 'danger'
+                            }
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </DataPanel>
+        </div>
+      )}
+
+      {/* MODAL: BUAT AKUN BARU */}
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Buat Akun Pengguna Baru"
+        subtitle="Role ditentukan penuh oleh administrator. Santri dan Wali akan menerima Kode Aktivasi resmi."
+        maxWidth="max-w-xl"
+      >
+        <form onSubmit={handleCreateAccount} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              Peran Portal (Ditetapkan Administrator)
+            </label>
+            <select
+              value={newRole}
+              onChange={(e) => setNewRole(e.target.value as UserRole)}
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+            >
+              <option value="wali_santri">Wali Santri (Ayah / Ibu / Wali)</option>
+              <option value="santri">Santri (Dari Data Induk Santri)</option>
+              <option value="asatidz">Asatidz (Pengajar / Musyrif)</option>
+              <option value="pengurus">Pengurus Pesantren</option>
+              <option value="dewan_pengasuh">Dewan Pengasuh</option>
+            </select>
+          </div>
+
+          {newRole === 'santri' ? (
+            <div>
+              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                Pilih Data Santri Terdaftar (Pencegahan NIS Ganda Aktif)
+              </label>
+              <select
+                value={newSantriId}
+                onChange={(e) => setNewSantriId(e.target.value)}
+                required
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+              >
+                {santriList.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nama} — NIS {s.nis} ({s.asrama})
+                  </option>
+                ))}
+              </select>
+              <p className="text-[11px] text-[#597067] mt-1">
+                Sistem otomatis menghasilkan Kode Aktivasi resmi dan menolak pembuatan apabila NIS
+                sudah memiliki akun.
+              </p>
+            </div>
+          ) : newRole === 'wali_santri' ? (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                    Nama Lengkap Wali
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newNama}
+                    onChange={(e) => setNewNama(e.target.value)}
+                    placeholder="Contoh: Ibu Hj. Siti Aminah"
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                    Hubungan dengan Santri
+                  </label>
+                  <select
+                    value={newHubunganWali}
+                    onChange={(e) =>
+                      setNewHubunganWali(e.target.value as 'Ayah' | 'Ibu' | 'Wali')
+                    }
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                  >
+                    <option value="Ayah">Ayah</option>
+                    <option value="Ibu">Ibu</option>
+                    <option value="Wali">Wali Resmi</option>
+                  </select>
+                </div>
+              </div>
+              <div className="p-3 rounded-lg border border-[#DCE5E0] bg-[#FAFDFB] space-y-2">
+                <div className="text-xs font-semibold text-[#0C3B2E]">
+                  Hubungkan Resmi dengan Anak (Bisa Lebih dari Satu Santri):
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto">
+                  {santriList.map((s) => {
+                    const checked = newAnakIds.includes(s.id);
+                    return (
+                      <label key={s.id} className="flex items-center gap-2 text-xs cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setNewAnakIds((prev) => [...prev, s.id]);
+                            } else {
+                              setNewAnakIds((prev) => prev.filter((id) => id !== s.id));
+                            }
+                          }}
+                          className="accent-[#0C3B2E]"
+                        />
+                        <span className="truncate">
+                          {s.nama} ({s.nis})
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                  Nama Lengkap Staf
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newNama}
+                  onChange={(e) => setNewNama(e.target.value)}
+                  placeholder="Nama lengkap beserta gelar"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                    ID Pengguna
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newKodeId}
+                    onChange={(e) => setNewKodeId(e.target.value.toUpperCase())}
+                    placeholder="Contoh: AS-031"
+                    className="w-full px-3 py-2 text-sm font-mono uppercase rounded-lg border border-[#CBD7D1]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                    Username
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newUsername}
+                    onChange={(e) => setNewUsername(e.target.value.toLowerCase())}
+                    placeholder="Contoh: ustadz.budi"
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                    Jabatan
+                  </label>
+                  <input
+                    type="text"
+                    value={newJabatan}
+                    onChange={(e) => setNewJabatan(e.target.value)}
+                    placeholder="Contoh: Guru Kitab Kuning"
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                    Password Awal (Min. 8 Karakter)
+                  </label>
+                  <input
+                    type="password"
+                    minLength={8}
+                    required
+                    value={newInitialPassword}
+                    onChange={(e) => setNewInitialPassword(e.target.value)}
+                    placeholder="Minimal 8 karakter"
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#E7EEEA]">
+            <button
+              type="button"
+              onClick={() => setCreateOpen(false)}
+              className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-4 py-2 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+            >
+              {submitting ? 'Memproses...' : 'Simpan Akun Baru'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* MODAL: RESET PASSWORD ADMIN */}
+      <Modal
+        open={resetTarget !== null}
+        onClose={() => setResetTarget(null)}
+        title={resetTarget ? `Reset Password — ${resetTarget.nama}` : ''}
+        subtitle="Seluruh sesi login aktif pengguna ini akan segera dicabut."
+      >
+        {resetTarget && (
+          <form onSubmit={handleResetPassword} className="space-y-4">
+            {(resetTarget.role === 'santri' || resetTarget.role === 'wali_santri') && (
+              <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setResetMode('kode')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
+                    resetMode === 'kode' ? 'bg-white text-[#0C3B2E] shadow-xs' : 'text-[#526B61]'
+                  }`}
+                >
+                  Terbitkan Kode Aktivasi Baru
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setResetMode('password')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
+                    resetMode === 'password'
+                      ? 'bg-white text-[#0C3B2E] shadow-xs'
+                      : 'text-[#526B61]'
+                  }`}
+                >
+                  Tetapkan Password Baru Langsung
+                </button>
+              </div>
+            )}
+
+            {resetMode === 'kode' &&
+            (resetTarget.role === 'santri' || resetTarget.role === 'wali_santri') ? (
+              <div className="p-3.5 rounded-lg bg-[#FFFBEB] border border-[#F59E0B]/30 text-xs text-[#78350F] leading-relaxed">
+                Password lama akan dihapus dan sistem menerbitkan{' '}
+                <span className="font-semibold">Kode Aktivasi baru</span> agar santri/wali dapat
+                mengatur ulang password pribadinya secara mandiri.
+              </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                  Password Baru (Min. 8 Karakter)
+                </label>
+                <input
+                  type="password"
+                  minLength={8}
+                  maxLength={72}
+                  required
+                  value={resetPasswordVal}
+                  onChange={(e) => setResetPasswordVal(e.target.value)}
+                  placeholder="Masukkan password baru minimal 8 karakter"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+                />
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setResetTarget(null)}
+                className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#E3BA54]" />
+                <span>{submitting ? 'Memproses...' : 'Konfirmasi Reset Password'}</span>
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* MODAL: TAUTKAN WALI - ANAK */}
+      <Modal
+        open={linkTarget !== null}
+        onClose={() => setLinkTarget(null)}
+        title={linkTarget ? `Tautan Resmi Anak — ${linkTarget.nama}` : ''}
+        subtitle="Wali hanya dapat memantau santri yang dihubungkan secara resmi di sini."
+      >
+        {linkTarget && (
+          <form onSubmit={handleSaveWaliLink} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                Hubungan Wali
+              </label>
+              <select
+                value={linkHubungan}
+                onChange={(e) => setLinkHubungan(e.target.value as 'Ayah' | 'Ibu' | 'Wali')}
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+              >
+                <option value="Ayah">Ayah</option>
+                <option value="Ibu">Ibu</option>
+                <option value="Wali">Wali Resmi</option>
+              </select>
+            </div>
+
+            <div className="p-3 rounded-lg border border-[#DCE5E0] bg-[#FAFDFB] space-y-2">
+              <div className="text-xs font-semibold text-[#0C3B2E]">
+                Centang Anak / Santri yang Terhubung:
+              </div>
+              <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                {santriList.map((s) => {
+                  const checked = linkAnakIds.includes(s.id);
+                  return (
+                    <label key={s.id} className="flex items-center gap-2 text-xs cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setLinkAnakIds((prev) => [...prev, s.id]);
+                          } else {
+                            setLinkAnakIds((prev) => prev.filter((id) => id !== s.id));
+                          }
+                        }}
+                        className="accent-[#0C3B2E]"
+                      />
+                      <span>
+                        {s.nama} — NIS {s.nis} ({s.asrama})
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setLinkTarget(null)}
+                className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={submitting || linkAnakIds.length === 0}
+                className="px-4 py-2 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {submitting ? 'Menyimpan...' : 'Simpan Tautan Anak'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+    </div>
+  );
+}

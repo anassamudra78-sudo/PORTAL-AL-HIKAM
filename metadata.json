@@ -1,0 +1,6 @@
+{
+  "name": "Portal Pesantren Al-Hikam Kemayoran",
+  "description": "Sistem informasi dan manajemen pesantren terpadu dengan lima portal pengguna berbasis hak akses serta sistem perizinan keamanan tiga metode verifikasi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
