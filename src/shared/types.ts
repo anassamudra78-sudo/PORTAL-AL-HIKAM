@@ -1,4 +1,5 @@
 export type UserRole =
+  | 'superadmin'
   | 'dewan_pengasuh'
   | 'wali_santri'
   | 'santri'

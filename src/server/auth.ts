@@ -251,6 +251,10 @@ export function requireRole(allowedRoles: UserRole[]) {
       res.status(401).json({ error: 'Autentikasi diperlukan.' });
       return;
     }
+    if (req.user.role === 'superadmin') {
+      next();
+      return;
+    }
     if (!allowedRoles.includes(req.user.role)) {
       res.status(403).json({
         error: 'Akses ditolak. Peran akun Anda tidak memiliki kewenangan pada sumber daya ini.',

@@ -147,6 +147,21 @@ export class PesantrenStore {
 
     this.users = [
       {
+        id: 'usr-superadmin-01',
+        username: 'superadmin',
+        nama: 'Superadmin Sistem Al-Hikam',
+        role: 'superadmin',
+        jabatan: 'Administrator Induk Sistem',
+        unit: 'Pusat Kendali IT & Manajemen Portal',
+        kodeIdentitas: 'SA-001',
+        passwordHash: initialHash,
+        activationCode: null,
+        isActivated: true,
+        isActive: true,
+        mustChangePassword: false,
+        lastLoginAt: null,
+      },
+      {
         id: 'usr-pengasuh-01',
         username: 'pengasuh.utama',
         nama: 'KH. Ahmad Fauzan, M.Ag.',
@@ -1654,7 +1669,7 @@ export class PesantrenStore {
       } finally {
         this.isHydrating = false;
       }
-
+this.ensureSuperadminExists();
       console.log(`[Supabase] Berhasil memuat ${rows.length} koleksi data dari portal-alhikam.`);
     } catch (err) {
       console.error('[Supabase] Terjadi kesalahan koneksi saat init:', err);
@@ -1840,17 +1855,135 @@ export class PesantrenStore {
     return this.users.find((u) => u.username.toLowerCase() === clean);
   }
 
+ public ensureSuperadminExists(): void {
+    if (this.users.some((u) => u.role === 'superadmin')) {
+      return;
+    }
+    const envPasscode = (process.env.PORTAL_DEMO_PASSCODE || '').trim();
+    const fallbackHash = envPasscode ? hashPassword(envPasscode) : this.claimedPasscodeHash || '';
+    this.users.unshift({
+      id: 'usr-superadmin-01',
+      username: 'superadmin',
+      nama: 'Superadmin Sistem Al-Hikam',
+      role: 'superadmin',
+      jabatan: 'Administrator Induk Sistem',
+      unit: 'Pusat Kendali IT & Manajemen Portal',
+      kodeIdentitas: 'SA-001',
+      passwordHash: fallbackHash,
+      activationCode: null,
+      isActivated: true,
+      isActive: true,
+      mustChangePassword: false,
+      lastLoginAt: null,
+    });
+    this.markDirty('users');
+  }
+
   public findStoredStaffUser(kodeIdentitas: string, username: string): StoredUserRecord | undefined {
     const normalizeId = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, '');
     const cleanId = normalizeId(kodeIdentitas);
     const cleanUser = username.trim().toLowerCase();
-    const staffRoles: UserAccount['role'][] = ['dewan_pengasuh', 'pengurus', 'asatidz'];
+    const staffRoles: UserAccount['role'][] = [
+      'superadmin',
+      'dewan_pengasuh',
+      'pengurus',
+      'asatidz',
+    ];
     return this.users.find(
       (u) =>
         staffRoles.includes(u.role) &&
         normalizeId(u.kodeIdentitas) === cleanId &&
         u.username.toLowerCase() === cleanUser
     );
+  }
+
+  public async resetSimulationData(actor: UserAccount): Promise<void> {
+    this.users = this.users.filter((u) => u.role === 'superadmin');
+    this.ensureSuperadminExists();
+    this.santri = [];
+    this.staff = [];
+    this.perizinan = [];
+    this.hafalan = [];
+    this.nilai = [];
+    this.absensi = [];
+    this.tagihan = [];
+    this.kas = [];
+    this.pengumuman = [];
+    this.kebijakan = [];
+    this.kelas = [];
+    this.laporanPembelajaran = [];
+    this.kedisiplinan = [];
+    this.laporanKegiatanRumah = [];
+    this.modeLiburan = {
+      ...this.modeLiburan,
+      aktif: false,
+      santriIdsPilihan: [],
+      diperbaruiOleh: actor.nama,
+      diperbaruiPada: this.getJakartaNowIso(),
+    };
+    this.auditLogs = [];
+
+    this.addAuditLog({
+      aksi: 'RESET_DATA_SIMULASI',
+      kategori: 'Manajemen Akun',
+      aktorId: actor.id,
+      aktorNama: actor.nama,
+      aktorRole: actor.role,
+      target: 'Seluruh Koleksi Database',
+      detail: 'Seluruh data simulasi dan akun uji coba dibersihkan. Database siap untuk data asli pesantren.',
+      status: 'peringatan',
+    });
+
+    for (const key of COLLECTION_KEYS) {
+      this.dirtyKeys.add(key);
+    }
+    await this.flushNow();
+  }
+
+  public async reseedSimulationData(actor: UserAccount): Promise<void> {
+    const fresh = new PesantrenStore();
+    const superadmins = this.users.filter((u) => u.role === 'superadmin');
+
+    this.users = [
+      ...superadmins,
+      ...fresh.users.filter((u) => u.role !== 'superadmin'),
+    ];
+    this.ensureSuperadminExists();
+    this.santri = fresh.santri;
+    this.staff = fresh.staff;
+    this.perizinan = fresh.perizinan;
+    this.hafalan = fresh.hafalan;
+    this.nilai = fresh.nilai;
+    this.absensi = fresh.absensi;
+    this.tagihan = fresh.tagihan;
+    this.kas = fresh.kas;
+    this.pengumuman = fresh.pengumuman;
+    this.kebijakan = fresh.kebijakan;
+    this.kelas = fresh.kelas;
+    this.laporanPembelajaran = fresh.laporanPembelajaran;
+    this.kedisiplinan = fresh.kedisiplinan;
+    this.jadwalHarian = fresh.jadwalHarian;
+    this.jadwalPelajaran = fresh.jadwalPelajaran;
+    this.modeLiburan = fresh.modeLiburan;
+    this.kegiatanRumahMaster = fresh.kegiatanRumahMaster;
+    this.laporanKegiatanRumah = fresh.laporanKegiatanRumah;
+    this.auditLogs = [];
+
+    this.addAuditLog({
+      aksi: 'PULIHKAN_DATA_SIMULASI',
+      kategori: 'Manajemen Akun',
+      aktorId: actor.id,
+      aktorNama: actor.nama,
+      aktorRole: actor.role,
+      target: 'Seluruh Koleksi Database',
+      detail: 'Data contoh simulasi dipulihkan kembali untuk keperluan pengujian.',
+      status: 'berhasil',
+    });
+
+    for (const key of COLLECTION_KEYS) {
+      this.dirtyKeys.add(key);
+    }
+    await this.flushNow();
   }
 
   public findStoredSantriUser(namaLengkap: string, nis: string): StoredUserRecord | undefined {

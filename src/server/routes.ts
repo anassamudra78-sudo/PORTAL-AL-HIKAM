@@ -623,13 +623,13 @@ export function createApiRouter(): Router {
           (t) => t.status === 'menunggu_verifikasi'
         ).length,
         saldoKas:
-          user.role === 'dewan_pengasuh' || user.role === 'pengurus'
+          user.role === 'superadmin' || user.role === 'dewan_pengasuh' || user.role === 'pengurus'
             ? totalPemasukan - totalPengeluaran
             : null,
         totalPemasukan:
-          user.role === 'dewan_pengasuh' || user.role === 'pengurus' ? totalPemasukan : null,
+         user.role === 'superadmin' || user.role === 'dewan_pengasuh' || user.role === 'pengurus' ? totalPemasukan : null,
         totalPengeluaran:
-          user.role === 'dewan_pengasuh' || user.role === 'pengurus' ? totalPengeluaran : null,
+         user.role === 'superadmin' || user.role === 'dewan_pengasuh' || user.role === 'pengurus' ? totalPengeluaran : null,
       },
     });
   });
@@ -1468,7 +1468,7 @@ export function createApiRouter(): Router {
   router.get('/pengumuman', requireAuth, (req: AuthenticatedRequest, res) => {
     const role = req.user!.role;
     const list = store.pengumuman.filter(
-      (p) => p.targetPeran === 'semua' || p.targetPeran.includes(role)
+      (p) => role === 'superadmin' || p.targetPeran === 'semua' || p.targetPeran.includes(role)
     );
     res.json({ data: list });
   });
@@ -2124,7 +2124,11 @@ export function createApiRouter(): Router {
     requireRole(['santri']),
     (req: AuthenticatedRequest, res) => {
       const user = req.user!;
-      const santri = store.santri.find((s) => s.id === user.santriId);
+     const targetSantriId =
+        user.role === 'superadmin'
+          ? cleanStr(req.body?.santriId, 60) || store.santri[0]?.id || ''
+          : user.santriId || '';
+      const santri = store.santri.find((s) => s.id === targetSantriId);
       if (!santri) {
         res.status(404).json({ error: 'Profil santri tidak ditemukan.' });
         return;
@@ -2578,6 +2582,115 @@ export function createApiRouter(): Router {
       res.json({ data: store.auditLogs });
     }
   );
+// =========================================================================
+  // SUPERADMIN AUDIT, ACCOUNT CLEANUP & SIMULATION RESET ROUTES
+  // =========================================================================
 
+  router.delete(
+    '/admin/accounts/:id',
+    requireAuth,
+    requireRole(['superadmin', 'pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const target = store.users.find((u) => u.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Akun pengguna tidak ditemukan.' });
+        return;
+      }
+      if (target.role === 'superadmin') {
+        res.status(403).json({ error: 'Akun induk Superadmin tidak dapat dihapus.' });
+        return;
+      }
+      if (target.id === req.user!.id) {
+        res.status(400).json({ error: 'Anda tidak dapat menghapus akun yang sedang digunakan.' });
+        return;
+      }
+
+      revokeAllUserSessions(target.id);
+      store.users = store.users.filter((u) => u.id !== target.id);
+
+      store.addAuditLog({
+        aksi: 'HAPUS_AKUN_PENGGUNA',
+        kategori: 'Manajemen Akun',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+        detail: 'Akun pengguna dihapus oleh administrator.',
+        status: 'peringatan',
+      });
+
+      res.json({ ok: true });
+    }
+  );
+
+  router.post('/admin/change-own-password', requireAuth, (req: AuthenticatedRequest, res) => {
+    const userRecord = store.users.find((u) => u.id === req.user!.id);
+    if (!userRecord) {
+      res.status(404).json({ error: 'Akun tidak ditemukan.' });
+      return;
+    }
+    const currentPassword =
+      typeof req.body?.currentPassword === 'string' ? req.body.currentPassword.trim() : '';
+    const newPassword =
+      typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
+
+    const effectiveHash = store.getEffectivePasscodeHash(userRecord);
+    if (!effectiveHash || !verifyPassword(currentPassword, effectiveHash)) {
+      res.status(401).json({ error: 'Password saat ini tidak sesuai.' });
+      return;
+    }
+    if (newPassword.length < 8 || newPassword.length > 72) {
+      res.status(400).json({ error: 'Password baru minimal 8 karakter.' });
+      return;
+    }
+
+    userRecord.passwordHash = hashPassword(newPassword);
+    userRecord.mustChangePassword = false;
+
+    store.addAuditLog({
+      aksi: 'UBAH_PASSWORD_PRIBADI',
+      kategori: 'Autentikasi',
+      aktorId: userRecord.id,
+      aktorNama: userRecord.nama,
+      aktorRole: userRecord.role,
+      target: userRecord.kodeIdentitas,
+      detail: 'Pengguna memperbarui kata sandi pribadinya.',
+      status: 'berhasil',
+    });
+
+    res.json({ ok: true });
+  });
+
+  router.post(
+    '/admin/reset-simulation',
+    requireAuth,
+    requireRole(['superadmin']),
+    async (req: AuthenticatedRequest, res) => {
+      const userRecord = store.users.find((u) => u.id === req.user!.id);
+      if (!userRecord) {
+        res.status(404).json({ error: 'Akun Superadmin tidak ditemukan.' });
+        return;
+      }
+
+      const password = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+      const mode = req.body?.mode === 'reseed' ? 'reseed' : 'clear';
+
+      const effectiveHash = store.getEffectivePasscodeHash(userRecord);
+      if (!effectiveHash || !verifyPassword(password, effectiveHash)) {
+        res.status(401).json({
+          error: 'Konfirmasi password Superadmin tidak sesuai. Operasi dibatalkan.',
+        });
+        return;
+      }
+
+      if (mode === 'reseed') {
+        await store.reseedSimulationData(req.user!);
+      } else {
+        await store.resetSimulationData(req.user!);
+      }
+
+      res.json({ ok: true, mode });
+    }
+  );
   return router;
 }

@@ -56,6 +56,8 @@ export function formatVerificationMethod(method: VerificationMethod | null): str
 
 export function getRoleDisplayLabel(role: UserRole): string {
   switch (role) {
+    case 'superadmin':
+      return 'Superadmin';
     case 'dewan_pengasuh':
       return 'Dewan Pengasuh';
     case 'wali_santri':

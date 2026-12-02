@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import type { UserAccount, UserRole } from './shared/types';
+import type { SantriRecord, UserAccount, UserRole } from './shared/types';
 import { apiRequest, logoutSession } from './lib/api';
 import { getRoleDisplayLabel } from './lib/format';
 import { PortalLogin } from './components/auth/PortalLogin';
@@ -13,8 +13,10 @@ import { WaliSantriPortal } from './portals/WaliSantriPortal';
 import { SantriPortal } from './portals/SantriPortal';
 import { PengurusPortal } from './portals/PengurusPortal';
 import { AsatidzPortal } from './portals/AsatidzPortal';
+import { SuperadminPortal } from './portals/SuperadminPortal';
 
 const ROLE_SLUGS: Record<UserRole, string> = {
+  superadmin: 'superadmin',
   dewan_pengasuh: 'dewan-pengasuh',
   pengurus: 'pengurus',
   asatidz: 'asatidz',
@@ -22,7 +24,19 @@ const ROLE_SLUGS: Record<UserRole, string> = {
   wali_santri: 'wali-santri',
 };
 
+const REALM_TABS: { role: UserRole; label: string }[] = [
+  { role: 'superadmin', label: 'Pusat Superadmin' },
+  { role: 'dewan_pengasuh', label: 'Dewan Pengasuh' },
+  { role: 'pengurus', label: 'Pengurus' },
+  { role: 'asatidz', label: 'Asatidz' },
+  { role: 'santri', label: 'Santri' },
+  { role: 'wali_santri', label: 'Wali Santri' },
+];
+
 function isUnauthorizedUrlForRole(role: UserRole): boolean {
+  if (role === 'superadmin') {
+    return false;
+  }
   const expectedPath = `/portal/${ROLE_SLUGS[role]}`;
   const currentPath = window.location.pathname.toLowerCase();
   const params = new URLSearchParams(window.location.search);
@@ -52,7 +66,22 @@ export default function App() {
   const [user, setUser] = useState<UserAccount | null>(null);
   const [accessWarning, setAccessWarning] = useState<string | null>(null);
 
-  // Enforce strict role-bound URL guard & block cross-portal URL/parameter tampering
+  const [activeRealm, setActiveRealm] = useState<UserRole>('superadmin');
+  const [santriList, setSantriList] = useState<SantriRecord[]>([]);
+  const [selectedSantriId, setSelectedSantriId] = useState<string>('');
+
+  const loadSantriForSuperadmin = async () => {
+    try {
+      const res = await apiRequest<{ data: SantriRecord[] }>('/api/santri');
+      setSantriList(res.data);
+      if (res.data.length > 0 && !res.data.some((s) => s.id === selectedSantriId)) {
+        setSelectedSantriId(res.data[0].id);
+      }
+    } catch {
+      // abaikan jika data santri masih kosong
+    }
+  };
+
   useEffect(() => {
     if (!user) {
       if (window.location.pathname !== '/' || window.location.search) {
@@ -71,8 +100,9 @@ export default function App() {
     }
 
     const syncAndVerify = () => {
-      const blocked = enforceCanonicalPortalUrl(user.role);
-      if (blocked) {
+      const targetRole = user.role === 'superadmin' ? activeRealm : user.role;
+      const blocked = enforceCanonicalPortalUrl(targetRole);
+      if (blocked && user.role !== 'superadmin') {
         setAccessWarning(
           `Akses ke portal lain ditolak. Akun Anda hanya berwenang membuka Portal ${getRoleDisplayLabel(
             user.role
@@ -84,9 +114,15 @@ export default function App() {
     syncAndVerify();
     window.addEventListener('popstate', syncAndVerify);
     return () => window.removeEventListener('popstate', syncAndVerify);
+  }, [user, activeRealm]);
+
+  useEffect(() => {
+    if (user?.role === 'superadmin') {
+      void loadSantriForSuperadmin();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  // Periodically verify session validity against server (handles admin password reset / deactivation)
   useEffect(() => {
     if (!user) return;
     let active = true;
@@ -117,6 +153,7 @@ export default function App() {
 
   const handleAuthenticated = (authenticatedUser: UserAccount) => {
     setAccessWarning(null);
+    setActiveRealm(authenticatedUser.role);
     enforceCanonicalPortalUrl(authenticatedUser.role);
     setUser(authenticatedUser);
   };
@@ -124,6 +161,7 @@ export default function App() {
   const handleLogout = async () => {
     await logoutSession();
     setUser(null);
+    setActiveRealm('superadmin');
     setAccessWarning(null);
     window.history.replaceState(null, '', '/');
   };
@@ -138,23 +176,107 @@ export default function App() {
     );
   }
 
+  const isSuperadmin = user.role === 'superadmin';
+  const effectiveRole: UserRole = isSuperadmin ? activeRealm : user.role;
+
+  const effectiveUser: UserAccount =
+    isSuperadmin && effectiveRole !== 'superadmin'
+      ? {
+          ...user,
+          role: effectiveRole,
+          santriId: selectedSantriId || santriList[0]?.id,
+          anakIds: selectedSantriId
+            ? [selectedSantriId]
+            : santriList[0]?.id
+            ? [santriList[0].id]
+            : [],
+          hubunganWali: 'Wali',
+        }
+      : user;
+
   const portalProps = {
-    user,
+    user: effectiveUser,
     onLogout: handleLogout,
     accessWarning,
     onDismissWarning: () => setAccessWarning(null),
   };
 
-  switch (user.role) {
-    case 'dewan_pengasuh':
-      return <DewanPengasuhPortal {...portalProps} />;
-    case 'wali_santri':
-      return <WaliSantriPortal {...portalProps} />;
-    case 'santri':
-      return <SantriPortal {...portalProps} />;
-    case 'pengurus':
-      return <PengurusPortal {...portalProps} />;
-    case 'asatidz':
-      return <AsatidzPortal {...portalProps} />;
-  }
+  const renderActivePortal = () => {
+    switch (effectiveRole) {
+      case 'superadmin':
+        return (
+          <SuperadminPortal
+            user={user}
+            santriList={santriList}
+            selectedSantriId={selectedSantriId}
+            onSelectSantriId={setSelectedSantriId}
+            onEnterRealm={(realm) => setActiveRealm(realm)}
+            onLogout={handleLogout}
+            onRefreshSantri={loadSantriForSuperadmin}
+          />
+        );
+      case 'dewan_pengasuh':
+        return <DewanPengasuhPortal {...portalProps} />;
+      case 'wali_santri':
+        return <WaliSantriPortal {...portalProps} />;
+      case 'santri':
+        return <SantriPortal {...portalProps} />;
+      case 'pengurus':
+        return <PengurusPortal {...portalProps} />;
+      case 'asatidz':
+        return <AsatidzPortal {...portalProps} />;
+    }
+  };
+
+  return (
+    <>
+      {isSuperadmin && (
+        <div className="sticky top-0 z-50 bg-[#082B20] text-white border-b border-[#D4AF37]/40 px-3 py-2 shadow-md">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37] mr-1 shrink-0">
+                Mode Superadmin:
+              </span>
+              {REALM_TABS.map((tab) => {
+                const active = effectiveRole === tab.role;
+                return (
+                  <button
+                    key={tab.role}
+                    type="button"
+                    onClick={() => setActiveRealm(tab.role)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                      active
+                        ? 'bg-[#D4AF37] text-[#0B3D2E]'
+                        : 'bg-white/10 text-emerald-50 hover:bg-white/20'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {(effectiveRole === 'santri' || effectiveRole === 'wali_santri') &&
+              santriList.length > 0 && (
+                <div className="flex items-center gap-1.5 text-xs">
+                  <span className="text-emerald-200">Tinjau Santri:</span>
+                  <select
+                    value={selectedSantriId}
+                    onChange={(e) => setSelectedSantriId(e.target.value)}
+                    className="bg-[#0B3D2E] border border-[#D4AF37]/50 rounded-lg px-2 py-1 text-xs text-white"
+                  >
+                    {santriList.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.nama} ({s.nis})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+          </div>
+        </div>
+      )}
+      {renderActivePortal()}
+    </>
+  );
 }

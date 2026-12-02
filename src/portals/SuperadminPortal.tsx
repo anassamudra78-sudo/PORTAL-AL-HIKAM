@@ -1,0 +1,527 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  ShieldCheck,
+  Layers,
+  Users,
+  Trash2,
+  RefreshCw,
+  LogOut,
+  KeyRound,
+  ArrowRight,
+  Database,
+  AlertTriangle,
+  CheckCircle2,
+  UserCheck,
+} from 'lucide-react';
+import type {
+  AdminAccountView,
+  SantriRecord,
+  UserAccount,
+  UserRole,
+} from '../shared/types';
+import { apiRequest } from '../lib/api';
+
+type TargetPortalRole = Exclude<UserRole, 'superadmin'>;
+
+interface SuperadminPortalProps {
+  user: UserAccount;
+  santriList: SantriRecord[];
+  selectedSantriId: string;
+  onSelectSantriId: (id: string) => void;
+  onEnterRealm: (realm: TargetPortalRole) => void;
+  onLogout: () => void;
+  onRefreshSantri: () => Promise<void>;
+}
+
+const REALM_CARDS: {
+  role: TargetPortalRole;
+  title: string;
+  badge: string;
+  description: string;
+}[] = [
+  {
+    role: 'dewan_pengasuh',
+    title: 'Portal Dewan Pengasuh',
+    badge: 'Pimpinan & Kebijakan',
+    description: 'Audit statistik menyeluruh, kehadiran SDM, laporan pembelajaran, dan pengesahan SK kebijakan.',
+  },
+  {
+    role: 'pengurus',
+    title: 'Portal Pengurus',
+    badge: 'Administrasi, Gerbang & Keuangan',
+    description: 'Audit PSB, akun & kode aktivasi, verifikasi izin 3 lapis, Mode Liburan, tagihan SPP, dan kas.',
+  },
+  {
+    role: 'asatidz',
+    title: 'Portal Asatidz',
+    badge: 'Halaqah, Nilai & Absensi',
+    description: 'Audit pengelolaan kelas, input nilai diniyah/tahfidz, verifikasi setoran hafalan, dan absensi.',
+  },
+  {
+    role: 'santri',
+    title: 'Portal Santri',
+    badge: 'Tinjauan Akun Santri',
+    description: 'Lihat tampilan jadwal harian, raport nilai, setoran hafalan, dan ceklis kegiatan liburan santri.',
+  },
+  {
+    role: 'wali_santri',
+    title: 'Portal Wali Santri',
+    badge: 'Tinjauan Akun Wali',
+    description: 'Lihat pemantauan perkembangan anak, pengajuan izin pulang, dan konfirmasi pembayaran SPP.',
+  },
+];
+
+export function SuperadminPortal({
+  user,
+  santriList,
+  selectedSantriId,
+  onSelectSantriId,
+  onEnterRealm,
+  onLogout,
+  onRefreshSantri,
+}: SuperadminPortalProps) {
+  const [accounts, setAccounts] = useState<AdminAccountView[]>([]);
+  const [stats, setStats] = useState({
+    santri: 0,
+    perizinan: 0,
+    tagihan: 0,
+    hafalan: 0,
+    absensi: 0,
+    auditLogs: 0,
+  });
+  const [loading, setLoading] = useState(true);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [savingPass, setSavingPass] = useState(false);
+
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetting, setResetting] = useState(false);
+
+  const loadAuditOverview = async () => {
+    setLoading(true);
+    try {
+      const [accRes, izinRes, keuRes, hflRes, absRes, logRes] = await Promise.all([
+        apiRequest<{ data: AdminAccountView[] }>('/api/admin/accounts'),
+        apiRequest<{ data: unknown[] }>('/api/perizinan'),
+        apiRequest<{ tagihan: unknown[]; kas: unknown[] }>('/api/keuangan'),
+        apiRequest<{ data: unknown[] }>('/api/hafalan'),
+        apiRequest<{ data: unknown[] }>('/api/absensi'),
+        apiRequest<{ data: unknown[] }>('/api/admin/audit-logs'),
+      ]);
+      setAccounts(accRes.data);
+      setStats({
+        santri: santriList.length,
+        perizinan: izinRes.data.length,
+        tagihan: keuRes.tagihan.length,
+        hafalan: hflRes.data.length,
+        absensi: absRes.data.length,
+        auditLogs: logRes.data.length,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Gagal memuat ringkasan audit sistem.',
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadAuditOverview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [santriList.length]);
+
+  const handleDeleteAccount = async (acc: AdminAccountView) => {
+    if (!window.confirm(`Hapus akun "${acc.nama}" (${acc.kodeIdentitas}) dari sistem?`)) {
+      return;
+    }
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/admin/accounts/${acc.id}`, { method: 'DELETE' });
+      setFeedback({ type: 'ok', text: `Akun ${acc.nama} berhasil dihapus.` });
+      await loadAuditOverview();
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Gagal menghapus akun.',
+      });
+    }
+  };
+
+  const handleChangeOwnPassword = async (e: FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    setSavingPass(true);
+    try {
+      await apiRequest('/api/admin/change-own-password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setFeedback({ type: 'ok', text: 'Password Superadmin berhasil diperbarui.' });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Gagal mengubah password.',
+      });
+    } finally {
+      setSavingPass(false);
+    }
+  };
+
+  const handleResetSimulation = async (mode: 'clear' | 'reseed') => {
+    if (!resetPassword.trim()) {
+      setFeedback({
+        type: 'err',
+        text: 'Masukkan password Superadmin terlebih dahulu untuk mengonfirmasi operasi ini.',
+      });
+      return;
+    }
+    const confirmMsg =
+      mode === 'clear'
+        ? 'PERINGATAN: Seluruh data santri simulasi, akun uji coba, perizinan, tagihan, hafalan, dan absensi akan DIHAPUS permanen (kecuali akun Superadmin SA-001). Lanjutkan?'
+        : 'Pulihkan kembali seluruh data contoh simulasi awal ke database?';
+    if (!window.confirm(confirmMsg)) {
+      return;
+    }
+
+    setFeedback(null);
+    setResetting(true);
+    try {
+      await apiRequest('/api/admin/reset-simulation', {
+        method: 'POST',
+        body: JSON.stringify({ password: resetPassword, mode }),
+      });
+      setResetPassword('');
+      await onRefreshSantri();
+      await loadAuditOverview();
+      setFeedback({
+        type: 'ok',
+        text:
+          mode === 'clear'
+            ? 'Seluruh data simulasi berhasil dibuang! Database kini bersih dan siap diisi data asli.'
+            : 'Data contoh simulasi berhasil dipulihkan kembali.',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Gagal memproses reset data.',
+      });
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 pb-12">
+      {/* Header */}
+      <header className="bg-[#0B3D2E] text-white border-b border-[#D4AF37]/30 px-4 sm:px-6 py-4">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/20 border border-[#D4AF37]/50 flex items-center justify-center text-[#D4AF37]">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-bold tracking-tight">PUSAT KENDALI SUPERADMIN</h1>
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#D4AF37] text-[#0B3D2E]">
+                  {user.kodeIdentitas}
+                </span>
+              </div>
+              <p className="text-xs text-emerald-100/80">
+                {user.nama} · Akses Penuh Lintas 5 Portal & Audit Database Supabase
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void loadAuditOverview()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium transition"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Segarkan Data
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-600/90 hover:bg-rose-600 text-xs font-medium transition"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Keluar
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
+        {feedback && (
+          <div
+            className={`p-4 rounded-xl border flex items-start gap-3 text-sm ${
+              feedback.type === 'ok'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-rose-50 border-rose-200 text-rose-900'
+            }`}
+          >
+            {feedback.type === 'ok' ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            )}
+            <span>{feedback.text}</span>
+          </div>
+        )}
+
+        {/* Live Database Metrics */}
+        <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div className="flex items-center gap-2 mb-4">
+            <Database className="w-5 h-5 text-[#0B3D2E]" />
+            <h2 className="font-bold text-slate-900">Status Koleksi Data Aktif (Tersinkron ke Supabase)</h2>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            {[
+              { label: 'Total Akun Login', val: accounts.length },
+              { label: 'Data Santri', val: stats.santri },
+              { label: 'Catatan Perizinan', val: stats.perizinan },
+              { label: 'Tagihan SPP', val: stats.tagihan },
+              { label: 'Setoran Hafalan', val: stats.hafalan },
+              { label: 'Jejak Audit Log', val: stats.auditLogs },
+            ].map((item) => (
+              <div key={item.label} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                <p className="text-xs text-slate-500">{item.label}</p>
+                <p className="text-2xl font-bold text-[#0B3D2E] mt-1">{item.val}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 5 Realms Quick Audit Launcher */}
+        <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Layers className="w-5 h-5 text-[#0B3D2E]" />
+              <div>
+                <h2 className="font-bold text-slate-900">Masuk & Audit Semua Ranah Portal</h2>
+                <p className="text-xs text-slate-500">
+                  Klik salah satu portal di bawah untuk menguji seluruh fitur di dalamnya tanpa perlu keluar akun.
+                </p>
+              </div>
+            </div>
+
+            {santriList.length > 0 && (
+              <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
+                <UserCheck className="w-4 h-4 text-[#0B3D2E] shrink-0" />
+                <label className="text-xs font-medium text-[#0B3D2E] whitespace-nowrap">
+                  Profil Tinjauan Santri/Wali:
+                </label>
+                <select
+                  value={selectedSantriId}
+                  onChange={(e) => onSelectSantriId(e.target.value)}
+                  className="text-xs bg-white border border-emerald-300 rounded-lg px-2 py-1 text-slate-800 font-medium"
+                >
+                  {santriList.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.nama} ({s.nis})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {REALM_CARDS.map((card) => (
+              <div
+                key={card.role}
+                className="rounded-xl border border-slate-200 p-4 flex flex-col justify-between hover:border-[#0B3D2E]/50 transition bg-slate-50/50"
+              >
+                <div>
+                  <span className="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-[#0B3D2E]">
+                    {card.badge}
+                  </span>
+                  <h3 className="font-bold text-base text-slate-900 mt-2">{card.title}</h3>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">{card.description}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onEnterRealm(card.role)}
+                  className="mt-4 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0B3D2E] hover:bg-[#0B3D2E]/90 text-white text-xs font-semibold transition"
+                >
+                  Buka {card.title}
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Accounts Audit & Cleanup */}
+        <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div className="flex items-center gap-2">
+            <Users className="w-5 h-5 text-[#0B3D2E]" />
+            <div>
+              <h2 className="font-bold text-slate-900">Daftar Akun Terdaftar & Pembersihan Akun Uji Coba</h2>
+              <p className="text-xs text-slate-500">
+                Pantau kode aktivasi akun baru hasil pengujian dan hapus akun uji coba yang tidak diperlukan.
+              </p>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 bg-slate-50">
+                  <th className="py-2.5 px-3 font-semibold">Nama Pengguna</th>
+                  <th className="py-2.5 px-3 font-semibold">Role</th>
+                  <th className="py-2.5 px-3 font-semibold">ID / NIS</th>
+                  <th className="py-2.5 px-3 font-semibold">Username</th>
+                  <th className="py-2.5 px-3 font-semibold">Status & Kode Aktivasi</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {accounts.map((acc) => (
+                  <tr key={acc.id} className="hover:bg-slate-50/80">
+                    <td className="py-2.5 px-3 font-medium text-slate-900">{acc.nama}</td>
+                    <td className="py-2.5 px-3">
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 font-medium text-slate-700">
+                        {acc.role}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-slate-700">{acc.kodeIdentitas}</td>
+                    <td className="py-2.5 px-3 font-mono text-slate-600">{acc.username}</td>
+                    <td className="py-2.5 px-3">
+                      {acc.isActivated ? (
+                        <span className="text-emerald-700 font-semibold">Aktif</span>
+                      ) : (
+                        <span className="text-amber-700 font-mono font-semibold">
+                          Belum Aktivasi ({acc.activationCode})
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      {acc.role !== 'superadmin' ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteAccount(acc)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Hapus
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">Akun Induk</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* Bottom Grid: Change Password & Wipe Simulation Data */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Security: Update Superadmin Password */}
+          <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+            <div className="flex items-center gap-2 mb-3">
+              <KeyRound className="w-5 h-5 text-[#0B3D2E]" />
+              <h2 className="font-bold text-slate-900">Keamanan Akun Superadmin</h2>
+            </div>
+            <p className="text-xs text-slate-600 mb-4">
+              Ganti kata sandi akun induk <strong>{user.kodeIdentitas}</strong> dengan kata sandi pribadi yang kuat.
+            </p>
+            <form onSubmit={handleChangeOwnPassword} className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Password Saat Ini
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                  placeholder="Masukkan password saat ini"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Password Baru (Minimal 8 Karakter)
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                  placeholder="Minimal 8 karakter"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingPass}
+                className="px-4 py-2.5 rounded-xl bg-[#0B3D2E] hover:bg-[#0B3D2E]/90 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                {savingPass ? 'Menyimpan...' : 'Simpan Password Baru'}
+              </button>
+            </form>
+          </section>
+
+          {/* Wipe Simulation Data */}
+          <section className="bg-white rounded-2xl border border-rose-200 p-5 shadow-sm">
+            <div className="flex items-center gap-2 mb-3">
+              <AlertTriangle className="w-5 h-5 text-rose-600" />
+              <h2 className="font-bold text-rose-950">Buang Data Simulasi (Persiapan Data Asli)</h2>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed mb-4">
+              Setelah selesai menguji semua portal dan memasukkan akun uji coba, gunakan tombol di bawah untuk
+              membersihkan seluruh data contoh dari memori dan database Supabase. Akun induk{' '}
+              <strong>Superadmin (SA-001)</strong> tetap dipertahankan.
+            </p>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Konfirmasi Password Superadmin
+                </label>
+                <input
+                  type="password"
+                  value={resetPassword}
+                  onChange={(e) => setResetPassword(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                  placeholder="Ketik password Superadmin untuk konfirmasi"
+                />
+              </div>
+              <div className="flex flex-wrap gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={resetting}
+                  onClick={() => void handleResetSimulation('clear')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  {resetting ? 'Memproses...' : 'Buang Semua Data Simulasi'}
+                </button>
+                <button
+                  type="button"
+                  disabled={resetting}
+                  onClick={() => void handleResetSimulation('reseed')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold disabled:opacity-50"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  Pulihkan Data Contoh
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  );
+}
