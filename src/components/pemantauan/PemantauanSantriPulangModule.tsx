@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, Search } from 'lucide-react';
+import { Calendar, DoorOpen, Home, Search } from 'lucide-react';
 import type { PemantauanPulangSummary, PemantauanSantriPulangRow } from '../../shared/types';
 import {
   formatDateTimeId,
@@ -45,13 +45,31 @@ export function PemantauanSantriPulangModule({
 }: {
   data: PemantauanPulangSummary;
 }) {
+  const [categoryTab, setCategoryTab] = useState<'semua' | 'izin_pulang' | 'izin_keluar'>('semua');
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('semua');
 
+  const pulangList = useMemo(
+    () => data.daftar.filter((row) => row.jenisIzin === 'Izin Pulang'),
+    [data.daftar]
+  );
+
+  const keluarList = useMemo(
+    () => data.daftar.filter((row) => row.jenisIzin !== 'Izin Pulang'),
+    [data.daftar]
+  );
+
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return data.daftar.filter((row) => {
+    const base =
+      categoryTab === 'izin_pulang'
+        ? pulangList
+        : categoryTab === 'izin_keluar'
+        ? keluarList
+        : data.daftar;
+
+    return base.filter((row) => {
       if (
         q &&
         !row.namaSantri.toLowerCase().includes(q) &&
@@ -74,7 +92,7 @@ export function PemantauanSantriPulangModule({
       }
       return true;
     });
-  }, [data.daftar, search, statusFilter, dateFilter]);
+  }, [data.daftar, pulangList, keluarList, categoryTab, search, statusFilter, dateFilter]);
 
   return (
     <div className="space-y-6">
@@ -99,7 +117,7 @@ export function PemantauanSantriPulangModule({
           accent="gold"
         />
         <MetricTile
-          label="Izin Keluar Biasa"
+          label="Izin Keluar Sementara"
           value={data.izinKeluar}
           detail="Berobat / urusan luar"
         />
@@ -111,11 +129,71 @@ export function PemantauanSantriPulangModule({
         />
       </div>
 
+      {/* Pemisahan Kategori Utama: Izin Pulang vs. Izin Keluar Sementara */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => setCategoryTab('semua')}
+          className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+            categoryTab === 'semua'
+              ? 'border-[#0C3B2E] bg-[#0C3B2E] text-white'
+              : 'border-[#DCE5E0] bg-white hover:border-[#0C3B2E]/50 text-[#14241E]'
+          }`}
+        >
+          <div className="text-[11px] font-semibold opacity-80">Semua Pemantauan Gerbang</div>
+          <div className="mt-1 font-display text-xl font-bold tabular-nums">
+            {data.daftar.length} Catatan
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setCategoryTab('izin_pulang')}
+          className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+            categoryTab === 'izin_pulang'
+              ? 'border-[#0C3B2E] bg-[#0C3B2E] text-white'
+              : 'border-[#DCE5E0] bg-white hover:border-[#0C3B2E]/50 text-[#14241E]'
+          }`}
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1.5">
+              <Home className="w-3.5 h-3.5" />
+              Izin Pulang ke Rumah
+            </span>
+            <span className="opacity-80">{data.sedangPulang} pulang</span>
+          </div>
+          <div className="mt-1 font-display text-xl font-bold tabular-nums">
+            {pulangList.length} Catatan
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setCategoryTab('izin_keluar')}
+          className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+            categoryTab === 'izin_keluar'
+              ? 'border-[#0C3B2E] bg-[#0C3B2E] text-white'
+              : 'border-[#DCE5E0] bg-white hover:border-[#0C3B2E]/50 text-[#14241E]'
+          }`}
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1.5">
+              <DoorOpen className="w-3.5 h-3.5" />
+              Izin Keluar Sementara
+            </span>
+            <span className="opacity-80">{data.izinKeluar} di luar</span>
+          </div>
+          <div className="mt-1 font-display text-xl font-bold tabular-nums">
+            {keluarList.length} Catatan
+          </div>
+        </button>
+      </div>
+
       {/* Search & Filter Toolbar */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EDF3F0] rounded-lg w-fit">
           {[
-            { id: 'semua', label: 'Semua' },
+            { id: 'semua', label: 'Semua Status' },
             { id: 'sedang_pulang', label: 'Sedang Pulang' },
             { id: 'belum_kembali_terlambat', label: 'Belum Kembali' },
             { id: 'izin_keluar_biasa', label: 'Izin Keluar' },
@@ -171,16 +249,22 @@ export function PemantauanSantriPulangModule({
         </div>
       </div>
 
-      {/* Daftar Santri Sedang Pulang Table */}
+      {/* Daftar Santri Table */}
       <DataPanel
-        title="Daftar Santri Sedang Pulang & Status Kepulangan"
+        title={
+          categoryTab === 'izin_pulang'
+            ? 'Daftar Santri Izin Pulang ke Rumah'
+            : categoryTab === 'izin_keluar'
+            ? 'Daftar Santri Izin Keluar Sementara'
+            : 'Daftar Santri Sedang Pulang & Izin Keluar'
+        }
         subtitle="Tersinkron langsung dengan data santri dan verifikasi gerbang perizinan tanpa data ganda."
         noPadding
       >
         {filteredRows.length === 0 ? (
           <EmptyState
             title="Tidak ada data santri pada filter ini"
-            description="Coba ubah kata kunci pencarian, tanggal, atau filter status kepulangan."
+            description="Coba ubah kategori, kata kunci pencarian, tanggal, atau filter status kepulangan."
           />
         ) : (
           <div className="overflow-x-auto">
@@ -198,10 +282,14 @@ export function PemantauanSantriPulangModule({
               </thead>
               <tbody className="divide-y divide-[#EBF1EE] text-xs">
                 {filteredRows.map((row) => {
+                  const isPulang = row.jenisIzin === 'Izin Pulang';
                   const izinBadge =
                     row.statusPerizinan === 'liburan_resmi'
                       ? { label: 'Liburan Resmi', tone: 'info' as StatusTone }
-                      : getPerizinanStatusLabel(row.statusPerizinan);
+                      : getPerizinanStatusLabel(
+                          row.statusPerizinan,
+                          isPulang ? 'izin_pulang' : 'izin_keluar'
+                        );
                   const pulangBadge = getKepulanganBadge(row);
 
                   return (
@@ -233,9 +321,17 @@ export function PemantauanSantriPulangModule({
                         )}
                       </td>
                       <td className="py-3.5 px-4 max-w-[240px]">
-                        <div className="font-medium text-[#14241E]">{row.jenisIzin}</div>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold mb-1 ${
+                            isPulang
+                              ? 'bg-amber-100 text-[#9A721A]'
+                              : 'bg-emerald-50 text-[#0C3B2E]'
+                          }`}
+                        >
+                          {isPulang ? 'Izin Pulang' : row.jenisIzin}
+                        </span>
                         {row.tujuan && (
-                          <div className="text-[11px] font-medium text-[#0C3B2E] mt-0.5">
+                          <div className="text-[11px] font-medium text-[#0C3B2E]">
                             Tujuan: {row.tujuan}
                           </div>
                         )}

@@ -1,0 +1,313 @@
+import { useMemo, useState } from 'react';
+import {
+  Users,
+  Bell,
+  ChevronRight,
+  X,
+  Building2,
+  GraduationCap,
+} from 'lucide-react';
+import type { KomplekSantri, SantriRecord, UserAccount } from '../../shared/types';
+
+interface SantriCountDrilldownCardProps {
+  user: UserAccount;
+  santriList: SantriRecord[];
+  activeKomplek?: KomplekSantri | 'Semua';
+  onChangeKomplek?: (val: KomplekSantri | 'Semua') => void;
+}
+
+export function resolveUserKomplek(user: UserAccount): KomplekSantri | 'Semua' {
+  if (user.role === 'dewan_pengasuh' || user.role === 'superadmin') {
+    return user.komplek || 'Semua';
+  }
+  if (user.komplek === 'Putra' || user.komplek === 'Putri') {
+    return user.komplek;
+  }
+  const combined = `${user.unit} ${user.jabatan}`.toLowerCase();
+  if (combined.includes('putri')) return 'Putri';
+  return 'Putra';
+}
+
+export function SantriCountDrilldownCard({
+  user,
+  santriList,
+  activeKomplek,
+  onChangeKomplek,
+}: SantriCountDrilldownCardProps) {
+  const canSwitchAll = user.role === 'dewan_pengasuh' || user.role === 'superadmin';
+  const defaultKomplek = resolveUserKomplek(user);
+  const [internalKomplek, setInternalKomplek] = useState<KomplekSantri | 'Semua'>(defaultKomplek);
+
+  const selectedKomplek = activeKomplek ?? internalKomplek;
+  const setSelectedKomplek = (val: KomplekSantri | 'Semua') => {
+    if (!canSwitchAll && val === 'Semua') return;
+    setInternalKomplek(val);
+    onChangeKomplek?.(val);
+  };
+
+  const [isOpen, setIsOpen] = useState(false);
+  const [selectedKelas, setSelectedKelas] = useState<string>('SEMUA');
+  const [selectedKamar, setSelectedKamar] = useState<string>('SEMUA');
+
+  const santriByKomplek = useMemo(() => {
+    return santriList.filter((s) => {
+      if (s.status === 'pendaftar_baru') return false;
+      if (selectedKomplek === 'Semua') return true;
+      return s.jenisKelamin === selectedKomplek;
+    });
+  }, [santriList, selectedKomplek]);
+
+  const pendaftarBaruCount = useMemo(() => {
+    return santriList.filter((s) => {
+      if (s.status !== 'pendaftar_baru') return false;
+      if (selectedKomplek === 'Semua') return true;
+      return s.jenisKelamin === selectedKomplek;
+    }).length;
+  }, [santriList, selectedKomplek]);
+
+  const kelasOptions = useMemo(() => {
+    const set = new Set<string>();
+    santriByKomplek.forEach((s) => {
+      if (s.namaKelas) set.add(s.namaKelas);
+    });
+    return Array.from(set).sort();
+  }, [santriByKomplek]);
+
+  const kamarOptions = useMemo(() => {
+    const set = new Set<string>();
+    santriByKomplek.forEach((s) => {
+      if (selectedKelas !== 'SEMUA' && s.namaKelas !== selectedKelas) return;
+      if (s.kamar) set.add(s.kamar);
+    });
+    return Array.from(set).sort();
+  }, [santriByKomplek, selectedKelas]);
+
+  const filteredSantri = useMemo(() => {
+    return santriByKomplek.filter((s) => {
+      if (selectedKelas !== 'SEMUA' && s.namaKelas !== selectedKelas) return false;
+      if (selectedKamar !== 'SEMUA' && s.kamar !== selectedKamar) return false;
+      return true;
+    });
+  }, [santriByKomplek, selectedKelas, selectedKamar]);
+
+  const handleOpenModal = () => {
+    setSelectedKelas('SEMUA');
+    setSelectedKamar('SEMUA');
+    setIsOpen(true);
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={handleOpenModal}
+        className="w-full text-left bg-white rounded-2xl border border-slate-200 hover:border-[#0B3D2E] p-4 sm:p-5 shadow-sm hover:shadow-md transition group relative overflow-hidden"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-[#0B3D2E] flex items-center justify-center">
+              <Users className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-slate-500">
+                Jumlah Santri {selectedKomplek === 'Semua' ? '(Putra & Putri)' : selectedKomplek}
+              </p>
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+                <Bell className="w-3 h-3" />
+                {kelasOptions.length} Kelas · {kamarOptions.length} Kamar
+              </span>
+            </div>
+          </div>
+
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-[#0B3D2E] group-hover:bg-[#0B3D2E] group-hover:text-white transition">
+            Rincian
+            <ChevronRight className="w-3.5 h-3.5" />
+          </span>
+        </div>
+
+        <div className="mt-3 flex items-baseline justify-between">
+          <div>
+            <span className="text-3xl font-extrabold text-slate-900">
+              {santriByKomplek.length}
+            </span>
+            <span className="text-xs text-slate-500 ml-1.5">santri aktif</span>
+          </div>
+          {pendaftarBaruCount > 0 && (
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+              +{pendaftarBaruCount} pendaftar baru
+            </span>
+          )}
+        </div>
+
+        <p className="text-[11px] text-slate-400 mt-2">
+          Ketuk kartu untuk memfilter jumlah & daftar santri per Kelas atau Kamar
+        </p>
+      </button>
+
+      {isOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white w-full max-w-3xl rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="bg-[#0B3D2E] text-white px-5 py-4 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-base">
+                  Rincian Jumlah Santri {selectedKomplek === 'Semua' ? 'Putra & Putri' : selectedKomplek}
+                </h3>
+                <p className="text-xs text-emerald-100/80">
+                  Pilih Kelas atau Kamar pada dropdown di bawah untuk melihat jumlah dan daftar santri
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 bg-slate-50 border-b border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-600">Mode Komplek Santri:</span>
+                {canSwitchAll ? (
+                  <div className="inline-flex rounded-xl bg-white border border-slate-200 p-1">
+                    {(['Semua', 'Putra', 'Putri'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => {
+                          setSelectedKomplek(mode);
+                          setSelectedKelas('SEMUA');
+                          setSelectedKamar('SEMUA');
+                        }}
+                        className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
+                          selectedKomplek === mode
+                            ? 'bg-[#0B3D2E] text-white'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {mode === 'Semua' ? 'Semua (Putra & Putri)' : `Santri ${mode}`}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="px-3 py-1 rounded-lg bg-emerald-100 text-[#0B3D2E] text-xs font-bold">
+                    Khusus Komplek Santri {selectedKomplek}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                    <GraduationCap className="w-4 h-4 text-[#0B3D2E]" />
+                    Filter Kelas
+                  </label>
+                  <select
+                    value={selectedKelas}
+                    onChange={(e) => {
+                      setSelectedKelas(e.target.value);
+                      setSelectedKamar('SEMUA');
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-xs font-medium text-slate-800"
+                  >
+                    <option value="SEMUA">Semua Kelas ({santriByKomplek.length} santri)</option>
+                    {kelasOptions.map((kls) => {
+                      const count = santriByKomplek.filter((s) => s.namaKelas === kls).length;
+                      return (
+                        <option key={kls} value={kls}>
+                          {kls} ({count} santri)
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                    <Building2 className="w-4 h-4 text-[#0B3D2E]" />
+                    Filter Kamar
+                  </label>
+                  <select
+                    value={selectedKamar}
+                    onChange={(e) => setSelectedKamar(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-xs font-medium text-slate-800"
+                  >
+                    <option value="SEMUA">Semua Kamar</option>
+                    {kamarOptions.map((kmr) => {
+                      const count = santriByKomplek.filter(
+                        (s) =>
+                          (selectedKelas === 'SEMUA' || s.namaKelas === selectedKelas) &&
+                          s.kamar === kmr
+                      ).length;
+                      return (
+                        <option key={kmr} value={kmr}>
+                          {kmr} ({count} santri)
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2 text-xs">
+                <span className="text-emerald-900 font-medium">
+                  Hasil Filter:{' '}
+                  <strong>{selectedKelas === 'SEMUA' ? 'Semua Kelas' : selectedKelas}</strong> ·{' '}
+                  <strong>{selectedKamar === 'SEMUA' ? 'Semua Kamar' : selectedKamar}</strong>
+                </span>
+                <span className="font-bold text-[#0B3D2E] text-sm">
+                  {filteredSantri.length} Santri
+                </span>
+              </div>
+            </div>
+
+            <div className="overflow-y-auto p-4 flex-1">
+              {filteredSantri.length === 0 ? (
+                <p className="text-center text-xs text-slate-500 py-8">
+                  Tidak ada data santri pada kombinasi kelas dan kamar yang dipilih.
+                </p>
+              ) : (
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500 bg-slate-50">
+                      <th className="py-2 px-3 font-semibold">No</th>
+                      <th className="py-2 px-3 font-semibold">NIS</th>
+                      <th className="py-2 px-3 font-semibold">Nama Santri</th>
+                      <th className="py-2 px-3 font-semibold">Komplek</th>
+                      <th className="py-2 px-3 font-semibold">Kelas</th>
+                      <th className="py-2 px-3 font-semibold">Kamar / Asrama</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredSantri.map((s, idx) => (
+                      <tr key={s.id} className="hover:bg-slate-50">
+                        <td className="py-2 px-3 text-slate-500">{idx + 1}</td>
+                        <td className="py-2 px-3 font-mono text-slate-700">{s.nis}</td>
+                        <td className="py-2 px-3 font-semibold text-slate-900">{s.nama}</td>
+                        <td className="py-2 px-3">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                              s.jenisKelamin === 'Putra'
+                                ? 'bg-sky-50 text-sky-700'
+                                : 'bg-pink-50 text-pink-700'
+                            }`}
+                          >
+                            {s.jenisKelamin}
+                          </span>
+                        </td>
+                        <td className="py-2 px-3 text-slate-700">{s.namaKelas}</td>
+                        <td className="py-2 px-3 text-slate-700">
+                          {s.kamar} <span className="text-slate-400">({s.asrama})</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

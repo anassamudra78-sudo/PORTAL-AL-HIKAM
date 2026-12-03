@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   BookOpenCheck,
@@ -26,6 +26,10 @@ import { formatDateId } from '../lib/format';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
+import {
+  SantriCountDrilldownCard,
+  resolveUserKomplek,
+} from '../components/shared/SantriCountDrilldownCard';
 import {
   DataPanel,
   EmptyState,
@@ -131,9 +135,6 @@ export function AsatidzPortal({
       setPemantauanPulang(pem);
       setLiburanData(lib);
       setSelectedLiburanDate(lib.tanggalTerpilih);
-      setAbsSantriId((prev) => prev || snt.data[0]?.id || '');
-      setNilSantriId((prev) => prev || snt.data[0]?.id || '');
-      setHflSantriId((prev) => prev || snt.data[0]?.id || '');
     } finally {
       setLoading(false);
     }
@@ -143,7 +144,69 @@ export function AsatidzPortal({
     void loadData();
   }, [loadData]);
 
-  const pendingHafalanCount = hafalan.filter((h) => h.statusVerifikasi === 'menunggu').length;
+  const userKomplek = useMemo(() => resolveUserKomplek(user), [user]);
+
+  const scopedSantri = useMemo(() => {
+    if (userKomplek === 'Semua') return santri;
+    return santri.filter((s) => s.jenisKelamin === userKomplek);
+  }, [santri, userKomplek]);
+
+  const scopedSantriIds = useMemo(
+    () => new Set(scopedSantri.map((s) => s.id)),
+    [scopedSantri]
+  );
+
+  useEffect(() => {
+    const defaultId = scopedSantri[0]?.id || '';
+    if (!defaultId) return;
+    setAbsSantriId((prev) => (prev && scopedSantriIds.has(prev) ? prev : defaultId));
+    setNilSantriId((prev) => (prev && scopedSantriIds.has(prev) ? prev : defaultId));
+    setHflSantriId((prev) => (prev && scopedSantriIds.has(prev) ? prev : defaultId));
+  }, [scopedSantri, scopedSantriIds]);
+
+  const scopedAbsensi = useMemo(() => {
+    if (userKomplek === 'Semua') return absensi;
+    return absensi.filter((a) => scopedSantriIds.has(a.santriId));
+  }, [absensi, scopedSantriIds, userKomplek]);
+
+  const scopedNilai = useMemo(() => {
+    if (userKomplek === 'Semua') return nilai;
+    return nilai.filter((n) => scopedSantriIds.has(n.santriId));
+  }, [nilai, scopedSantriIds, userKomplek]);
+
+  const scopedHafalan = useMemo(() => {
+    if (userKomplek === 'Semua') return hafalan;
+    return hafalan.filter((h) => scopedSantriIds.has(h.santriId));
+  }, [hafalan, scopedSantriIds, userKomplek]);
+
+  const scopedPemantauanPulang = useMemo<PemantauanPulangSummary | null>(() => {
+    if (!pemantauanPulang) return null;
+    if (userKomplek === 'Semua') return pemantauanPulang;
+    const daftar = pemantauanPulang.daftar.filter((r) => scopedSantriIds.has(r.santriId));
+    const sedangPulang = daftar.filter(
+      (r) =>
+        r.statusKepulangan === 'sedang_pulang' ||
+        r.statusKepulangan === 'belum_kembali_terlambat'
+    ).length;
+    const izinKeluar = daftar.filter((r) => r.statusKepulangan === 'izin_keluar_biasa').length;
+    const belumKembaliSesuaiJadwal = daftar.filter(
+      (r) => r.statusKepulangan === 'belum_kembali_terlambat'
+    ).length;
+    const totalSantri = scopedSantri.filter((s) => s.status === 'aktif').length;
+    const diPesantren = Math.max(0, totalSantri - sedangPulang - izinKeluar);
+    return {
+      totalSantri,
+      diPesantren,
+      sedangPulang,
+      izinKeluar,
+      belumKembaliSesuaiJadwal,
+      daftar,
+    };
+  }, [pemantauanPulang, userKomplek, scopedSantriIds, scopedSantri]);
+
+  const pendingHafalanCount = scopedHafalan.filter(
+    (h) => h.statusVerifikasi === 'menunggu'
+  ).length;
 
   const navItems: NavItem[] = [
     { id: 'kelas', label: 'Kelola Kelas & Halaqah', icon: BookOpen },
@@ -160,7 +223,7 @@ export function AsatidzPortal({
       id: 'pemantauan_pulang',
       label: 'Pemantauan Pulang',
       icon: Home,
-      badgeCount: pemantauanPulang?.belumKembaliSesuaiJadwal ?? 0,
+      badgeCount: scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0,
     },
     {
       id: 'mode_liburan',
@@ -181,7 +244,7 @@ export function AsatidzPortal({
       await apiRequest('/api/absensi', {
         method: 'POST',
         body: {
-          santriId: absSantriId || santri[0]?.id,
+          santriId: absSantriId || scopedSantri[0]?.id,
           kelasId: absKelasId,
           sesi: absSesi,
           status: absStatus,
@@ -204,7 +267,7 @@ export function AsatidzPortal({
       await apiRequest('/api/nilai', {
         method: 'POST',
         body: {
-          santriId: nilSantriId || santri[0]?.id,
+          santriId: nilSantriId || scopedSantri[0]?.id,
           mataPelajaran: nilMapel,
           kategori: nilKategori,
           nilaiTugas: Number(nilTugas),
@@ -245,7 +308,7 @@ export function AsatidzPortal({
       await apiRequest('/api/hafalan', {
         method: 'POST',
         body: {
-          santriId: hflSantriId || santri[0]?.id,
+          santriId: hflSantriId || scopedSantri[0]?.id,
           juz: Number(hflJuz),
           surah: hflSurah,
           ayatMulai: Number(hflMulai),
@@ -323,7 +386,8 @@ export function AsatidzPortal({
                 subtitle="Daftar kelas diniyah, kajian kitab kuning, jadwal pelajaran, dan halaqah tahfidz Pondok Pesantren Al-Hikam Kemayoran."
               />
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                <SantriCountDrilldownCard user={user} santriList={santri} />
                 <MetricTile
                   label="Kelas & Halaqah Aktif"
                   value={kelas.length}
@@ -343,7 +407,7 @@ export function AsatidzPortal({
                 />
               </div>
 
-              {pemantauanPulang && (
+              {scopedPemantauanPulang && (
                 <DataPanel
                   title="Pemantauan Keberadaan Santri & Kegiatan Liburan"
                   subtitle={
@@ -372,15 +436,15 @@ export function AsatidzPortal({
                 >
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                     {[
-                      { label: 'Total Santri', value: pemantauanPulang.totalSantri, tone: 'text-[#0C3B2E]' },
-                      { label: 'Di Pesantren', value: pemantauanPulang.diPesantren, tone: 'text-[#157347]' },
-                      { label: 'Sedang Pulang', value: pemantauanPulang.sedangPulang, tone: 'text-[#0C3B2E]' },
-                      { label: 'Izin Keluar', value: pemantauanPulang.izinKeluar, tone: 'text-[#9A721A]' },
+                      { label: 'Total Santri', value: scopedPemantauanPulang.totalSantri, tone: 'text-[#0C3B2E]' },
+                      { label: 'Di Pesantren', value: scopedPemantauanPulang.diPesantren, tone: 'text-[#157347]' },
+                      { label: 'Sedang Pulang', value: scopedPemantauanPulang.sedangPulang, tone: 'text-[#0C3B2E]' },
+                      { label: 'Izin Keluar', value: scopedPemantauanPulang.izinKeluar, tone: 'text-[#9A721A]' },
                       {
                         label: 'Belum Kembali',
-                        value: pemantauanPulang.belumKembaliSesuaiJadwal,
+                        value: scopedPemantauanPulang.belumKembaliSesuaiJadwal,
                         tone:
-                          pemantauanPulang.belumKembaliSesuaiJadwal > 0
+                          scopedPemantauanPulang.belumKembaliSesuaiJadwal > 0
                             ? 'text-[#B91C1C]'
                             : 'text-[#157347]',
                       },
@@ -401,7 +465,7 @@ export function AsatidzPortal({
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {kelas.map((k) => {
-                  const anggota = santri.filter((s) => s.kelasId === k.id);
+                  const anggota = scopedSantri.filter((s) => s.kelasId === k.id);
                   return (
                     <DataPanel key={k.id}>
                       <div className="text-[11px] font-medium text-[#9A721A]">
@@ -417,7 +481,7 @@ export function AsatidzPortal({
                       </div>
                       <div className="mt-4 pt-3 border-t border-[#EDF3F0] flex items-center justify-between text-xs">
                         <span className="text-[#597067] font-mono tabular-nums">
-                          {anggota.length} santri simulasi terdaftar
+                          {anggota.length} santri terdaftar
                         </span>
                         <button
                           type="button"
@@ -495,7 +559,7 @@ export function AsatidzPortal({
                       onChange={(e) => setAbsSantriId(e.target.value)}
                       className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white"
                     >
-                      {santri.map((s) => (
+                      {scopedSantri.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.nama}
                         </option>
@@ -578,7 +642,7 @@ export function AsatidzPortal({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EBF1EE] text-xs">
-                      {absensi.map((a) => (
+                      {scopedAbsensi.map((a) => (
                         <tr key={a.id}>
                           <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
                             {formatDateId(a.tanggal)}
@@ -645,7 +709,7 @@ export function AsatidzPortal({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EBF1EE] text-xs">
-                      {nilai.map((n) => (
+                      {scopedNilai.map((n) => (
                         <tr key={n.id}>
                           <td className="py-3.5 px-4 font-semibold text-[#0C3B2E]">
                             {n.namaSantri}
@@ -689,10 +753,10 @@ export function AsatidzPortal({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EBF1EE]">
-                      {santri
+                      {scopedSantri
                         .filter((s) => s.status === 'aktif')
                         .map((s) => {
-                          const list = nilai.filter((n) => n.santriId === s.id);
+                          const list = scopedNilai.filter((n) => n.santriId === s.id);
                           const avg =
                             list.length > 0
                               ? Math.round(
@@ -771,7 +835,7 @@ export function AsatidzPortal({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EBF1EE] text-xs">
-                      {hafalan.map((h) => (
+                      {scopedHafalan.map((h) => (
                         <tr key={h.id}>
                           <td className="py-3.5 px-4">
                             <div className="font-semibold text-[#0C3B2E]">{h.namaSantri}</div>
@@ -890,13 +954,13 @@ export function AsatidzPortal({
           )}
 
           {/* 6. PEMANTAUAN SANTRI PULANG */}
-          {section === 'pemantauan_pulang' && pemantauanPulang && (
+          {section === 'pemantauan_pulang' && scopedPemantauanPulang && (
             <div className="space-y-6">
               <PageHeader
                 title="Pemantauan Santri Pulang & Izin Keluar"
                 subtitle="Monitoring keberadaan santri di pondok, santri sedang pulang, serta keterlambatan kembali guna penyesuaian absensi halaqah."
               />
-              <PemantauanSantriPulangModule data={pemantauanPulang} />
+              <PemantauanSantriPulangModule data={scopedPemantauanPulang} />
             </div>
           )}
 
@@ -909,7 +973,7 @@ export function AsatidzPortal({
               />
               <MonitoringLiburanModule
                 data={liburanData}
-                santriAll={santri}
+                santriAll={scopedSantri}
                 canManage={false}
                 selectedDate={selectedLiburanDate || liburanData.tanggalTerpilih}
                 onChangeDate={(tgl) => {
@@ -937,7 +1001,7 @@ export function AsatidzPortal({
               onChange={(e) => setNilSantriId(e.target.value)}
               className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
             >
-              {santri.map((s) => (
+              {scopedSantri.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.nama} — NIS {s.nis}
                 </option>
@@ -1045,7 +1109,7 @@ export function AsatidzPortal({
               onChange={(e) => setHflSantriId(e.target.value)}
               className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
             >
-              {santri.map((s) => (
+              {scopedSantri.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.nama} (Capaian {s.capaianJuz} Juz)
                 </option>

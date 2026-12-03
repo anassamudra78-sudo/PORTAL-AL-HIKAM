@@ -17,6 +17,7 @@ import type {
   KasRecord,
   KebijakanRecord,
   KedisiplinanRecord,
+  KomplekSantri,
   LaporanPembelajaranRecord,
   MonitoringLiburanResponse,
   NilaiRecord,
@@ -40,6 +41,10 @@ import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
 import { ManajemenAkunModule } from '../components/admin/ManajemenAkunModule';
+import {
+  SantriCountDrilldownCard,
+  resolveUserKomplek,
+} from '../components/shared/SantriCountDrilldownCard';
 import {
   DataPanel,
   EmptyState,
@@ -81,6 +86,9 @@ export function DewanPengasuhPortal({
   onDismissWarning?: () => void;
 }) {
   const [section, setSection] = useState('ringkasan');
+  const [selectedKomplek, setSelectedKomplek] = useState<KomplekSantri | 'Semua'>(() =>
+    resolveUserKomplek(user)
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [imgErr, setImgErr] = useState(false);
@@ -173,13 +181,77 @@ export function DewanPengasuhPortal({
     void loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    setSelectedKomplek(resolveUserKomplek(user));
+  }, [user]);
+
+  const scopedSantri = useMemo(() => {
+    if (selectedKomplek === 'Semua') return santri;
+    return santri.filter((s) => s.jenisKelamin === selectedKomplek);
+  }, [santri, selectedKomplek]);
+
+  const scopedSantriIds = useMemo(
+    () => new Set(scopedSantri.map((s) => s.id)),
+    [scopedSantri]
+  );
+
+  const scopedPerizinan = useMemo(() => {
+    if (selectedKomplek === 'Semua') return perizinan;
+    return perizinan.filter((p) => scopedSantriIds.has(p.santriId));
+  }, [perizinan, scopedSantriIds, selectedKomplek]);
+
+  const scopedNilai = useMemo(() => {
+    if (selectedKomplek === 'Semua') return nilai;
+    return nilai.filter((n) => scopedSantriIds.has(n.santriId));
+  }, [nilai, scopedSantriIds, selectedKomplek]);
+
+  const scopedHafalan = useMemo(() => {
+    if (selectedKomplek === 'Semua') return hafalan;
+    return hafalan.filter((h) => scopedSantriIds.has(h.santriId));
+  }, [hafalan, scopedSantriIds, selectedKomplek]);
+
+  const scopedTagihan = useMemo(() => {
+    if (selectedKomplek === 'Semua') return tagihan;
+    return tagihan.filter((t) => scopedSantriIds.has(t.santriId));
+  }, [tagihan, scopedSantriIds, selectedKomplek]);
+
+  const scopedKedisiplinan = useMemo(() => {
+    if (selectedKomplek === 'Semua') return kedisiplinan;
+    return kedisiplinan.filter((d) => scopedSantriIds.has(d.santriId));
+  }, [kedisiplinan, scopedSantriIds, selectedKomplek]);
+
+  const scopedPemantauanPulang = useMemo<PemantauanPulangSummary | null>(() => {
+    if (!pemantauanPulang) return null;
+    if (selectedKomplek === 'Semua') return pemantauanPulang;
+    const daftar = pemantauanPulang.daftar.filter((r) => scopedSantriIds.has(r.santriId));
+    const sedangPulang = daftar.filter(
+      (r) =>
+        r.statusKepulangan === 'sedang_pulang' ||
+        r.statusKepulangan === 'belum_kembali_terlambat'
+    ).length;
+    const izinKeluar = daftar.filter((r) => r.statusKepulangan === 'izin_keluar_biasa').length;
+    const belumKembaliSesuaiJadwal = daftar.filter(
+      (r) => r.statusKepulangan === 'belum_kembali_terlambat'
+    ).length;
+    const totalSantri = scopedSantri.filter((s) => s.status === 'aktif').length;
+    const diPesantren = Math.max(0, totalSantri - sedangPulang - izinKeluar);
+    return {
+      totalSantri,
+      diPesantren,
+      sedangPulang,
+      izinKeluar,
+      belumKembaliSesuaiJadwal,
+      daftar,
+    };
+  }, [pemantauanPulang, selectedKomplek, scopedSantriIds, scopedSantri]);
+
   const navItems: NavItem[] = [
     { id: 'ringkasan', label: 'Statistik Pesantren', icon: LayoutDashboard },
     {
       id: 'pemantauan_pulang',
       label: 'Pemantauan Pulang',
       icon: Home,
-      badgeCount: pemantauanPulang?.belumKembaliSesuaiJadwal ?? 0,
+      badgeCount: scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0,
     },
     {
       id: 'mode_liburan',
@@ -208,14 +280,14 @@ export function DewanPengasuhPortal({
 
   const filteredSantri = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return santri;
-    return santri.filter(
+    if (!q) return scopedSantri;
+    return scopedSantri.filter(
       (s) =>
         s.nama.toLowerCase().includes(q) ||
         s.nis.includes(q) ||
         s.asrama.toLowerCase().includes(q)
     );
-  }, [santri, searchQuery]);
+  }, [scopedSantri, searchQuery]);
 
   const filteredStaff = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -267,9 +339,18 @@ export function DewanPengasuhPortal({
     await loadData();
   };
 
-  const lunasCount = tagihan.filter((t) => t.status === 'lunas').length;
+  const lunasCount = scopedTagihan.filter((t) => t.status === 'lunas').length;
   const kepatuhanSpp =
-    tagihan.length > 0 ? Math.round((lunasCount / tagihan.length) * 100) : 100;
+    scopedTagihan.length > 0 ? Math.round((lunasCount / scopedTagihan.length) * 100) : 100;
+  const scopedIzinTerlambat = scopedPerizinan.filter(
+    (p) => p.status === 'kembali_terlambat'
+  ).length;
+  const scopedRataNilai =
+    scopedNilai.length > 0
+      ? Math.round(
+          (scopedNilai.reduce((acc, n) => acc + n.nilaiAkhir, 0) / scopedNilai.length) * 10
+        ) / 10
+      : (metrics?.rataNilai ?? 0);
 
   return (
     <PortalShell
@@ -298,23 +379,41 @@ export function DewanPengasuhPortal({
                 title="Dashboard Statistik Pesantren"
                 subtitle="Ikhtisar menyeluruh kependidikan, keamanan perizinan, kedisiplinan, dan arus kas Pondok Pesantren Al-Hikam Kemayoran."
                 action={
-                  <button
-                    type="button"
-                    onClick={() => setSection('laporan')}
-                    className="px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    Buka Laporan Terpadu
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex rounded-lg bg-[#EDF3F0] p-1">
+                      {(['Semua', 'Putra', 'Putri'] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setSelectedKomplek(mode)}
+                          className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                            selectedKomplek === mode
+                              ? 'bg-[#0C3B2E] text-white'
+                              : 'text-[#526B61] hover:text-[#0C3B2E]'
+                          }`}
+                        >
+                          {mode === 'Semua' ? 'Semua' : `Santri ${mode}`}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSection('laporan')}
+                      className="px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      Buka Laporan Terpadu
+                    </button>
+                  </div>
                 }
               />
 
               {/* Primary KPI Strip */}
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                <MetricTile
-                  label="Santri Aktif & Pendaftar"
-                  value={metrics.totalSantriAktif}
-                  detail={`${metrics.totalPendaftarBaru} calon santri baru dalam proses PSB`}
-                  accent="emerald"
+                <SantriCountDrilldownCard
+                  user={user}
+                  santriList={santri}
+                  activeKomplek={selectedKomplek}
+                  onChangeKomplek={setSelectedKomplek}
                 />
                 <MetricTile
                   label="Asatidz & Pengurus"
@@ -324,18 +423,18 @@ export function DewanPengasuhPortal({
                 <MetricTile
                   label="Kehadiran & Rata Nilai"
                   value={`${metrics.persentaseHadir}%`}
-                  detail={`Rata-rata nilai diniyah & tahfidz ${metrics.rataNilai}`}
+                  detail={`Rata-rata nilai diniyah & tahfidz ${scopedRataNilai}`}
                   accent="emerald"
                 />
                 <MetricTile
                   label="Saldo Kas Operasional"
                   value={formatRupiah(metrics.saldoKas ?? 0)}
-                  detail={`Kepatuhan syahriah ${kepatuhanSpp}% (${lunasCount}/${tagihan.length} lunas)`}
+                  detail={`Kepatuhan syahriah ${kepatuhanSpp}% (${lunasCount}/${scopedTagihan.length} lunas)`}
                   accent="gold"
                 />
               </div>
 
-              {pemantauanPulang && (
+              {scopedPemantauanPulang && (
                 <DataPanel
                   title="Pemantauan Keberadaan Santri & Mode Liburan"
                   subtitle={
@@ -364,15 +463,15 @@ export function DewanPengasuhPortal({
                 >
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                     {[
-                      { label: 'Total Santri', value: pemantauanPulang.totalSantri, tone: 'text-[#0C3B2E]' },
-                      { label: 'Di Pondok', value: pemantauanPulang.diPesantren, tone: 'text-[#157347]' },
-                      { label: 'Sedang Pulang', value: pemantauanPulang.sedangPulang, tone: 'text-[#0C3B2E]' },
-                      { label: 'Izin Keluar', value: pemantauanPulang.izinKeluar, tone: 'text-[#9A721A]' },
+                      { label: 'Total Santri', value: scopedPemantauanPulang.totalSantri, tone: 'text-[#0C3B2E]' },
+                      { label: 'Di Pondok', value: scopedPemantauanPulang.diPesantren, tone: 'text-[#157347]' },
+                      { label: 'Sedang Pulang', value: scopedPemantauanPulang.sedangPulang, tone: 'text-[#0C3B2E]' },
+                      { label: 'Izin Keluar', value: scopedPemantauanPulang.izinKeluar, tone: 'text-[#9A721A]' },
                       {
                         label: 'Terlambat Kembali',
-                        value: pemantauanPulang.belumKembaliSesuaiJadwal,
+                        value: scopedPemantauanPulang.belumKembaliSesuaiJadwal,
                         tone:
-                          pemantauanPulang.belumKembaliSesuaiJadwal > 0
+                          scopedPemantauanPulang.belumKembaliSesuaiJadwal > 0
                             ? 'text-[#B91C1C]'
                             : 'text-[#157347]',
                       },
@@ -389,7 +488,7 @@ export function DewanPengasuhPortal({
                     ))}
                   </div>
 
-                  {pemantauanPulang.daftar.length > 0 && (
+                  {scopedPemantauanPulang.daftar.length > 0 && (
                     <div className="mt-4 pt-4 border-t border-[#EBF1EE] overflow-x-auto">
                       <div className="text-xs font-semibold text-[#0C3B2E] mb-2">
                         Daftar Santri Sedang Pulang / Izin Keluar
@@ -405,7 +504,7 @@ export function DewanPengasuhPortal({
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#EBF1EE]">
-                          {pemantauanPulang.daftar.slice(0, 4).map((row) => (
+                          {scopedPemantauanPulang.daftar.slice(0, 4).map((row) => (
                             <tr key={`dp-${row.santriId}-${row.kodeIzin ?? 'lib'}`}>
                               <td className="py-2.5 pr-3 font-semibold text-[#0C3B2E]">
                                 {row.namaSantri}
@@ -466,16 +565,17 @@ export function DewanPengasuhPortal({
                       />
                       <HorizontalBarStat
                         label="Rata-Rata Nilai Akademik & Tahfidz"
-                        valueLabel={`${metrics.rataNilai} / 100`}
-                        percentage={metrics.rataNilai}
+                        valueLabel={`${scopedRataNilai} / 100`}
+                        percentage={scopedRataNilai}
                         tone="emerald"
                       />
                       <HorizontalBarStat
                         label="Ketepatan Waktu Kembali Perizinan"
-                        valueLabel={`${perizinan.length - metrics.izinTerlambat} / ${perizinan.length} izin`}
+                        valueLabel={`${scopedPerizinan.length - scopedIzinTerlambat} / ${scopedPerizinan.length} izin`}
                         percentage={
-                          perizinan.length > 0
-                            ? ((perizinan.length - metrics.izinTerlambat) / perizinan.length) *
+                          scopedPerizinan.length > 0
+                            ? ((scopedPerizinan.length - scopedIzinTerlambat) /
+                                scopedPerizinan.length) *
                               100
                             : 100
                         }
@@ -508,7 +608,7 @@ export function DewanPengasuhPortal({
                     noPadding
                   >
                     <div className="divide-y divide-[#EBF1EE]">
-                      {perizinan.slice(0, 3).map((izin) => {
+                      {scopedPerizinan.slice(0, 3).map((izin) => {
                         const st = getPerizinanStatusLabel(izin.status);
                         return (
                           <div
@@ -616,13 +716,13 @@ export function DewanPengasuhPortal({
           )}
 
           {/* PEMANTAUAN SANTRI PULANG */}
-          {section === 'pemantauan_pulang' && pemantauanPulang && (
+          {section === 'pemantauan_pulang' && scopedPemantauanPulang && (
             <div className="space-y-6">
               <PageHeader
                 title="Pemantauan Santri Pulang & Izin Keluar"
                 subtitle="Ikhtisar keberadaan seluruh santri di pondok, sedang pulang, izin keluar, serta pengawasan santri belum kembali sesuai jadwal."
               />
-              <PemantauanSantriPulangModule data={pemantauanPulang} />
+              <PemantauanSantriPulangModule data={scopedPemantauanPulang} />
             </div>
           )}
 
@@ -635,7 +735,7 @@ export function DewanPengasuhPortal({
               />
               <MonitoringLiburanModule
                 data={liburanData}
-                santriAll={santri}
+                santriAll={scopedSantri}
                 canManage={false}
                 selectedDate={selectedLiburanDate || liburanData.tanggalTerpilih}
                 onChangeDate={(tgl) => {
@@ -653,12 +753,30 @@ export function DewanPengasuhPortal({
               <PageHeader
                 title="Monitoring Santri, Pengurus & Asatidz"
                 subtitle="Pemantauan data aktif warga pesantren beserta capaian tahfidz, kedisiplinan, dan status tugas SDM."
+                action={
+                  <div className="inline-flex rounded-lg bg-[#EDF3F0] p-1">
+                    {(['Semua', 'Putra', 'Putri'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setSelectedKomplek(mode)}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                          selectedKomplek === mode
+                            ? 'bg-[#0C3B2E] text-white'
+                            : 'text-[#526B61] hover:text-[#0C3B2E]'
+                        }`}
+                      >
+                        {mode === 'Semua' ? 'Semua' : `Santri ${mode}`}
+                      </button>
+                    ))}
+                  </div>
+                }
               />
 
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg self-start">
                   {[
-                    { id: 'santri' as const, label: `Santri (${santri.length})` },
+                    { id: 'santri' as const, label: `Santri (${scopedSantri.length})` },
                     {
                       id: 'asatidz' as const,
                       label: `Asatidz (${staff.filter((s) => s.kategori === 'asatidz').length})`,
@@ -715,7 +833,7 @@ export function DewanPengasuhPortal({
                             <td className="py-3.5 px-4">
                               <div className="font-semibold text-[#0C3B2E]">{s.nama}</div>
                               <div className="text-[11px] font-mono text-[#647D73] tabular-nums">
-                                NIS {s.nis} · {s.kotaAsal}
+                                NIS {s.nis} · {s.jenisKelamin} · {s.kotaAsal}
                               </div>
                             </td>
                             <td className="py-3.5 px-4">
@@ -852,14 +970,14 @@ export function DewanPengasuhPortal({
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <MetricTile
                       label="Rata-Rata Nilai Semester"
-                      value={metrics.rataNilai}
-                      detail={`Dari ${nilai.length} komponen penilaian tercatat`}
+                      value={scopedRataNilai}
+                      detail={`Dari ${scopedNilai.length} komponen penilaian tercatat`}
                       accent="emerald"
                     />
                     <MetricTile
                       label="Setoran Hafalan Terverifikasi"
-                      value={hafalan.filter((h) => h.statusVerifikasi === 'terverifikasi').length}
-                      detail={`${hafalan.filter((h) => h.statusVerifikasi === 'menunggu').length} menunggu uji musyrif`}
+                      value={scopedHafalan.filter((h) => h.statusVerifikasi === 'terverifikasi').length}
+                      detail={`${scopedHafalan.filter((h) => h.statusVerifikasi === 'menunggu').length} menunggu uji musyrif`}
                     />
                     <MetricTile
                       label="Laporan Pembelajaran Asatidz"
@@ -907,15 +1025,15 @@ export function DewanPengasuhPortal({
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <MetricTile
                       label="Santri Sedang Di Luar"
-                      value={metrics.izinSedangKeluar}
-                      detail={`${metrics.izinMenunggu} permohonan menunggu persetujuan`}
+                      value={scopedPerizinan.filter((p) => p.status === 'sedang_keluar').length}
+                      detail={`${scopedPerizinan.filter((p) => p.status === 'menunggu_persetujuan').length} permohonan menunggu persetujuan`}
                       accent="gold"
                     />
                     <MetricTile
                       label="Kasus Keterlambatan Izin"
-                      value={metrics.izinTerlambat}
+                      value={scopedIzinTerlambat}
                       detail="Tercatat otomatis pada verifikasi kembali"
-                      accent={metrics.izinTerlambat > 0 ? 'danger' : 'emerald'}
+                      accent={scopedIzinTerlambat > 0 ? 'danger' : 'emerald'}
                     />
                     <MetricTile
                       label="Penggunaan Verifikasi Manual"
@@ -929,7 +1047,7 @@ export function DewanPengasuhPortal({
                     noPadding
                   >
                     <div className="divide-y divide-[#EBF1EE] text-xs">
-                      {kedisiplinan.map((d) => (
+                      {scopedKedisiplinan.map((d) => (
                         <div
                           key={d.id}
                           className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"

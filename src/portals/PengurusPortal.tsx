@@ -36,6 +36,10 @@ import { PemantauanSantriPulangModule } from '../components/pemantauan/Pemantaua
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
 import { ManajemenAkunModule } from '../components/admin/ManajemenAkunModule';
 import {
+  SantriCountDrilldownCard,
+  resolveUserKomplek,
+} from '../components/shared/SantriCountDrilldownCard';
+import {
   DataPanel,
   EmptyState,
   LoadingSkeleton,
@@ -57,6 +61,9 @@ export function PengurusPortal({
   onDismissWarning?: () => void;
 }) {
   const [section, setSection] = useState('ringkasan');
+  const [selectedKomplek, setSelectedKomplek] = useState<'Putra' | 'Putri' | 'Semua'>(() =>
+    resolveUserKomplek(user)
+  );
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
@@ -179,11 +186,33 @@ export function PengurusPortal({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+useEffect(() => {
+    setSelectedKomplek(resolveUserKomplek(user));
+  }, [user]);
 
-  const waitingIzinCount = perizinan.filter(
+  const scopedSantri = useMemo(() => {
+    if (selectedKomplek === 'Semua') return santri;
+    return santri.filter((s) => s.jenisKelamin === selectedKomplek);
+  }, [santri, selectedKomplek]);
+
+  const scopedSantriIds = useMemo(
+    () => new Set(scopedSantri.map((s) => s.id)),
+    [scopedSantri]
+  );
+
+  const scopedPerizinan = useMemo(() => {
+    if (selectedKomplek === 'Semua') return perizinan;
+    return perizinan.filter((p) => scopedSantriIds.has(p.santriId));
+  }, [perizinan, scopedSantriIds, selectedKomplek]);
+
+  const scopedTagihan = useMemo(() => {
+    if (selectedKomplek === 'Semua') return tagihan;
+    return tagihan.filter((t) => scopedSantriIds.has(t.santriId));
+  }, [tagihan, scopedSantriIds, selectedKomplek]);
+  const waitingIzinCount = scopedPerizinan.filter(
     (p) => p.status === 'menunggu_persetujuan' || p.status === 'sedang_keluar'
   ).length;
-  const waitingPayCount = tagihan.filter((t) => t.status === 'menunggu_verifikasi').length;
+  const waitingPayCount = scopedTagihan.filter((t) => t.status === 'menunggu_verifikasi').length;
   const pendingActivationCount = accounts.filter((a) => !a.isActivated).length;
 
   const navItems: NavItem[] = [
@@ -229,15 +258,15 @@ export function PengurusPortal({
 
   const filteredSantri = useMemo(() => {
     const q = santriSearch.trim().toLowerCase();
-    if (!q) return santri;
-    return santri.filter(
+    if (!q) return scopedSantri;
+    return scopedSantri.filter(
       (s) =>
         s.nama.toLowerCase().includes(q) ||
         s.nis.includes(q) ||
         s.asrama.toLowerCase().includes(q) ||
         s.qrCodeToken.toLowerCase().includes(q)
     );
-  }, [santri, santriSearch]);
+  }, [scopedSantri, santriSearch]);
 
   const handleActivateSantri = async (id: string, status: SantriRecord['status']) => {
     await apiRequest(`/api/santri/${id}`, {
@@ -446,12 +475,12 @@ export function PengurusPortal({
               />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                <MetricTile
-                  label="Santri Aktif / Pendaftar"
-                  value={`${santri.filter((s) => s.status === 'aktif').length} / ${santri.filter((s) => s.status === 'pendaftar_baru').length}`}
-                  detail="Total data santri simulasi"
-                  accent="emerald"
-                />
+                <SantriCountDrilldownCard
+  user={user}
+  santriList={santri}
+  activeKomplek={selectedKomplek}
+  onChangeKomplek={setSelectedKomplek}
+/>
                 <MetricTile
                   label="Izin Aktif & Antrean"
                   value={waitingIzinCount}

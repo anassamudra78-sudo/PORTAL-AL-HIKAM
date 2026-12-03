@@ -5,7 +5,7 @@ export type UserRole =
   | 'santri'
   | 'pengurus'
   | 'asatidz';
-
+export type KomplekSantri = 'Putra' | 'Putri';
 export interface UserAccount {
   id: string;
   username: string;
@@ -13,6 +13,7 @@ export interface UserAccount {
   role: UserRole;
   jabatan: string;
   unit: string;
+  komplek?: KomplekSantri | 'Semua';
   kodeIdentitas: string;
   santriId?: string;
   anakIds?: string[];

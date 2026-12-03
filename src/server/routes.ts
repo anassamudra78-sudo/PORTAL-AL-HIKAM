@@ -1724,8 +1724,8 @@ export function createApiRouter(): Router {
   router.get(
     '/pemantauan-pulang',
     requireAuth,
-    requireRole(['dewan_pengasuh', 'pengurus', 'asatidz']),
-    (_req, res) => {
+    requireRole(['dewan_pengasuh', 'pengurus', 'asatidz', 'wali_santri']),
+    (req: AuthenticatedRequest, res) => {
       const nowMs = new Date(`${store.getJakartaNowIso()}+07:00`).getTime();
       const modeConfig = store.getEvaluatedModeLiburan();
       const pesertaLiburanSet = new Set(modeConfig.pesertaSantriIds ?? []);
@@ -1793,7 +1793,10 @@ export function createApiRouter(): Router {
             modeConfig.statusEfektif === 'aktif' && pesertaLiburanSet.has(snt.id),
         });
       }
-
+const scopedIds = getScopedSantriIds(req.user!);
+const visibleDaftar = scopedIds
+  ? daftar.filter((row) => scopedIds.includes(row.santriId))
+ : daftar;
       const outsideUnion = new Set([...sedangPulangSantriIds, ...izinKeluarBiasaIds]);
       const summary: PemantauanPulangSummary = {
         totalSantri: aktifSantri.length,
@@ -1801,7 +1804,7 @@ export function createApiRouter(): Router {
         sedangPulang: sedangPulangSantriIds.size,
         izinKeluar: izinKeluarBiasaIds.size,
         belumKembaliSesuaiJadwal: belumKembaliJadwalIds.size,
-        daftar,
+        daftar: visibleDaftar,
       };
 
       res.json(summary);

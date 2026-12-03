@@ -1,0 +1,577 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CalendarClock,
+  Download,
+  FileSpreadsheet,
+  Plus,
+  Printer,
+  Trash2,
+  Wallet,
+} from 'lucide-react';
+import type {
+  AbsensiRecord,
+  JadwalHarianItem,
+  KasRecord,
+  KedisiplinanRecord,
+  NilaiRecord,
+  PerizinanRecord,
+  SantriRecord,
+  TagihanRecord,
+  UserAccount,
+} from '../../shared/types';
+import { apiRequest } from '../../lib/api';
+import { formatDateId, formatRupiah } from '../../lib/format';
+import { DataPanel, EmptyState, MetricTile, StatusIndicator } from '../ui/Primitives';
+
+function downloadCsvFile(filename: string, headers: string[], rows: Array<Array<string | number>>) {
+  const escapeCell = (val: string | number) => {
+    const str = String(val ?? '');
+    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+  const csvContent =
+    '\uFEFF' +
+    [headers.map(escapeCell).join(','), ...rows.map((r) => r.map(escapeCell).join(','))].join('\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export function LaporanJadwalTerpaduModule({
+  user,
+  komplek,
+  santri,
+  absensi,
+  nilai,
+  kedisiplinan,
+  perizinan,
+  tagihan,
+  kas,
+  jadwalHarian,
+  canEditJadwal,
+  onReload,
+}: {
+  user: UserAccount;
+  komplek: 'Putra' | 'Putri' | 'Semua';
+  santri: SantriRecord[];
+  absensi: AbsensiRecord[];
+  nilai: NilaiRecord[];
+  kedisiplinan: KedisiplinanRecord[];
+  perizinan: PerizinanRecord[];
+  tagihan: TagihanRecord[];
+  kas: KasRecord[];
+  jadwalHarian: JadwalHarianItem[];
+  canEditJadwal: boolean;
+  onReload: () => Promise<void>;
+}) {
+  const [subTab, setSubTab] = useState<'laporan_keuangan' | 'laporan_santri' | 'jadwal_harian'>(
+    'laporan_keuangan'
+  );
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Form tambah jadwal harian
+  const [waktuMulai, setWaktuMulai] = useState('15:30');
+  const [waktuSelesai, setWaktuSelesai] = useState('16:30');
+  const [kegiatan, setKegiatan] = useState('');
+  const [bagian, setBagian] = useState<JadwalHarianItem['bagian']>('Sore');
+  const [lokasi, setLokasi] = useState('Masjid & Aula Pondok');
+  const [pj, setPj] = useState('Asatidz Pembina');
+  const [savingJadwal, setSavingJadwal] = useState(false);
+
+  const scopedSantriIds = useMemo(() => new Set(santri.map((s) => s.id)), [santri]);
+
+  const scopedTagihan = useMemo(
+    () => tagihan.filter((t) => scopedSantriIds.has(t.santriId)),
+    [tagihan, scopedSantriIds]
+  );
+
+  const scopedPerizinan = useMemo(
+    () => perizinan.filter((p) => scopedSantriIds.has(p.santriId)),
+    [perizinan, scopedSantriIds]
+  );
+
+  const scopedKedisiplinan = useMemo(
+    () => kedisiplinan.filter((d) => scopedSantriIds.has(d.santriId)),
+    [kedisiplinan, scopedSantriIds]
+  );
+
+  const totalPemasukan = kas
+    .filter((k) => k.jenis === 'pemasukan')
+    .reduce((acc, k) => acc + k.nominal, 0);
+  const totalPengeluaran = kas
+    .filter((k) => k.jenis === 'pengeluaran')
+    .reduce((acc, k) => acc + k.nominal, 0);
+
+  const totalTagihanLunas = scopedTagihan
+    .filter((t) => t.status === 'lunas')
+    .reduce((acc, t) => acc + t.nominal, 0);
+  const totalTunggakan = scopedTagihan
+    .filter((t) => t.status !== 'lunas')
+    .reduce((acc, t) => acc + t.nominal, 0);
+
+  const handleExportKeuanganCsv = () => {
+    downloadCsvFile(
+      `Laporan-Keuangan-AlHikam-${komplek}-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['Tanggal', 'Jenis Transaksi', 'Kategori', 'Keterangan', 'Nominal (Rp)', 'Dicatat Oleh'],
+      kas.map((k) => [
+        k.tanggal,
+        k.jenis === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran',
+        k.kategori,
+        k.keterangan,
+        k.nominal,
+        k.dicatatOleh,
+      ])
+    );
+    setNotice('File Excel/CSV Laporan Keuangan berhasil diunduh.');
+  };
+
+  const handleExportSantriCsv = () => {
+    downloadCsvFile(
+      `Rekap-Santri-AlHikam-${komplek}-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        'NIS',
+        'Nama Santri',
+        'Komplek',
+        'Asrama & Kamar',
+        'Kelas',
+        'Capaian Juz',
+        'Poin Disiplin',
+        'Status Tagihan',
+      ],
+      santri.map((s) => {
+        const adaTunggakan = scopedTagihan.some(
+          (t) => t.santriId === s.id && t.status !== 'lunas'
+        );
+        return [
+          s.nis,
+          s.nama,
+          s.jenisKelamin,
+          `${s.asrama} Km. ${s.kamar}`,
+          s.namaKelas,
+          `${s.capaianJuz}/${s.targetJuz} Juz`,
+          s.poinKedisiplinan,
+          adaTunggakan ? 'Ada Tagihan Belum Lunas' : 'Lunas',
+        ];
+      })
+    );
+    setNotice('File Excel/CSV Rekap Santri berhasil diunduh.');
+  };
+
+  const handleAddJadwal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!kegiatan.trim()) return;
+    setSavingJadwal(true);
+    setNotice(null);
+    try {
+      await apiRequest('/api/jadwal-harian', {
+        method: 'POST',
+        body: {
+          waktuMulai,
+          waktuSelesai,
+          kegiatan: kegiatan.trim(),
+          bagian,
+          lokasi: lokasi.trim() || 'Lingkungan Pondok',
+          penanggungJawab: pj.trim() || user.nama,
+        },
+      });
+      setKegiatan('');
+      await onReload();
+      setNotice(
+        'Jadwal kegiatan harian berhasil ditambahkan dan otomatis tersinkron ke Portal Santri & Wali.'
+      );
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Gagal menyimpan jadwal.');
+    } finally {
+      setSavingJadwal(false);
+    }
+  };
+
+  const handleDeleteJadwal = async (id: string) => {
+    await apiRequest(`/api/jadwal-harian/${id}`, { method: 'DELETE' });
+    await onReload();
+    setNotice('Jadwal kegiatan dihapus.');
+  };
+
+  return (
+    <div className="space-y-6">
+      {notice && (
+        <div className="p-3.5 rounded-lg bg-[#E5F3EC] border border-[#BBDCC9] text-xs font-medium text-[#0C3B2E]">
+          {notice}
+        </div>
+      )}
+
+      {/* Sub-Navigasi Laporan & Jadwal */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] rounded-lg gap-1">
+          {[
+            { id: 'laporan_keuangan', label: 'Laporan Keuangan & Kas', Icon: Wallet },
+            { id: 'laporan_santri', label: 'Rekap Santri, Izin & Disiplin', Icon: FileSpreadsheet },
+            { id: 'jadwal_harian', label: 'Manajemen Jadwal Harian', Icon: CalendarClock },
+          ].map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setSubTab(id as typeof subTab)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
+                subTab === id
+                  ? 'bg-white text-[#0C3B2E] shadow-xs'
+                  : 'text-[#526B61] hover:text-[#0C3B2E]'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={
+              subTab === 'laporan_keuangan' ? handleExportKeuanganCsv : handleExportSantriCsv
+            }
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#0C3B2E] bg-white hover:bg-[#E5F3EC] text-[#0C3B2E] text-xs font-semibold cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Unduh Excel (.csv)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5 text-[#E3BA54]" />
+            <span>Cetak / Simpan PDF</span>
+          </button>
+        </div>
+      </div>
+
+      {/* TAB 1: LAPORAN KEUANGAN & ARUS KAS */}
+      {subTab === 'laporan_keuangan' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <MetricTile
+              label="Total Pemasukan Kas"
+              value={formatRupiah(totalPemasukan)}
+              detail="Syahriah & penerimaan operasional"
+              accent="emerald"
+            />
+            <MetricTile
+              label="Total Pengeluaran Kas"
+              value={formatRupiah(totalPengeluaran)}
+              detail="Belanja dapur, sarana & operasional"
+              accent="gold"
+            />
+            <MetricTile
+              label="Saldo Bersih Kas Pondok"
+              value={formatRupiah(totalPemasukan - totalPengeluaran)}
+              detail="Selisih pemasukan & pengeluaran"
+              accent="emerald"
+            />
+            <MetricTile
+              label={`Syahriah Komplek (${komplek})`}
+              value={formatRupiah(totalTagihanLunas)}
+              detail={`Tunggakan aktif: ${formatRupiah(totalTunggakan)}`}
+            />
+          </div>
+
+          <DataPanel
+            title="Buku Kas Umum (Pemasukan & Pengeluaran Pesantren)"
+            subtitle="Laporan kronologis arus kas yang dapat diekspor ke Excel atau dicetak sebagai pertanggungjawaban."
+            noPadding
+          >
+            {kas.length === 0 ? (
+              <EmptyState
+                title="Belum ada transaksi kas"
+                description="Catat pemasukan atau pengeluaran pada menu Pengelolaan Keuangan."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                      <th className="py-3 px-4">Tanggal</th>
+                      <th className="py-3 px-4">Jenis</th>
+                      <th className="py-3 px-4">Kategori &amp; Uraian</th>
+                      <th className="py-3 px-4">Pencatat</th>
+                      <th className="py-3 px-4 text-right">Nominal</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EBF1EE]">
+                    {kas.map((k) => (
+                      <tr key={k.id} className="hover:bg-[#FAFDFB]">
+                        <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
+                          {formatDateId(k.tanggal)}
+                        </td>
+                        <td className="py-3 px-4">
+                          <StatusIndicator
+                            label={k.jenis === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran'}
+                            tone={k.jenis === 'pemasukan' ? 'success' : 'warning'}
+                          />
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-[#0C3B2E]">{k.kategori}</div>
+                          <div className="text-[#4C635A]">{k.keterangan}</div>
+                        </td>
+                        <td className="py-3 px-4 text-[#597067]">{k.dicatatOleh}</td>
+                        <td
+                          className={`py-3 px-4 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
+                            k.jenis === 'pemasukan' ? 'text-[#157347]' : 'text-[#B91C1C]'
+                          }`}
+                        >
+                          {k.jenis === 'pemasukan' ? '+' : '-'} {formatRupiah(k.nominal)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </DataPanel>
+        </div>
+      )}
+
+      {/* TAB 2: REKAP TERPADU SANTRI, IZIN & DISIPLIN */}
+      {subTab === 'laporan_santri' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <MetricTile
+              label={`Total Santri (${komplek})`}
+              value={santri.length}
+              detail="Data induk santri terdata"
+              accent="emerald"
+            />
+            <MetricTile
+              label="Total Riwayat Perizinan"
+              value={scopedPerizinan.length}
+              detail={`${scopedPerizinan.filter((p) => p.keterlambatanMenit > 0).length} catatan terlambat`}
+              accent="gold"
+            />
+            <MetricTile
+              label="Catatan Kedisiplinan"
+              value={scopedKedisiplinan.length}
+              detail={`${scopedKedisiplinan.filter((d) => d.jenis === 'pelanggaran').length} pelanggaran · ${scopedKedisiplinan.filter((d) => d.jenis === 'apresiasi').length} apresiasi`}
+            />
+            <MetricTile
+              label="Evaluasi Akademik & Presensi"
+              value={`${nilai.length} Nilai`}
+              detail={`${absensi.length} log absensi tercatat`}
+              accent="emerald"
+            />
+          </div>
+
+          <DataPanel
+            title={`Rekap Induk Capaian, Kedisiplinan & Tagihan Santri (${komplek})`}
+            subtitle="Ringkasan kondisi setiap santri untuk pelaporan berkala Dewan Pengasuh dan Wali."
+            noPadding
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                    <th className="py-3 px-4">Santri &amp; NIS</th>
+                    <th className="py-3 px-4">Asrama &amp; Kamar</th>
+                    <th className="py-3 px-4">Kelas</th>
+                    <th className="py-3 px-4">Hafalan</th>
+                    <th className="py-3 px-4">Poin Disiplin</th>
+                    <th className="py-3 px-4">Status Syahriah</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EBF1EE]">
+                  {santri.map((s) => {
+                    const unpaidCount = scopedTagihan.filter(
+                      (t) => t.santriId === s.id && t.status !== 'lunas'
+                    ).length;
+                    return (
+                      <tr key={s.id} className="hover:bg-[#FAFDFB]">
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-[#0C3B2E]">{s.nama}</div>
+                          <div className="font-mono text-[11px] text-[#647D73]">
+                            NIS {s.nis} · {s.jenisKelamin}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          {s.asrama} · Km. {s.kamar}
+                        </td>
+                        <td className="py-3 px-4">{s.namaKelas}</td>
+                        <td className="py-3 px-4 font-mono font-semibold text-[#0C3B2E]">
+                          {s.capaianJuz} / {s.targetJuz} Juz
+                        </td>
+                        <td className="py-3 px-4 font-mono font-bold">
+                          {s.poinKedisiplinan} / 100
+                        </td>
+                        <td className="py-3 px-4">
+                          <StatusIndicator
+                            label={unpaidCount > 0 ? `${unpaidCount} Belum Lunas` : 'Lunas'}
+                            tone={unpaidCount > 0 ? 'warning' : 'success'}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </DataPanel>
+        </div>
+      )}
+
+      {/* TAB 3: MANAJEMEN & INPUT JADWAL HARIAN PESANTREN */}
+      {subTab === 'jadwal_harian' && (
+        <div className="space-y-6">
+          {canEditJadwal && (
+            <DataPanel
+              title="Tambah Agenda Jadwal Harian Pesantren"
+              subtitle="Perubahan jadwal harian otomatis tampil pada Portal Santri dan Kartu Aktivitas Real-Time Wali Santri."
+            >
+              <form onSubmit={handleAddJadwal} className="grid grid-cols-1 sm:grid-cols-6 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                    Jam Mulai
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={waktuMulai}
+                    onChange={(e) => setWaktuMulai(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                    Jam Selesai
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={waktuSelesai}
+                    onChange={(e) => setWaktuSelesai(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1]"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                    Nama Kegiatan / KBM
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={kegiatan}
+                    onChange={(e) => setKegiatan(e.target.value)}
+                    placeholder="Contoh: Kajian Kitab Kuning & Sorogan"
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                    Sesi Waktu
+                  </label>
+                  <select
+                    value={bagian}
+                    onChange={(e) => setBagian(e.target.value as JadwalHarianItem['bagian'])}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+                  >
+                    <option value="Pagi">Pagi</option>
+                    <option value="Siang">Siang</option>
+                    <option value="Sore">Sore</option>
+                    <option value="Malam">Malam</option>
+                  </select>
+                </div>
+                <div className="flex items-end">
+                  <button
+                    type="submit"
+                    disabled={savingJadwal}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
+                    <span>{savingJadwal ? 'Menyimpan...' : 'Simpan Jadwal'}</span>
+                  </button>
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                    Lokasi Kegiatan
+                  </label>
+                  <input
+                    type="text"
+                    value={lokasi}
+                    onChange={(e) => setLokasi(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1]"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                    Penanggung Jawab
+                  </label>
+                  <input
+                    type="text"
+                    value={pj}
+                    onChange={(e) => setPj(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1]"
+                  />
+                </div>
+              </form>
+            </DataPanel>
+          )}
+
+          <DataPanel
+            title="Susunan Jadwal Harian Santri Pondok Pesantren Al-Hikam Kemayoran"
+            subtitle="Acuan waktu otomatis untuk pemantauan aktivitas santri sepanjang hari."
+            noPadding
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                    <th className="py-3 px-4">Waktu (WIB)</th>
+                    <th className="py-3 px-4">Sesi</th>
+                    <th className="py-3 px-4">Agenda Kegiatan</th>
+                    <th className="py-3 px-4">Lokasi &amp; Penanggung Jawab</th>
+                    {canEditJadwal && <th className="py-3 px-4 text-right">Aksi</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EBF1EE]">
+                  {jadwalHarian.map((j) => (
+                    <tr key={j.id} className="hover:bg-[#FAFDFB]">
+                      <td className="py-3 px-4 font-mono font-bold text-[#0C3B2E] whitespace-nowrap">
+                        {j.waktuMulai} – {j.waktuSelesai}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="px-2 py-0.5 rounded-full bg-[#EDF3F0] text-[#0C3B2E] font-semibold text-[11px]">
+                          {j.bagian}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-[#14241E]">{j.kegiatan}</td>
+                      <td className="py-3 px-4 text-[#4C635A]">
+                        {j.lokasi} · <span className="text-[#647D73]">{j.penanggungJawab}</span>
+                      </td>
+                      {canEditJadwal && (
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteJadwal(j.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#E5C5C5] text-[#B91C1C] hover:bg-[#FEF2F2] text-[11px] font-medium cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            Hapus
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </DataPanel>
+        </div>
+      )}
+    </div>
+  );
+}
