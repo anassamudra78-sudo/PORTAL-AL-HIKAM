@@ -63,6 +63,8 @@ export interface SantriRecord {
   jenisKelamin: 'Putra' | 'Putri';
   asrama: string;
   kamar: string;
+  daerahId?: string;
+  kamarId?: string;
   jenjang: string;
   kelasId: string;
   namaKelas: string;
@@ -71,6 +73,20 @@ export interface SantriRecord {
   kontakWali: string;
   status: 'aktif' | 'cuti' | 'pendaftar_baru';
   tahunMasuk: number;
+  angkatan?: string;
+  statusMasuk?: 'BARU' | 'PINDAHAN';
+  tempatLahir?: string;
+  tanggalLahir?: string;
+  nik?: string;
+  noKk?: string;
+  provinsi?: string;
+  kabupaten?: string;
+  kecamatan?: string;
+  desa?: string;
+  jalan?: string;
+  namaAyah?: string;
+  namaIbu?: string;
+  fotoUrl?: string;
   qrCodeToken: string;
   poinKedisiplinan: number;
   targetJuz: number;
@@ -232,7 +248,20 @@ export interface KelasRecord {
   ruang: string;
   kapasitas: number;
 }
+export interface DaerahAsramaRecord {
+  id: string;
+  namaDaerah: string;
+  komplek: 'Putra' | 'Putri';
+  pembinaDaerah: string;
+}
 
+export interface KamarAsramaRecord {
+  id: string;
+  daerahId: string;
+  namaDaerah: string;
+  namaKamar: string;
+  kapasitas: number;
+}
 export interface LaporanPembelajaranRecord {
   id: string;
   kelasId: string;

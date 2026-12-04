@@ -54,7 +54,7 @@ function getScopedSantriIds(user: UserAccount): string[] | null {
   if (user.role === 'wali_santri') {
     return user.anakIds ?? [];
   }
-  return null; // full access for dewan_pengasuh, pengurus, asatidz
+  return null;
 }
 
 function computePredikatNilai(nilaiAkhir: number): NilaiRecord['predikat'] {
@@ -78,7 +78,7 @@ export function createApiRouter(): Router {
   const requireAuth = createAuthMiddleware((id) => store.findUserById(id));
 
   // =========================================================================
-  // AUTHENTICATION, ACTIVATION & SESSION ROUTES (NO FREE ROLE SWITCHING)
+  // AUTHENTICATION, ACTIVATION & SESSION ROUTES
   // =========================================================================
 
   router.get('/auth/config', (_req, res) => {
@@ -116,7 +116,6 @@ export function createApiRouter(): Router {
     res.status(201).json({ ok: true });
   });
 
-  // A. Login Dewan Pengasuh, Pengurus, dan Asatidz (ID Pengguna + Username + Password)
   router.post('/auth/login/staf', (req, res) => {
     const kodeIdentitas = cleanStr(req.body?.kodeIdentitas, 40);
     const username = cleanStr(req.body?.username, 80);
@@ -222,7 +221,6 @@ export function createApiRouter(): Router {
     res.json({ token, user: publicUser });
   });
 
-  // B. Login Santri (Nama Lengkap Santri + NIS + Password Pribadi)
   router.post('/auth/login/santri', (req, res) => {
     const namaLengkap = cleanStr(req.body?.namaLengkap, 120);
     const nis = cleanStr(req.body?.nis, 40);
@@ -324,7 +322,6 @@ export function createApiRouter(): Router {
     res.json({ token, user: publicUser });
   });
 
-  // C. Login Wali Santri (Nama Lengkap Wali + Nama Lengkap Anak + NIS Anak + Password Pribadi)
   router.post('/auth/login/wali', (req, res) => {
     const namaWali = cleanStr(req.body?.namaWali, 120);
     const namaAnak = cleanStr(req.body?.namaAnak, 120);
@@ -426,7 +423,6 @@ export function createApiRouter(): Router {
     res.json({ token, user: publicUser });
   });
 
-  // D. Aktivasi Pertama Akun Santri atau Wali Santri (Wajib Kode Aktivasi dari Pengurus/Admin)
   router.post('/auth/activate', (req, res) => {
     const jenis = cleanStr(req.body?.jenis, 20);
     const kodeAktivasi = cleanStr(req.body?.kodeAktivasi, 40).toUpperCase();
@@ -627,9 +623,13 @@ export function createApiRouter(): Router {
             ? totalPemasukan - totalPengeluaran
             : null,
         totalPemasukan:
-         user.role === 'superadmin' || user.role === 'dewan_pengasuh' || user.role === 'pengurus' ? totalPemasukan : null,
+          user.role === 'superadmin' || user.role === 'dewan_pengasuh' || user.role === 'pengurus'
+            ? totalPemasukan
+            : null,
         totalPengeluaran:
-         user.role === 'superadmin' || user.role === 'dewan_pengasuh' || user.role === 'pengurus' ? totalPengeluaran : null,
+          user.role === 'superadmin' || user.role === 'dewan_pengasuh' || user.role === 'pengurus'
+            ? totalPengeluaran
+            : null,
       },
     });
   });
@@ -653,35 +653,75 @@ export function createApiRouter(): Router {
     (req: AuthenticatedRequest, res) => {
       const nama = cleanStr(req.body?.nama, 120);
       const jenisKelamin = req.body?.jenisKelamin === 'Putri' ? 'Putri' : 'Putra';
-      const asrama = cleanStr(req.body?.asrama, 80) || (jenisKelamin === 'Putri' ? 'Asrama Khadijah' : 'Asrama Al-Farabi');
-      const kamar = cleanStr(req.body?.kamar, 20) || '101';
-      const jenjang = cleanStr(req.body?.jenjang, 40) || 'Tsanawiyah / VII';
-      const kelasId = cleanStr(req.body?.kelasId, 40) || 'kls-01';
+      const daerahId = cleanStr(req.body?.daerahId, 60);
+      const kamarId = cleanStr(req.body?.kamarId, 60);
+
+      const daerahObj = store.daerahAsrama.find((d) => d.id === daerahId);
+      const kamarObj = store.kamarAsrama.find((k) => k.id === kamarId);
+
+      const asrama =
+        daerahObj?.namaDaerah ||
+        cleanStr(req.body?.asrama, 80) ||
+        (jenisKelamin === 'Putri' ? 'Asrama Khadijah' : 'Asrama Al-Farabi');
+      const kamar = kamarObj?.namaKamar || cleanStr(req.body?.kamar, 40) || '101';
+
+      const jenjang = cleanStr(req.body?.jenjang, 60) || 'Tsanawiyah / VII';
+      const kelasId = cleanStr(req.body?.kelasId, 40);
       const namaWali = cleanStr(req.body?.namaWali, 120);
-      const kontakWali = cleanStr(req.body?.kontakWali, 50) || '0812-0000-0000 (Simulasi)';
-      const kotaAsal = cleanStr(req.body?.kotaAsal, 80) || 'Jakarta';
+      const kontakWali = cleanStr(req.body?.kontakWali, 50) || '-';
+      const angkatan = cleanStr(req.body?.angkatan, 30) || '2026/2027';
+      const statusMasuk = req.body?.statusMasuk === 'PINDAHAN' ? 'PINDAHAN' : 'BARU';
+      const tempatLahir = cleanStr(req.body?.tempatLahir, 80);
+      const tanggalLahir = cleanStr(req.body?.tanggalLahir, 20);
+      const nik = cleanStr(req.body?.nik, 30);
+      const noKk = cleanStr(req.body?.noKk, 30);
+      const provinsi = cleanStr(req.body?.provinsi, 80);
+      const kabupaten = cleanStr(req.body?.kabupaten, 80);
+      const kecamatan = cleanStr(req.body?.kecamatan, 80);
+      const desa = cleanStr(req.body?.desa, 80);
+      const jalan = cleanStr(req.body?.jalan, 160);
+      const namaAyah = cleanStr(req.body?.namaAyah, 120);
+      const namaIbu = cleanStr(req.body?.namaIbu, 120);
+      const fotoUrl =
+        typeof req.body?.fotoUrl === 'string' && req.body.fotoUrl.length <= 350000
+          ? req.body.fotoUrl
+          : undefined;
+
+      const kotaAsal =
+        cleanStr(req.body?.kotaAsal, 80) ||
+        kabupaten ||
+        provinsi ||
+        'Indonesia';
+
       const status =
         req.body?.status === 'aktif' || req.body?.status === 'pendaftar_baru'
           ? req.body.status
-          : 'pendaftar_baru';
+          : 'aktif';
 
       if (!nama || !namaWali) {
-        res.status(400).json({ error: 'Nama santri dan nama wali santri wajib diisi.' });
+        res.status(400).json({ error: 'Nama lengkap santri dan nama wali wajib diisi.' });
         return;
       }
 
-      const kelasObj = store.kelas.find((k) => k.id === kelasId) ?? store.kelas[0];
+      const kelasObj = store.kelas.find((k) => k.id === kelasId);
+      if (!kelasObj) {
+        res.status(400).json({ error: 'Silakan pilih Kelas / Halaqah tujuan terlebih dahulu.' });
+        return;
+      }
+
       const requestedNis = cleanStr(req.body?.nis, 30);
       const nextNum = String(store.santri.length + 101).padStart(3, '0');
       const nis = requestedNis || `2026${jenisKelamin === 'Putri' ? '02' : '01'}${nextNum}`;
 
-      // Enforce duplicate NIS prevention
       if (store.santri.some((s) => s.nis === nis)) {
         res.status(409).json({
           error: `NIS ${nis} sudah terdaftar di sistem. Pendaftaran santri ganda tidak diizinkan.`,
         });
         return;
       }
+
+      const tahunParsed = Number.parseInt(angkatan.slice(0, 4), 10);
+      const tahunMasuk = Number.isFinite(tahunParsed) && tahunParsed > 1400 ? tahunParsed : 2026;
 
       const newSantri: SantriRecord = {
         id: genId('snt'),
@@ -690,6 +730,8 @@ export function createApiRouter(): Router {
         jenisKelamin,
         asrama,
         kamar,
+        daerahId: daerahObj?.id,
+        kamarId: kamarObj?.id,
         jenjang,
         kelasId: kelasObj.id,
         namaKelas: kelasObj.namaKelas,
@@ -697,7 +739,21 @@ export function createApiRouter(): Router {
         namaWali,
         kontakWali,
         status,
-        tahunMasuk: 2026,
+        tahunMasuk,
+        angkatan,
+        statusMasuk,
+        tempatLahir,
+        tanggalLahir,
+        nik,
+        noKk,
+        provinsi,
+        kabupaten,
+        kecamatan,
+        desa,
+        jalan,
+        namaAyah,
+        namaIbu,
+        fotoUrl,
         qrCodeToken: store.generateOpaqueQrToken(),
         poinKedisiplinan: 100,
         targetJuz: 10,
@@ -707,7 +763,6 @@ export function createApiRouter(): Router {
 
       store.santri.unshift(newSantri);
 
-      // Automatically provision an unactivated Santri portal account with activation code (zero duplicate entry)
       const activationCode = store.generateActivationCode('SNT');
       store.users.push({
         id: genId('usr-santri'),
@@ -733,7 +788,7 @@ export function createApiRouter(): Router {
         aktorNama: req.user!.nama,
         aktorRole: req.user!.role,
         target: `${nama} (NIS ${nis})`,
-        detail: `Santri baru didaftarkan dengan token QR acak dan kode aktivasi akun ${activationCode}.`,
+        detail: `Santri baru didaftarkan (${asrama} · Kamar ${kamar} · ${kelasObj.namaKelas}) dengan kode aktivasi ${activationCode}.`,
         status: 'berhasil',
       });
 
@@ -759,7 +814,7 @@ export function createApiRouter(): Router {
         target.asrama = cleanStr(req.body.asrama, 80);
       }
       if (typeof req.body?.kamar === 'string' && req.body.kamar.trim()) {
-        target.kamar = cleanStr(req.body.kamar, 20);
+        target.kamar = cleanStr(req.body.kamar, 40);
       }
 
       res.json({ data: target });
@@ -913,7 +968,6 @@ export function createApiRouter(): Router {
     }
   );
 
-  // Security Verification: CHECK-OUT (Keluar Gerbang)
   router.post(
     '/perizinan/:id/verify-checkout',
     requireAuth,
@@ -931,9 +985,12 @@ export function createApiRouter(): Router {
 
       const metode = cleanStr(req.body?.metode, 30) as VerificationMethod;
       const qrTokenInput = cleanStr(req.body?.qrToken, 100);
-      const petugasNama = cleanStr(req.body?.petugasIdentitas, 120) || `${req.user!.nama} (${req.user!.kodeIdentitas})`;
+      const petugasNama =
+        cleanStr(req.body?.petugasIdentitas, 120) ||
+        `${req.user!.nama} (${req.user!.kodeIdentitas})`;
       const alasanManual = cleanStr(req.body?.alasanManual, 250);
-      const waktuAktual = cleanStr(req.body?.waktuAktual, 40) || new Date().toISOString().slice(0, 19);
+      const waktuAktual =
+        cleanStr(req.body?.waktuAktual, 40) || new Date().toISOString().slice(0, 19);
 
       if (!['qr_code', 'face_recognition_sim', 'manual'].includes(metode)) {
         res.status(400).json({ error: 'Metode verifikasi tidak valid.' });
@@ -944,7 +1001,8 @@ export function createApiRouter(): Router {
       if (metode === 'qr_code') {
         if (!santri || qrTokenInput !== santri.qrCodeToken) {
           res.status(400).json({
-            error: 'Kode QR tidak cocok dengan kartu santri. Gunakan Verifikasi Manual jika kartu hilang atau rusak.',
+            error:
+              'Kode QR tidak cocok dengan kartu santri. Gunakan Verifikasi Manual jika kartu hilang atau rusak.',
           });
           return;
         }
@@ -989,7 +1047,6 @@ export function createApiRouter(): Router {
     }
   );
 
-  // Security Verification: CHECK-IN (Kembali ke Pesantren) + Automatic Lateness Calculation
   router.post(
     '/perizinan/:id/verify-checkin',
     requireAuth,
@@ -1001,16 +1058,21 @@ export function createApiRouter(): Router {
         return;
       }
       if (izin.status !== 'sedang_keluar') {
-        res.status(400).json({ error: 'Hanya santri dengan status sedang keluar yang dapat diverifikasi kembali.' });
+        res.status(400).json({
+          error: 'Hanya santri dengan status sedang keluar yang dapat diverifikasi kembali.',
+        });
         return;
       }
 
       const metode = cleanStr(req.body?.metode, 30) as VerificationMethod;
       const qrTokenInput = cleanStr(req.body?.qrToken, 100);
-      const petugasNama = cleanStr(req.body?.petugasIdentitas, 120) || `${req.user!.nama} (${req.user!.kodeIdentitas})`;
+      const petugasNama =
+        cleanStr(req.body?.petugasIdentitas, 120) ||
+        `${req.user!.nama} (${req.user!.kodeIdentitas})`;
       const alasanManual = cleanStr(req.body?.alasanManual, 250);
       const catatanPetugas = cleanStr(req.body?.catatanPetugas, 250);
-      const waktuAktual = cleanStr(req.body?.waktuAktual, 40) || new Date().toISOString().slice(0, 19);
+      const waktuAktual =
+        cleanStr(req.body?.waktuAktual, 40) || new Date().toISOString().slice(0, 19);
 
       if (!['qr_code', 'face_recognition_sim', 'manual'].includes(metode)) {
         res.status(400).json({ error: 'Metode verifikasi tidak valid.' });
@@ -1021,7 +1083,8 @@ export function createApiRouter(): Router {
       if (metode === 'qr_code') {
         if (!santri || qrTokenInput !== santri.qrCodeToken) {
           res.status(400).json({
-            error: 'Kode QR tidak cocok. Alihkan ke Verifikasi Manual dengan mengisi alasan dan identitas petugas.',
+            error:
+              'Kode QR tidak cocok. Alihkan ke Verifikasi Manual dengan mengisi alasan dan identitas petugas.',
           });
           return;
         }
@@ -1051,7 +1114,6 @@ export function createApiRouter(): Router {
         izin.catatanPetugas = catatanPetugas;
       }
 
-      // Auto-record discipline entry if late
       if (lateMinutes > 0 && santri) {
         santri.poinKedisiplinan = Math.max(0, santri.poinKedisiplinan - 5);
         store.kedisiplinan.unshift({
@@ -1118,7 +1180,16 @@ export function createApiRouter(): Router {
       const jenisSetoran = req.body?.jenisSetoran === 'Murajaah' ? 'Murajaah' : 'Ziyadah';
       const catatan = cleanStr(req.body?.catatan, 240);
 
-      if (!Number.isInteger(juz) || juz < 1 || juz > 30 || !surah || !Number.isInteger(ayatMulai) || !Number.isInteger(ayatSelesai) || ayatMulai < 1 || ayatSelesai < ayatMulai) {
+      if (
+        !Number.isInteger(juz) ||
+        juz < 1 ||
+        juz > 30 ||
+        !surah ||
+        !Number.isInteger(ayatMulai) ||
+        !Number.isInteger(ayatSelesai) ||
+        ayatMulai < 1 ||
+        ayatSelesai < ayatMulai
+      ) {
         res.status(400).json({ error: 'Data juz (1–30), nama surah, dan rentang ayat tidak valid.' });
         return;
       }
@@ -1145,7 +1216,9 @@ export function createApiRouter(): Router {
         ustadzPenguji: isAsatidz ? user.nama : 'Ust. Haris Munandar, Lc.',
         predikat: isAsatidz && allowedPredikat.includes(predikatInput) ? predikatInput : 'Menunggu Uji',
         statusVerifikasi: isAsatidz ? 'terverifikasi' : 'menunggu',
-        catatan: catatan || (isAsatidz ? 'Diverifikasi langsung saat halaqah.' : 'Dicatat mandiri oleh santri.'),
+        catatan:
+          catatan ||
+          (isAsatidz ? 'Diverifikasi langsung saat halaqah.' : 'Dicatat mandiri oleh santri.'),
       };
 
       store.hafalan.unshift(record);
@@ -1608,12 +1681,253 @@ export function createApiRouter(): Router {
   );
 
   // =========================================================================
-  // KELAS & LAPORAN PEMBELAJARAN (ASATIDZ & DEWAN PENGASUH)
+  // KELAS / HALAQAH & LAPORAN PEMBELAJARAN
   // =========================================================================
 
   router.get('/kelas', requireAuth, (_req, res) => {
     res.json({ data: store.kelas });
   });
+
+  router.post(
+    '/kelas',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const namaKelas = cleanStr(req.body?.namaKelas, 100);
+      const program = cleanStr(req.body?.program, 80) || 'Madrasah Diniyah';
+      const ustadzNama = cleanStr(req.body?.ustadzNama, 100) || req.user!.nama;
+      const jadwal = cleanStr(req.body?.jadwal, 100) || 'Senin–Sabtu';
+      const ruang = cleanStr(req.body?.ruang, 80) || 'Ruang Kelas Pondok';
+      const kapasitas = Math.max(1, Math.min(200, Number(req.body?.kapasitas) || 25));
+
+      if (!namaKelas) {
+        res.status(400).json({ error: 'Nama Kelas / Halaqah wajib diisi.' });
+        return;
+      }
+
+      const created = {
+        id: genId('kls'),
+        namaKelas,
+        program,
+        ustadzId: req.user!.id,
+        ustadzNama,
+        jadwal,
+        ruang,
+        kapasitas,
+      };
+      store.kelas.push(created);
+      res.status(201).json({ data: created });
+    }
+  );
+
+  router.patch(
+    '/kelas/:id',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const target = store.kelas.find((k) => k.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Data kelas/halaqah tidak ditemukan.' });
+        return;
+      }
+      if (typeof req.body?.namaKelas === 'string' && req.body.namaKelas.trim()) {
+        target.namaKelas = cleanStr(req.body.namaKelas, 100);
+      }
+      if (typeof req.body?.program === 'string' && req.body.program.trim()) {
+        target.program = cleanStr(req.body.program, 80);
+      }
+      if (typeof req.body?.ustadzNama === 'string' && req.body.ustadzNama.trim()) {
+        target.ustadzNama = cleanStr(req.body.ustadzNama, 100);
+      }
+      if (typeof req.body?.jadwal === 'string' && req.body.jadwal.trim()) {
+        target.jadwal = cleanStr(req.body.jadwal, 100);
+      }
+      if (typeof req.body?.ruang === 'string' && req.body.ruang.trim()) {
+        target.ruang = cleanStr(req.body.ruang, 80);
+      }
+      if (req.body?.kapasitas !== undefined) {
+        const cap = Number(req.body.kapasitas);
+        if (!Number.isNaN(cap) && cap > 0) target.kapasitas = cap;
+      }
+      for (const s of store.santri) {
+        if (s.kelasId === target.id) {
+          s.namaKelas = target.namaKelas;
+        }
+      }
+      res.json({ data: target });
+    }
+  );
+
+  router.delete(
+    '/kelas/:id',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const idx = store.kelas.findIndex((k) => k.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Data kelas/halaqah tidak ditemukan.' });
+        return;
+      }
+      const [removed] = store.kelas.splice(idx, 1);
+      res.json({ deleted: removed });
+    }
+  );
+
+  // =========================================================================
+  // MASTER DAERAH / ASRAMA & NAMA KAMAR
+  // =========================================================================
+
+  router.get('/asrama-kamar', requireAuth, (_req, res) => {
+    res.json({
+      daerah: store.daerahAsrama,
+      kamar: store.kamarAsrama,
+    });
+  });
+
+  router.post(
+    '/daerah-asrama',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const namaDaerah = cleanStr(req.body?.namaDaerah, 80);
+      const komplek = req.body?.komplek === 'Putri' ? 'Putri' : 'Putra';
+      const pembinaDaerah = cleanStr(req.body?.pembinaDaerah, 100) || req.user!.nama;
+
+      if (!namaDaerah) {
+        res.status(400).json({ error: 'Nama Daerah / Asrama wajib diisi.' });
+        return;
+      }
+
+      const created = {
+        id: genId('drh'),
+        namaDaerah,
+        komplek: komplek as 'Putra' | 'Putri',
+        pembinaDaerah,
+      };
+      store.daerahAsrama.push(created);
+      res.status(201).json({ data: created });
+    }
+  );
+
+  router.patch(
+    '/daerah-asrama/:id',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const target = store.daerahAsrama.find((d) => d.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Daerah / Asrama tidak ditemukan.' });
+        return;
+      }
+      const oldName = target.namaDaerah;
+      if (typeof req.body?.namaDaerah === 'string' && req.body.namaDaerah.trim()) {
+        target.namaDaerah = cleanStr(req.body.namaDaerah, 80);
+      }
+      if (req.body?.komplek === 'Putra' || req.body?.komplek === 'Putri') {
+        target.komplek = req.body.komplek;
+      }
+      if (typeof req.body?.pembinaDaerah === 'string' && req.body.pembinaDaerah.trim()) {
+        target.pembinaDaerah = cleanStr(req.body.pembinaDaerah, 100);
+      }
+      for (const k of store.kamarAsrama) {
+        if (k.daerahId === target.id) k.namaDaerah = target.namaDaerah;
+      }
+      for (const s of store.santri) {
+        if (s.daerahId === target.id || s.asrama === oldName) {
+          s.asrama = target.namaDaerah;
+        }
+      }
+      res.json({ data: target });
+    }
+  );
+
+  router.delete(
+    '/daerah-asrama/:id',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const idx = store.daerahAsrama.findIndex((d) => d.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Daerah / Asrama tidak ditemukan.' });
+        return;
+      }
+      const [removed] = store.daerahAsrama.splice(idx, 1);
+      store.kamarAsrama = store.kamarAsrama.filter((k) => k.daerahId !== removed.id);
+      res.json({ deleted: removed });
+    }
+  );
+
+  router.post(
+    '/kamar-asrama',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const daerahId = cleanStr(req.body?.daerahId, 60);
+      const namaKamar = cleanStr(req.body?.namaKamar, 80);
+      const kapasitas = Math.max(1, Math.min(100, Number(req.body?.kapasitas) || 12));
+
+      const daerah = store.daerahAsrama.find((d) => d.id === daerahId);
+      if (!daerah || !namaKamar) {
+        res.status(400).json({ error: 'Daerah / Asrama dan Nama Kamar wajib diisi.' });
+        return;
+      }
+
+      const created = {
+        id: genId('kmr'),
+        daerahId: daerah.id,
+        namaDaerah: daerah.namaDaerah,
+        namaKamar,
+        kapasitas,
+      };
+      store.kamarAsrama.push(created);
+      res.status(201).json({ data: created });
+    }
+  );
+
+  router.patch(
+    '/kamar-asrama/:id',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const target = store.kamarAsrama.find((k) => k.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Nama kamar tidak ditemukan.' });
+        return;
+      }
+      const oldKamarName = target.namaKamar;
+      if (typeof req.body?.namaKamar === 'string' && req.body.namaKamar.trim()) {
+        target.namaKamar = cleanStr(req.body.namaKamar, 80);
+      }
+      if (req.body?.kapasitas !== undefined) {
+        const cap = Number(req.body.kapasitas);
+        if (!Number.isNaN(cap) && cap > 0) target.kapasitas = cap;
+      }
+      for (const s of store.santri) {
+        if (
+          s.kamarId === target.id ||
+          (s.asrama === target.namaDaerah && s.kamar === oldKamarName)
+        ) {
+          s.kamar = target.namaKamar;
+        }
+      }
+      res.json({ data: target });
+    }
+  );
+
+  router.delete(
+    '/kamar-asrama/:id',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const idx = store.kamarAsrama.findIndex((k) => k.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Nama kamar tidak ditemukan.' });
+        return;
+      }
+      const [removed] = store.kamarAsrama.splice(idx, 1);
+      res.json({ deleted: removed });
+    }
+  );
 
   router.get(
     '/laporan-pembelajaran',
@@ -1713,6 +2027,58 @@ export function createApiRouter(): Router {
     res.json({ data: store.jadwalHarian });
   });
 
+  router.post(
+    '/jadwal-harian',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh', 'asatidz']),
+    (req: AuthenticatedRequest, res) => {
+      const waktuMulai = cleanStr(req.body?.waktuMulai, 10);
+      const waktuSelesai = cleanStr(req.body?.waktuSelesai, 10);
+      const kegiatan = cleanStr(req.body?.kegiatan, 160);
+      const bagianRaw = cleanStr(req.body?.bagian, 20);
+      const lokasi = cleanStr(req.body?.lokasi, 100) || 'Lingkungan Pondok';
+      const penanggungJawab = cleanStr(req.body?.penanggungJawab, 100) || req.user!.nama;
+
+      if (!waktuMulai || !waktuSelesai || !kegiatan) {
+        res.status(400).json({ error: 'Jam mulai, jam selesai, dan nama kegiatan wajib diisi.' });
+        return;
+      }
+
+      const validBagian = ['Pagi', 'Siang', 'Sore', 'Malam'] as const;
+      const bagian = validBagian.includes(bagianRaw as (typeof validBagian)[number])
+        ? (bagianRaw as (typeof validBagian)[number])
+        : 'Pagi';
+
+      const created = {
+        id: genId('jh'),
+        waktuMulai,
+        waktuSelesai,
+        kegiatan,
+        bagian,
+        lokasi,
+        penanggungJawab,
+      };
+      store.jadwalHarian.push(created);
+      store.jadwalHarian.sort((a, b) => a.waktuMulai.localeCompare(b.waktuMulai));
+      res.status(201).json({ data: created });
+    }
+  );
+
+  router.delete(
+    '/jadwal-harian/:id',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh', 'asatidz']),
+    (req: AuthenticatedRequest, res) => {
+      const idx = store.jadwalHarian.findIndex((j) => j.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Jadwal tidak ditemukan.' });
+        return;
+      }
+      const [removed] = store.jadwalHarian.splice(idx, 1);
+      res.json({ deleted: removed });
+    }
+  );
+
   router.get('/jadwal-pelajaran', requireAuth, (_req, res) => {
     res.json({ data: store.jadwalPelajaran });
   });
@@ -1793,10 +2159,10 @@ export function createApiRouter(): Router {
             modeConfig.statusEfektif === 'aktif' && pesertaLiburanSet.has(snt.id),
         });
       }
-const scopedIds = getScopedSantriIds(req.user!);
-const visibleDaftar = scopedIds
-  ? daftar.filter((row) => scopedIds.includes(row.santriId))
- : daftar;
+      const scopedIds = getScopedSantriIds(req.user!);
+      const visibleDaftar = scopedIds
+        ? daftar.filter((row) => scopedIds.includes(row.santriId))
+        : daftar;
       const outsideUnion = new Set([...sedangPulangSantriIds, ...izinKeluarBiasaIds]);
       const summary: PemantauanPulangSummary = {
         totalSantri: aktifSantri.length,
@@ -1833,7 +2199,6 @@ const visibleDaftar = scopedIds
     const pesertaIds = config.pesertaSantriIds ?? [];
     const scopedIds = getScopedSantriIds(user);
 
-    // Role scoping: Santri only sees self; Wali only sees own children; Staff sees all holiday participants
     const targetSantriList = store.santri.filter((s) => {
       if (scopedIds) {
         return scopedIds.includes(s.id);
@@ -1875,7 +2240,6 @@ const visibleDaftar = scopedIds
       const waktuPengisianTerakhir =
         filledTimes.length > 0 ? filledTimes[filledTimes.length - 1] : null;
 
-      // Group historical submissions by date for this santri (preserved even after holiday ends)
       const allSantriLogs = store.laporanKegiatanRumah.filter((l) => l.santriId === snt.id);
       const datesSet = new Set<string>(allSantriLogs.map((l) => l.tanggal));
       const riwayatPerTanggal = Array.from(datesSet)
@@ -1943,7 +2307,6 @@ const visibleDaftar = scopedIds
     res.json(payload);
   });
 
-  // Pengurus: update Mode Liburan settings
   router.patch(
     '/liburan/config',
     requireAuth,
@@ -2029,7 +2392,6 @@ const visibleDaftar = scopedIds
     }
   );
 
-  // Pengurus: Add daily home activity
   router.post(
     '/liburan/kegiatan',
     requireAuth,
@@ -2075,7 +2437,6 @@ const visibleDaftar = scopedIds
     }
   );
 
-  // Pengurus: Edit daily home activity
   router.patch(
     '/liburan/kegiatan/:id',
     requireAuth,
@@ -2104,7 +2465,6 @@ const visibleDaftar = scopedIds
     }
   );
 
-  // Pengurus: Delete daily home activity
   router.delete(
     '/liburan/kegiatan/:id',
     requireAuth,
@@ -2120,14 +2480,13 @@ const visibleDaftar = scopedIds
     }
   );
 
-  // Santri ONLY: Toggle own daily holiday/home activity (enforces Mode Liburan active window & membership)
   router.post(
     '/liburan/laporan',
     requireAuth,
     requireRole(['santri']),
     (req: AuthenticatedRequest, res) => {
       const user = req.user!;
-     const targetSantriId =
+      const targetSantriId =
         user.role === 'superadmin'
           ? cleanStr(req.body?.santriId, 60) || store.santri[0]?.id || ''
           : user.santriId || '';
@@ -2229,7 +2588,6 @@ const visibleDaftar = scopedIds
 
   // =========================================================================
   // ADMIN USER MANAGEMENT, WALI LINKING, PASSWORD RESET & AUDIT LOGS
-  // Strictly restricted to Pengurus & Dewan Pengasuh at backend
   // =========================================================================
 
   router.get(
@@ -2270,7 +2628,6 @@ const visibleDaftar = scopedIds
           res.status(404).json({ error: 'Data santri tidak ditemukan.' });
           return;
         }
-        // Prevent duplicate account for the same NIS / santriId
         if (
           store.users.some(
             (u) =>
@@ -2369,7 +2726,6 @@ const visibleDaftar = scopedIds
         return;
       }
 
-      // Staf accounts (dewan_pengasuh, pengurus, asatidz)
       const kodeIdentitas = cleanStr(req.body?.kodeIdentitas, 30).toUpperCase();
       const username = cleanStr(req.body?.username, 60).toLowerCase();
       const initialPassword =
@@ -2452,7 +2808,6 @@ const visibleDaftar = scopedIds
       const newPassword =
         typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
 
-      // Immediately revoke all existing active sessions for the target user
       revokeAllUserSessions(target.id);
 
       if (target.role === 'santri' || target.role === 'wali_santri') {
@@ -2585,9 +2940,6 @@ const visibleDaftar = scopedIds
       res.json({ data: store.auditLogs });
     }
   );
-// =========================================================================
-  // SUPERADMIN AUDIT, ACCOUNT CLEANUP & SIMULATION RESET ROUTES
-  // =========================================================================
 
   router.delete(
     '/admin/accounts/:id',

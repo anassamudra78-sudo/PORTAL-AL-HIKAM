@@ -1,19 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
+  CalendarClock,
   CalendarRange,
+  Download,
   FileCheck2,
   Home,
   KeyRound,
   LayoutDashboard,
   Plus,
+  Printer,
   Search,
+  Trash2,
   Users,
 } from 'lucide-react';
 import type {
   AdminAccountView,
   AuditLogRecord,
   HafalanRecord,
+  JadwalHarianItem,
   KasRecord,
   KebijakanRecord,
   KedisiplinanRecord,
@@ -58,6 +63,28 @@ import {
 
 const LEARNING_HALL_IMG = '/src/assets/images/pesantren_learning_hall_1796092531213.jpg';
 
+function downloadCsvFile(filename: string, headers: string[], rows: Array<Array<string | number>>) {
+  const escapeCell = (val: string | number) => {
+    const str = String(val ?? '');
+    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+  const csvContent =
+    '\uFEFF' +
+    [headers.map(escapeCell).join(','), ...rows.map((r) => r.map(escapeCell).join(','))].join('\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 interface OverviewMetrics {
   totalSantriAktif: number;
   totalPendaftarBaru: number;
@@ -91,6 +118,7 @@ export function DewanPengasuhPortal({
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [imgErr, setImgErr] = useState(false);
 
   const [metrics, setMetrics] = useState<OverviewMetrics | null>(null);
@@ -104,6 +132,7 @@ export function DewanPengasuhPortal({
   const [kebijakan, setKebijakan] = useState<KebijakanRecord[]>([]);
   const [laporanBelajar, setLaporanBelajar] = useState<LaporanPembelajaranRecord[]>([]);
   const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>([]);
+  const [jadwalHarian, setJadwalHarian] = useState<JadwalHarianItem[]>([]);
   const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(null);
   const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(null);
   const [selectedLiburanDate, setSelectedLiburanDate] = useState('');
@@ -126,6 +155,15 @@ export function DewanPengasuhPortal({
   const [policyStatus, setPolicyStatus] = useState<KebijakanRecord['status']>('berlaku');
   const [savingPolicy, setSavingPolicy] = useState(false);
 
+  // Jadwal Harian form state
+  const [waktuMulai, setWaktuMulai] = useState('15:30');
+  const [waktuSelesai, setWaktuSelesai] = useState('16:30');
+  const [kegiatan, setKegiatan] = useState('');
+  const [bagian, setBagian] = useState<JadwalHarianItem['bagian']>('Sore');
+  const [lokasi, setLokasi] = useState('Masjid & Aula Pondok');
+  const [pj, setPj] = useState('Asatidz Pembina');
+  const [savingJadwal, setSavingJadwal] = useState(false);
+
   const reloadLiburan = useCallback(async (tgl?: string) => {
     const query = tgl ? `?tanggal=${encodeURIComponent(tgl)}` : '';
     const lib = await apiRequest<MonitoringLiburanResponse>(`/api/liburan/monitoring${query}`);
@@ -137,7 +175,7 @@ export function DewanPengasuhPortal({
     setLoading(true);
     setError(null);
     try {
-      const [ov, snt, stf, izn, nil, hfl, keu, kbj, lpr, dsp, pem, lib, acc, aud] =
+      const [ov, snt, stf, izn, nil, hfl, keu, kbj, lpr, dsp, pem, lib, acc, aud, jhr] =
         await Promise.all([
           apiRequest<{ metrics: OverviewMetrics }>('/api/overview'),
           apiRequest<{ data: SantriRecord[] }>('/api/santri'),
@@ -153,6 +191,7 @@ export function DewanPengasuhPortal({
           apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring'),
           apiRequest<{ data: AdminAccountView[] }>('/api/admin/accounts'),
           apiRequest<{ data: AuditLogRecord[] }>('/api/admin/audit-logs'),
+          apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian'),
         ]);
       setMetrics(ov.metrics);
       setSantri(snt.data);
@@ -170,6 +209,7 @@ export function DewanPengasuhPortal({
       setSelectedLiburanDate(lib.tanggalTerpilih);
       setAccounts(acc.data);
       setAuditLogs(aud.data);
+      setJadwalHarian(jhr.data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat data Dewan Pengasuh.');
     } finally {
@@ -264,6 +304,7 @@ export function DewanPengasuhPortal({
     },
     { id: 'monitoring', label: 'Monitoring Santri & SDM', icon: Users },
     { id: 'laporan', label: 'Laporan Terpadu', icon: BarChart3 },
+    { id: 'jadwal_harian', label: 'Jadwal Harian Pesantren', icon: CalendarClock },
     {
       id: 'kebijakan',
       label: 'Pengawasan Kebijakan',
@@ -339,6 +380,84 @@ export function DewanPengasuhPortal({
     await loadData();
   };
 
+  const handleAddJadwal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!kegiatan.trim()) return;
+    setSavingJadwal(true);
+    setNotice(null);
+    try {
+      await apiRequest('/api/jadwal-harian', {
+        method: 'POST',
+        body: {
+          waktuMulai,
+          waktuSelesai,
+          kegiatan: kegiatan.trim(),
+          bagian,
+          lokasi: lokasi.trim() || 'Lingkungan Pondok',
+          penanggungJawab: pj.trim() || user.nama,
+        },
+      });
+      setKegiatan('');
+      await loadData();
+      setNotice('Jadwal harian pesantren berhasil ditambahkan.');
+    } finally {
+      setSavingJadwal(false);
+    }
+  };
+
+  const handleDeleteJadwal = async (id: string) => {
+    await apiRequest(`/api/jadwal-harian/${id}`, { method: 'DELETE' });
+    await loadData();
+    setNotice('Jadwal harian telah dihapus.');
+  };
+
+  const handleExportReportCsv = () => {
+    if (reportTab === 'keuangan') {
+      downloadCsvFile(
+        `Laporan-Keuangan-DewanPengasuh-${new Date().toISOString().slice(0, 10)}.csv`,
+        ['Tanggal', 'Jenis', 'Kategori', 'Keterangan', 'Nominal (Rp)', 'Pencatat'],
+        kas.map((k) => [
+          k.tanggal,
+          k.jenis === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran',
+          k.kategori,
+          k.keterangan,
+          k.nominal,
+          k.dicatatOleh,
+        ])
+      );
+    } else if (reportTab === 'keamanan') {
+      downloadCsvFile(
+        `Laporan-Kedisiplinan-${selectedKomplek}-${new Date().toISOString().slice(0, 10)}.csv`,
+        ['Tanggal', 'Santri', 'Jenis', 'Kategori', 'Poin', 'Keterangan', 'Petugas'],
+        scopedKedisiplinan.map((d) => [
+          d.tanggal,
+          d.namaSantri,
+          d.jenis,
+          d.kategori,
+          d.poin,
+          d.keterangan,
+          d.petugas,
+        ])
+      );
+    } else {
+      downloadCsvFile(
+        `Laporan-Pendidikan-${selectedKomplek}-${new Date().toISOString().slice(0, 10)}.csv`,
+        ['Tanggal', 'Kelas', 'Materi', 'Hadir', 'Total Santri', 'Kendala', 'Rekomendasi', 'Ustadz'],
+        laporanBelajar.map((lp) => [
+          lp.tanggal,
+          lp.namaKelas,
+          lp.materi,
+          lp.jumlahHadir,
+          lp.totalSantri,
+          lp.kendala,
+          lp.rekomendasi,
+          lp.ustadzNama,
+        ])
+      );
+    }
+    setNotice('File Excel/CSV Laporan Terpadu berhasil diunduh.');
+  };
+
   const lunasCount = scopedTagihan.filter((t) => t.status === 'lunas').length;
   const kepatuhanSpp =
     scopedTagihan.length > 0 ? Math.round((lunasCount / scopedTagihan.length) * 100) : 100;
@@ -357,11 +476,19 @@ export function DewanPengasuhPortal({
       user={user}
       navItems={navItems}
       activeSection={section}
-      onSelectSection={setSection}
+      onSelectSection={(id) => {
+        setNotice(null);
+        setSection(id);
+      }}
       onLogout={onLogout}
       accessWarning={accessWarning}
       onDismissWarning={onDismissWarning}
     >
+      {notice && (
+        <div className="mb-6 p-3.5 rounded-lg bg-[#E5F3EC] border border-[#BBDCC9] text-xs font-medium text-[#0C3B2E]">
+          {notice}
+        </div>
+      )}
       {error && (
         <div className="mb-6 p-4 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-sm text-[#991B1B]">
           {error}
@@ -941,7 +1068,27 @@ export function DewanPengasuhPortal({
             <div className="space-y-6">
               <PageHeader
                 title="Laporan Pendidikan, Keamanan & Keuangan"
-                subtitle="Rekap eksekutif terverifikasi dari seluruh unit operasional pesantren."
+                subtitle="Rekap eksekutif terverifikasi dari seluruh unit operasional pesantren dengan dukungan ekspor Excel & cetak PDF."
+                action={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleExportReportCsv}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#0C3B2E] bg-white hover:bg-[#E5F3EC] text-[#0C3B2E] text-xs font-semibold cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Unduh Excel (.csv)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5 text-[#E3BA54]" />
+                      <span>Cetak / Simpan PDF</span>
+                    </button>
+                  </div>
+                }
               />
 
               <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg">
@@ -1133,6 +1280,152 @@ export function DewanPengasuhPortal({
                   </DataPanel>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* JADWAL HARIAN PESANTREN */}
+          {section === 'jadwal_harian' && (
+            <div className="space-y-6">
+              <PageHeader
+                title="Manajemen Jadwal Harian Pesantren"
+                subtitle="Susunan jadwal harian santri yang menjadi acuan otomatis pada Portal Santri dan Kartu Aktivitas Real-Time Wali."
+              />
+
+              <DataPanel
+                title="Tambah Agenda Jadwal Harian"
+                subtitle="Perubahan langsung tersinkron ke seluruh portal warga pesantren."
+              >
+                <form onSubmit={handleAddJadwal} className="grid grid-cols-1 sm:grid-cols-6 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                      Jam Mulai
+                    </label>
+                    <input
+                      type="time"
+                      required
+                      value={waktuMulai}
+                      onChange={(e) => setWaktuMulai(e.target.value)}
+                      className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                      Jam Selesai
+                    </label>
+                    <input
+                      type="time"
+                      required
+                      value={waktuSelesai}
+                      onChange={(e) => setWaktuSelesai(e.target.value)}
+                      className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                      Nama Kegiatan
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={kegiatan}
+                      onChange={(e) => setKegiatan(e.target.value)}
+                      placeholder="Contoh: Kajian Kitab Kuning & Sorogan"
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                      Sesi Waktu
+                    </label>
+                    <select
+                      value={bagian}
+                      onChange={(e) => setBagian(e.target.value as JadwalHarianItem['bagian'])}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+                    >
+                      <option value="Pagi">Pagi</option>
+                      <option value="Siang">Siang</option>
+                      <option value="Sore">Sore</option>
+                      <option value="Malam">Malam</option>
+                    </select>
+                  </div>
+                  <div className="flex items-end">
+                    <button
+                      type="submit"
+                      disabled={savingJadwal}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
+                      <span>{savingJadwal ? 'Menyimpan...' : 'Simpan'}</span>
+                    </button>
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                      Lokasi Kegiatan
+                    </label>
+                    <input
+                      type="text"
+                      value={lokasi}
+                      onChange={(e) => setLokasi(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1]"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                      Penanggung Jawab
+                    </label>
+                    <input
+                      type="text"
+                      value={pj}
+                      onChange={(e) => setPj(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1]"
+                    />
+                  </div>
+                </form>
+              </DataPanel>
+
+              <DataPanel title="Daftar Jadwal Harian Santri" noPadding>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                        <th className="py-3 px-4">Waktu (WIB)</th>
+                        <th className="py-3 px-4">Sesi</th>
+                        <th className="py-3 px-4">Agenda Kegiatan</th>
+                        <th className="py-3 px-4">Lokasi &amp; Penanggung Jawab</th>
+                        <th className="py-3 px-4 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EBF1EE]">
+                      {jadwalHarian.map((j) => (
+                        <tr key={j.id} className="hover:bg-[#FAFDFB]">
+                          <td className="py-3 px-4 font-mono font-bold text-[#0C3B2E] whitespace-nowrap">
+                            {j.waktuMulai} – {j.waktuSelesai}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="px-2 py-0.5 rounded-full bg-[#EDF3F0] text-[#0C3B2E] font-semibold text-[11px]">
+                              {j.bagian}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-[#14241E]">{j.kegiatan}</td>
+                          <td className="py-3 px-4 text-[#4C635A]">
+                            {j.lokasi} · <span className="text-[#647D73]">{j.penanggungJawab}</span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteJadwal(j.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#E5C5C5] text-[#B91C1C] hover:bg-[#FEF2F2] text-[11px] font-medium cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              Hapus
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </DataPanel>
             </div>
           )}
 

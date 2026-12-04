@@ -3,6 +3,7 @@ import {
   Bell,
   CalendarRange,
   DoorOpen,
+  FileSpreadsheet,
   Home,
   KeyRound,
   LayoutDashboard,
@@ -14,12 +15,17 @@ import {
   Wallet,
 } from 'lucide-react';
 import type {
+  AbsensiRecord,
   AdminAccountView,
   AuditLogRecord,
+  DaerahAsramaRecord,
+  JadwalHarianItem,
+  KamarAsramaRecord,
   KasRecord,
   KedisiplinanRecord,
   KelasRecord,
   MonitoringLiburanResponse,
+  NilaiRecord,
   PemantauanPulangSummary,
   PengumumanRecord,
   PerizinanRecord,
@@ -35,6 +41,9 @@ import { PerizinanSecurityModule } from '../components/security/PerizinanSecurit
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
 import { ManajemenAkunModule } from '../components/admin/ManajemenAkunModule';
+import { LaporanJadwalTerpaduModule } from '../components/reports/LaporanJadwalTerpaduModule';
+import { PsbRegistrationModule } from '../components/psb/PsbRegistrationModule';
+import { KelasAsramaManager } from '../components/master/KelasAsramaManager';
 import {
   SantriCountDrilldownCard,
   resolveUserKomplek,
@@ -71,10 +80,15 @@ export function PengurusPortal({
   const [santri, setSantri] = useState<SantriRecord[]>([]);
   const [staff, setStaff] = useState<StaffRecord[]>([]);
   const [kelas, setKelas] = useState<KelasRecord[]>([]);
+  const [daerahAsrama, setDaerahAsrama] = useState<DaerahAsramaRecord[]>([]);
+  const [kamarAsrama, setKamarAsrama] = useState<KamarAsramaRecord[]>([]);
   const [perizinan, setPerizinan] = useState<PerizinanRecord[]>([]);
   const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>([]);
   const [tagihan, setTagihan] = useState<TagihanRecord[]>([]);
   const [kas, setKas] = useState<KasRecord[]>([]);
+  const [jadwalHarian, setJadwalHarian] = useState<JadwalHarianItem[]>([]);
+  const [absensi, setAbsensi] = useState<AbsensiRecord[]>([]);
+  const [nilai, setNilai] = useState<NilaiRecord[]>([]);
   const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>([]);
   const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(null);
   const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(null);
@@ -89,19 +103,7 @@ export function PengurusPortal({
   // Search & filters
   const [santriSearch, setSantriSearch] = useState('');
   const [adminTab, setAdminTab] = useState<'santri' | 'staf' | 'wali' | 'kelas_kamar'>('santri');
-  const [psbNis, setPsbNis] = useState('');
-
-  // PSB Form State
-  const [psbNama, setPsbNama] = useState('');
-  const [psbJk, setPsbJk] = useState<'Putra' | 'Putri'>('Putra');
-  const [psbAsrama, setPsbAsrama] = useState('Asrama Al-Farabi');
-  const [psbKamar, setPsbKamar] = useState('102');
-  const [psbJenjang, setPsbJenjang] = useState('Tsanawiyah / VII');
-  const [psbKelasId, setPsbKelasId] = useState('kls-01');
-  const [psbWali, setPsbWali] = useState('');
-  const [psbKontak, setPsbKontak] = useState('');
-  const [psbKota, setPsbKota] = useState('');
-  const [psbStatus, setPsbStatus] = useState<'pendaftar_baru' | 'aktif'>('pendaftar_baru');
+  const [masterInitialTab, setMasterInitialTab] = useState<'kelas' | 'asrama'>('kelas');
 
   // Kedisiplinan Modal
   const [disiplinModal, setDisiplinModal] = useState(false);
@@ -147,10 +149,30 @@ export function PengurusPortal({
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [snt, stf, kls, izn, dsp, keu, pgm, pem, lib, acc, aud, ov] = await Promise.all([
+      const [
+        snt,
+        stf,
+        kls,
+        asramaRes,
+        izn,
+        dsp,
+        keu,
+        pgm,
+        pem,
+        lib,
+        acc,
+        aud,
+        ov,
+        jhr,
+        abs,
+        nil,
+      ] = await Promise.all([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
         apiRequest<{ data: StaffRecord[] }>('/api/staff'),
         apiRequest<{ data: KelasRecord[] }>('/api/kelas'),
+        apiRequest<{ daerah: DaerahAsramaRecord[]; kamar: KamarAsramaRecord[] }>(
+          '/api/asrama-kamar'
+        ),
         apiRequest<{ data: PerizinanRecord[] }>('/api/perizinan'),
         apiRequest<{ data: KedisiplinanRecord[] }>('/api/kedisiplinan'),
         apiRequest<{ tagihan: TagihanRecord[]; kas: KasRecord[] }>('/api/keuangan'),
@@ -160,10 +182,15 @@ export function PengurusPortal({
         apiRequest<{ data: AdminAccountView[] }>('/api/admin/accounts'),
         apiRequest<{ data: AuditLogRecord[] }>('/api/admin/audit-logs'),
         apiRequest<{ metrics: { persentaseHadir: number; rataNilai: number } }>('/api/overview'),
+        apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian'),
+        apiRequest<{ data: AbsensiRecord[] }>('/api/absensi'),
+        apiRequest<{ data: NilaiRecord[] }>('/api/nilai'),
       ]);
       setSantri(snt.data);
       setStaff(stf.data);
       setKelas(kls.data);
+      setDaerahAsrama(asramaRes.daerah ?? []);
+      setKamarAsrama(asramaRes.kamar ?? []);
       setPerizinan(izn.data);
       setKedisiplinan(dsp.data);
       setTagihan(keu.tagihan);
@@ -178,6 +205,9 @@ export function PengurusPortal({
         persentaseHadir: ov.metrics.persentaseHadir,
         rataNilai: ov.metrics.rataNilai,
       });
+      setJadwalHarian(jhr.data);
+      setAbsensi(abs.data);
+      setNilai(nil.data);
     } finally {
       setLoading(false);
     }
@@ -186,7 +216,8 @@ export function PengurusPortal({
   useEffect(() => {
     void loadData();
   }, [loadData]);
-useEffect(() => {
+
+  useEffect(() => {
     setSelectedKomplek(resolveUserKomplek(user));
   }, [user]);
 
@@ -209,6 +240,7 @@ useEffect(() => {
     if (selectedKomplek === 'Semua') return tagihan;
     return tagihan.filter((t) => scopedSantriIds.has(t.santriId));
   }, [tagihan, scopedSantriIds, selectedKomplek]);
+
   const waitingIzinCount = scopedPerizinan.filter(
     (p) => p.status === 'menunggu_persetujuan' || p.status === 'sedang_keluar'
   ).length;
@@ -253,6 +285,7 @@ useEffect(() => {
       icon: KeyRound,
       badgeCount: pendingActivationCount,
     },
+    { id: 'laporan_jadwal', label: 'Laporan & Jadwal Harian', icon: FileSpreadsheet },
     { id: 'pengumuman', label: 'Pengumuman Pesantren', icon: Bell },
   ];
 
@@ -277,45 +310,109 @@ useEffect(() => {
     setNotice('Status administrasi santri berhasil diperbarui.');
   };
 
-  const handlePsbSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setNotice(null);
-    setErrorNotice(null);
-    try {
-      const res = await apiRequest<{ data: SantriRecord; activationCode?: string }>('/api/santri', {
-        method: 'POST',
-        body: {
-          nis: psbNis.trim() || undefined,
-          nama: psbNama,
-          jenisKelamin: psbJk,
-          asrama: psbAsrama,
-          kamar: psbKamar,
-          jenjang: psbJenjang,
-          kelasId: psbKelasId,
-          namaWali: psbWali,
-          kontakWali: psbKontak || '0812-0000-0000 (Simulasi)',
-          kotaAsal: psbKota || 'Jakarta',
-          status: psbStatus,
-        },
-      });
-      setPsbNis('');
-      setPsbNama('');
-      setPsbWali('');
-      setPsbKontak('');
-      setPsbKota('');
-      await loadData();
-      setNotice(
-        `Santri baru ${res.data.nama} (NIS ${res.data.nis}) tersimpan dengan token QR ${res.data.qrCodeToken}${
-          res.activationCode ? ` · Kode Aktivasi Akun: ${res.activationCode}` : ''
-        }.`
-      );
-      setSection('santri');
-    } catch (err) {
-      setErrorNotice(err instanceof Error ? err.message : 'Gagal menyimpan data pendaftar baru.');
-    } finally {
-      setSaving(false);
+  // ================= HANDLER PSB & MASTER KELAS/ASRAMA/KAMAR =================
+  const handleCreateSantriPsb = async (payload: Record<string, unknown>) => {
+    const res = await apiRequest<{ data: SantriRecord; activationCode: string }>('/api/santri', {
+      method: 'POST',
+      body: payload,
+    });
+    await loadData();
+    setNotice(
+      `Santri baru ${res.data.nama} (NIS ${res.data.nis}) terdaftar · Kode Aktivasi Akun: ${res.activationCode}.`
+    );
+    return res;
+  };
+
+  const handleCreateKelas = async (payload: {
+    namaKelas: string;
+    program: string;
+    ustadzNama: string;
+    jadwal: string;
+    ruang: string;
+    kapasitas: number;
+  }) => {
+    await apiRequest('/api/kelas', { method: 'POST', body: payload });
+    await loadData();
+    setNotice(`Kelas / Halaqah "${payload.namaKelas}" berhasil ditambahkan.`);
+  };
+
+  const handleUpdateKelas = async (
+    id: string,
+    payload: {
+      namaKelas: string;
+      program: string;
+      ustadzNama: string;
+      jadwal: string;
+      ruang: string;
+      kapasitas: number;
     }
+  ) => {
+    await apiRequest(`/api/kelas/${id}`, { method: 'PATCH', body: payload });
+    await loadData();
+    setNotice('Data Kelas / Halaqah berhasil diperbarui.');
+  };
+
+  const handleDeleteKelas = async (id: string) => {
+    await apiRequest(`/api/kelas/${id}`, { method: 'DELETE' });
+    await loadData();
+    setNotice('Data Kelas / Halaqah berhasil dihapus.');
+  };
+
+  const handleCreateDaerah = async (payload: {
+    namaDaerah: string;
+    komplek: 'Putra' | 'Putri';
+    pembinaDaerah: string;
+  }) => {
+    await apiRequest('/api/daerah-asrama', { method: 'POST', body: payload });
+    await loadData();
+    setNotice(`Daerah / Asrama "${payload.namaDaerah}" berhasil ditambahkan.`);
+  };
+
+  const handleUpdateDaerah = async (
+    id: string,
+    payload: {
+      namaDaerah: string;
+      komplek: 'Putra' | 'Putri';
+      pembinaDaerah: string;
+    }
+  ) => {
+    await apiRequest(`/api/daerah-asrama/${id}`, { method: 'PATCH', body: payload });
+    await loadData();
+    setNotice('Data Daerah / Asrama berhasil diperbarui.');
+  };
+
+  const handleDeleteDaerah = async (id: string) => {
+    await apiRequest(`/api/daerah-asrama/${id}`, { method: 'DELETE' });
+    await loadData();
+    setNotice('Data Daerah / Asrama berhasil dihapus.');
+  };
+
+  const handleCreateKamar = async (payload: {
+    daerahId: string;
+    namaKamar: string;
+    kapasitas: number;
+  }) => {
+    await apiRequest('/api/kamar-asrama', { method: 'POST', body: payload });
+    await loadData();
+    setNotice(`Kamar "${payload.namaKamar}" berhasil ditambahkan.`);
+  };
+
+  const handleUpdateKamar = async (
+    id: string,
+    payload: {
+      namaKamar: string;
+      kapasitas: number;
+    }
+  ) => {
+    await apiRequest(`/api/kamar-asrama/${id}`, { method: 'PATCH', body: payload });
+    await loadData();
+    setNotice('Data Nama Kamar berhasil diperbarui.');
+  };
+
+  const handleDeleteKamar = async (id: string) => {
+    await apiRequest(`/api/kamar-asrama/${id}`, { method: 'DELETE' });
+    await loadData();
+    setNotice('Data Nama Kamar berhasil dihapus.');
   };
 
   const handleCreateDisiplin = async (e: React.FormEvent) => {
@@ -476,15 +573,15 @@ useEffect(() => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                 <SantriCountDrilldownCard
-  user={user}
-  santriList={santri}
-  activeKomplek={selectedKomplek}
-  onChangeKomplek={setSelectedKomplek}
-/>
+                  user={user}
+                  santriList={santri}
+                  activeKomplek={selectedKomplek}
+                  onChangeKomplek={setSelectedKomplek}
+                />
                 <MetricTile
                   label="Izin Aktif & Antrean"
                   value={waitingIzinCount}
-                  detail={`${perizinan.filter((p) => p.status === 'sedang_keluar').length} sedang di luar pesantren`}
+                  detail={`${scopedPerizinan.filter((p) => p.status === 'sedang_keluar').length} sedang di luar pesantren`}
                   accent="gold"
                 />
                 <MetricTile
@@ -496,7 +593,7 @@ useEffect(() => {
                 <MetricTile
                   label="Saldo Kas Operasional"
                   value={formatRupiah(totalMasuk - totalKeluar)}
-                  detail={`${waitingPayCount} bayar menunggu cek · ${tagihan.filter((t) => t.status === 'belum_bayar').length} tunggakan`}
+                  detail={`${waitingPayCount} bayar menunggu cek · ${scopedTagihan.filter((t) => t.status === 'belum_bayar').length} tunggakan`}
                   accent="emerald"
                 />
               </div>
@@ -629,12 +726,9 @@ useEffect(() => {
                         target: 'pemantauan_pulang',
                       },
                       {
-                        label: 'Mode Liburan & Kegiatan',
-                        desc:
-                          liburanData?.config.statusEfektif === 'aktif'
-                            ? `Aktif (${liburanData.ringkasan.persentasePelaksanaan}% capaian)`
-                            : 'Atur periode liburan & jadwal harian',
-                        target: 'mode_liburan',
+                        label: 'Laporan & Jadwal Harian',
+                        desc: 'Ekspor Excel/PDF & kelola jadwal kegiatan',
+                        target: 'laporan_jadwal',
                       },
                       {
                         label: 'Pos Verifikasi 3 Metode',
@@ -740,8 +834,8 @@ useEffect(() => {
               />
               <PerizinanSecurityModule
                 user={user}
-                perizinanList={perizinan}
-                santriList={santri}
+                perizinanList={scopedPerizinan}
+                santriList={scopedSantri}
                 canVerify={true}
                 onReload={loadData}
               />
@@ -770,13 +864,16 @@ useEffect(() => {
                 <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] rounded-lg gap-1 self-start">
                   {(
                     [
-                      { id: 'santri', label: `Data Santri (${santri.length})` },
+                      { id: 'santri', label: `Data Santri (${scopedSantri.length})` },
                       { id: 'staf', label: `Asatidz & Pengurus (${staff.length})` },
                       {
                         id: 'wali',
                         label: `Data Wali (${accounts.filter((a) => a.role === 'wali_santri').length})`,
                       },
-                      { id: 'kelas_kamar', label: `Kelas & Kamar (${kelas.length})` },
+                      {
+                        id: 'kelas_kamar',
+                        label: `Kelas & Asrama/Kamar (${kelas.length} / ${daerahAsrama.length})`,
+                      },
                     ] as const
                   ).map((t) => (
                     <button
@@ -1006,239 +1103,49 @@ useEffect(() => {
               )}
 
               {adminTab === 'kelas_kamar' && (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  <DataPanel title="Daftar Kelas & Halaqah" noPadding>
-                    <div className="divide-y divide-[#EBF1EE] text-xs">
-                      {kelas.map((k) => {
-                        const jml = santri.filter((s) => s.kelasId === k.id).length;
-                        return (
-                          <div key={k.id} className="px-5 py-3.5 flex items-center justify-between gap-3">
-                            <div>
-                              <div className="font-semibold text-[#0C3B2E]">{k.namaKelas}</div>
-                              <div className="text-[11px] text-[#597067]">
-                                {k.program} · {k.ustadzNama} · {k.ruang}
-                              </div>
-                            </div>
-                            <div className="font-mono text-xs font-semibold text-[#0C3B2E] whitespace-nowrap">
-                              {jml}/{k.kapasitas} santri
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </DataPanel>
-                  <DataPanel title="Penempatan Asrama & Kamar" noPadding>
-                    <div className="divide-y divide-[#EBF1EE] text-xs">
-                      {Array.from(new Set(santri.map((s) => `${s.asrama} · Kamar ${s.kamar}`))).map(
-                        (room) => {
-                          const penghuni = santri.filter(
-                            (s) => `${s.asrama} · Kamar ${s.kamar}` === room
-                          );
-                          return (
-                            <div key={room} className="px-5 py-3.5">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-semibold text-[#0C3B2E]">{room}</span>
-                                <span className="font-mono text-[11px] text-[#9A721A]">
-                                  {penghuni.length} penghuni
-                                </span>
-                              </div>
-                              <div className="text-[11px] text-[#597067] mt-1">
-                                {penghuni.map((p) => p.nama).join(', ')}
-                              </div>
-                            </div>
-                          );
-                        }
-                      )}
-                    </div>
-                  </DataPanel>
-                </div>
+                <KelasAsramaManager
+                  initialTab={masterInitialTab}
+                  kelasList={kelas}
+                  daerahList={daerahAsrama}
+                  kamarList={kamarAsrama}
+                  santriList={santri}
+                  canManage={true}
+                  onCreateKelas={handleCreateKelas}
+                  onUpdateKelas={handleUpdateKelas}
+                  onDeleteKelas={handleDeleteKelas}
+                  onCreateDaerah={handleCreateDaerah}
+                  onUpdateDaerah={handleUpdateDaerah}
+                  onDeleteDaerah={handleDeleteDaerah}
+                  onCreateKamar={handleCreateKamar}
+                  onUpdateKamar={handleUpdateKamar}
+                  onDeleteKamar={handleDeleteKamar}
+                />
               )}
             </div>
           )}
 
-          {/* PENDAFTARAN SANTRI BARU (PSB) */}
+          {/* PENDAFTARAN SANTRI BARU (PSB 2 KOLOM LENGKAP) */}
           {section === 'psb' && (
             <div className="space-y-6">
               <PageHeader
                 title="Pendaftaran Santri Baru (PSB)"
-                subtitle="Formulir penerimaan santri baru (data simulasi). Sistem otomatis menerbitkan NIS dan token QR kartu santri."
+                subtitle="Formulir penerimaan santri baru lengkap (penempatan kelas/halaqah, daerah/asrama, kamar, wilayah administrasi berjenjang, serta biodata orang tua/wali)."
               />
 
-              <DataPanel title="Formulir Registrasi Calon Santri">
-                <form onSubmit={handlePsbSubmit} className="space-y-4 max-w-2xl">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-semibold text-[#1F352D] mb-1">
-                        Nama Lengkap Calon Santri (Simulasi)
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={psbNama}
-                        onChange={(e) => setPsbNama(e.target.value)}
-                        placeholder="Contoh: Zaidan Fathurrahman"
-                        className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-[#1F352D] mb-1">
-                        NIS (Opsional / Otomatis)
-                      </label>
-                      <input
-                        type="text"
-                        value={psbNis}
-                        onChange={(e) => setPsbNis(e.target.value)}
-                        placeholder="Kosongkan utk otomatis"
-                        className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1]"
-                      />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-[#1F352D] mb-1">
-                        Jenis Kelamin
-                      </label>
-                      <select
-                        value={psbJk}
-                        onChange={(e) => {
-                          const val = e.target.value as 'Putra' | 'Putri';
-                          setPsbJk(val);
-                          setPsbAsrama(
-                            val === 'Putri' ? 'Asrama Khadijah' : 'Asrama Al-Farabi'
-                          );
-                        }}
-                        className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
-                      >
-                        <option value="Putra">Putra</option>
-                        <option value="Putri">Putri</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-[#1F352D] mb-1">
-                        Asrama
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={psbAsrama}
-                        onChange={(e) => setPsbAsrama(e.target.value)}
-                        className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-[#1F352D] mb-1">
-                        Nomor Kamar
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={psbKamar}
-                        onChange={(e) => setPsbKamar(e.target.value)}
-                        className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-[#1F352D] mb-1">
-                        Jenjang / Kelas
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={psbJenjang}
-                        onChange={(e) => setPsbJenjang(e.target.value)}
-                        className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-[#1F352D] mb-1">
-                        Halaqah / Kelas Diniyah
-                      </label>
-                      <select
-                        value={psbKelasId}
-                        onChange={(e) => setPsbKelasId(e.target.value)}
-                        className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
-                      >
-                        {kelas.map((k) => (
-                          <option key={k.id} value={k.id}>
-                            {k.namaKelas}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-[#1F352D] mb-1">
-                        Status Penerimaan
-                      </label>
-                      <select
-                        value={psbStatus}
-                        onChange={(e) =>
-                          setPsbStatus(e.target.value as 'pendaftar_baru' | 'aktif')
-                        }
-                        className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
-                      >
-                        <option value="pendaftar_baru">Pendaftar Baru (Proses Seleksi)</option>
-                        <option value="aktif">Langsung Aktif Masuk Asrama</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-[#1F352D] mb-1">
-                        Nama Wali Santri
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={psbWali}
-                        onChange={(e) => setPsbWali(e.target.value)}
-                        placeholder="Nama orang tua/wali"
-                        className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-[#1F352D] mb-1">
-                        Kontak Wali (Simulasi)
-                      </label>
-                      <input
-                        type="text"
-                        value={psbKontak}
-                        onChange={(e) => setPsbKontak(e.target.value)}
-                        placeholder="0812-xxxx-xxxx"
-                        className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-[#1F352D] mb-1">
-                        Kota Asal
-                      </label>
-                      <input
-                        type="text"
-                        value={psbKota}
-                        onChange={(e) => setPsbKota(e.target.value)}
-                        placeholder="Contoh: Jakarta Pusat"
-                        className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="pt-2">
-                    <button
-                      type="submit"
-                      disabled={saving}
-                      className="px-5 py-2.5 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
-                    >
-                      {saving ? 'Mendaftarkan...' : 'Simpan Pendaftaran & Terbitkan Token QR'}
-                    </button>
-                  </div>
-                </form>
-              </DataPanel>
+              <PsbRegistrationModule
+                santriList={scopedSantri}
+                kelasList={kelas}
+                daerahList={daerahAsrama}
+                kamarList={kamarAsrama}
+                canManage={true}
+                onCreateSantri={handleCreateSantriPsb}
+                onUpdateSantriStatus={handleActivateSantri}
+                onOpenMasterSetup={(tab) => {
+                  setMasterInitialTab(tab);
+                  setAdminTab('kelas_kamar');
+                  setSection('santri');
+                }}
+              />
             </div>
           )}
 
@@ -1252,7 +1159,7 @@ useEffect(() => {
                   <button
                     type="button"
                     onClick={() => {
-                      setDspSantriId(santri[0]?.id ?? '');
+                      setDspSantriId(scopedSantri[0]?.id ?? santri[0]?.id ?? '');
                       setDisiplinModal(true);
                     }}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
@@ -1304,14 +1211,14 @@ useEffect(() => {
           {section === 'keuangan' && (
             <div className="space-y-6">
               <PageHeader
-                title="Pengelolaan Keuangan Pesantren"
+                title={`Pengelolaan Keuangan Pesantren (${selectedKomplek})`}
                 subtitle="Verifikasi pembayaran syahriah santri, penerbitan tagihan baru, dan pencatatan kas operasional."
                 action={
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => {
-                        setTghSantriId(santri[0]?.id ?? '');
+                        setTghSantriId(scopedSantri[0]?.id ?? santri[0]?.id ?? '');
                         setTagihanModal(true);
                       }}
                       className="px-3.5 py-2 rounded-lg border border-[#0C3B2E] text-[#0C3B2E] hover:bg-[#F3FAF6] text-xs font-semibold cursor-pointer whitespace-nowrap"
@@ -1345,15 +1252,15 @@ useEffect(() => {
                   accent="gold"
                 />
                 <MetricTile
-                  label="Total Tunggakan SPP"
+                  label={`Tunggakan SPP (${selectedKomplek})`}
                   value={formatRupiah(
-                    tagihan
+                    scopedTagihan
                       .filter((t) => t.status === 'belum_bayar')
                       .reduce((a, b) => a + b.nominal, 0)
                   )}
-                  detail={`${tagihan.filter((t) => t.status === 'belum_bayar').length} tagihan belum lunas`}
+                  detail={`${scopedTagihan.filter((t) => t.status === 'belum_bayar').length} tagihan belum lunas`}
                   accent={
-                    tagihan.some((t) => t.status === 'belum_bayar') ? 'danger' : 'emerald'
+                    scopedTagihan.some((t) => t.status === 'belum_bayar') ? 'danger' : 'emerald'
                   }
                 />
               </div>
@@ -1371,7 +1278,7 @@ useEffect(() => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EBF1EE] text-xs">
-                      {tagihan.map((t) => (
+                      {scopedTagihan.map((t) => (
                         <tr key={t.id}>
                           <td className="py-3.5 px-4">
                             <div className="font-semibold text-[#0C3B2E]">{t.namaSantri}</div>
@@ -1486,6 +1393,30 @@ useEffect(() => {
             </div>
           )}
 
+          {/* LAPORAN TERPADU, EKSPOR EXCEL/PDF & JADWAL HARIAN */}
+          {section === 'laporan_jadwal' && (
+            <div className="space-y-6">
+              <PageHeader
+                title="Laporan Terpadu & Manajemen Jadwal Harian"
+                subtitle={`Rekap keuangan, santri, perizinan (${selectedKomplek}), ekspor Excel/PDF, dan jadwal harian pesantren.`}
+              />
+              <LaporanJadwalTerpaduModule
+                user={user}
+                komplek={selectedKomplek}
+                santri={scopedSantri}
+                absensi={absensi}
+                nilai={nilai}
+                kedisiplinan={kedisiplinan}
+                perizinan={scopedPerizinan}
+                tagihan={scopedTagihan}
+                kas={kas}
+                jadwalHarian={jadwalHarian}
+                canEditJadwal={true}
+                onReload={loadData}
+              />
+            </div>
+          )}
+
           {/* PENGUMUMAN PESANTREN */}
           {section === 'pengumuman' && (
             <div className="space-y-6">
@@ -1542,7 +1473,7 @@ useEffect(() => {
               onChange={(e) => setDspSantriId(e.target.value)}
               className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
             >
-              {santri.map((s) => (
+              {scopedSantri.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.nama} (Poin: {s.poinKedisiplinan})
                 </option>
@@ -1630,7 +1561,7 @@ useEffect(() => {
               onChange={(e) => setTghSantriId(e.target.value)}
               className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
             >
-              {santri.map((s) => (
+              {scopedSantri.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.nama} — NIS {s.nis}
                 </option>

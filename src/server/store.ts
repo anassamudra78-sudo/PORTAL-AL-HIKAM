@@ -3,9 +3,11 @@ import type {
   AbsensiRecord,
   AdminAccountView,
   AuditLogRecord,
+  DaerahAsramaRecord,
   HafalanRecord,
   JadwalHarianItem,
   JadwalPelajaranItem,
+  KamarAsramaRecord,
   KasRecord,
   KebijakanRecord,
   KedisiplinanRecord,
@@ -46,6 +48,8 @@ const COLLECTION_KEYS = [
   'pengumuman',
   'kebijakan',
   'kelas',
+  'daerahAsrama',
+  'kamarAsrama',
   'laporanPembelajaran',
   'kedisiplinan',
   'jadwalHarian',
@@ -99,7 +103,7 @@ function createDeepProxy<T>(target: T, onMutate: () => void): T {
 
 /**
  * Modular Database Repository Abstraction with Supabase JSONB Persistence.
- * Automatically syncs all 20 collections to public.portal_collections on Supabase
+ * Automatically syncs all 22 collections to public.portal_collections on Supabase
  * whenever SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are configured.
  */
 export class PesantrenStore {
@@ -115,6 +119,8 @@ export class PesantrenStore {
   public pengumuman: PengumumanRecord[];
   public kebijakan: KebijakanRecord[];
   public kelas: KelasRecord[];
+  public daerahAsrama: DaerahAsramaRecord[];
+  public kamarAsrama: KamarAsramaRecord[];
   public laporanPembelajaran: LaporanPembelajaranRecord[];
   public kedisiplinan: KedisiplinanRecord[];
   public jadwalHarian: JadwalHarianItem[];
@@ -315,6 +321,37 @@ export class PesantrenStore {
         ruang: 'Pendopo Asrama Khadijah',
         kapasitas: 20,
       },
+    ];
+
+    this.daerahAsrama = [
+      {
+        id: 'drh-01',
+        namaDaerah: 'Asrama Al-Farabi',
+        komplek: 'Putra',
+        pembinaDaerah: 'Ust. Fajar Ramadhan',
+      },
+      {
+        id: 'drh-02',
+        namaDaerah: 'Asrama Al-Ghazali',
+        komplek: 'Putra',
+        pembinaDaerah: 'Ust. Salman Al-Farisi',
+      },
+      {
+        id: 'drh-03',
+        namaDaerah: 'Asrama Khadijah',
+        komplek: 'Putri',
+        pembinaDaerah: 'Ustadzah Siti Rahmawati, S.Pd.I',
+      },
+    ];
+
+    this.kamarAsrama = [
+      { id: 'kmr-01', daerahId: 'drh-01', namaDaerah: 'Asrama Al-Farabi', namaKamar: '101', kapasitas: 12 },
+      { id: 'kmr-02', daerahId: 'drh-01', namaDaerah: 'Asrama Al-Farabi', namaKamar: '204', kapasitas: 12 },
+      { id: 'kmr-03', daerahId: 'drh-01', namaDaerah: 'Asrama Al-Farabi', namaKamar: '205', kapasitas: 12 },
+      { id: 'kmr-04', daerahId: 'drh-02', namaDaerah: 'Asrama Al-Ghazali', namaKamar: '108', kapasitas: 14 },
+      { id: 'kmr-05', daerahId: 'drh-02', namaDaerah: 'Asrama Al-Ghazali', namaKamar: '112', kapasitas: 14 },
+      { id: 'kmr-06', daerahId: 'drh-03', namaDaerah: 'Asrama Khadijah', namaKamar: '302', kapasitas: 12 },
+      { id: 'kmr-07', daerahId: 'drh-03', namaDaerah: 'Asrama Khadijah', namaKamar: '305', kapasitas: 12 },
     ];
 
     this.santri = [
@@ -1650,7 +1687,7 @@ export class PesantrenStore {
         }
         this.dirtyKeys.add('system_meta');
         await this.flushNow();
-        console.log('[Supabase] Sinkronisasi awal selesai (20 modul aktif).');
+        console.log('[Supabase] Sinkronisasi awal selesai (22 modul aktif).');
         return;
       }
 
@@ -1669,10 +1706,57 @@ export class PesantrenStore {
       } finally {
         this.isHydrating = false;
       }
-this.ensureSuperadminExists();
+      this.ensureSuperadminExists();
       console.log(`[Supabase] Berhasil memuat ${rows.length} koleksi data dari portal-alhikam.`);
     } catch (err) {
       console.error('[Supabase] Terjadi kesalahan koneksi saat init:', err);
+    }
+  }
+
+  /**
+   * Menjaga ukuran dokumen JSONB di Supabase PostgreSQL (batas 500 MB) tetap ringkas
+   * dengan memangkas log historis lama tanpa menghapus transaksi/izin yang masih aktif.
+   */
+  private pruneCollectionsForStorageQuota(): void {
+    const nowMs = Date.now();
+    const daysToMs = (d: number) => d * 86_400_000;
+
+    // 1. Audit Logs: pertahankan 200 log terbaru
+    if (Array.isArray(this.auditLogs) && this.auditLogs.length > 200) {
+      this.auditLogs.length = 200;
+      this.dirtyKeys.add('auditLogs');
+    }
+
+    // 2. Laporan Kegiatan Liburan: pertahankan 90 hari terakhir
+    if (Array.isArray(this.laporanKegiatanRumah) && this.laporanKegiatanRumah.length > 0) {
+      const cutoffLiburan = new Date(nowMs - daysToMs(90)).toISOString().slice(0, 10);
+      const prunedLiburan = this.laporanKegiatanRumah.filter((r) => r.tanggal >= cutoffLiburan);
+      if (prunedLiburan.length !== this.laporanKegiatanRumah.length) {
+        this.laporanKegiatanRumah = prunedLiburan;
+        this.dirtyKeys.add('laporanKegiatanRumah');
+      }
+    }
+
+    // 3. Absensi Harian: pertahankan 365 hari terakhir (1 tahun ajaran)
+    if (Array.isArray(this.absensi) && this.absensi.length > 0) {
+      const cutoffAbsensi = new Date(nowMs - daysToMs(365)).toISOString().slice(0, 10);
+      const prunedAbsensi = this.absensi.filter((a) => a.tanggal >= cutoffAbsensi);
+      if (prunedAbsensi.length !== this.absensi.length) {
+        this.absensi = prunedAbsensi;
+        this.dirtyKeys.add('absensi');
+      }
+    }
+
+    // 4. Riwayat Perizinan: pertahankan semua yang masih aktif + maksimal 500 arsip selesai terbaru
+    if (Array.isArray(this.perizinan) && this.perizinan.length > 500) {
+      const aktif = this.perizinan.filter(
+        (p) => p.status === 'menunggu_persetujuan' || p.status === 'sedang_keluar'
+      );
+      const arsip = this.perizinan
+        .filter((p) => p.status !== 'menunggu_persetujuan' && p.status !== 'sedang_keluar')
+        .slice(0, Math.max(0, 500 - aktif.length));
+      this.perizinan = [...aktif, ...arsip];
+      this.dirtyKeys.add('perizinan');
     }
   }
 
@@ -1685,6 +1769,7 @@ this.ensureSuperadminExists();
       return;
     }
 
+    this.pruneCollectionsForStorageQuota();
     const keysToFlush = Array.from(this.dirtyKeys);
     this.dirtyKeys.clear();
 
@@ -1839,8 +1924,8 @@ this.ensureSuperadminExists();
       ...entry,
     };
     this.auditLogs.unshift(log);
-    if (this.auditLogs.length > 250) {
-      this.auditLogs.length = 250;
+    if (this.auditLogs.length > 200) {
+      this.auditLogs.length = 200;
     }
     return log;
   }
@@ -1855,7 +1940,7 @@ this.ensureSuperadminExists();
     return this.users.find((u) => u.username.toLowerCase() === clean);
   }
 
- public ensureSuperadminExists(): void {
+  public ensureSuperadminExists(): void {
     if (this.users.some((u) => u.role === 'superadmin')) {
       return;
     }
@@ -1911,6 +1996,8 @@ this.ensureSuperadminExists();
     this.pengumuman = [];
     this.kebijakan = [];
     this.kelas = [];
+    this.daerahAsrama = [];
+    this.kamarAsrama = [];
     this.laporanPembelajaran = [];
     this.kedisiplinan = [];
     this.laporanKegiatanRumah = [];
@@ -1960,6 +2047,8 @@ this.ensureSuperadminExists();
     this.pengumuman = fresh.pengumuman;
     this.kebijakan = fresh.kebijakan;
     this.kelas = fresh.kelas;
+    this.daerahAsrama = fresh.daerahAsrama;
+    this.kamarAsrama = fresh.kamarAsrama;
     this.laporanPembelajaran = fresh.laporanPembelajaran;
     this.kedisiplinan = fresh.kedisiplinan;
     this.jadwalHarian = fresh.jadwalHarian;
