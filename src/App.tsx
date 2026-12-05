@@ -229,9 +229,9 @@ export default function App() {
   };
 
   return (
-    <>
+    <div className="h-dvh overflow-hidden flex flex-col bg-[#F3F6F4]">
       {isSuperadmin && (
-        <div className="sticky top-0 z-50 bg-[#082B20] text-white border-b border-[#D4AF37]/40 px-3 py-2 shadow-md">
+        <div className="shrink-0 z-50 bg-[#082B20] text-white border-b border-[#D4AF37]/40 px-3 py-2 shadow-md">
           <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37] mr-1 shrink-0">
@@ -276,7 +276,15 @@ export default function App() {
           </div>
         </div>
       )}
-      {renderActivePortal()}
-    </>
+      <div
+        className={
+          effectiveRole === 'superadmin'
+            ? 'flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y'
+            : 'flex-1 min-h-0 flex flex-col overflow-hidden'
+        }
+      >
+        {renderActivePortal()}
+      </div>
+    </div>
   );
 }

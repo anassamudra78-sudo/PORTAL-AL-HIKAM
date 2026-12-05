@@ -1,10 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bell,
   BookOpen,
   BookOpenCheck,
   CalendarCheck,
   CalendarRange,
   ClipboardEdit,
+  ClipboardList,
   FileText,
   Home,
   Plus,
@@ -13,11 +15,13 @@ import type {
   AbsensiRecord,
   HafalanRecord,
   JadwalPelajaranItem,
+  KedisiplinanRecord,
   KelasRecord,
   LaporanPembelajaranRecord,
   MonitoringLiburanResponse,
   NilaiRecord,
   PemantauanPulangSummary,
+  PerizinanRecord,
   SantriRecord,
   UserAccount,
 } from '../shared/types';
@@ -26,11 +30,13 @@ import { formatDateId } from '../lib/format';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
+import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
 import {
   SantriCountDrilldownCard,
   resolveUserKomplek,
 } from '../components/shared/SantriCountDrilldownCard';
 import {
+  BackToBerandaButton,
   DataPanel,
   EmptyState,
   LoadingSkeleton,
@@ -63,9 +69,23 @@ export function AsatidzPortal({
   const [nilai, setNilai] = useState<NilaiRecord[]>([]);
   const [hafalan, setHafalan] = useState<HafalanRecord[]>([]);
   const [laporan, setLaporan] = useState<LaporanPembelajaranRecord[]>([]);
+  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>([]);
+  const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>([]);
   const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(null);
   const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(null);
   const [selectedLiburanDate, setSelectedLiburanDate] = useState('');
+
+  // Sub-page interactive filters & refs
+  const [absFilter, setAbsFilter] = useState<'semua' | 'hadir' | 'izin_sakit' | 'alpa'>('semua');
+  const [nilaiFilter, setNilaiFilter] = useState<'semua' | 'Diniyah' | 'Tahfidz' | 'Kitab Kuning'>(
+    'semua'
+  );
+  const [hafalanFilter, setHafalanFilter] = useState<'semua' | 'menunggu' | 'terverifikasi'>(
+    'semua'
+  );
+  const absListRef = useRef<HTMLDivElement | null>(null);
+  const nilaiListRef = useRef<HTMLDivElement | null>(null);
+  const hafalanListRef = useRef<HTMLDivElement | null>(null);
 
   // Absensi form
   const [absSantriId, setAbsSantriId] = useState('');
@@ -114,7 +134,7 @@ export function AsatidzPortal({
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [kls, jpl, snt, abs, nil, hfl, lpr, pem, lib] = await Promise.all([
+      const [kls, jpl, snt, abs, nil, hfl, lpr, izn, dsp, pem, lib] = await Promise.all([
         apiRequest<{ data: KelasRecord[] }>('/api/kelas'),
         apiRequest<{ data: JadwalPelajaranItem[] }>('/api/jadwal-pelajaran'),
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
@@ -122,6 +142,8 @@ export function AsatidzPortal({
         apiRequest<{ data: NilaiRecord[] }>('/api/nilai'),
         apiRequest<{ data: HafalanRecord[] }>('/api/hafalan'),
         apiRequest<{ data: LaporanPembelajaranRecord[] }>('/api/laporan-pembelajaran'),
+        apiRequest<{ data: PerizinanRecord[] }>('/api/perizinan'),
+        apiRequest<{ data: KedisiplinanRecord[] }>('/api/kedisiplinan'),
         apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang'),
         apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring'),
       ]);
@@ -132,6 +154,8 @@ export function AsatidzPortal({
       setNilai(nil.data);
       setHafalan(hfl.data);
       setLaporan(lpr.data);
+      setPerizinan(izn.data);
+      setKedisiplinan(dsp.data);
       setPemantauanPulang(pem);
       setLiburanData(lib);
       setSelectedLiburanDate(lib.tanggalTerpilih);
@@ -204,30 +228,44 @@ export function AsatidzPortal({
     };
   }, [pemantauanPulang, userKomplek, scopedSantriIds, scopedSantri]);
 
+  const scopedPerizinan = useMemo(() => {
+    if (userKomplek === 'Semua') return perizinan;
+    return perizinan.filter((p) => scopedSantriIds.has(p.santriId));
+  }, [perizinan, scopedSantriIds, userKomplek]);
+
+  const scopedKedisiplinan = useMemo(() => {
+    if (userKomplek === 'Semua') return kedisiplinan;
+    return kedisiplinan.filter((d) => scopedSantriIds.has(d.santriId));
+  }, [kedisiplinan, scopedSantriIds, userKomplek]);
+
   const pendingHafalanCount = scopedHafalan.filter(
     (h) => h.statusVerifikasi === 'menunggu'
   ).length;
 
   const navItems: NavItem[] = [
-    { id: 'kelas', label: 'Kelola Kelas & Halaqah', icon: BookOpen },
-    { id: 'absensi', label: 'Absensi Santri', icon: CalendarCheck },
-    { id: 'nilai', label: 'Input Nilai Santri', icon: ClipboardEdit },
+    { id: 'kelas', label: 'Beranda Asatidz', shortLabel: 'Beranda', icon: Home },
+    { id: 'absensi', label: 'Absensi Santri', shortLabel: 'Absensi', icon: CalendarCheck },
+    { id: 'nilai', label: 'Input Nilai Santri', shortLabel: 'Nilai', icon: ClipboardEdit },
     {
       id: 'hafalan',
       label: 'Kelola Hafalan',
+      shortLabel: 'Hafalan',
       icon: BookOpenCheck,
       badgeCount: pendingHafalanCount,
     },
-    { id: 'laporan', label: 'Laporan Pembelajaran', icon: FileText },
+    { id: 'rekap_santri', label: 'Rekap Per Santri', shortLabel: 'Rekap', icon: ClipboardList },
+    { id: 'laporan', label: 'Laporan Pembelajaran', shortLabel: 'Laporan', icon: FileText },
     {
       id: 'pemantauan_pulang',
       label: 'Pemantauan Pulang',
+      shortLabel: 'Pulang',
       icon: Home,
       badgeCount: scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0,
     },
     {
       id: 'mode_liburan',
       label: 'Kegiatan Liburan Santri',
+      shortLabel: 'Liburan',
       icon: CalendarRange,
       badgeCount:
         liburanData?.config.statusEfektif === 'aktif'
@@ -377,35 +415,246 @@ export function AsatidzPortal({
       {loading ? (
         <LoadingSkeleton rows={6} />
       ) : (
-        <>
-          {/* 1. KELOLA KELAS & HALAQAH */}
-          {section === 'kelas' && (
-            <div className="space-y-6">
-              <PageHeader
-                title="Pengelolaan Kelas & Halaqah"
-                subtitle="Daftar kelas diniyah, kajian kitab kuning, jadwal pelajaran, dan halaqah tahfidz Pondok Pesantren Al-Hikam Kemayoran."
-              />
+        <div className="space-y-5">
+          {section !== 'kelas' && (
+            <BackToBerandaButton
+              onClick={() => {
+                setNotice(null);
+                setSection('kelas');
+              }}
+            />
+          )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {/* 1. BERANDA ASATIDZ */}
+          {section === 'kelas' && (
+            <div className="space-y-3.5 sm:space-y-4">
+              {/* Curved Emerald Hero Banner + Overlapping Floating Summary Card */}
+              <div>
+                <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B3D2E] to-[#155742] text-white px-4 pt-4 pb-8 sm:px-6 sm:pt-5 sm:pb-9 shadow-md">
+                  <div className="islamic-geo-dark absolute inset-0 opacity-60" aria-hidden="true" />
+                  <div
+                    className="absolute inset-x-0 bottom-0 h-1.5 bg-gradient-to-r from-[#D4AF37]/40 via-[#D4AF37] to-[#D4AF37]/40"
+                    aria-hidden="true"
+                  />
+                  <div className="relative z-10 flex items-start justify-between gap-4">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#082C21] border-2 border-[#D4AF37] flex items-center justify-center font-display text-lg sm:text-xl font-bold text-[#D4AF37] shrink-0 shadow-sm">
+                        {user.nama
+                          .split(/\s+/)
+                          .filter(Boolean)
+                          .slice(0, 2)
+                          .map((part) => part[0]?.toUpperCase() ?? '')
+                          .join('')}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/15 text-[#F6DF8F] text-[11px] font-semibold tracking-wide mb-1">
+                          Portal Asatidz
+                        </div>
+                        <div className="text-xs font-medium text-[#D4AF37]">
+                          Assalamu&apos;alaikum,{' '}
+                          {user.jabatan.toLowerCase().includes('administrator')
+                            ? 'Asatidz / Ustadz'
+                            : user.jabatan}
+                        </div>
+                        <h1 className="font-display text-lg sm:text-xl font-bold text-white leading-snug mt-0.5 truncate">
+                          {user.nama}
+                        </h1>
+                        <p className="text-xs text-[#D6ECE2] mt-0.5 leading-snug">
+                          {user.unit} · ID{' '}
+                          <span className="font-mono font-semibold text-white">{user.kodeIdentitas}</span>
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSection(pendingHafalanCount > 0 ? 'hafalan' : 'pemantauan_pulang')
+                      }
+                      aria-label="Lihat Antrean Verifikasi Hafalan & Pemantauan"
+                      className="relative min-w-[44px] min-h-[44px] rounded-2xl bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                    >
+                      <Bell className="w-5 h-5 text-[#D4AF37]" />
+                      {pendingHafalanCount + (scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0) >
+                        0 && (
+                        <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D4AF37] text-[#06211A] font-mono text-[10px] font-bold flex items-center justify-center tabular-nums">
+                          {pendingHafalanCount +
+                            (scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0)}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                </section>
+
+                {/* Floating White Summary Card */}
+                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-white shadow-md border border-emerald-900/5 p-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="grid grid-cols-2 sm:flex sm:items-center gap-4 sm:gap-8">
+                    <div>
+                      <div className="text-[11px] font-medium text-[#597067]">
+                        Total Santri Binaan
+                      </div>
+                      <div className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] tabular-nums mt-0.5">
+                        {scopedSantri.filter((s) => s.status === 'aktif').length} Santri ·{' '}
+                        {kelas.length} Kelas
+                      </div>
+                    </div>
+                    <div className="sm:border-l sm:border-slate-200 sm:pl-6">
+                      <div className="text-[11px] font-medium text-[#597067]">
+                        Antrean Uji Hafalan
+                      </div>
+                      <div className="font-display text-base sm:text-lg font-bold text-[#9A721A] tabular-nums mt-0.5">
+                        {pendingHafalanCount} Menunggu Uji
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSection('rekap_santri')}
+                      className="flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl border border-[#0B3D2E] text-[#0B3D2E] hover:bg-[#EDF5F0] text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <ClipboardList className="w-4 h-4 shrink-0" />
+                      <span>Rekap Santri</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSection('absensi')}
+                      className="flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-[#0B3D2E] hover:bg-[#155742] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+                    >
+                      <CalendarCheck className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                      <span>Input Absensi</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
+              <div
+                className="grid grid-cols-3 md:grid-cols-6 gap-2.5 sm:gap-3"
+                aria-label="Pintasan Cepat Asatidz"
+              >
+                {[
+                  {
+                    label: 'Kelas',
+                    icon: BookOpen,
+                    tint: 'bg-emerald-50 text-[#0B3D2E] ring-1 ring-emerald-200/70',
+                    target: 'daftar_kelas',
+                  },
+                  {
+                    label: 'Absensi',
+                    icon: CalendarCheck,
+                    tint: 'bg-teal-50 text-teal-800 ring-1 ring-teal-200/70',
+                    target: 'absensi',
+                  },
+                  {
+                    label: 'Nilai',
+                    icon: ClipboardEdit,
+                    tint: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200/70',
+                    target: 'nilai',
+                  },
+                  {
+                    label: 'Hafalan',
+                    icon: BookOpenCheck,
+                    tint: 'bg-purple-50 text-purple-700 ring-1 ring-purple-200/70',
+                    target: 'hafalan',
+                  },
+                  {
+                    label: 'Pulang',
+                    icon: Home,
+                    tint: 'bg-orange-50 text-orange-700 ring-1 ring-orange-200/70',
+                    target: 'pemantauan_pulang',
+                  },
+                  {
+                    label: 'Liburan',
+                    icon: CalendarRange,
+                    tint: 'bg-amber-50 text-[#9A721A] ring-1 ring-amber-200/70',
+                    target: 'mode_liburan',
+                  },
+                ].map((shortcut) => {
+                  const Icon = shortcut.icon;
+                  return (
+                    <button
+                      key={shortcut.label}
+                      type="button"
+                      onClick={() => setSection(shortcut.target)}
+                      className="min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white border border-slate-200/80 py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/35 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+                    >
+                      <div
+                        className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${shortcut.tint}`}
+                      >
+                        <Icon className="w-[18px] h-[18px]" />
+                      </div>
+                      <span className="text-[11px] sm:text-xs font-semibold text-[#14241E] leading-tight">
+                        {shortcut.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
                 <SantriCountDrilldownCard user={user} santriList={santri} />
                 <MetricTile
-                  label="Kelas & Halaqah Aktif"
+                  label="Kelas & Halaqah"
                   value={kelas.length}
-                  detail="Tahfidz, Diniyah & Kajian Kitab"
-                  accent="emerald"
+                  detail="Tahfidz & Diniyah"
+                  accent="blue"
+                  icon={BookOpen}
+                  onClick={() => setSection('daftar_kelas')}
                 />
                 <MetricTile
-                  label="Antrean Uji Hafalan"
+                  label="Antrean Hafalan"
                   value={pendingHafalanCount}
-                  detail="Setoran mandiri menunggu penilaian"
-                  accent={pendingHafalanCount > 0 ? 'gold' : 'emerald'}
+                  detail="Menunggu uji"
+                  accent={pendingHafalanCount > 0 ? 'amber' : 'purple'}
+                  icon={BookOpenCheck}
+                  onClick={() => setSection('hafalan')}
                 />
                 <MetricTile
-                  label="Laporan Mengajar Tercatat"
+                  label="Laporan Mengajar"
                   value={laporan.length}
-                  detail="Tersinkron ke Dewan Pengasuh"
+                  detail="Jurnal kelas"
+                  accent="teal"
+                  icon={FileText}
+                  onClick={() => setSection('laporan')}
                 />
               </div>
+
+              {(liburanData?.config.statusEfektif === 'aktif' ||
+                (scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0) > 0) && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/90 to-emerald-50/60 px-4 py-3">
+                  <div className="text-xs font-medium text-[#14241E]">
+                    {scopedPemantauanPulang && scopedPemantauanPulang.belumKembaliSesuaiJadwal > 0
+                      ? `${scopedPemantauanPulang.belumKembaliSesuaiJadwal} santri binaan terlambat kembali dari izin.`
+                      : `${liburanData?.config.namaPeriode ?? 'Mode Liburan'} aktif · ${liburanData?.ringkasan.persentasePelaksanaan ?? 0}% pelaksanaan kegiatan di rumah.`}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSection(
+                        scopedPemantauanPulang &&
+                          scopedPemantauanPulang.belumKembaliSesuaiJadwal > 0
+                          ? 'pemantauan_pulang'
+                          : 'mode_liburan'
+                      )
+                    }
+                    className="text-xs font-bold text-[#0B3D2E] hover:text-[#9A721A] cursor-pointer whitespace-nowrap"
+                  >
+                    Lihat Detail →
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 1B. DAFTAR KELAS, HALAQAH & JADWAL PELAJARAN */}
+          {section === 'daftar_kelas' && (
+            <div className="space-y-6">
+              <PageHeader
+                title="Daftar Kelas, Halaqah & Jadwal Pelajaran"
+                subtitle="Kelompok binaan tahfidz, kajian kitab, serta jadwal mingguan resmi pesantren."
+              />
 
               {scopedPemantauanPulang && (
                 <DataPanel
@@ -449,15 +698,17 @@ export function AsatidzPortal({
                             : 'text-[#157347]',
                       },
                     ].map((item) => (
-                      <div
+                      <button
                         key={item.label}
-                        className="p-3 rounded-lg bg-[#F9FBFA] border border-[#E5ECE8]"
+                        type="button"
+                        onClick={() => setSection('pemantauan_pulang')}
+                        className="p-3 rounded-xl bg-[#F9FBFA] hover:bg-[#EDF5F0] border border-[#E5ECE8] hover:border-[#0B3D2E]/35 text-left transition-colors cursor-pointer"
                       >
                         <div className="text-[11px] font-medium text-[#597067]">{item.label}</div>
                         <div className={`font-display text-xl font-bold tabular-nums mt-1 ${item.tone}`}>
                           {item.value}
                         </div>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 </DataPanel>
@@ -504,7 +755,35 @@ export function AsatidzPortal({
                 subtitle="Tersinkron ke Portal Santri untuk mata pelajaran Diniyah, Kitab Kuning, Tahfidz, dan Umum."
                 noPadding
               >
-                <div className="overflow-x-auto">
+                <div className="md:hidden divide-y divide-slate-100">
+                  {jadwalPelajaran.map((jp) => (
+                    <div key={`mob-jp-${jp.id}`} className="p-4 flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#0B3D2E] flex items-center justify-center shrink-0 mt-0.5">
+                        <BookOpen className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold text-[#14241E] truncate">
+                            {jp.mataPelajaran}
+                          </span>
+                          <span className="text-[11px] font-semibold text-[#9A721A] shrink-0">
+                            {jp.kategori}
+                          </span>
+                        </div>
+                        <div className="text-xs text-[#597067]">{jp.kitab}</div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4C635A] pt-0.5">
+                          <span className="font-mono font-semibold text-[#0B3D2E]">
+                            {jp.hari} · {jp.waktu}
+                          </span>
+                          <span>
+                            {jp.ustadzNama} · {jp.ruang}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
@@ -629,8 +908,129 @@ export function AsatidzPortal({
                 </form>
               </DataPanel>
 
-              <DataPanel title="Rekap Presensi Terbaru" noPadding>
-                <div className="overflow-x-auto">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+                <MetricTile
+                  label="Total Presensi"
+                  value={scopedAbsensi.length}
+                  detail="Tampilkan semua status"
+                  accent="emerald"
+                  icon={CalendarCheck}
+                  onClick={() => {
+                    setAbsFilter('semua');
+                    absListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                />
+                <MetricTile
+                  label="Hadir"
+                  value={scopedAbsensi.filter((a) => a.status === 'hadir').length}
+                  detail="Filter santri hadir"
+                  accent="teal"
+                  onClick={() => {
+                    setAbsFilter('hadir');
+                    absListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                />
+                <MetricTile
+                  label="Izin & Sakit"
+                  value={
+                    scopedAbsensi.filter((a) => a.status === 'izin' || a.status === 'sakit').length
+                  }
+                  detail="Filter izin / sakit"
+                  accent="amber"
+                  onClick={() => {
+                    setAbsFilter('izin_sakit');
+                    absListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                />
+                <MetricTile
+                  label="Alpa / Tanpa Ket."
+                  value={scopedAbsensi.filter((a) => a.status === 'alpa').length}
+                  detail="Filter santri alpa"
+                  accent={scopedAbsensi.some((a) => a.status === 'alpa') ? 'danger' : 'blue'}
+                  onClick={() => {
+                    setAbsFilter('alpa');
+                    absListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                />
+              </div>
+
+              <div ref={absListRef} className="scroll-mt-4">
+                <DataPanel
+                  title="Rekap Presensi Terbaru"
+                  action={
+                    <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                      {(
+                        [
+                          { id: 'semua', label: 'Semua' },
+                          { id: 'hadir', label: 'Hadir' },
+                          { id: 'izin_sakit', label: 'Izin/Sakit' },
+                          { id: 'alpa', label: 'Alpa' },
+                        ] as const
+                      ).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setAbsFilter(f.id)}
+                          className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                            absFilter === f.id
+                              ? 'bg-white text-[#0C3B2E] shadow-xs'
+                              : 'text-[#526B61] hover:text-[#0C3B2E]'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                  }
+                  noPadding
+                >
+                  <div className="md:hidden divide-y divide-slate-100">
+                    {scopedAbsensi
+                      .filter((a) => {
+                        if (absFilter === 'hadir') return a.status === 'hadir';
+                        if (absFilter === 'izin_sakit')
+                          return a.status === 'izin' || a.status === 'sakit';
+                        if (absFilter === 'alpa') return a.status === 'alpa';
+                        return true;
+                      })
+                      .map((a) => (
+                    <div key={`mob-abs-${a.id}`} className="p-4 flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200/70 text-[#0B3D2E] font-display text-xs font-bold flex items-center justify-center shrink-0">
+                        {a.namaSantri
+                          .split(/\s+/)
+                          .filter(Boolean)
+                          .slice(0, 2)
+                          .map((p) => p[0]?.toUpperCase() ?? '')
+                          .join('')}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-semibold text-[#0C3B2E] truncate">
+                          {a.namaSantri}
+                        </div>
+                        <div className="text-xs text-[#597067] truncate">
+                          {a.namaKelas} · {a.sesi}
+                        </div>
+                        <div className="text-[11px] font-mono text-[#647D73] mt-0.5">
+                          {formatDateId(a.tanggal)}
+                          {a.keterangan ? ` · ${a.keterangan}` : ''}
+                        </div>
+                      </div>
+                      <div className="shrink-0">
+                        <StatusIndicator
+                          label={a.status.toUpperCase()}
+                          tone={
+                            a.status === 'hadir'
+                              ? 'success'
+                              : a.status === 'alpa'
+                              ? 'danger'
+                              : 'warning'
+                          }
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
@@ -642,7 +1042,15 @@ export function AsatidzPortal({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EBF1EE] text-xs">
-                      {scopedAbsensi.map((a) => (
+                      {scopedAbsensi
+                        .filter((a) => {
+                          if (absFilter === 'hadir') return a.status === 'hadir';
+                          if (absFilter === 'izin_sakit')
+                            return a.status === 'izin' || a.status === 'sakit';
+                          if (absFilter === 'alpa') return a.status === 'alpa';
+                          return true;
+                        })
+                        .map((a) => (
                         <tr key={a.id}>
                           <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
                             {formatDateId(a.tanggal)}
@@ -672,7 +1080,8 @@ export function AsatidzPortal({
                     </tbody>
                   </table>
                 </div>
-              </DataPanel>
+                </DataPanel>
+              </div>
             </div>
           )}
 
@@ -694,54 +1103,201 @@ export function AsatidzPortal({
                 }
               />
 
-              <DataPanel title="Daftar Nilai Semester Ganjil 2026/2027" noPadding>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
-                        <th className="py-3 px-4">Santri</th>
-                        <th className="py-3 px-4">Mata Pelajaran</th>
-                        <th className="py-3 px-4 text-right">Tugas</th>
-                        <th className="py-3 px-4 text-right">Ujian</th>
-                        <th className="py-3 px-4 text-right">Akhir</th>
-                        <th className="py-3 px-4">Predikat</th>
-                        <th className="py-3 px-4">Catatan</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#EBF1EE] text-xs">
-                      {scopedNilai.map((n) => (
-                        <tr key={n.id}>
-                          <td className="py-3.5 px-4 font-semibold text-[#0C3B2E]">
-                            {n.namaSantri}
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <div>{n.mataPelajaran}</div>
-                            <div className="text-[11px] text-[#597067]">{n.kategori}</div>
-                          </td>
-                          <td className="py-3.5 px-4 text-right font-mono tabular-nums">
-                            {n.nilaiTugas}
-                          </td>
-                          <td className="py-3.5 px-4 text-right font-mono tabular-nums">
-                            {n.nilaiUjian}
-                          </td>
-                          <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#0C3B2E]">
-                            {n.nilaiAkhir}
-                          </td>
-                          <td className="py-3.5 px-4 font-bold text-[#9A721A]">{n.predikat}</td>
-                          <td className="py-3.5 px-4 text-[#4C635A]">{n.catatan}</td>
-                        </tr>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+                <MetricTile
+                  label="Total Penilaian"
+                  value={scopedNilai.length}
+                  detail="Tampilkan semua mapel"
+                  accent="emerald"
+                  icon={ClipboardEdit}
+                  onClick={() => {
+                    setNilaiFilter('semua');
+                    nilaiListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                />
+                <MetricTile
+                  label="Bidang Diniyah"
+                  value={scopedNilai.filter((n) => n.kategori === 'Diniyah').length}
+                  detail="Filter nilai Diniyah"
+                  accent="blue"
+                  onClick={() => {
+                    setNilaiFilter('Diniyah');
+                    nilaiListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                />
+                <MetricTile
+                  label="Bidang Tahfidz"
+                  value={scopedNilai.filter((n) => n.kategori === 'Tahfidz').length}
+                  detail="Filter nilai Tahfidz"
+                  accent="amber"
+                  onClick={() => {
+                    setNilaiFilter('Tahfidz');
+                    nilaiListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                />
+                <MetricTile
+                  label="Kitab Kuning"
+                  value={scopedNilai.filter((n) => n.kategori === 'Kitab Kuning').length}
+                  detail="Filter Kitab Kuning"
+                  accent="teal"
+                  onClick={() => {
+                    setNilaiFilter('Kitab Kuning');
+                    nilaiListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                />
+              </div>
+
+              <div ref={nilaiListRef} className="scroll-mt-4">
+                <DataPanel
+                  title="Daftar Nilai Semester Ganjil 2026/2027"
+                  action={
+                    <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                      {(
+                        [
+                          { id: 'semua', label: 'Semua' },
+                          { id: 'Diniyah', label: 'Diniyah' },
+                          { id: 'Tahfidz', label: 'Tahfidz' },
+                          { id: 'Kitab Kuning', label: 'Kitab Kuning' },
+                        ] as const
+                      ).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setNilaiFilter(f.id)}
+                          className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                            nilaiFilter === f.id
+                              ? 'bg-white text-[#0C3B2E] shadow-xs'
+                              : 'text-[#526B61] hover:text-[#0C3B2E]'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
-              </DataPanel>
+                    </div>
+                  }
+                  noPadding
+                >
+                  <div className="md:hidden divide-y divide-slate-100">
+                    {scopedNilai
+                      .filter((n) => (nilaiFilter === 'semua' ? true : n.kategori === nilaiFilter))
+                      .map((n) => (
+                      <div key={`mob-nil-${n.id}`} className="p-4 flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-amber-50 text-[#9A721A] flex items-center justify-center shrink-0">
+                          <ClipboardEdit className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold text-[#0C3B2E] truncate">
+                            {n.namaSantri}
+                          </div>
+                          <div className="text-xs text-[#14241E] truncate">
+                            {n.mataPelajaran} · {n.kategori}
+                          </div>
+                          <div className="text-[11px] text-[#597067] font-mono mt-0.5 tabular-nums">
+                            Tugas {n.nilaiTugas} · Ujian {n.nilaiUjian}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="font-mono text-base font-bold text-[#0B3D2E] tabular-nums">
+                            {n.nilaiAkhir}
+                          </div>
+                          <div className="text-[11px] font-bold text-[#9A721A]">{n.predikat}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                          <th className="py-3 px-4">Santri</th>
+                          <th className="py-3 px-4">Mata Pelajaran</th>
+                          <th className="py-3 px-4 text-right">Tugas</th>
+                          <th className="py-3 px-4 text-right">Ujian</th>
+                          <th className="py-3 px-4 text-right">Akhir</th>
+                          <th className="py-3 px-4">Predikat</th>
+                          <th className="py-3 px-4">Catatan</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                        {scopedNilai
+                          .filter((n) => (nilaiFilter === 'semua' ? true : n.kategori === nilaiFilter))
+                          .map((n) => (
+                          <tr key={n.id}>
+                            <td className="py-3.5 px-4 font-semibold text-[#0C3B2E]">
+                              {n.namaSantri}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <div>{n.mataPelajaran}</div>
+                              <div className="text-[11px] text-[#597067]">{n.kategori}</div>
+                            </td>
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums">
+                              {n.nilaiTugas}
+                            </td>
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums">
+                              {n.nilaiUjian}
+                            </td>
+                            <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#0C3B2E]">
+                              {n.nilaiAkhir}
+                            </td>
+                            <td className="py-3.5 px-4 font-bold text-[#9A721A]">{n.predikat}</td>
+                            <td className="py-3.5 px-4 text-[#4C635A]">{n.catatan}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </DataPanel>
+              </div>
 
               <DataPanel
                 title="Rekap Rapor Pesantren Per Santri"
                 subtitle="Ringkasan rata-rata nilai Diniyah, Kitab Kuning, Tahfidz, dan capaian hafalan santri."
                 noPadding
               >
-                <div className="overflow-x-auto">
+                <div className="md:hidden divide-y divide-slate-100">
+                  {scopedSantri
+                    .filter((s) => s.status === 'aktif')
+                    .map((s) => {
+                      const list = scopedNilai.filter((n) => n.santriId === s.id);
+                      const avg =
+                        list.length > 0
+                          ? Math.round(
+                              (list.reduce((a, b) => a + b.nilaiAkhir, 0) / list.length) * 10
+                            ) / 10
+                          : null;
+                      return (
+                        <div key={`mob-rapor-${s.id}`} className="p-4 flex items-center justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-semibold text-[#0C3B2E] truncate">
+                              {s.nama}
+                            </div>
+                            <div className="text-xs text-[#597067]">
+                              NIS {s.nis} · {s.jenjang}
+                            </div>
+                            <div className="text-[11px] font-mono text-[#4C635A] mt-0.5 tabular-nums">
+                              {list.length} Mapel · {s.capaianJuz}/{s.targetJuz} Juz
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0 space-y-1">
+                            <div className="font-mono text-base font-bold text-[#0B3D2E] tabular-nums">
+                              {avg ?? '—'}
+                            </div>
+                            <StatusIndicator
+                              label={
+                                avg === null
+                                  ? 'Menunggu'
+                                  : avg >= 75
+                                  ? 'Tuntas'
+                                  : 'Pembinaan'
+                              }
+                              tone={avg === null ? 'neutral' : avg >= 75 ? 'success' : 'warning'}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
@@ -822,20 +1378,143 @@ export function AsatidzPortal({
                 }
               />
 
-              <DataPanel title="Daftar Setoran Hafalan Santri" noPadding>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
-                        <th className="py-3 px-4">Tanggal & Santri</th>
-                        <th className="py-3 px-4">Juz & Surah</th>
-                        <th className="py-3 px-4">Jenis</th>
-                        <th className="py-3 px-4">Status / Predikat</th>
-                        <th className="py-3 px-4 text-right">Penilaian Uji</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#EBF1EE] text-xs">
-                      {scopedHafalan.map((h) => (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+                <MetricTile
+                  label="Total Setoran"
+                  value={scopedHafalan.length}
+                  detail="Tampilkan semua setoran"
+                  accent="emerald"
+                  icon={BookOpenCheck}
+                  onClick={() => {
+                    setHafalanFilter('semua');
+                    hafalanListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                />
+                <MetricTile
+                  label="Menunggu Uji"
+                  value={scopedHafalan.filter((h) => h.statusVerifikasi === 'menunggu').length}
+                  detail="Filter antrean penilaian"
+                  accent={pendingHafalanCount > 0 ? 'amber' : 'teal'}
+                  onClick={() => {
+                    setHafalanFilter('menunggu');
+                    hafalanListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                />
+                <MetricTile
+                  label="Sudah Terverifikasi"
+                  value={scopedHafalan.filter((h) => h.statusVerifikasi === 'terverifikasi').length}
+                  detail="Filter selesai dinilai"
+                  accent="blue"
+                  onClick={() => {
+                    setHafalanFilter('terverifikasi');
+                    hafalanListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                />
+              </div>
+
+              <div ref={hafalanListRef} className="scroll-mt-4">
+                <DataPanel
+                  title="Daftar Setoran Hafalan Santri"
+                  action={
+                    <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                      {(
+                        [
+                          { id: 'semua', label: 'Semua' },
+                          { id: 'menunggu', label: 'Menunggu Uji' },
+                          { id: 'terverifikasi', label: 'Terverifikasi' },
+                        ] as const
+                      ).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setHafalanFilter(f.id)}
+                          className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                            hafalanFilter === f.id
+                              ? 'bg-white text-[#0C3B2E] shadow-xs'
+                              : 'text-[#526B61] hover:text-[#0C3B2E]'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                  }
+                  noPadding
+                >
+                  <div className="md:hidden divide-y divide-slate-100">
+                    {scopedHafalan
+                      .filter((h) =>
+                        hafalanFilter === 'semua' ? true : h.statusVerifikasi === hafalanFilter
+                      )
+                      .map((h) => (
+                      <div key={`mob-hfl-${h.id}`} className="p-4 space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-sm font-semibold text-[#0C3B2E] truncate">
+                              {h.namaSantri}
+                            </div>
+                            <div className="text-xs font-medium text-[#14241E] mt-0.5">
+                              Juz {h.juz} · QS. {h.surah} ({h.ayatMulai}–{h.ayatSelesai})
+                            </div>
+                            <div className="text-[11px] text-[#597067] mt-0.5">
+                              {formatDateId(h.tanggal)} · {h.jenisSetoran}
+                            </div>
+                          </div>
+                          <StatusIndicator
+                            label={h.predikat}
+                            tone={h.statusVerifikasi === 'terverifikasi' ? 'success' : 'warning'}
+                          />
+                        </div>
+                        {h.catatan && <div className="text-xs text-[#4C635A]">{h.catatan}</div>}
+                        {h.statusVerifikasi === 'menunggu' ? (
+                          <div className="grid grid-cols-3 gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => handleVerifyHafalan(h.id, 'Mumtaz')}
+                              className="min-h-[40px] px-2.5 py-2 rounded-xl bg-[#0C3B2E] text-white text-xs font-semibold hover:bg-[#134E3D] cursor-pointer"
+                            >
+                              Mumtaz
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleVerifyHafalan(h.id, 'Jayyid Jiddan')}
+                              className="min-h-[40px] px-2.5 py-2 rounded-xl bg-[#E5F3EC] text-[#0C3B2E] text-xs font-semibold hover:bg-[#D4EBDE] cursor-pointer"
+                            >
+                              Jayyid
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleVerifyHafalan(h.id, 'Perlu Murajaah')}
+                              className="min-h-[40px] px-2.5 py-2 rounded-xl border border-[#CBD7D1] text-[#526B61] text-xs font-semibold hover:bg-[#F3FAF6] cursor-pointer"
+                            >
+                              Ulangi
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-[#647D73]">
+                            Diverifikasi oleh {h.ustadzPenguji}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                          <th className="py-3 px-4">Tanggal & Santri</th>
+                          <th className="py-3 px-4">Juz & Surah</th>
+                          <th className="py-3 px-4">Jenis</th>
+                          <th className="py-3 px-4">Status / Predikat</th>
+                          <th className="py-3 px-4 text-right">Penilaian Uji</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                        {scopedHafalan
+                          .filter((h) =>
+                            hafalanFilter === 'semua' ? true : h.statusVerifikasi === hafalanFilter
+                          )
+                          .map((h) => (
                         <tr key={h.id}>
                           <td className="py-3.5 px-4">
                             <div className="font-semibold text-[#0C3B2E]">{h.namaSantri}</div>
@@ -893,8 +1572,9 @@ export function AsatidzPortal({
                       ))}
                     </tbody>
                   </table>
-                </div>
-              </DataPanel>
+                  </div>
+                </DataPanel>
+              </div>
             </div>
           )}
 
@@ -984,7 +1664,29 @@ export function AsatidzPortal({
               />
             </div>
           )}
-        </>
+
+          {/* 8. REKAP LAPORAN TERPADU PER SANTRI */}
+          {section === 'rekap_santri' && (
+            <div className="space-y-6">
+              <PageHeader
+                title="Rekap Laporan Terpadu Per Santri"
+                subtitle="Pantau kehadiran, ibadah & pembiasaan harian, nilai & tahfidz, serta kedisiplinan santri dalam rentang Harian, Mingguan, atau Bulanan."
+              />
+              <SantriComprehensiveReport
+                santriList={scopedSantri}
+                kelasList={kelas}
+                absensi={scopedAbsensi}
+                nilai={scopedNilai}
+                hafalan={scopedHafalan}
+                perizinan={scopedPerizinan}
+                kedisiplinan={scopedKedisiplinan}
+                liburanData={liburanData}
+                canRecordDisiplin={true}
+                onReload={loadData}
+              />
+            </div>
+          )}
+        </div>
       )}
 
       {/* Modal Input Nilai */}

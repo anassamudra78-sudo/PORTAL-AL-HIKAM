@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   CalendarClock,
   Download,
@@ -75,6 +75,14 @@ export function LaporanJadwalTerpaduModule({
   const [subTab, setSubTab] = useState<'laporan_keuangan' | 'laporan_santri' | 'jadwal_harian'>(
     'laporan_keuangan'
   );
+  const [kasJenisFilter, setKasJenisFilter] = useState<'semua' | 'pemasukan' | 'pengeluaran'>(
+    'semua'
+  );
+  const [santriFilter, setSantriFilter] = useState<
+    'semua' | 'tunggakan' | 'izin_terlambat' | 'disiplin'
+  >('semua');
+  const kasTableRef = useRef<HTMLDivElement | null>(null);
+  const santriTableRef = useRef<HTMLDivElement | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   // Form tambah jadwal harian
@@ -102,6 +110,25 @@ export function LaporanJadwalTerpaduModule({
     () => kedisiplinan.filter((d) => scopedSantriIds.has(d.santriId)),
     [kedisiplinan, scopedSantriIds]
   );
+
+  const filteredKas = useMemo(() => {
+    if (kasJenisFilter === 'semua') return kas;
+    return kas.filter((k) => k.jenis === kasJenisFilter);
+  }, [kas, kasJenisFilter]);
+
+  const filteredSantriRekap = useMemo(() => {
+    if (santriFilter === 'semua') return santri;
+    if (santriFilter === 'tunggakan') {
+      const ids = new Set(scopedTagihan.filter((t) => t.status !== 'lunas').map((t) => t.santriId));
+      return santri.filter((s) => ids.has(s.id));
+    }
+    if (santriFilter === 'izin_terlambat') {
+      const ids = new Set(scopedPerizinan.map((p) => p.santriId));
+      return santri.filter((s) => ids.has(s.id));
+    }
+    const ids = new Set(scopedKedisiplinan.map((d) => d.santriId));
+    return santri.filter((s) => ids.has(s.id));
+  }, [santri, santriFilter, scopedTagihan, scopedPerizinan, scopedKedisiplinan]);
 
   const totalPemasukan = kas
     .filter((k) => k.jenis === 'pemasukan')
@@ -257,56 +284,98 @@ export function LaporanJadwalTerpaduModule({
       {/* TAB 1: LAPORAN KEUANGAN & ARUS KAS */}
       {subTab === 'laporan_keuangan' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
             <MetricTile
               label="Total Pemasukan Kas"
               value={formatRupiah(totalPemasukan)}
-              detail="Syahriah & penerimaan operasional"
+              detail="Filter transaksi masuk"
               accent="emerald"
+              onClick={() => {
+                setKasJenisFilter('pemasukan');
+                kasTableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
             />
             <MetricTile
               label="Total Pengeluaran Kas"
               value={formatRupiah(totalPengeluaran)}
-              detail="Belanja dapur, sarana & operasional"
-              accent="gold"
+              detail="Filter transaksi keluar"
+              accent="amber"
+              onClick={() => {
+                setKasJenisFilter('pengeluaran');
+                kasTableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
             />
             <MetricTile
               label="Saldo Bersih Kas Pondok"
               value={formatRupiah(totalPemasukan - totalPengeluaran)}
-              detail="Selisih pemasukan & pengeluaran"
-              accent="emerald"
+              detail="Lihat semua mutasi kas"
+              accent="teal"
+              onClick={() => {
+                setKasJenisFilter('semua');
+                kasTableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
             />
             <MetricTile
               label={`Syahriah Komplek (${komplek})`}
               value={formatRupiah(totalTagihanLunas)}
-              detail={`Tunggakan aktif: ${formatRupiah(totalTunggakan)}`}
+              detail={`Tunggakan: ${formatRupiah(totalTunggakan)}`}
+              accent="blue"
+              onClick={() => {
+                setSubTab('laporan_santri');
+                setSantriFilter('tunggakan');
+              }}
             />
           </div>
 
-          <DataPanel
-            title="Buku Kas Umum (Pemasukan & Pengeluaran Pesantren)"
-            subtitle="Laporan kronologis arus kas yang dapat diekspor ke Excel atau dicetak sebagai pertanggungjawaban."
-            noPadding
-          >
-            {kas.length === 0 ? (
-              <EmptyState
-                title="Belum ada transaksi kas"
-                description="Catat pemasukan atau pengeluaran pada menu Pengelolaan Keuangan."
-              />
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
-                      <th className="py-3 px-4">Tanggal</th>
-                      <th className="py-3 px-4">Jenis</th>
-                      <th className="py-3 px-4">Kategori &amp; Uraian</th>
-                      <th className="py-3 px-4">Pencatat</th>
-                      <th className="py-3 px-4 text-right">Nominal</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#EBF1EE]">
-                    {kas.map((k) => (
+          <div ref={kasTableRef} className="scroll-mt-4">
+            <DataPanel
+              title="Buku Kas Umum (Pemasukan & Pengeluaran Pesantren)"
+              subtitle="Laporan kronologis arus kas yang dapat diekspor ke Excel atau dicetak sebagai pertanggungjawaban."
+              action={
+                <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                  {(
+                    [
+                      { id: 'semua', label: 'Semua' },
+                      { id: 'pemasukan', label: 'Pemasukan' },
+                      { id: 'pengeluaran', label: 'Pengeluaran' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setKasJenisFilter(f.id)}
+                      className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                        kasJenisFilter === f.id
+                          ? 'bg-white text-[#0C3B2E] shadow-xs'
+                          : 'text-[#526B61] hover:text-[#0C3B2E]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              }
+              noPadding
+            >
+              {filteredKas.length === 0 ? (
+                <EmptyState
+                  title="Belum ada transaksi kas pada filter ini"
+                  description="Catat pemasukan atau pengeluaran pada menu Pengelolaan Keuangan, atau pilih filter Semua."
+                />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                        <th className="py-3 px-4">Tanggal</th>
+                        <th className="py-3 px-4">Jenis</th>
+                        <th className="py-3 px-4">Kategori &amp; Uraian</th>
+                        <th className="py-3 px-4">Pencatat</th>
+                        <th className="py-3 px-4 text-right">Nominal</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EBF1EE]">
+                      {filteredKas.map((k) => (
                       <tr key={k.id} className="hover:bg-[#FAFDFB]">
                         <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
                           {formatDateId(k.tanggal)}
@@ -335,58 +404,102 @@ export function LaporanJadwalTerpaduModule({
                 </table>
               </div>
             )}
-          </DataPanel>
+            </DataPanel>
+          </div>
         </div>
       )}
 
       {/* TAB 2: REKAP TERPADU SANTRI, IZIN & DISIPLIN */}
       {subTab === 'laporan_santri' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
             <MetricTile
               label={`Total Santri (${komplek})`}
               value={santri.length}
-              detail="Data induk santri terdata"
+              detail="Tampilkan seluruh santri"
               accent="emerald"
+              onClick={() => {
+                setSantriFilter('semua');
+                santriTableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
             />
             <MetricTile
               label="Total Riwayat Perizinan"
               value={scopedPerizinan.length}
               detail={`${scopedPerizinan.filter((p) => p.keterlambatanMenit > 0).length} catatan terlambat`}
-              accent="gold"
+              accent="amber"
+              onClick={() => {
+                setSantriFilter('izin_terlambat');
+                santriTableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
             />
             <MetricTile
               label="Catatan Kedisiplinan"
               value={scopedKedisiplinan.length}
               detail={`${scopedKedisiplinan.filter((d) => d.jenis === 'pelanggaran').length} pelanggaran · ${scopedKedisiplinan.filter((d) => d.jenis === 'apresiasi').length} apresiasi`}
+              accent="blue"
+              onClick={() => {
+                setSantriFilter('disiplin');
+                santriTableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
             />
             <MetricTile
               label="Evaluasi Akademik & Presensi"
               value={`${nilai.length} Nilai`}
               detail={`${absensi.length} log absensi tercatat`}
-              accent="emerald"
+              accent="teal"
+              onClick={() => {
+                setSantriFilter('semua');
+                santriTableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
             />
           </div>
 
-          <DataPanel
-            title={`Rekap Induk Capaian, Kedisiplinan & Tagihan Santri (${komplek})`}
-            subtitle="Ringkasan kondisi setiap santri untuk pelaporan berkala Dewan Pengasuh dan Wali."
-            noPadding
-          >
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
-                    <th className="py-3 px-4">Santri &amp; NIS</th>
-                    <th className="py-3 px-4">Asrama &amp; Kamar</th>
-                    <th className="py-3 px-4">Kelas</th>
-                    <th className="py-3 px-4">Hafalan</th>
-                    <th className="py-3 px-4">Poin Disiplin</th>
-                    <th className="py-3 px-4">Status Syahriah</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#EBF1EE]">
-                  {santri.map((s) => {
+          <div ref={santriTableRef} className="scroll-mt-4">
+            <DataPanel
+              title={`Rekap Induk Capaian, Kedisiplinan & Tagihan Santri (${komplek})`}
+              subtitle="Ringkasan kondisi setiap santri untuk pelaporan berkala Dewan Pengasuh dan Wali."
+              action={
+                <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                  {(
+                    [
+                      { id: 'semua', label: 'Semua' },
+                      { id: 'tunggakan', label: 'Belum Lunas' },
+                      { id: 'izin_terlambat', label: 'Punya Izin' },
+                      { id: 'disiplin', label: 'Catatan Disiplin' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setSantriFilter(f.id)}
+                      className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                        santriFilter === f.id
+                          ? 'bg-white text-[#0C3B2E] shadow-xs'
+                          : 'text-[#526B61] hover:text-[#0C3B2E]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              }
+              noPadding
+            >
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                      <th className="py-3 px-4">Santri &amp; NIS</th>
+                      <th className="py-3 px-4">Asrama &amp; Kamar</th>
+                      <th className="py-3 px-4">Kelas</th>
+                      <th className="py-3 px-4">Hafalan</th>
+                      <th className="py-3 px-4">Poin Disiplin</th>
+                      <th className="py-3 px-4">Status Syahriah</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EBF1EE]">
+                    {filteredSantriRekap.map((s) => {
                     const unpaidCount = scopedTagihan.filter(
                       (t) => t.santriId === s.id && t.status !== 'lunas'
                     ).length;
@@ -417,10 +530,11 @@ export function LaporanJadwalTerpaduModule({
                       </tr>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
-          </DataPanel>
+                  </tbody>
+                </table>
+              </div>
+            </DataPanel>
+          </div>
         </div>
       )}
 

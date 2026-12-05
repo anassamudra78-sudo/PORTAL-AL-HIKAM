@@ -1,12 +1,18 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   CalendarRange,
+  CheckCircle2,
+  ClipboardCheck,
+  ClipboardList,
   DoorOpen,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   Home,
   KeyRound,
   LayoutDashboard,
+  Lock,
   Plus,
   Search,
   Shield,
@@ -19,13 +25,16 @@ import type {
   AdminAccountView,
   AuditLogRecord,
   DaerahAsramaRecord,
+  HafalanRecord,
   JadwalHarianItem,
   JadwalPelajaranItem,
   JenjangRecord,
   KamarAsramaRecord,
   KasRecord,
+  KasSantriRecord,
   KedisiplinanRecord,
   KelasRecord,
+  KeuanganPrivacyConfig,
   MataPelajaranRecord,
   MonitoringLiburanResponse,
   NilaiRecord,
@@ -38,13 +47,14 @@ import type {
   UserAccount,
 } from '../shared/types';
 import { apiRequest } from '../lib/api';
-import { formatDateId, formatDateTimeId, formatRupiah } from '../lib/format';
+import { formatDateId, formatRupiah } from '../lib/format';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { PerizinanSecurityModule } from '../components/security/PerizinanSecurityModule';
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
 import { ManajemenAkunModule } from '../components/admin/ManajemenAkunModule';
 import { LaporanJadwalTerpaduModule } from '../components/reports/LaporanJadwalTerpaduModule';
+import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
 import { PsbRegistrationModule } from '../components/psb/PsbRegistrationModule';
 import {
   KelasAsramaManager,
@@ -55,6 +65,7 @@ import {
   resolveUserKomplek,
 } from '../components/shared/SantriCountDrilldownCard';
 import {
+  BackToBerandaButton,
   DataPanel,
   EmptyState,
   LoadingSkeleton,
@@ -63,6 +74,153 @@ import {
   PageHeader,
   StatusIndicator,
 } from '../components/ui/Primitives';
+
+interface KasSantriApiResponse {
+  periode: string;
+  nominalIuran: number;
+  summary: {
+    totalSantriAktif: number;
+    lunasCount: number;
+    belumBayarCount: number;
+    saldoPeriodeIni: number;
+    totalTerkumpul: number;
+  };
+  records: KasSantriRecord[];
+}
+
+function getJakartaPeriodeNow(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+  }).format(new Date());
+}
+
+function resolvePengurusRbac(user: UserAccount) {
+  const isSuperadminPreview =
+    user.kodeIdentitas === 'SA-001' || user.id === 'usr-superadmin-01';
+  const bp = (user.bidangPengurus || '').trim().toLowerCase();
+
+  if (isSuperadminPreview || !bp) {
+    return {
+      isSuperadminPreview,
+      bidangLabel: user.bidangPengurus || (isSuperadminPreview ? 'Akses Penuh Superadmin' : 'Pengurus Umum'),
+      canKeamanan: true,
+      canKasUtama: true,
+      canKasSantri: true,
+      canPsbAdmin: true,
+      canUmum: true,
+      allowedSections: new Set([
+        'ringkasan',
+        'pemantauan_pulang',
+        'mode_liburan',
+        'perizinan',
+        'santri',
+        'psb',
+        'keamanan',
+        'keuangan',
+        'manajemen_akun',
+        'rekap_santri',
+        'laporan_jadwal',
+        'pengumuman',
+      ]),
+    };
+  }
+
+  if (bp.includes('keamanan') || bp.includes('ketertiban')) {
+    return {
+      isSuperadminPreview: false,
+      bidangLabel: user.bidangPengurus!,
+      canKeamanan: true,
+      canKasUtama: false,
+      canKasSantri: false,
+      canPsbAdmin: false,
+      canUmum: true,
+      allowedSections: new Set([
+        'ringkasan',
+        'pemantauan_pulang',
+        'mode_liburan',
+        'perizinan',
+        'keamanan',
+        'rekap_santri',
+        'laporan_jadwal',
+        'pengumuman',
+      ]),
+    };
+  }
+
+  if (bp.includes('bendahara utama') || bp.includes('syahriah') || bp.includes('kas pondok')) {
+    return {
+      isSuperadminPreview: false,
+      bidangLabel: user.bidangPengurus!,
+      canKeamanan: false,
+      canKasUtama: true,
+      canKasSantri: true,
+      canPsbAdmin: false,
+      canUmum: true,
+      allowedSections: new Set([
+        'ringkasan',
+        'keuangan',
+        'rekap_santri',
+        'laporan_jadwal',
+        'pengumuman',
+      ]),
+    };
+  }
+
+  if (bp.includes('kas santri')) {
+    return {
+      isSuperadminPreview: false,
+      bidangLabel: user.bidangPengurus!,
+      canKeamanan: false,
+      canKasUtama: false,
+      canKasSantri: true,
+      canPsbAdmin: false,
+      canUmum: true,
+      allowedSections: new Set(['ringkasan', 'keuangan', 'rekap_santri', 'pengumuman']),
+    };
+  }
+
+  if (bp.includes('kesekretariatan') || bp.includes('psb')) {
+    return {
+      isSuperadminPreview: false,
+      bidangLabel: user.bidangPengurus!,
+      canKeamanan: false,
+      canKasUtama: false,
+      canKasSantri: false,
+      canPsbAdmin: true,
+      canUmum: true,
+      allowedSections: new Set([
+        'ringkasan',
+        'santri',
+        'psb',
+        'manajemen_akun',
+        'rekap_santri',
+        'laporan_jadwal',
+        'pengumuman',
+      ]),
+    };
+  }
+
+  return {
+    isSuperadminPreview: false,
+    bidangLabel: user.bidangPengurus!,
+    canKeamanan: false,
+    canKasUtama: false,
+    canKasSantri: false,
+    canPsbAdmin: false,
+    canUmum: true,
+    allowedSections: new Set([
+      'ringkasan',
+      'pemantauan_pulang',
+      'mode_liburan',
+      'keamanan',
+      'rekap_santri',
+      'laporan_jadwal',
+      'pengumuman',
+    ]),
+  };
+}
 
 export function PengurusPortal({
   user,
@@ -83,6 +241,8 @@ export function PengurusPortal({
   const [notice, setNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
 
+  const rbac = useMemo(() => resolvePengurusRbac(user), [user]);
+
   const [santri, setSantri] = useState<SantriRecord[]>([]);
   const [staff, setStaff] = useState<StaffRecord[]>([]);
   const [kelas, setKelas] = useState<KelasRecord[]>([]);
@@ -95,9 +255,18 @@ export function PengurusPortal({
   const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>([]);
   const [tagihan, setTagihan] = useState<TagihanRecord[]>([]);
   const [kas, setKas] = useState<KasRecord[]>([]);
+  const [keuanganConfig, setKeuanganConfig] = useState<KeuanganPrivacyConfig | null>(null);
+  const [kasSantriPeriode, setKasSantriPeriode] = useState<string>(() => getJakartaPeriodeNow());
+  const [kasSantriData, setKasSantriData] = useState<KasSantriApiResponse | null>(null);
+  const [kasSantriSearch, setKasSantriSearch] = useState('');
+  const [kasSantriFilter, setKasSantriFilter] = useState<'semua' | 'lunas' | 'belum_bayar'>('semua');
+  const [togglingKasSantriId, setTogglingKasSantriId] = useState<string | null>(null);
+  const [savingPrivacy, setSavingPrivacy] = useState(false);
+
   const [jadwalHarian, setJadwalHarian] = useState<JadwalHarianItem[]>([]);
   const [absensi, setAbsensi] = useState<AbsensiRecord[]>([]);
   const [nilai, setNilai] = useState<NilaiRecord[]>([]);
+  const [hafalan, setHafalan] = useState<HafalanRecord[]>([]);
   const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>([]);
   const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(null);
   const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(null);
@@ -113,6 +282,17 @@ export function PengurusPortal({
   const [santriSearch, setSantriSearch] = useState('');
   const [adminTab, setAdminTab] = useState<'santri' | 'staf' | 'wali' | 'kelas_kamar'>('santri');
   const [masterInitialTab, setMasterInitialTab] = useState<MasterManagerTab>('kelas');
+  const [keuanganTab, setKeuanganTab] = useState<'kas_utama' | 'kas_santri'>(() =>
+    resolvePengurusRbac(user).canKasUtama ? 'kas_utama' : 'kas_santri'
+  );
+  const [keuanganTagihanFilter, setKeuanganTagihanFilter] = useState<
+    'semua' | 'belum_bayar' | 'menunggu_verifikasi' | 'lunas'
+  >('semua');
+  const [keuanganKasFilter, setKeuanganKasFilter] = useState<'semua' | 'pemasukan' | 'pengeluaran'>(
+    'semua'
+  );
+  const tagihanPanelRef = useRef<HTMLDivElement | null>(null);
+  const kasPanelRef = useRef<HTMLDivElement | null>(null);
 
   // Kedisiplinan Modal
   const [disiplinModal, setDisiplinModal] = useState(false);
@@ -155,6 +335,13 @@ export function PengurusPortal({
     setPemantauanPulang(pem);
   }, []);
 
+  const loadKasSantri = useCallback(async (periode: string) => {
+    const res = await apiRequest<KasSantriApiResponse>(
+      `/api/kas-santri?periode=${encodeURIComponent(periode)}`
+    );
+    setKasSantriData(res);
+  }, []);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
@@ -166,6 +353,7 @@ export function PengurusPortal({
         izn,
         dsp,
         keu,
+        ksn,
         pgm,
         pem,
         lib,
@@ -175,6 +363,7 @@ export function PengurusPortal({
         jhr,
         abs,
         nil,
+        hfl,
         jnj,
         mpl,
         jpl,
@@ -187,7 +376,14 @@ export function PengurusPortal({
         ),
         apiRequest<{ data: PerizinanRecord[] }>('/api/perizinan'),
         apiRequest<{ data: KedisiplinanRecord[] }>('/api/kedisiplinan'),
-        apiRequest<{ tagihan: TagihanRecord[]; kas: KasRecord[] }>('/api/keuangan'),
+        apiRequest<{
+          tagihan: TagihanRecord[];
+          kas: KasRecord[];
+          keuanganConfig?: KeuanganPrivacyConfig;
+        }>('/api/keuangan'),
+        apiRequest<KasSantriApiResponse>(
+          `/api/kas-santri?periode=${encodeURIComponent(kasSantriPeriode)}`
+        ),
         apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman'),
         apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang'),
         apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring'),
@@ -197,6 +393,7 @@ export function PengurusPortal({
         apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian'),
         apiRequest<{ data: AbsensiRecord[] }>('/api/absensi'),
         apiRequest<{ data: NilaiRecord[] }>('/api/nilai'),
+        apiRequest<{ data: HafalanRecord[] }>('/api/hafalan'),
         apiRequest<{ data: JenjangRecord[] }>('/api/jenjang'),
         apiRequest<{ data: MataPelajaranRecord[] }>('/api/mata-pelajaran'),
         apiRequest<{ data: JadwalPelajaranItem[] }>('/api/jadwal-pelajaran'),
@@ -213,6 +410,8 @@ export function PengurusPortal({
       setKedisiplinan(dsp.data);
       setTagihan(keu.tagihan);
       setKas(keu.kas);
+      if (keu.keuanganConfig) setKeuanganConfig(keu.keuanganConfig);
+      setKasSantriData(ksn);
       setPengumuman(pgm.data);
       setPemantauanPulang(pem);
       setLiburanData(lib);
@@ -226,10 +425,11 @@ export function PengurusPortal({
       setJadwalHarian(jhr.data);
       setAbsensi(abs.data);
       setNilai(nil.data);
+      setHafalan(hfl.data);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [kasSantriPeriode]);
 
   useEffect(() => {
     void loadData();
@@ -238,6 +438,12 @@ export function PengurusPortal({
   useEffect(() => {
     setSelectedKomplek(resolveUserKomplek(user));
   }, [user]);
+
+  useEffect(() => {
+    if (!rbac.canKasUtama && keuanganTab === 'kas_utama') {
+      setKeuanganTab('kas_santri');
+    }
+  }, [rbac.canKasUtama, keuanganTab]);
 
   const scopedSantri = useMemo(() => {
     if (selectedKomplek === 'Semua') return santri;
@@ -265,17 +471,19 @@ export function PengurusPortal({
   const waitingPayCount = scopedTagihan.filter((t) => t.status === 'menunggu_verifikasi').length;
   const pendingActivationCount = accounts.filter((a) => !a.isActivated).length;
 
-  const navItems: NavItem[] = [
-    { id: 'ringkasan', label: 'Ringkasan Operasional', icon: LayoutDashboard },
+  const allNavItems: NavItem[] = [
+    { id: 'ringkasan', label: 'Ringkasan Operasional', shortLabel: 'Beranda', icon: LayoutDashboard },
     {
       id: 'pemantauan_pulang',
       label: 'Pemantauan Santri Pulang',
+      shortLabel: 'Pulang',
       icon: Home,
       badgeCount: pemantauanPulang?.belumKembaliSesuaiJadwal ?? 0,
     },
     {
       id: 'mode_liburan',
       label: 'Mode Liburan & Kegiatan',
+      shortLabel: 'Liburan',
       icon: CalendarRange,
       badgeCount:
         liburanData?.config.statusEfektif === 'aktif'
@@ -285,27 +493,33 @@ export function PengurusPortal({
     {
       id: 'perizinan',
       label: 'Perizinan & Gerbang',
+      shortLabel: 'Izin',
       icon: DoorOpen,
       badgeCount: waitingIzinCount,
     },
-    { id: 'santri', label: 'Administrasi Data', icon: Users },
-    { id: 'psb', label: 'Pendaftaran Santri Baru', icon: UserPlus },
-    { id: 'keamanan', label: 'Keamanan & Disiplin', icon: Shield },
+    { id: 'santri', label: 'Administrasi Data', shortLabel: 'Data', icon: Users },
+    { id: 'psb', label: 'Pendaftaran Santri Baru', shortLabel: 'PSB', icon: UserPlus },
+    { id: 'keamanan', label: 'Keamanan & Disiplin', shortLabel: 'Disiplin', icon: Shield },
     {
       id: 'keuangan',
-      label: 'Pengelolaan Keuangan',
+      label: rbac.canKasUtama ? 'Keuangan & Kas Santri' : 'Kas Khusus Santri',
+      shortLabel: 'Keuangan',
       icon: Wallet,
-      badgeCount: waitingPayCount,
+      badgeCount: rbac.canKasUtama ? waitingPayCount : kasSantriData?.summary.belumBayarCount ?? 0,
     },
     {
       id: 'manajemen_akun',
       label: 'Manajemen Akun & Audit',
+      shortLabel: 'Akun',
       icon: KeyRound,
       badgeCount: pendingActivationCount,
     },
-    { id: 'laporan_jadwal', label: 'Laporan & Jadwal Harian', icon: FileSpreadsheet },
-    { id: 'pengumuman', label: 'Pengumuman Pesantren', icon: Bell },
+    { id: 'rekap_santri', label: 'Rekap Per Santri', shortLabel: 'Rekap', icon: ClipboardList },
+    { id: 'laporan_jadwal', label: 'Laporan & Jadwal Harian', shortLabel: 'Jadwal', icon: FileSpreadsheet },
+    { id: 'pengumuman', label: 'Pengumuman Pesantren', shortLabel: 'Info', icon: Bell },
   ];
+
+  const navItems = allNavItems.filter((item) => rbac.allowedSections.has(item.id));
 
   const filteredSantri = useMemo(() => {
     const q = santriSearch.trim().toLowerCase();
@@ -636,6 +850,63 @@ export function PengurusPortal({
     }
   };
 
+  const handleToggleKasUtamaPrivacy = async () => {
+    const nextVal = !(keuanganConfig?.tampilkanKasUtamaKePengasuh ?? false);
+    setSavingPrivacy(true);
+    setNotice(null);
+    setErrorNotice(null);
+    try {
+      const res = await apiRequest<{ keuanganConfig: KeuanganPrivacyConfig }>(
+        '/api/keuangan/privacy',
+        {
+          method: 'PATCH',
+          body: { tampilkanKasUtamaKePengasuh: nextVal },
+        }
+      );
+      setKeuanganConfig(res.keuanganConfig);
+      setNotice(
+        nextVal
+          ? 'Rincian Kas Utama & Syahriah kini DITAMPILKAN ke Portal Dewan Pengasuh.'
+          : 'Rincian Kas Utama & Syahriah kini DIPRIVASI (disembunyikan dari Dewan Pengasuh).'
+      );
+    } catch (err) {
+      setErrorNotice(
+        err instanceof Error ? err.message : 'Gagal memperbarui pengaturan privasi Kas Utama.'
+      );
+    } finally {
+      setSavingPrivacy(false);
+    }
+  };
+
+  const handleToggleKasSantri = async (rec: KasSantriRecord) => {
+    const nextStatus = rec.status === 'lunas' ? 'belum_bayar' : 'lunas';
+    setTogglingKasSantriId(rec.santriId);
+    setNotice(null);
+    setErrorNotice(null);
+    try {
+      await apiRequest('/api/kas-santri/toggle', {
+        method: 'POST',
+        body: {
+          santriId: rec.santriId,
+          periode: kasSantriPeriode,
+          status: nextStatus,
+        },
+      });
+      await loadKasSantri(kasSantriPeriode);
+      setNotice(
+        nextStatus === 'lunas'
+          ? `Kas Santri periode ${kasSantriPeriode} atas nama ${rec.namaSantri} (Rp 10.000) ditandai LUNAS.`
+          : `Status Kas Santri ${rec.namaSantri} periode ${kasSantriPeriode} dikembalikan ke Belum Bayar.`
+      );
+    } catch (err) {
+      setErrorNotice(
+        err instanceof Error ? err.message : 'Gagal memperbarui status Kas Santri.'
+      );
+    } finally {
+      setTogglingKasSantriId(null);
+    }
+  };
+
   const totalMasuk = kas
     .filter((k) => k.jenis === 'pemasukan')
     .reduce((a, b) => a + b.nominal, 0);
@@ -674,234 +945,318 @@ export function PengurusPortal({
       {loading ? (
         <LoadingSkeleton rows={6} />
       ) : (
-        <>
+        <div className="space-y-5">
+          {section !== 'ringkasan' && (
+            <BackToBerandaButton
+              onClick={() => {
+                setNotice(null);
+                setErrorNotice(null);
+                setSection('ringkasan');
+              }}
+            />
+          )}
+
           {/* RINGKASAN OPERASIONAL */}
           {section === 'ringkasan' && (
-            <div className="space-y-6">
-              <PageHeader
-                title="Ringkasan Operasional Pengurus"
-                subtitle="Pusat kendali administrasi santri, keamanan gerbang, keuangan syahriah, dan publikasi informasi."
-                action={
+            <div className="space-y-3.5 sm:space-y-4">
+              {/* Curved Emerald Hero Banner + Overlapping Floating Summary Card */}
+              <div>
+                <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B3D2E] to-[#155742] text-white px-4 pt-4 pb-8 sm:px-6 sm:pt-5 sm:pb-9 shadow-md">
+                  <div className="islamic-geo-dark absolute inset-0 opacity-60" aria-hidden="true" />
+                  <div
+                    className="absolute inset-x-0 bottom-0 h-1.5 bg-gradient-to-r from-[#D4AF37]/40 via-[#D4AF37] to-[#D4AF37]/40"
+                    aria-hidden="true"
+                  />
+                  <div className="relative z-10 flex items-start justify-between gap-4">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#082C21] border-2 border-[#D4AF37] flex items-center justify-center font-display text-lg sm:text-xl font-bold text-[#D4AF37] shrink-0 shadow-sm">
+                        {user.nama
+                          .split(/\s+/)
+                          .filter(Boolean)
+                          .slice(0, 2)
+                          .map((part) => part[0]?.toUpperCase() ?? '')
+                          .join('')}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/15 text-[#F6DF8F] text-[11px] font-semibold tracking-wide">
+                            Portal Pengurus
+                          </span>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#FCEBA8] text-[11px] font-semibold">
+                            {rbac.bidangLabel}
+                          </span>
+                        </div>
+                        <div className="text-xs font-medium text-[#D4AF37]">
+                          Assalamu&apos;alaikum,{' '}
+                          {user.jabatan.toLowerCase().includes('administrator')
+                            ? 'Pengurus Pesantren'
+                            : user.jabatan}
+                        </div>
+                        <h1 className="font-display text-lg sm:text-xl font-bold text-white leading-snug mt-0.5 truncate">
+                          {user.nama}
+                        </h1>
+                        <p className="text-xs text-[#D6ECE2] mt-0.5 leading-snug">
+                          {user.unit} · ID <span className="font-mono font-semibold text-white">{user.kodeIdentitas}</span>
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setSection('pengumuman')}
+                      aria-label="Buka Pengumuman Pesantren"
+                      className="relative min-w-[44px] min-h-[44px] rounded-2xl bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                    >
+                      <Bell className="w-5 h-5 text-[#D4AF37]" />
+                      {pengumuman.length > 0 && (
+                        <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D4AF37] text-[#06211A] font-mono text-[10px] font-bold flex items-center justify-center tabular-nums">
+                          {pengumuman.length}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                </section>
+
+                {/* Floating White Summary Card */}
+                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-white shadow-md border border-emerald-900/5 p-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="grid grid-cols-2 sm:flex sm:items-center gap-4 sm:gap-8">
+                    <div>
+                      <div className="text-[11px] font-medium text-[#597067]">
+                        Santri di Pondok
+                      </div>
+                      <div className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] tabular-nums mt-0.5">
+                        {pemantauanPulang?.diPesantren ??
+                          scopedSantri.filter((s) => s.status === 'aktif').length}{' '}
+                        Santri
+                      </div>
+                    </div>
+                    <div className="sm:border-l sm:border-slate-200 sm:pl-6">
+                      <div className="text-[11px] font-medium text-[#597067]">
+                        {rbac.canKeamanan
+                          ? 'Antrean Izin & Gerbang'
+                          : rbac.canKasSantri
+                          ? `Kas Santri (${kasSantriPeriode})`
+                          : 'Bidang Tugas Aktif'}
+                      </div>
+                      <div className="font-display text-base sm:text-lg font-bold text-[#9A721A] tabular-nums mt-0.5">
+                        {rbac.canKeamanan
+                          ? `${waitingIzinCount} Izin Aktif`
+                          : rbac.canKasSantri
+                          ? `${kasSantriData?.summary.lunasCount ?? 0}/${kasSantriData?.summary.totalSantriAktif ?? 0} Lunas`
+                          : rbac.bidangLabel}
+                      </div>
+                    </div>
+                  </div>
+
                   <button
                     type="button"
-                    onClick={() => setSection('perizinan')}
-                    className="px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    onClick={() =>
+                      setSection(
+                        rbac.canKeamanan
+                          ? 'perizinan'
+                          : rbac.canKasUtama || rbac.canKasSantri
+                          ? 'keuangan'
+                          : rbac.canPsbAdmin
+                          ? 'psb'
+                          : 'rekap_santri'
+                      )
+                    }
+                    className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-[#0B3D2E] hover:bg-[#155742] text-white text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
                   >
-                    Buka Pos Verifikasi Perizinan
+                    <DoorOpen className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                    <span>
+                      {rbac.canKeamanan
+                        ? 'Pos Perizinan'
+                        : rbac.canKasUtama || rbac.canKasSantri
+                        ? 'Kelola Keuangan'
+                        : rbac.canPsbAdmin
+                        ? 'Pendaftaran PSB'
+                        : 'Rekap Per Santri'}
+                    </span>
                   </button>
-                }
-              />
+                </div>
+              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              {/* Grid Ikon Aplikasi Pastel (Difilter Sesuai RBAC Bidang) */}
+              <div
+                className="grid grid-cols-3 md:grid-cols-6 gap-2.5 sm:gap-3"
+                aria-label="Pintasan Cepat Pengurus"
+              >
+                {[
+                  {
+                    label: 'Rekap Santri',
+                    icon: ClipboardList,
+                    tint: 'bg-emerald-50 text-[#0B3D2E] ring-1 ring-emerald-200/70',
+                    target: 'rekap_santri',
+                  },
+                  {
+                    label: 'Liburan',
+                    icon: ClipboardCheck,
+                    tint: 'bg-amber-50 text-[#9A721A] ring-1 ring-amber-200/70',
+                    target: 'mode_liburan',
+                  },
+                  {
+                    label: 'Perizinan',
+                    icon: DoorOpen,
+                    tint: 'bg-teal-50 text-teal-800 ring-1 ring-teal-200/70',
+                    target: 'perizinan',
+                  },
+                  {
+                    label: rbac.canKasUtama ? 'Keuangan' : 'Kas Santri',
+                    icon: Wallet,
+                    tint: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200/70',
+                    target: 'keuangan',
+                  },
+                  {
+                    label: 'PSB Baru',
+                    icon: UserPlus,
+                    tint: 'bg-orange-50 text-orange-700 ring-1 ring-orange-200/70',
+                    target: 'psb',
+                  },
+                  {
+                    label: 'Data Santri',
+                    icon: Users,
+                    tint: 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/70',
+                    target: 'santri',
+                  },
+                  {
+                    label: 'Jadwal',
+                    icon: CalendarRange,
+                    tint: 'bg-purple-50 text-purple-700 ring-1 ring-purple-200/70',
+                    target: 'laporan_jadwal',
+                  },
+                  {
+                    label: 'Info',
+                    icon: Bell,
+                    tint: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200/70',
+                    target: 'pengumuman',
+                  },
+                ]
+                  .filter((shortcut) => rbac.allowedSections.has(shortcut.target))
+                  .slice(0, 6)
+                  .map((shortcut) => {
+                    const Icon = shortcut.icon;
+                    return (
+                      <button
+                        key={shortcut.label}
+                        type="button"
+                        onClick={() => setSection(shortcut.target)}
+                        className="min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white border border-slate-200/80 py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/35 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+                      >
+                        <div
+                          className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${shortcut.tint}`}
+                        >
+                          <Icon className="w-[18px] h-[18px]" />
+                        </div>
+                        <span className="text-[11px] sm:text-xs font-semibold text-[#14241E] leading-tight">
+                          {shortcut.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
                 <SantriCountDrilldownCard
                   user={user}
                   santriList={santri}
                   activeKomplek={selectedKomplek}
                   onChangeKomplek={setSelectedKomplek}
                 />
+                {rbac.canKeamanan ? (
+                  <MetricTile
+                    label="Izin Aktif & Antrean"
+                    value={waitingIzinCount}
+                    detail={`${scopedPerizinan.filter((p) => p.status === 'sedang_keluar').length} di luar`}
+                    accent="amber"
+                    icon={DoorOpen}
+                    onClick={() => setSection('perizinan')}
+                  />
+                ) : (
+                  <MetricTile
+                    label="Rekap Per Santri"
+                    value={scopedSantri.length}
+                    detail="Harian, mingguan & bulanan"
+                    accent="amber"
+                    icon={ClipboardList}
+                    onClick={() => setSection('rekap_santri')}
+                  />
+                )}
                 <MetricTile
-                  label="Izin Aktif & Antrean"
-                  value={waitingIzinCount}
-                  detail={`${scopedPerizinan.filter((p) => p.status === 'sedang_keluar').length} sedang di luar pesantren`}
-                  accent="gold"
-                />
-                <MetricTile
-                  label="Kehadiran & Pendidikan"
+                  label="Kehadiran & Nilai"
                   value={`${overviewStats.persentaseHadir}%`}
-                  detail={`Rata-rata nilai ${overviewStats.rataNilai} · ${kedisiplinan.length} log disiplin`}
-                  accent="emerald"
+                  detail={`Rata nilai ${overviewStats.rataNilai}`}
+                  accent="blue"
+                  icon={ClipboardCheck}
+                  onClick={() =>
+                    setSection(
+                      rbac.allowedSections.has('laporan_jadwal') ? 'laporan_jadwal' : 'rekap_santri'
+                    )
+                  }
                 />
-                <MetricTile
-                  label="Saldo Kas Operasional"
-                  value={formatRupiah(totalMasuk - totalKeluar)}
-                  detail={`${waitingPayCount} bayar menunggu cek · ${scopedTagihan.filter((t) => t.status === 'belum_bayar').length} tunggakan`}
-                  accent="emerald"
-                />
+                {rbac.canKasUtama ? (
+                  <MetricTile
+                    label="Saldo Kas Utama"
+                    value={formatRupiah(totalMasuk - totalKeluar)}
+                    detail={`${waitingPayCount} cek bayar`}
+                    accent="teal"
+                    icon={Wallet}
+                    onClick={() => setSection('keuangan')}
+                  />
+                ) : rbac.canKasSantri ? (
+                  <MetricTile
+                    label="Kas Santri (Rp 10rb)"
+                    value={formatRupiah(kasSantriData?.summary.totalTerkumpul ?? 0)}
+                    detail={`${kasSantriData?.summary.lunasCount ?? 0}/${kasSantriData?.summary.totalSantriAktif ?? 0} lunas bln ini`}
+                    accent="teal"
+                    icon={Wallet}
+                    onClick={() => setSection('keuangan')}
+                  />
+                ) : rbac.canPsbAdmin ? (
+                  <MetricTile
+                    label="Pendaftar PSB"
+                    value={scopedSantri.filter((s) => s.status === 'pendaftar_baru').length}
+                    detail="Calon santri baru"
+                    accent="teal"
+                    icon={UserPlus}
+                    onClick={() => setSection('psb')}
+                  />
+                ) : (
+                  <MetricTile
+                    label="Pengumuman Pondok"
+                    value={pengumuman.length}
+                    detail="Edaran & informasi"
+                    accent="teal"
+                    icon={Bell}
+                    onClick={() => setSection('pengumuman')}
+                  />
+                )}
               </div>
 
-              {pemantauanPulang && (
-                <DataPanel
-                  title="Pemantauan Keberadaan Santri & Mode Liburan"
-                  subtitle={
-                    liburanData?.config.statusEfektif === 'aktif'
-                      ? `${liburanData.config.namaPeriode} aktif (${liburanData.ringkasan.santriSudahMengisi}/${liburanData.ringkasan.totalSantriLiburan} santri telah mengisi laporan hari ini)`
-                      : 'Ringkasan langsung keberadaan santri di Pondok Pesantren Al-Hikam Kemayoran dan status izin keluar.'
-                  }
-                  action={
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setSection('pemantauan_pulang')}
-                        className="text-xs font-semibold text-[#0C3B2E] hover:text-[#9A721A] cursor-pointer whitespace-nowrap"
-                      >
-                        Tabel Santri Pulang →
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSection('mode_liburan')}
-                        className="px-3 py-1.5 rounded-md bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-                      >
-                        Kelola Mode Liburan
-                      </button>
-                    </div>
-                  }
-                >
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                    {[
-                      { label: 'Total Santri', value: pemantauanPulang.totalSantri, tone: 'text-[#0C3B2E]' },
-                      { label: 'Di Pondok', value: pemantauanPulang.diPesantren, tone: 'text-[#157347]' },
-                      { label: 'Sedang Pulang', value: pemantauanPulang.sedangPulang, tone: 'text-[#0C3B2E]' },
-                      { label: 'Izin Keluar', value: pemantauanPulang.izinKeluar, tone: 'text-[#9A721A]' },
-                      {
-                        label: 'Terlambat Kembali',
-                        value: pemantauanPulang.belumKembaliSesuaiJadwal,
-                        tone:
-                          pemantauanPulang.belumKembaliSesuaiJadwal > 0
-                            ? 'text-[#B91C1C]'
-                            : 'text-[#157347]',
-                      },
-                    ].map((item) => (
-                      <div
-                        key={item.label}
-                        className="p-3 rounded-lg bg-[#F9FBFA] border border-[#E5ECE8]"
-                      >
-                        <div className="text-[11px] font-medium text-[#597067]">{item.label}</div>
-                        <div className={`font-display text-xl font-bold tabular-nums mt-1 ${item.tone}`}>
-                          {item.value}
-                        </div>
-                      </div>
-                    ))}
+              {((rbac.canKeamanan && (pemantauanPulang?.belumKembaliSesuaiJadwal ?? 0) > 0) ||
+                (rbac.allowedSections.has('mode_liburan') &&
+                  liburanData?.config.statusEfektif === 'aktif')) && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/90 to-emerald-50/60 px-4 py-3">
+                  <div className="text-xs font-medium text-[#14241E]">
+                    {pemantauanPulang && pemantauanPulang.belumKembaliSesuaiJadwal > 0
+                      ? `${pemantauanPulang.belumKembaliSesuaiJadwal} santri terlambat kembali dari jadwal izin.`
+                      : `${liburanData?.config.namaPeriode ?? 'Mode Liburan'} aktif · ${liburanData?.ringkasan.santriSudahMengisi ?? 0}/${liburanData?.ringkasan.totalSantriLiburan ?? 0} melapor hari ini.`}
                   </div>
-
-                  {pemantauanPulang.daftar.length > 0 && (
-                    <div className="mt-4 pt-4 border-t border-[#EBF1EE] overflow-x-auto">
-                      <div className="text-xs font-semibold text-[#0C3B2E] mb-2">
-                        Daftar Santri Sedang Pulang / Izin Keluar
-                      </div>
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead>
-                          <tr className="border-b border-[#E3EAE6] text-[11px] text-[#526B61]">
-                            <th className="py-2 pr-3">Santri</th>
-                            <th className="py-2 px-3">Tanggal Keluar</th>
-                            <th className="py-2 px-3">Alasan &amp; Tujuan</th>
-                            <th className="py-2 px-3">Rencana Kembali</th>
-                            <th className="py-2 pl-3">Status Kepulangan</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#EBF1EE]">
-                          {pemantauanPulang.daftar.slice(0, 4).map((row) => (
-                            <tr key={`dash-${row.santriId}-${row.kodeIzin ?? 'lib'}`}>
-                              <td className="py-2.5 pr-3 font-semibold text-[#0C3B2E]">
-                                {row.namaSantri}
-                              </td>
-                              <td className="py-2.5 px-3 font-mono text-[11px] whitespace-nowrap">
-                                {formatDateTimeId(row.waktuKeluar)}
-                              </td>
-                              <td className="py-2.5 px-3 text-[#4C635A] max-w-[220px] truncate">
-                                {row.alasanPulang}
-                              </td>
-                              <td className="py-2.5 px-3 font-mono text-[11px] text-[#9A721A] whitespace-nowrap">
-                                {formatDateTimeId(row.batasKembali)}
-                              </td>
-                              <td className="py-2.5 pl-3 whitespace-nowrap">
-                                <StatusIndicator
-                                  label={
-                                    row.statusKepulangan === 'belum_kembali_terlambat'
-                                      ? 'Terlambat Kembali'
-                                      : row.statusKepulangan === 'sedang_pulang'
-                                      ? 'Sedang Pulang'
-                                      : row.statusKepulangan === 'izin_keluar_biasa'
-                                      ? 'Sedang Izin Keluar'
-                                      : row.statusKepulangan === 'sudah_kembali'
-                                      ? 'Sudah Kembali'
-                                      : 'Masih di Pondok'
-                                  }
-                                  tone={
-                                    row.statusKepulangan === 'belum_kembali_terlambat'
-                                      ? 'danger'
-                                      : row.statusKepulangan === 'sudah_kembali'
-                                      ? 'success'
-                                      : 'warning'
-                                  }
-                                />
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </DataPanel>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSection(
+                        pemantauanPulang && pemantauanPulang.belumKembaliSesuaiJadwal > 0
+                          ? 'pemantauan_pulang'
+                          : 'mode_liburan'
+                      )
+                    }
+                    className="text-xs font-bold text-[#0B3D2E] hover:text-[#9A721A] cursor-pointer whitespace-nowrap"
+                  >
+                    Buka Pemantauan →
+                  </button>
+                </div>
               )}
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <DataPanel
-                  title="Tindakan Cepat Pengurus"
-                  subtitle="Akses langsung ke modul operasional prioritas harian."
-                >
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {[
-                      {
-                        label: 'Pemantauan Santri Pulang',
-                        desc: `${pemantauanPulang?.sedangPulang ?? 0} pulang · ${pemantauanPulang?.belumKembaliSesuaiJadwal ?? 0} lewat jadwal`,
-                        target: 'pemantauan_pulang',
-                      },
-                      {
-                        label: 'Laporan & Jadwal Harian',
-                        desc: 'Ekspor Excel/PDF & kelola jadwal kegiatan',
-                        target: 'laporan_jadwal',
-                      },
-                      {
-                        label: 'Pos Verifikasi 3 Metode',
-                        desc: 'Check-out & check-in gerbang',
-                        target: 'perizinan',
-                      },
-                      {
-                        label: 'Verifikasi Pembayaran SPP',
-                        desc: `${waitingPayCount} transfer menunggu cek`,
-                        target: 'keuangan',
-                      },
-                    ].map((btn) => (
-                      <button
-                        key={btn.target}
-                        type="button"
-                        onClick={() => setSection(btn.target)}
-                        className="p-4 text-left rounded-lg border border-[#DCE5E0] hover:border-[#0C3B2E] hover:bg-[#F3FAF6] transition-colors cursor-pointer"
-                      >
-                        <div className="font-display text-sm font-bold text-[#0C3B2E]">
-                          {btn.label}
-                        </div>
-                        <div className="text-xs text-[#597067] mt-0.5">{btn.desc}</div>
-                      </button>
-                    ))}
-                  </div>
-                </DataPanel>
-
-                <DataPanel title="Catatan Kedisiplinan Terbaru" noPadding>
-                  <div className="divide-y divide-[#EBF1EE] text-xs">
-                    {kedisiplinan.slice(0, 4).map((d) => (
-                      <div
-                        key={d.id}
-                        className="px-5 py-3.5 flex items-center justify-between gap-4"
-                      >
-                        <div>
-                          <div className="font-semibold text-[#0C3B2E]">
-                            {d.namaSantri} · {d.kategori}
-                          </div>
-                          <div className="text-[#4C635A] mt-0.5">{d.keterangan}</div>
-                        </div>
-                        <span
-                          className={`font-mono font-bold tabular-nums shrink-0 ${
-                            d.poin >= 0 ? 'text-[#157347]' : 'text-[#B91C1C]'
-                          }`}
-                        >
-                          {d.poin > 0 ? `+${d.poin}` : d.poin}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </DataPanel>
-              </div>
             </div>
           )}
 
@@ -1028,7 +1383,77 @@ export function PengurusPortal({
 
               {adminTab === 'santri' && (
                 <DataPanel noPadding>
-                  <div className="overflow-x-auto">
+                  {/* Tampilan Mobile: Card List Data Santri */}
+                  <div className="md:hidden divide-y divide-slate-100">
+                    {filteredSantri.map((s) => (
+                      <div key={`m-${s.id}`} className="p-4 space-y-2.5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-start gap-3 min-w-0">
+                            <div className="w-10 h-10 rounded-full bg-[#0B3D2E]/10 text-[#0B3D2E] font-bold text-xs flex items-center justify-center shrink-0">
+                              {s.nama.slice(0, 2).toUpperCase()}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-sm font-bold text-[#0B3D2E] truncate">
+                                {s.nama}
+                              </div>
+                              <div className="font-mono text-[11px] text-[#597067] mt-0.5">
+                                NIS {s.nis} · {s.jenjang}
+                              </div>
+                              <div className="text-xs text-[#4C635A] mt-0.5">
+                                {s.asrama} · Kamar {s.kamar}
+                              </div>
+                            </div>
+                          </div>
+                          <StatusIndicator
+                            label={
+                              s.status === 'aktif'
+                                ? 'Aktif'
+                                : s.status === 'pendaftar_baru'
+                                ? 'PSB'
+                                : 'Cuti'
+                            }
+                            tone={
+                              s.status === 'aktif'
+                                ? 'success'
+                                : s.status === 'pendaftar_baru'
+                                ? 'info'
+                                : 'warning'
+                            }
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <div className="text-[11px] text-[#647D73] truncate">
+                            Wali: {s.namaWali} · {s.qrCodeToken}
+                          </div>
+                          {s.status === 'pendaftar_baru' ? (
+                            <button
+                              type="button"
+                              onClick={() => handleActivateSantri(s.id, 'aktif')}
+                              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0B3D2E] text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                            >
+                              Sahkan Aktif
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleActivateSantri(
+                                  s.id,
+                                  s.status === 'aktif' ? 'cuti' : 'aktif'
+                                )
+                              }
+                              className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 text-[#4C635A] text-[11px] font-medium cursor-pointer shrink-0"
+                            >
+                              {s.status === 'aktif' ? 'Tandai Cuti' : 'Aktifkan'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Tampilan Tablet & Desktop: Tabel */}
+                  <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
@@ -1116,7 +1541,38 @@ export function PengurusPortal({
 
               {adminTab === 'staf' && (
                 <DataPanel title="Data Asatidz, Pengurus & Dewan Pengasuh" noPadding>
-                  <div className="overflow-x-auto">
+                  {/* Tampilan Mobile: Card List Staf */}
+                  <div className="md:hidden divide-y divide-slate-100">
+                    {staff.map((st) => (
+                      <div key={`m-${st.id}`} className="p-4 flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-[#0B3D2E] truncate">{st.nama}</div>
+                          <div className="font-mono text-[11px] text-[#597067] mt-0.5">
+                            {st.nip} · {st.jabatan}
+                          </div>
+                          <div className="text-xs text-[#4C635A] mt-0.5">
+                            {st.bidang}
+                            {st.kelasDiampu ? ` · ${st.kelasDiampu}` : ''}
+                          </div>
+                        </div>
+                        <div className="shrink-0">
+                          <StatusIndicator
+                            label={
+                              st.statusKehadiran === 'hadir'
+                                ? 'Hadir'
+                                : st.statusKehadiran === 'tugas_luar'
+                                ? 'Tugas Luar'
+                                : 'Izin'
+                            }
+                            tone={st.statusKehadiran === 'hadir' ? 'success' : 'info'}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Tampilan Tablet & Desktop: Tabel */}
+                  <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
@@ -1180,7 +1636,36 @@ export function PengurusPortal({
                   }
                   noPadding
                 >
-                  <div className="overflow-x-auto">
+                  {/* Tampilan Mobile: Card List Wali */}
+                  <div className="md:hidden divide-y divide-slate-100">
+                    {accounts
+                      .filter((a) => a.role === 'wali_santri')
+                      .map((w) => (
+                        <div key={`m-${w.id}`} className="p-4 flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-[#0B3D2E] truncate">{w.nama}</div>
+                            <div className="font-mono text-[11px] text-[#597067] mt-0.5">
+                              {w.kodeIdentitas} · {w.hubunganWali ?? 'Wali'}
+                            </div>
+                            <div className="text-xs text-[#4C635A] mt-0.5">
+                              Anak:{' '}
+                              {(w.anakIds ?? [])
+                                .map((cid) => santri.find((s) => s.id === cid)?.nama ?? cid)
+                                .join(', ')}
+                            </div>
+                          </div>
+                          <div className="shrink-0">
+                            <StatusIndicator
+                              label={w.isActivated ? 'Aktif' : 'Menunggu'}
+                              tone={w.isActivated ? 'success' : 'warning'}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+
+                  {/* Tampilan Tablet & Desktop: Tabel */}
+                  <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
@@ -1341,49 +1826,160 @@ export function PengurusPortal({
             </div>
           )}
 
-          {/* PENGELOLAAN KEUANGAN */}
-          {section === 'keuangan' && (
+          {/* PENGELOLAAN KEUANGAN (KAS UTAMA + PRIVASI & KAS KHUSUS SANTRI) */}
+          {section === 'keuangan' && (rbac.canKasUtama || rbac.canKasSantri) && (
             <div className="space-y-6">
               <PageHeader
-                title={`Pengelolaan Keuangan Pesantren (${selectedKomplek})`}
-                subtitle="Verifikasi pembayaran syahriah santri, penerbitan tagihan baru, dan pencatatan kas operasional."
+                title={
+                  rbac.canKasUtama
+                    ? `Pengelolaan Keuangan Pesantren (${selectedKomplek})`
+                    : `Kas Khusus Santri Rp 10.000/Bulan (${selectedKomplek})`
+                }
+                subtitle={
+                  rbac.canKasUtama
+                    ? 'Verifikasi syahriah, kontrol privasi Kas Utama terhadap Dewan Pengasuh, dan pengelolaan iuran Kas Santri.'
+                    : 'Pencatatan dan pelaporan iuran Kas Santri sebesar Rp 10.000 per bulan.'
+                }
                 action={
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTghSantriId(scopedSantri[0]?.id ?? santri[0]?.id ?? '');
-                        setTagihanModal(true);
-                      }}
-                      className="px-3.5 py-2 rounded-lg border border-[#0C3B2E] text-[#0C3B2E] hover:bg-[#F3FAF6] text-xs font-semibold cursor-pointer whitespace-nowrap"
-                    >
-                      + Tagihan SPP
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setKasModal(true)}
-                      className="px-3.5 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-                    >
-                      + Catat Kas
-                    </button>
-                  </div>
+                  keuanganTab === 'kas_utama' && rbac.canKasUtama ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTghSantriId(scopedSantri[0]?.id ?? santri[0]?.id ?? '');
+                          setTagihanModal(true);
+                        }}
+                        className="px-3.5 py-2 rounded-lg border border-[#0C3B2E] text-[#0C3B2E] hover:bg-[#F3FAF6] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        + Tagihan SPP
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setKasModal(true)}
+                        className="px-3.5 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        + Catat Kas
+                      </button>
+                    </div>
+                  ) : undefined
                 }
               />
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              {/* Sub-tabs Keuangan: Kas Utama vs Kas Khusus Santri */}
+              <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] rounded-xl gap-1">
+                {rbac.canKasUtama && (
+                  <button
+                    type="button"
+                    onClick={() => setKeuanganTab('kas_utama')}
+                    className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                      keuanganTab === 'kas_utama'
+                        ? 'bg-[#0B3D2E] text-white shadow-xs'
+                        : 'text-[#526B61] hover:text-[#0B3D2E]'
+                    }`}
+                  >
+                    Kas Utama (Syahriah &amp; Kas Pondok)
+                  </button>
+                )}
+                {rbac.canKasSantri && (
+                  <button
+                    type="button"
+                    onClick={() => setKeuanganTab('kas_santri')}
+                    className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                      keuanganTab === 'kas_santri'
+                        ? 'bg-[#0B3D2E] text-white shadow-xs'
+                        : 'text-[#526B61] hover:text-[#0B3D2E]'
+                    }`}
+                  >
+                    Kas Khusus Santri (Rp 10.000 / Bulan)
+                  </button>
+                )}
+              </div>
+
+              {keuanganTab === 'kas_utama' && rbac.canKasUtama && (
+                <>
+                  {/* Kontrol Privasi Kas Utama oleh Bendahara Utama */}
+                  <div className="rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/90 via-white to-emerald-50/70 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-[#0B3D2E]/10 text-[#0B3D2E] flex items-center justify-center shrink-0">
+                        {keuanganConfig?.tampilkanKasUtamaKePengasuh ? (
+                          <Eye className="w-5 h-5" />
+                        ) : (
+                          <EyeOff className="w-5 h-5 text-[#9A721A]" />
+                        )}
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-[#0B3D2E] flex items-center gap-2">
+                          <span>Privasi Kas Utama &amp; Syahriah terhadap Dewan Pengasuh</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              keuanganConfig?.tampilkanKasUtamaKePengasuh
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {keuanganConfig?.tampilkanKasUtamaKePengasuh
+                              ? 'Ditampilkan'
+                              : 'Diprivasi (Tersembunyi)'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#597067] mt-0.5 leading-relaxed">
+                          {keuanganConfig?.tampilkanKasUtamaKePengasuh
+                            ? 'Dewan Pengasuh saat ini dapat melihat ringkasan saldo, tagihan Syahriah, dan mutasi Kas Utama.'
+                            : 'Default privasi aktif: Dewan Pengasuh hanya melihat Kas Santri (Rp 10.000/bln). Rincian Kas Utama & Syahriah disembunyikan sampai Anda membukanya.'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingPrivacy}
+                      onClick={() => void handleToggleKasUtamaPrivacy()}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 ${
+                        keuanganConfig?.tampilkanKasUtamaKePengasuh
+                          ? 'border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
+                          : 'bg-[#0B3D2E] hover:bg-[#155742] text-white'
+                      }`}
+                    >
+                      {savingPrivacy
+                        ? 'Menyimpan...'
+                        : keuanganConfig?.tampilkanKasUtamaKePengasuh
+                        ? 'Sembunyikan dari Pengasuh'
+                        : 'Tampilkan ke Pengasuh'}
+                    </button>
+                  </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
                 <MetricTile
                   label="Pemasukan Tercatat"
                   value={formatRupiah(totalMasuk)}
+                  detail="Filter mutasi pemasukan"
                   accent="emerald"
+                  icon={Wallet}
+                  onClick={() => {
+                    setKeuanganKasFilter('pemasukan');
+                    kasPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
                 />
                 <MetricTile
                   label="Pengeluaran Tercatat"
                   value={formatRupiah(totalKeluar)}
+                  detail="Filter mutasi pengeluaran"
+                  accent="blue"
+                  icon={FileSpreadsheet}
+                  onClick={() => {
+                    setKeuanganKasFilter('pengeluaran');
+                    kasPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
                 />
                 <MetricTile
                   label="Saldo Kas Saat Ini"
                   value={formatRupiah(totalMasuk - totalKeluar)}
-                  accent="gold"
+                  detail="Lihat semua mutasi kas"
+                  accent="amber"
+                  icon={Wallet}
+                  onClick={() => {
+                    setKeuanganKasFilter('semua');
+                    kasPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
                 />
                 <MetricTile
                   label={`Tunggakan SPP (${selectedKomplek})`}
@@ -1392,15 +1988,114 @@ export function PengurusPortal({
                       .filter((t) => t.status === 'belum_bayar')
                       .reduce((a, b) => a + b.nominal, 0)
                   )}
-                  detail={`${scopedTagihan.filter((t) => t.status === 'belum_bayar').length} tagihan belum lunas`}
+                  detail={`${scopedTagihan.filter((t) => t.status === 'belum_bayar').length} belum lunas`}
                   accent={
-                    scopedTagihan.some((t) => t.status === 'belum_bayar') ? 'danger' : 'emerald'
+                    scopedTagihan.some((t) => t.status === 'belum_bayar') ? 'danger' : 'teal'
                   }
+                  icon={Shield}
+                  onClick={() => {
+                    setKeuanganTagihanFilter('belum_bayar');
+                    tagihanPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
                 />
               </div>
 
-              <DataPanel title="Tagihan Syahriah, Tunggakan & Verifikasi Pembayaran" noPadding>
-                <div className="overflow-x-auto">
+              <div ref={tagihanPanelRef} className="scroll-mt-4">
+                <DataPanel
+                  title="Tagihan Syahriah, Tunggakan & Verifikasi Pembayaran"
+                  action={
+                    <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                      {(
+                        [
+                          { id: 'semua', label: 'Semua' },
+                          { id: 'belum_bayar', label: 'Tunggakan' },
+                          { id: 'menunggu_verifikasi', label: 'Cek Bayar' },
+                          { id: 'lunas', label: 'Lunas' },
+                        ] as const
+                      ).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setKeuanganTagihanFilter(f.id)}
+                          className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                            keuanganTagihanFilter === f.id
+                              ? 'bg-white text-[#0C3B2E] shadow-xs'
+                              : 'text-[#526B61] hover:text-[#0C3B2E]'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                  }
+                  noPadding
+                >
+                  {/* Tampilan Mobile: Card List Tagihan */}
+                  <div className="md:hidden divide-y divide-slate-100">
+                    {scopedTagihan
+                      .filter((t) =>
+                        keuanganTagihanFilter === 'semua' ? true : t.status === keuanganTagihanFilter
+                      )
+                      .map((t) => (
+                    <div key={`m-${t.id}`} className="p-4 space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-2xl bg-purple-50 text-purple-700 flex items-center justify-center shrink-0">
+                            <Wallet className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-[#0B3D2E] truncate">
+                              {t.namaSantri}
+                            </div>
+                            <div className="text-xs text-[#597067] mt-0.5">
+                              {t.periode} · {t.kodeTagihan}
+                            </div>
+                            <div className="text-[11px] text-[#647D73] mt-0.5">
+                              Jatuh tempo {formatDateId(t.jatuhTempo)}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="font-display text-sm font-bold text-[#0B3D2E] tabular-nums shrink-0">
+                          {formatRupiah(t.nominal)}
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <StatusIndicator
+                          label={
+                            t.status === 'lunas'
+                              ? 'Lunas'
+                              : t.status === 'menunggu_verifikasi'
+                              ? 'Menunggu Verifikasi'
+                              : 'Tunggakan'
+                          }
+                          tone={
+                            t.status === 'lunas'
+                              ? 'success'
+                              : t.status === 'menunggu_verifikasi'
+                              ? 'warning'
+                              : 'danger'
+                          }
+                        />
+                        {t.status !== 'lunas' ? (
+                          <button
+                            type="button"
+                            onClick={() => handleVerifyPayment(t.id)}
+                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0B3D2E] hover:bg-[#155742] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                          >
+                            Sahkan Lunas
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-[#647D73]">
+                            {formatDateId(t.tanggalBayar)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Tampilan Tablet & Desktop: Tabel */}
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
@@ -1411,8 +2106,14 @@ export function PengurusPortal({
                         <th className="py-3 px-4 text-right">Verifikasi</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#EBF1EE] text-xs">
-                      {scopedTagihan.map((t) => (
+                      <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                        {scopedTagihan
+                          .filter((t) =>
+                            keuanganTagihanFilter === 'semua'
+                              ? true
+                              : t.status === keuanganTagihanFilter
+                          )
+                          .map((t) => (
                         <tr key={t.id}>
                           <td className="py-3.5 px-4">
                             <div className="font-semibold text-[#0C3B2E]">{t.namaSantri}</div>
@@ -1470,44 +2171,372 @@ export function PengurusPortal({
                     </tbody>
                   </table>
                 </div>
-              </DataPanel>
+                </DataPanel>
+              </div>
 
-              <DataPanel title="Riwayat Mutasi Kas Operasional" noPadding>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
-                        <th className="py-3 px-4">Tanggal</th>
-                        <th className="py-3 px-4">Kategori &amp; Keterangan</th>
-                        <th className="py-3 px-4">Dicatat Oleh</th>
-                        <th className="py-3 px-4 text-right">Nominal</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#EBF1EE]">
-                      {kas.map((k) => (
-                        <tr key={k.id}>
-                          <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
-                            {formatDateId(k.tanggal)}
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="font-semibold text-[#14241E]">{k.kategori}</div>
-                            <div className="text-[#597067]">{k.keterangan}</div>
-                          </td>
-                          <td className="py-3 px-4 text-[#4C635A]">{k.dicatatOleh}</td>
-                          <td
-                            className={`py-3 px-4 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
-                              k.jenis === 'pemasukan' ? 'text-[#157347]' : 'text-[#B91C1C]'
-                            }`}
-                          >
-                            {k.jenis === 'pemasukan' ? '+' : '-'} {formatRupiah(k.nominal)}
-                          </td>
-                        </tr>
+              <div ref={kasPanelRef} className="scroll-mt-4">
+                <DataPanel
+                  title="Riwayat Mutasi Kas Operasional"
+                  action={
+                    <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                      {(
+                        [
+                          { id: 'semua', label: 'Semua' },
+                          { id: 'pemasukan', label: 'Pemasukan' },
+                          { id: 'pengeluaran', label: 'Pengeluaran' },
+                        ] as const
+                      ).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setKeuanganKasFilter(f.id)}
+                          className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                            keuanganKasFilter === f.id
+                              ? 'bg-white text-[#0C3B2E] shadow-xs'
+                              : 'text-[#526B61] hover:text-[#0C3B2E]'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
                       ))}
-                    </tbody>
-                  </table>
+                    </div>
+                  }
+                  noPadding
+                >
+                  {/* Tampilan Mobile: Card List Kas */}
+                  <div className="md:hidden divide-y divide-slate-100">
+                    {kas
+                      .filter((k) =>
+                        keuanganKasFilter === 'semua' ? true : k.jenis === keuanganKasFilter
+                      )
+                      .map((k) => (
+                      <div key={`m-${k.id}`} className="p-4 flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-[#0B3D2E] truncate">
+                            {k.kategori}
+                          </div>
+                          <div className="text-xs text-[#4C635A] mt-0.5">{k.keterangan}</div>
+                          <div className="text-[11px] text-[#647D73] mt-0.5">
+                            {formatDateId(k.tanggal)} · {k.dicatatOleh}
+                          </div>
+                        </div>
+                        <div
+                          className={`font-mono text-sm font-bold tabular-nums shrink-0 ${
+                            k.jenis === 'pemasukan' ? 'text-[#157347]' : 'text-[#B91C1C]'
+                          }`}
+                        >
+                          {k.jenis === 'pemasukan' ? '+' : '-'} {formatRupiah(k.nominal)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Tampilan Tablet & Desktop: Tabel */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                          <th className="py-3 px-4">Tanggal</th>
+                          <th className="py-3 px-4">Kategori &amp; Keterangan</th>
+                          <th className="py-3 px-4">Dicatat Oleh</th>
+                          <th className="py-3 px-4 text-right">Nominal</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EBF1EE]">
+                        {kas
+                          .filter((k) =>
+                            keuanganKasFilter === 'semua' ? true : k.jenis === keuanganKasFilter
+                          )
+                          .map((k) => (
+                          <tr key={k.id}>
+                            <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
+                              {formatDateId(k.tanggal)}
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="font-semibold text-[#14241E]">{k.kategori}</div>
+                              <div className="text-[#597067]">{k.keterangan}</div>
+                            </td>
+                            <td className="py-3 px-4 text-[#4C635A]">{k.dicatatOleh}</td>
+                            <td
+                              className={`py-3 px-4 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
+                                k.jenis === 'pemasukan' ? 'text-[#157347]' : 'text-[#B91C1C]'
+                              }`}
+                            >
+                              {k.jenis === 'pemasukan' ? '+' : '-'} {formatRupiah(k.nominal)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </DataPanel>
+              </div>
+                </>
+              )}
+
+              {/* TAB KAS KHUSUS SANTRI (RP 10.000 / BULAN) */}
+              {keuanganTab === 'kas_santri' && rbac.canKasSantri && (
+                <div className="space-y-5">
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
+                    <MetricTile
+                      label="Total Terkumpul (Semua Bulan)"
+                      value={formatRupiah(kasSantriData?.summary.totalTerkumpul ?? 0)}
+                      detail="Akumulasi kas santri lunas"
+                      accent="emerald"
+                      icon={Wallet}
+                    />
+                    <MetricTile
+                      label={`Pemasukan Periode ${kasSantriPeriode}`}
+                      value={formatRupiah(kasSantriData?.summary.saldoPeriodeIni ?? 0)}
+                      detail="Iuran wajib Rp 10.000 / bulan"
+                      accent="amber"
+                      icon={CheckCircle2}
+                    />
+                    <MetricTile
+                      label="Kepatuhan Bulan Ini"
+                      value={`${kasSantriData?.summary.lunasCount ?? 0} / ${kasSantriData?.summary.totalSantriAktif ?? 0}`}
+                      detail={`${kasSantriData?.summary.belumBayarCount ?? 0} santri belum bayar`}
+                      accent="teal"
+                      icon={Users}
+                    />
+                  </div>
+
+                  <DataPanel
+                    title={`Buku Setoran Kas Santri · Periode ${kasSantriPeriode}`}
+                    subtitle="Iuran Kas Santri sebesar Rp 10.000 / bulan. Klik tombol untuk mencatat pelunasan atau membatalkan."
+                    action={
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="month"
+                          value={kasSantriPeriode}
+                          onChange={(e) => {
+                            const next = e.target.value;
+                            if (/^\d{4}-\d{2}$/.test(next)) {
+                              setKasSantriPeriode(next);
+                            }
+                          }}
+                          className="px-2.5 py-1.5 text-xs font-mono rounded-lg border border-[#CBD7D1] bg-white"
+                        />
+                        <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                          {(
+                            [
+                              { id: 'semua', label: 'Semua' },
+                              { id: 'lunas', label: 'Lunas' },
+                              { id: 'belum_bayar', label: 'Belum' },
+                            ] as const
+                          ).map((f) => (
+                            <button
+                              key={f.id}
+                              type="button"
+                              onClick={() => setKasSantriFilter(f.id)}
+                              className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                                kasSantriFilter === f.id
+                                  ? 'bg-white text-[#0C3B2E] shadow-xs'
+                                  : 'text-[#526B61] hover:text-[#0C3B2E]'
+                              }`}
+                            >
+                              {f.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    }
+                    noPadding
+                  >
+                    <div className="p-3 border-b border-slate-100">
+                      <div className="relative max-w-sm">
+                        <Search className="w-4 h-4 text-[#647D73] absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="search"
+                          value={kasSantriSearch}
+                          onChange={(e) => setKasSantriSearch(e.target.value)}
+                          placeholder="Cari nama, NIS, atau asrama santri..."
+                          className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+                        />
+                      </div>
+                    </div>
+
+                    {(() => {
+                      const rows = (kasSantriData?.records ?? []).filter((rec) => {
+                        if (selectedKomplek !== 'Semua' && !scopedSantriIds.has(rec.santriId)) {
+                          return false;
+                        }
+                        if (kasSantriFilter !== 'semua' && rec.status !== kasSantriFilter) {
+                          return false;
+                        }
+                        const q = kasSantriSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          rec.namaSantri.toLowerCase().includes(q) ||
+                          rec.nisSantri.includes(q) ||
+                          rec.asrama.toLowerCase().includes(q)
+                        );
+                      });
+
+                      if (rows.length === 0) {
+                        return (
+                          <div className="p-5">
+                            <EmptyState
+                              title="Tidak ada data kas santri"
+                              description="Ubah filter status atau kata kunci pencarian."
+                            />
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <>
+                          <div className="md:hidden divide-y divide-slate-100">
+                            {rows.map((rec) => (
+                              <div key={`m-ksn-${rec.santriId}`} className="p-4 flex items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                  <div className="text-sm font-bold text-[#0B3D2E] truncate">
+                                    {rec.namaSantri}
+                                  </div>
+                                  <div className="text-[11px] font-mono text-[#597067]">
+                                    NIS {rec.nisSantri} · {rec.asrama}
+                                  </div>
+                                  <div className="mt-1 flex items-center gap-2">
+                                    <StatusIndicator
+                                      label={rec.status === 'lunas' ? 'Lunas Rp 10.000' : 'Belum Bayar'}
+                                      tone={rec.status === 'lunas' ? 'success' : 'warning'}
+                                    />
+                                    {rec.tanggalSetor && (
+                                      <span className="text-[11px] text-[#647D73]">
+                                        {formatDateId(rec.tanggalSetor)}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={togglingKasSantriId === rec.santriId}
+                                  onClick={() => void handleToggleKasSantri(rec)}
+                                  className={`px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-50 ${
+                                    rec.status === 'lunas'
+                                      ? 'border border-slate-300 text-slate-700 hover:bg-slate-100'
+                                      : 'bg-[#0B3D2E] hover:bg-[#155742] text-white'
+                                  }`}
+                                >
+                                  {togglingKasSantriId === rec.santriId
+                                    ? '...'
+                                    : rec.status === 'lunas'
+                                    ? 'Batalkan'
+                                    : 'Tandai Lunas'}
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="hidden md:block overflow-x-auto">
+                            <table className="w-full text-left border-collapse text-xs">
+                              <thead>
+                                <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                                  <th className="py-3 px-4">Santri &amp; NIS</th>
+                                  <th className="py-3 px-4">Asrama</th>
+                                  <th className="py-3 px-4 text-right">Iuran</th>
+                                  <th className="py-3 px-4">Status</th>
+                                  <th className="py-3 px-4">Tanggal &amp; Pencatat</th>
+                                  <th className="py-3 px-4 text-right">Aksi</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-[#EBF1EE]">
+                                {rows.map((rec) => (
+                                  <tr key={rec.santriId} className="hover:bg-[#FAFDFB]">
+                                    <td className="py-3 px-4">
+                                      <div className="font-semibold text-[#0C3B2E]">{rec.namaSantri}</div>
+                                      <div className="font-mono text-[11px] text-[#647D73]">
+                                        NIS {rec.nisSantri}
+                                      </div>
+                                    </td>
+                                    <td className="py-3 px-4 text-[#4C635A]">{rec.asrama}</td>
+                                    <td className="py-3 px-4 text-right font-mono font-semibold text-[#0C3B2E]">
+                                      {formatRupiah(rec.nominal)}
+                                    </td>
+                                    <td className="py-3 px-4">
+                                      <StatusIndicator
+                                        label={rec.status === 'lunas' ? 'Lunas' : 'Belum Bayar'}
+                                        tone={rec.status === 'lunas' ? 'success' : 'warning'}
+                                      />
+                                    </td>
+                                    <td className="py-3 px-4 text-[#597067]">
+                                      {rec.tanggalSetor
+                                        ? `${formatDateId(rec.tanggalSetor)} · ${rec.dicatatOleh ?? '-'}`
+                                        : '—'}
+                                    </td>
+                                    <td className="py-3 px-4 text-right">
+                                      <button
+                                        type="button"
+                                        disabled={togglingKasSantriId === rec.santriId}
+                                        onClick={() => void handleToggleKasSantri(rec)}
+                                        className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${
+                                          rec.status === 'lunas'
+                                            ? 'border border-slate-300 text-slate-700 hover:bg-slate-100'
+                                            : 'bg-[#0B3D2E] hover:bg-[#155742] text-white'
+                                        }`}
+                                      >
+                                        {togglingKasSantriId === rec.santriId
+                                          ? 'Memproses...'
+                                          : rec.status === 'lunas'
+                                          ? 'Batalkan Lunas'
+                                          : 'Tandai Lunas'}
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </DataPanel>
                 </div>
-              </DataPanel>
+              )}
             </div>
+          )}
+
+          {/* REKAP LAPORAN TERPADU PER SANTRI */}
+          {section === 'rekap_santri' && (
+            <div className="space-y-6">
+              <PageHeader
+                title="Rekap Laporan Terpadu Per Santri"
+                subtitle="Evaluasi lengkap Harian, Mingguan, dan Bulanan mencakup Kehadiran, Ibadah & Pembiasaan, Nilai & Hafalan, serta Kedisiplinan Santri."
+              />
+              <SantriComprehensiveReport
+                santriList={scopedSantri}
+                kelasList={kelas}
+                absensi={absensi}
+                nilai={nilai}
+                hafalan={hafalan}
+                perizinan={scopedPerizinan}
+                kedisiplinan={kedisiplinan}
+                liburanData={liburanData}
+                canRecordDisiplin={rbac.canKeamanan || rbac.isSuperadminPreview}
+                onReload={loadData}
+              />
+            </div>
+          )}
+
+          {section !== 'ringkasan' && !rbac.allowedSections.has(section) && (
+            <DataPanel title="Akses Dibatasi Sesuai Bidang Tugas">
+              <div className="flex items-start gap-3 text-xs text-[#4C635A]">
+                <Lock className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div className="space-y-2">
+                  <p>
+                    Menu ini tidak termasuk dalam lingkup bidang kepengurusan{' '}
+                    <strong>{rbac.bidangLabel}</strong>.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSection('ringkasan')}
+                    className="px-3.5 py-2 rounded-xl bg-[#0B3D2E] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Kembali ke Beranda Pengurus
+                  </button>
+                </div>
+              </div>
+            </DataPanel>
           )}
 
           {/* MANAJEMEN AKUN & AUDIT LOG KEAMANAN */}
@@ -1590,7 +2619,7 @@ export function PengurusPortal({
               </div>
             </div>
           )}
-        </>
+        </div>
       )}
 
       {/* Modal Kedisiplinan */}

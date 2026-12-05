@@ -6,6 +6,14 @@ export type UserRole =
   | 'pengurus'
   | 'asatidz';
 export type KomplekSantri = 'Putra' | 'Putri';
+export const PENGURUS_BIDANG_OPTIONS = [
+  'Keamanan & Ketertiban',
+  'Bendahara Utama (Syahriah & Kas Pondok)',
+  'Bendahara Kas Santri',
+  'Kesekretariatan & PSB',
+  'Kesehatan & Kerumahtanggaan',
+] as const;
+
 export interface UserAccount {
   id: string;
   username: string;
@@ -13,11 +21,13 @@ export interface UserAccount {
   role: UserRole;
   jabatan: string;
   unit: string;
+  bidangPengurus?: string;
   komplek?: KomplekSantri | 'Semua';
   kodeIdentitas: string;
   santriId?: string;
   anakIds?: string[];
   hubunganWali?: 'Ayah' | 'Ibu' | 'Wali';
+  noWaWali?: string;
   isActivated?: boolean;
   isActive?: boolean;
 }
@@ -99,10 +109,16 @@ export interface StaffRecord {
   nip: string;
   nama: string;
   kategori: 'pengasuh' | 'asatidz' | 'pengurus';
+  ranah?: 'dewan_pengasuh' | 'pengurus' | 'asatidz';
   jabatan: string;
   bidang: string;
+  bidangPengurus?: string;
   statusKehadiran: 'hadir' | 'tugas_luar' | 'izin';
   kelasDiampu?: string;
+  komplek?: KomplekSantri | 'Semua';
+  linkedUserId?: string | null;
+  isActivated?: boolean;
+  username?: string | null;
 }
 
 export type VerificationMethod = 'qr_code' | 'face_recognition_sim' | 'manual';
@@ -213,6 +229,26 @@ export interface KasRecord {
   nominal: number;
   keterangan: string;
   dicatatOleh: string;
+}
+
+export interface KeuanganPrivacyConfig {
+  tampilkanKasUtamaKePengasuh: boolean;
+  diperbaruiOleh: string;
+  diperbaruiPada: string;
+}
+
+export interface KasSantriRecord {
+  id: string;
+  santriId: string;
+  namaSantri: string;
+  nisSantri: string;
+  asrama: string;
+  periode: string; // Format YYYY-MM
+  nominal: number; // Rp 10.000 / bulan
+  status: 'lunas' | 'belum_bayar';
+  tanggalSetor: string | null;
+  dicatatOleh: string | null;
+  catatan?: string | null;
 }
 
 export interface PengumumanRecord {

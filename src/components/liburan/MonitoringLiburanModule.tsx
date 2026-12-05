@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   CheckCircle2,
@@ -58,6 +58,11 @@ export function MonitoringLiburanModule({
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const reportSectionRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollToReports = () => {
+    reportSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   // Mode Liburan Config Modal
   const [configModalOpen, setConfigModalOpen] = useState(false);
@@ -304,35 +309,57 @@ export function MonitoringLiburanModule({
       )}
 
       {/* 4 Required Holiday Monitoring Metrics */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         <MetricTile
           label="Total Santri Mengikuti Liburan"
           value={data.ringkasan.totalSantriLiburan}
-          detail={`${data.kegiatanMaster.length} kegiatan harian ditetapkan`}
+          detail={`${data.kegiatanMaster.length} kegiatan harian`}
           accent="emerald"
+          onClick={() => {
+            setSubTab('monitoring');
+            setFillFilter('semua');
+            scrollToReports();
+          }}
         />
         <MetricTile
           label="Santri Sudah Mengisi Laporan"
           value={data.ringkasan.santriSudahMengisi}
-          detail={`Pada tanggal ${formatDateId(data.tanggalTerpilih)}`}
-          accent="emerald"
+          detail={`Pada ${formatDateId(data.tanggalTerpilih)}`}
+          accent="teal"
+          onClick={() => {
+            setSubTab('monitoring');
+            setFillFilter('sudah');
+            scrollToReports();
+          }}
         />
         <MetricTile
           label="Santri Belum Mengisi Laporan"
           value={data.ringkasan.santriBelumMengisi}
-          detail="Perlu pengingat musyrif / wali"
-          accent={data.ringkasan.santriBelumMengisi > 0 ? 'gold' : 'emerald'}
+          detail="Filter yang belum mengisi"
+          accent={data.ringkasan.santriBelumMengisi > 0 ? 'amber' : 'blue'}
+          onClick={() => {
+            setSubTab('monitoring');
+            setFillFilter('belum');
+            scrollToReports();
+          }}
         />
         <MetricTile
           label="Persentase Pelaksanaan Kegiatan"
           value={`${data.ringkasan.persentasePelaksanaan}%`}
-          detail={`Target ponpes minimal ${data.config.targetHarianPersen}%`}
-          accent="gold"
+          detail={`Target minimal ${data.config.targetHarianPersen}%`}
+          accent="purple"
+          onClick={() => {
+            setSubTab('jadwal');
+            scrollToReports();
+          }}
         />
       </div>
 
       {/* Sub-navigation between Monitoring Reports and Master Activity Schedule */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div
+        ref={reportSectionRef}
+        className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 scroll-mt-4"
+      >
         <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg self-start">
           <button
             type="button"
@@ -656,7 +683,7 @@ export function MonitoringLiburanModule({
                   Santri belum memiliki riwayat pengisian laporan kegiatan.
                 </div>
               ) : (
-                <div className="border border-[#DCE5E0] rounded-lg overflow-hidden">
+                <div className="border border-[#DCE5E0] rounded-lg overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="bg-[#F9FBFA] border-b border-[#E3EAE6] text-[11px] text-[#526B61]">
@@ -827,7 +854,10 @@ export function MonitoringLiburanModule({
               <div className="text-xs font-semibold text-[#0C3B2E]">
                 Centang Santri yang Mendapatkan Liburan Resmi:
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto">
+              <div
+                className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto overscroll-contain touch-pan-y"
+                style={{ WebkitOverflowScrolling: 'touch' }}
+              >
                 {santriAll
                   .filter((s) => s.status === 'aktif')
                   .map((s) => {

@@ -10,10 +10,12 @@ import type {
   JenjangRecord,
   KamarAsramaRecord,
   KasRecord,
+  KasSantriRecord,
   KebijakanRecord,
   KedisiplinanRecord,
   KegiatanRumahItem,
   KelasRecord,
+  KeuanganPrivacyConfig,
   LaporanKegiatanRumahRecord,
   LaporanPembelajaranRecord,
   MataPelajaranRecord,
@@ -47,6 +49,8 @@ const COLLECTION_KEYS = [
   'absensi',
   'tagihan',
   'kas',
+  'keuanganConfig',
+  'kasSantri',
   'pengumuman',
   'kebijakan',
   'kelas',
@@ -120,6 +124,8 @@ export class PesantrenStore {
   public absensi: AbsensiRecord[];
   public tagihan: TagihanRecord[];
   public kas: KasRecord[];
+  public keuanganConfig: KeuanganPrivacyConfig;
+  public kasSantri: KasSantriRecord[];
   public pengumuman: PengumumanRecord[];
   public kebijakan: KebijakanRecord[];
   public kelas: KelasRecord[];
@@ -195,6 +201,7 @@ export class PesantrenStore {
         role: 'pengurus',
         jabatan: 'Koordinator Kesantrian & Keamanan',
         unit: 'Kesekretariatan & Pengurus',
+        bidangPengurus: 'Keamanan & Ketertiban',
         kodeIdentitas: 'PG-014',
         passwordHash: initialHash,
         activationCode: null,
@@ -586,56 +593,118 @@ export class PesantrenStore {
         nip: 'DP-001',
         nama: 'KH. Ahmad Fauzan, M.Ag.',
         kategori: 'pengasuh',
+        ranah: 'dewan_pengasuh',
         jabatan: 'Pengasuh Utama',
         bidang: 'Pimpinan & Kebijakan Pesantren',
         statusKehadiran: 'hadir',
+        komplek: 'Semua',
+        linkedUserId: 'usr-pengasuh-01',
+        isActivated: true,
+        username: 'pengasuh.utama',
       },
       {
         id: 'stf-02',
         nip: 'DP-002',
         nama: 'Nyai Hj. Halimah Sa’diyah',
         kategori: 'pengasuh',
+        ranah: 'dewan_pengasuh',
         jabatan: 'Dewan Pengasuh Putri',
         bidang: 'Pembinaan Asrama Putri',
         statusKehadiran: 'hadir',
+        komplek: 'Putri',
+        linkedUserId: null,
+        isActivated: false,
+        username: null,
       },
       {
         id: 'stf-03',
         nip: 'AS-022',
         nama: 'Ust. Haris Munandar, Lc.',
         kategori: 'asatidz',
+        ranah: 'asatidz',
         jabatan: 'Musyrif Tahfidz & Pengajar Fiqih',
         bidang: 'Pendidikan & Tahfidz',
         statusKehadiran: 'hadir',
         kelasDiampu: 'Halaqah Tahfidz XI-A, Diniyah Wustha II',
+        komplek: 'Semua',
+        linkedUserId: 'usr-asatidz-01',
+        isActivated: true,
+        username: 'ustadz.haris',
       },
       {
         id: 'stf-04',
         nip: 'AS-025',
         nama: 'Ustadzah Siti Rahmawati, S.Pd.I',
         kategori: 'asatidz',
+        ranah: 'asatidz',
         jabatan: 'Koordinator Tahfidz Putri',
         bidang: 'Tahfidz Al-Quran Putri',
         statusKehadiran: 'hadir',
         kelasDiampu: 'Halaqah Tahfidz Putri IX-B',
+        komplek: 'Putri',
+        linkedUserId: null,
+        isActivated: false,
+        username: null,
       },
       {
         id: 'stf-05',
         nip: 'PG-014',
         nama: 'Ust. Fajar Ramadhan',
         kategori: 'pengurus',
+        ranah: 'pengurus',
         jabatan: 'Koordinator Kesantrian & Keamanan',
         bidang: 'Keamanan & Perizinan',
+        bidangPengurus: 'Keamanan & Ketertiban',
         statusKehadiran: 'hadir',
+        komplek: 'Semua',
+        linkedUserId: 'usr-pengurus-01',
+        isActivated: true,
+        username: 'pengurus.keamanan',
       },
       {
         id: 'stf-06',
         nip: 'PG-019',
         nama: 'Sdr. Ilham Syahputra, S.E.',
         kategori: 'pengurus',
-        jabatan: 'Bendahara & Administrasi SPP',
-        bidang: 'Keuangan & Tata Usaha',
+        ranah: 'pengurus',
+        jabatan: 'Bendahara Utama Pondok',
+        bidang: 'Keuangan Syahriah & Kas Utama',
+        bidangPengurus: 'Bendahara Utama (Syahriah & Kas Pondok)',
         statusKehadiran: 'tugas_luar',
+        komplek: 'Semua',
+        linkedUserId: null,
+        isActivated: false,
+        username: null,
+      },
+      {
+        id: 'stf-07',
+        nip: 'PG-021',
+        nama: 'Ust. Salman Al-Farisi',
+        kategori: 'pengurus',
+        ranah: 'pengurus',
+        jabatan: 'Bendahara Kas Santri',
+        bidang: 'Iuran Kas Santri Bulanan',
+        bidangPengurus: 'Bendahara Kas Santri',
+        statusKehadiran: 'hadir',
+        komplek: 'Semua',
+        linkedUserId: null,
+        isActivated: false,
+        username: null,
+      },
+      {
+        id: 'stf-08',
+        nip: 'PG-025',
+        nama: 'Ustadzah Nadira Maulida, S.Pd.',
+        kategori: 'pengurus',
+        ranah: 'pengurus',
+        jabatan: 'Sekretariat & Panitia PSB',
+        bidang: 'Kesekretariatan & PSB',
+        bidangPengurus: 'Kesekretariatan & PSB',
+        statusKehadiran: 'hadir',
+        komplek: 'Putri',
+        linkedUserId: null,
+        isActivated: false,
+        username: null,
       },
     ];
 
@@ -1101,6 +1170,86 @@ export class PesantrenStore {
         nominal: 12500000,
         keterangan: 'Donasi pengembangan perpustakaan kitab kuning Al-Hikam',
         dicatatOleh: 'Sdr. Ilham Syahputra, S.E.',
+      },
+    ];
+
+    this.keuanganConfig = {
+      tampilkanKasUtamaKePengasuh: false,
+      diperbaruiOleh: 'Sdr. Ilham Syahputra, S.E.',
+      diperbaruiPada: '2026-12-01T08:00:00',
+    };
+
+    const currentPeriodeKas = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+    })
+      .format(new Date())
+      .slice(0, 7);
+
+    this.kasSantri = [
+      {
+        id: 'ksn-01',
+        santriId: 'snt-01',
+        namaSantri: 'Muhammad Farhan Al-Ayyubi',
+        nisSantri: '202401018',
+        asrama: 'Asrama Al-Farabi',
+        periode: currentPeriodeKas,
+        nominal: 10000,
+        status: 'lunas',
+        tanggalSetor: `${currentPeriodeKas}-02`,
+        dicatatOleh: 'Ust. Salman Al-Farisi',
+        catatan: 'Setor iuran kas santri bulanan',
+      },
+      {
+        id: 'ksn-02',
+        santriId: 'snt-02',
+        namaSantri: 'Ahmad Zaki Pratama',
+        nisSantri: '202401024',
+        asrama: 'Asrama Al-Farabi',
+        periode: currentPeriodeKas,
+        nominal: 10000,
+        status: 'belum_bayar',
+        tanggalSetor: null,
+        dicatatOleh: null,
+        catatan: null,
+      },
+      {
+        id: 'ksn-03',
+        santriId: 'snt-03',
+        namaSantri: 'Sulaiman Rifqi Hakim',
+        nisSantri: '202301009',
+        asrama: 'Asrama Al-Ghazali',
+        periode: currentPeriodeKas,
+        nominal: 10000,
+        status: 'lunas',
+        tanggalSetor: `${currentPeriodeKas}-03`,
+        dicatatOleh: 'Ust. Salman Al-Farisi',
+        catatan: 'Setor tunai via pengurus kamar',
+      },
+      {
+        id: 'ksn-04',
+        santriId: 'snt-04',
+        namaSantri: 'Rayhan Naufal Saputra',
+        nisSantri: '202501041',
+        asrama: 'Asrama Al-Ghazali',
+        periode: currentPeriodeKas,
+        nominal: 10000,
+        status: 'belum_bayar',
+        tanggalSetor: null,
+        dicatatOleh: null,
+        catatan: null,
+      },
+      {
+        id: 'ksn-05',
+        santriId: 'snt-05',
+        namaSantri: 'Aisyah Humaira Hidayat',
+        nisSantri: '202502011',
+        asrama: 'Asrama Khadijah',
+        periode: currentPeriodeKas,
+        nominal: 10000,
+        status: 'lunas',
+        tanggalSetor: `${currentPeriodeKas}-01`,
+        dicatatOleh: 'Ust. Salman Al-Farisi',
+        catatan: 'Lunas kas santri putri',
       },
     ];
 
@@ -2069,6 +2218,12 @@ export class PesantrenStore {
     this.absensi = [];
     this.tagihan = [];
     this.kas = [];
+    this.kasSantri = [];
+    this.keuanganConfig = {
+      tampilkanKasUtamaKePengasuh: false,
+      diperbaruiOleh: actor.nama,
+      diperbaruiPada: this.getJakartaNowIso(),
+    };
     this.pengumuman = [];
     this.kebijakan = [];
     this.kelas = [];
@@ -2122,6 +2277,8 @@ export class PesantrenStore {
     this.absensi = fresh.absensi;
     this.tagihan = fresh.tagihan;
     this.kas = fresh.kas;
+    this.kasSantri = fresh.kasSantri;
+    this.keuanganConfig = fresh.keuanganConfig;
     this.pengumuman = fresh.pengumuman;
     this.kebijakan = fresh.kebijakan;
     this.kelas = fresh.kelas;
@@ -2230,6 +2387,34 @@ export class PesantrenStore {
 
   public findStoredUserByRole(role: UserAccount['role']): StoredUserRecord | undefined {
     return this.users.find((u) => u.role === role);
+  }
+
+  public getEnrichedStaffList(): StaffRecord[] {
+    const normalizeId = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, '');
+    return this.staff.map((st) => {
+      const ranah: 'dewan_pengasuh' | 'pengurus' | 'asatidz' =
+        st.ranah ??
+        (st.kategori === 'pengasuh'
+          ? 'dewan_pengasuh'
+          : st.kategori === 'asatidz'
+          ? 'asatidz'
+          : 'pengurus');
+      const matchedUser =
+        (st.linkedUserId ? this.users.find((u) => u.id === st.linkedUserId) : undefined) ??
+        this.users.find(
+          (u) =>
+            (u.role === 'dewan_pengasuh' || u.role === 'pengurus' || u.role === 'asatidz') &&
+            normalizeId(u.kodeIdentitas) === normalizeId(st.nip)
+        );
+      return {
+        ...st,
+        ranah,
+        bidangPengurus: matchedUser?.bidangPengurus ?? st.bidangPengurus,
+        linkedUserId: matchedUser?.id ?? st.linkedUserId ?? null,
+        isActivated: Boolean(matchedUser && matchedUser.isActivated),
+        username: matchedUser?.username ?? st.username ?? null,
+      };
+    });
   }
 }
 

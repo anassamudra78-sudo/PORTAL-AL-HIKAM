@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   KeyRound,
   Link2,
@@ -40,8 +40,10 @@ export function ManajemenAkunModule({
 }) {
   const [tab, setTab] = useState<'akun' | 'audit'>('akun');
   const [roleFilter, setRoleFilter] = useState<'semua' | UserRole>('semua');
+  const [activationFilter, setActivationFilter] = useState<'semua' | 'belum_aktivasi'>('semua');
   const [search, setSearch] = useState('');
   const [auditCat, setAuditCat] = useState<string>('semua');
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -73,6 +75,7 @@ export function ManajemenAkunModule({
     const q = search.trim().toLowerCase();
     return accounts.filter((acc) => {
       if (roleFilter !== 'semua' && acc.role !== roleFilter) return false;
+      if (activationFilter === 'belum_aktivasi' && acc.isActivated) return false;
       if (
         q &&
         !acc.nama.toLowerCase().includes(q) &&
@@ -83,7 +86,7 @@ export function ManajemenAkunModule({
       }
       return true;
     });
-  }, [accounts, roleFilter, search]);
+  }, [accounts, roleFilter, activationFilter, search]);
 
   const filteredAudit = useMemo(() => {
     if (auditCat === 'semua') return auditLogs;
@@ -230,34 +233,60 @@ export function ManajemenAkunModule({
   return (
     <div className="space-y-6">
       {/* Top Security Metrics */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         <MetricTile
           label="Total Akun Terdaftar"
           value={accounts.length}
           detail={`${activeCount} akun berstatus aktif`}
           accent="emerald"
+          onClick={() => {
+            setTab('akun');
+            setRoleFilter('semua');
+            setActivationFilter('semua');
+            panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
         />
         <MetricTile
           label="Menunggu Aktivasi Pertama"
           value={pendingActivationCount}
-          detail="Memerlukan kode aktivasi pengurus"
-          accent={pendingActivationCount > 0 ? 'gold' : 'emerald'}
+          detail="Filter belum aktivasi"
+          accent={pendingActivationCount > 0 ? 'amber' : 'teal'}
+          onClick={() => {
+            setTab('akun');
+            setRoleFilter('semua');
+            setActivationFilter('belum_aktivasi');
+            panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
         />
         <MetricTile
           label="Akun Wali Santri Terhubung"
           value={waliCount}
-          detail="Mendukung akun terpisah Ayah & Ibu"
-          accent="emerald"
+          detail="Filter akun Wali Santri"
+          accent="purple"
+          onClick={() => {
+            setTab('akun');
+            setRoleFilter('wali_santri');
+            setActivationFilter('semua');
+            panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
         />
         <MetricTile
           label="Catatan Audit Log"
           value={auditLogs.length}
-          detail="Autentikasi, izin & perubahan admin"
+          detail="Buka riwayat audit keamanan"
+          accent="blue"
+          onClick={() => {
+            setTab('audit');
+            panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
         />
       </div>
 
       {/* Sub-Tabs & Action */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div
+        ref={panelRef}
+        className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 scroll-mt-4"
+      >
         <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg self-start">
           <button
             type="button"
@@ -331,9 +360,12 @@ export function ManajemenAkunModule({
                 <button
                   key={r.id}
                   type="button"
-                  onClick={() => setRoleFilter(r.id)}
+                  onClick={() => {
+                    setRoleFilter(r.id);
+                    setActivationFilter('semua');
+                  }}
                   className={`px-2.5 py-1.5 text-xs font-medium rounded-md cursor-pointer ${
-                    roleFilter === r.id
+                    roleFilter === r.id && activationFilter === 'semua'
                       ? 'bg-white text-[#0C3B2E] font-semibold shadow-xs'
                       : 'text-[#526B61] hover:text-[#0C3B2E]'
                   }`}
@@ -341,6 +373,15 @@ export function ManajemenAkunModule({
                   {r.label}
                 </button>
               ))}
+              {activationFilter === 'belum_aktivasi' && (
+                <button
+                  type="button"
+                  onClick={() => setActivationFilter('semua')}
+                  className="px-2.5 py-1.5 text-xs font-semibold rounded-md bg-amber-100 text-[#855200] cursor-pointer"
+                >
+                  Menunggu Aktivasi ×
+                </button>
+              )}
             </div>
 
             <div className="relative">
@@ -689,7 +730,10 @@ export function ManajemenAkunModule({
                 <div className="text-xs font-semibold text-[#0C3B2E]">
                   Hubungkan Resmi dengan Anak (Bisa Lebih dari Satu Santri):
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto">
+                <div
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto overscroll-contain touch-pan-y"
+                  style={{ WebkitOverflowScrolling: 'touch' }}
+                >
                   {santriList.map((s) => {
                     const checked = newAnakIds.includes(s.id);
                     return (
@@ -916,7 +960,10 @@ export function ManajemenAkunModule({
               <div className="text-xs font-semibold text-[#0C3B2E]">
                 Centang Anak / Santri yang Terhubung:
               </div>
-              <div className="space-y-1.5 max-h-48 overflow-y-auto">
+              <div
+                className="space-y-1.5 max-h-48 overflow-y-auto overscroll-contain touch-pan-y"
+                style={{ WebkitOverflowScrolling: 'touch' }}
+              >
                 {santriList.map((s) => {
                   const checked = linkAnakIds.includes(s.id);
                   return (

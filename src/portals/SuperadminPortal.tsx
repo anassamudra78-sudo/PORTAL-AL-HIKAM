@@ -12,14 +12,20 @@ import {
   AlertTriangle,
   CheckCircle2,
   UserCheck,
+  Plus,
+  Pencil,
+  UserCog,
 } from 'lucide-react';
-import type {
-  AdminAccountView,
-  SantriRecord,
-  UserAccount,
-  UserRole,
+import {
+  PENGURUS_BIDANG_OPTIONS,
+  type AdminAccountView,
+  type SantriRecord,
+  type StaffRecord,
+  type UserAccount,
+  type UserRole,
 } from '../shared/types';
 import { apiRequest } from '../lib/api';
+import { Modal } from '../components/ui/Primitives';
 
 type TargetPortalRole = Exclude<UserRole, 'superadmin'>;
 
@@ -81,6 +87,23 @@ export function SuperadminPortal({
   onRefreshSantri,
 }: SuperadminPortalProps) {
   const [accounts, setAccounts] = useState<AdminAccountView[]>([]);
+  const [sdmList, setSdmList] = useState<StaffRecord[]>([]);
+  const [sdmFilterRanah, setSdmFilterRanah] = useState<
+    'semua' | 'dewan_pengasuh' | 'pengurus' | 'asatidz'
+  >('semua');
+  const [sdmModalOpen, setSdmModalOpen] = useState(false);
+  const [editingSdm, setEditingSdm] = useState<StaffRecord | null>(null);
+  const [sdmNama, setSdmNama] = useState('');
+  const [sdmNip, setSdmNip] = useState('');
+  const [sdmRanah, setSdmRanah] = useState<'dewan_pengasuh' | 'pengurus' | 'asatidz'>('pengurus');
+  const [sdmJabatan, setSdmJabatan] = useState('');
+  const [sdmBidang, setSdmBidang] = useState('');
+  const [sdmBidangPengurus, setSdmBidangPengurus] = useState('');
+  const [sdmBidangPengurusManual, setSdmBidangPengurusManual] = useState('');
+  const [sdmKomplek, setSdmKomplek] = useState<'Semua' | 'Putra' | 'Putri'>('Semua');
+  const [sdmKelasDiampu, setSdmKelasDiampu] = useState('');
+  const [savingSdm, setSavingSdm] = useState(false);
+
   const [stats, setStats] = useState({
     santri: 0,
     perizinan: 0,
@@ -102,8 +125,9 @@ export function SuperadminPortal({
   const loadAuditOverview = async () => {
     setLoading(true);
     try {
-      const [accRes, izinRes, keuRes, hflRes, absRes, logRes] = await Promise.all([
+      const [accRes, sdmRes, izinRes, keuRes, hflRes, absRes, logRes] = await Promise.all([
         apiRequest<{ data: AdminAccountView[] }>('/api/admin/accounts'),
+        apiRequest<{ data: StaffRecord[] }>('/api/admin/sdm'),
         apiRequest<{ data: unknown[] }>('/api/perizinan'),
         apiRequest<{ tagihan: unknown[]; kas: unknown[] }>('/api/keuangan'),
         apiRequest<{ data: unknown[] }>('/api/hafalan'),
@@ -111,6 +135,7 @@ export function SuperadminPortal({
         apiRequest<{ data: unknown[] }>('/api/admin/audit-logs'),
       ]);
       setAccounts(accRes.data);
+      setSdmList(sdmRes.data);
       setStats({
         santri: santriList.length,
         perizinan: izinRes.data.length,
@@ -133,6 +158,120 @@ export function SuperadminPortal({
     void loadAuditOverview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [santriList.length]);
+
+  const openCreateSdmModal = () => {
+    setEditingSdm(null);
+    setSdmNama('');
+    setSdmNip('');
+    setSdmRanah('pengurus');
+    setSdmJabatan('');
+    setSdmBidang('');
+    setSdmBidangPengurus('');
+    setSdmBidangPengurusManual('');
+    setSdmKomplek('Semua');
+    setSdmKelasDiampu('');
+    setSdmModalOpen(true);
+  };
+
+  const openEditSdmModal = (item: StaffRecord) => {
+    const resolvedRanah: 'dewan_pengasuh' | 'pengurus' | 'asatidz' =
+      item.ranah ??
+      (item.kategori === 'pengasuh'
+        ? 'dewan_pengasuh'
+        : item.kategori === 'asatidz'
+        ? 'asatidz'
+        : 'pengurus');
+    const bp = item.bidangPengurus ?? '';
+    const isPreset = (PENGURUS_BIDANG_OPTIONS as readonly string[]).includes(bp);
+    setEditingSdm(item);
+    setSdmNama(item.nama);
+    setSdmNip(item.nip);
+    setSdmRanah(resolvedRanah);
+    setSdmJabatan(item.jabatan);
+    setSdmBidang(item.bidang);
+    setSdmBidangPengurus(!bp ? '' : isPreset ? bp : 'LAINNYA');
+    setSdmBidangPengurusManual(!bp || isPreset ? '' : bp);
+    setSdmKomplek(item.komplek ?? 'Semua');
+    setSdmKelasDiampu(item.kelasDiampu ?? '');
+    setSdmModalOpen(true);
+  };
+
+  const handleSaveSdm = async (e: FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    const resolvedBidangPengurus =
+      sdmRanah === 'pengurus'
+        ? sdmBidangPengurus === 'LAINNYA'
+          ? sdmBidangPengurusManual.trim()
+          : sdmBidangPengurus.trim()
+        : '';
+
+    if (sdmRanah === 'pengurus' && sdmBidangPengurus === 'LAINNYA' && !resolvedBidangPengurus) {
+      setFeedback({ type: 'err', text: 'Isi nama bidang kepengurusan manual terlebih dahulu.' });
+      return;
+    }
+
+    setSavingSdm(true);
+    try {
+      const payload = {
+        nama: sdmNama.trim(),
+        nip: sdmNip.trim(),
+        ranah: sdmRanah,
+        jabatan: sdmJabatan.trim(),
+        bidang: sdmBidang.trim(),
+        bidangPengurus: resolvedBidangPengurus,
+        komplek: sdmKomplek,
+        kelasDiampu: sdmRanah === 'asatidz' ? sdmKelasDiampu.trim() : '',
+      };
+
+      if (editingSdm) {
+        await apiRequest(`/api/admin/sdm/${editingSdm.id}`, {
+          method: 'PATCH',
+          body: payload,
+        });
+        setFeedback({ type: 'ok', text: `Data SDM "${sdmNama.trim()}" berhasil diperbarui.` });
+      } else {
+        await apiRequest('/api/admin/sdm', {
+          method: 'POST',
+          body: payload,
+        });
+        setFeedback({
+          type: 'ok',
+          text: `SDM "${sdmNama.trim()}" ditambahkan ke Master Data dan siap diaktivasi mandiri di halaman login.`,
+        });
+      }
+      setSdmModalOpen(false);
+      await loadAuditOverview();
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Gagal menyimpan data Master SDM.',
+      });
+    } finally {
+      setSavingSdm(false);
+    }
+  };
+
+  const handleDeleteSdm = async (item: StaffRecord) => {
+    if (
+      !window.confirm(
+        `Hapus "${item.nama}" (${item.nip}) dari Master Data SDM Pesantren?`
+      )
+    ) {
+      return;
+    }
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/admin/sdm/${item.id}`, { method: 'DELETE' });
+      setFeedback({ type: 'ok', text: `Data SDM ${item.nama} berhasil dihapus.` });
+      await loadAuditOverview();
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Gagal menghapus data SDM.',
+      });
+    }
+  };
 
   const handleDeleteAccount = async (acc: AdminAccountView) => {
     if (!window.confirm(`Hapus akun "${acc.nama}" (${acc.kodeIdentitas}) dari sistem?`)) {
@@ -158,7 +297,7 @@ export function SuperadminPortal({
     try {
       await apiRequest('/api/admin/change-own-password', {
         method: 'POST',
-        body: JSON.stringify({ currentPassword, newPassword }),
+        body: { currentPassword, newPassword },
       });
       setCurrentPassword('');
       setNewPassword('');
@@ -194,7 +333,7 @@ export function SuperadminPortal({
     try {
       await apiRequest('/api/admin/reset-simulation', {
         method: 'POST',
-        body: JSON.stringify({ password: resetPassword, mode }),
+        body: { password: resetPassword, mode },
       });
       setResetPassword('');
       await onRefreshSantri();
@@ -360,6 +499,191 @@ export function SuperadminPortal({
           </div>
         </section>
 
+        {/* Master Data SDM Pesantren */}
+        <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <UserCog className="w-5 h-5 text-[#0B3D2E]" />
+              <div>
+                <h2 className="font-bold text-slate-900">
+                  Master Data SDM Pesantren (Dewan Pengasuh, Pengurus & Asatidz)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Daftarkan nama resmi staf agar bisa mengaktifkan akun mandiri di halaman login tanpa perlu kode aktivasi manual.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={openCreateSdmModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B3D2E] hover:bg-[#155742] text-white text-xs font-semibold transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4 text-[#D4AF37]" />
+              Tambah Master SDM
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex flex-wrap p-1 bg-slate-100 rounded-xl gap-1">
+              {(
+                [
+                  { id: 'semua', label: `Semua (${sdmList.length})` },
+                  {
+                    id: 'dewan_pengasuh',
+                    label: `Dewan Pengasuh (${
+                      sdmList.filter(
+                        (s) => (s.ranah ?? (s.kategori === 'pengasuh' ? 'dewan_pengasuh' : s.kategori)) === 'dewan_pengasuh'
+                      ).length
+                    })`,
+                  },
+                  {
+                    id: 'pengurus',
+                    label: `Pengurus (${
+                      sdmList.filter(
+                        (s) => (s.ranah ?? (s.kategori === 'pengasuh' ? 'dewan_pengasuh' : s.kategori)) === 'pengurus'
+                      ).length
+                    })`,
+                  },
+                  {
+                    id: 'asatidz',
+                    label: `Asatidz (${
+                      sdmList.filter(
+                        (s) => (s.ranah ?? (s.kategori === 'pengasuh' ? 'dewan_pengasuh' : s.kategori)) === 'asatidz'
+                      ).length
+                    })`,
+                  },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSdmFilterRanah(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    sdmFilterRanah === tab.id
+                      ? 'bg-[#0B3D2E] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+              <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                Aktif: {sdmList.filter((s) => s.isActivated).length}
+              </span>
+              <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                Menunggu Aktivasi: {sdmList.filter((s) => !s.isActivated).length}
+              </span>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 bg-slate-50">
+                  <th className="py-2.5 px-3 font-semibold">Nama & NIP</th>
+                  <th className="py-2.5 px-3 font-semibold">Ranah & Jabatan</th>
+                  <th className="py-2.5 px-3 font-semibold">Bidang / Hak Akses</th>
+                  <th className="py-2.5 px-3 font-semibold">Komplek</th>
+                  <th className="py-2.5 px-3 font-semibold">Status Aktivasi</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {sdmList
+                  .filter((st) => {
+                    if (sdmFilterRanah === 'semua') return true;
+                    const ranah =
+                      st.ranah ??
+                      (st.kategori === 'pengasuh'
+                        ? 'dewan_pengasuh'
+                        : st.kategori === 'asatidz'
+                        ? 'asatidz'
+                        : 'pengurus');
+                    return ranah === sdmFilterRanah;
+                  })
+                  .map((st) => {
+                    const ranah =
+                      st.ranah ??
+                      (st.kategori === 'pengasuh'
+                        ? 'dewan_pengasuh'
+                        : st.kategori === 'asatidz'
+                        ? 'asatidz'
+                        : 'pengurus');
+                    return (
+                      <tr key={st.id} className="hover:bg-slate-50/80">
+                        <td className="py-2.5 px-3">
+                          <div className="font-semibold text-slate-900">{st.nama}</div>
+                          <div className="font-mono text-[11px] text-slate-500">{st.nip}</div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 text-[#0B3D2E] font-semibold text-[11px]">
+                            {ranah === 'dewan_pengasuh'
+                              ? 'Dewan Pengasuh'
+                              : ranah === 'pengurus'
+                              ? 'Pengurus'
+                              : 'Asatidz'}
+                          </span>
+                          <div className="text-slate-700 mt-0.5">{st.jabatan}</div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="text-slate-800">{st.bidang}</div>
+                          {ranah === 'pengurus' && (
+                            <div className="text-[11px] font-semibold text-[#9A721A] mt-0.5">
+                              RBAC: {st.bidangPengurus || 'Pilih saat aktivasi'}
+                            </div>
+                          )}
+                          {st.kelasDiampu && (
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              {st.kelasDiampu}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700">{st.komplek || 'Semua'}</td>
+                        <td className="py-2.5 px-3">
+                          {st.isActivated ? (
+                            <div>
+                              <span className="text-emerald-700 font-semibold">Aktif</span>
+                              {st.username && (
+                                <div className="font-mono text-[11px] text-slate-500">
+                                  @{st.username}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="inline-block px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-medium text-[11px]">
+                              Menunggu Aktivasi Mandiri
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditSdmModal(st)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteSdm(st)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium transition cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            Hapus
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
         {/* Accounts Audit & Cleanup */}
         <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
           <div className="flex items-center gap-2">
@@ -522,6 +846,163 @@ export function SuperadminPortal({
           </section>
         </div>
       </main>
+
+      <Modal
+        open={sdmModalOpen}
+        onClose={() => setSdmModalOpen(false)}
+        title={editingSdm ? 'Edit Master Data SDM Pesantren' : 'Tambah Master Data SDM Pesantren'}
+        subtitle="Nama yang terdaftar otomatis muncul pada alur Aktivasi Akun Mandiri di layar login."
+      >
+        <form onSubmit={handleSaveSdm} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Ranah Portal
+              </label>
+              <select
+                value={sdmRanah}
+                onChange={(e) =>
+                  setSdmRanah(e.target.value as 'dewan_pengasuh' | 'pengurus' | 'asatidz')
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+              >
+                <option value="dewan_pengasuh">Dewan Pengasuh</option>
+                <option value="pengurus">Pengurus</option>
+                <option value="asatidz">Asatidz</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                NIP / Kode Staf (Opsional saat tambah)
+              </label>
+              <input
+                type="text"
+                value={sdmNip}
+                onChange={(e) => setSdmNip(e.target.value)}
+                placeholder="Otomatis jika dikosongkan"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Nama Lengkap & Gelar
+            </label>
+            <input
+              type="text"
+              required
+              value={sdmNama}
+              onChange={(e) => setSdmNama(e.target.value)}
+              placeholder="Contoh: Ust. Muhammad Syafi'i, S.Pd.I"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Jabatan</label>
+              <input
+                type="text"
+                value={sdmJabatan}
+                onChange={(e) => setSdmJabatan(e.target.value)}
+                placeholder="Contoh: Bendahara Utama"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Komplek Binaan
+              </label>
+              <select
+                value={sdmKomplek}
+                onChange={(e) => setSdmKomplek(e.target.value as 'Semua' | 'Putra' | 'Putri')}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+              >
+                <option value="Semua">Semua Komplek</option>
+                <option value="Putra">Putra</option>
+                <option value="Putri">Putri</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Bidang Tugas
+            </label>
+            <input
+              type="text"
+              value={sdmBidang}
+              onChange={(e) => setSdmBidang(e.target.value)}
+              placeholder="Contoh: Keuangan Pondok / Tahfidz Al-Qur'an"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+            />
+          </div>
+
+          {sdmRanah === 'pengurus' && (
+            <div className="space-y-2 p-3 rounded-xl bg-amber-50/70 border border-amber-200">
+              <label className="block text-xs font-semibold text-slate-800">
+                Bidang Kepengurusan (Hak Akses Menu Pengurus)
+              </label>
+              <select
+                value={sdmBidangPengurus}
+                onChange={(e) => setSdmBidangPengurus(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-amber-300 text-sm bg-white"
+              >
+                <option value="">Biarkan Staf Memilih Saat Aktivasi Mandiri</option>
+                {PENGURUS_BIDANG_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+                <option value="LAINNYA">Lainnya (Tulis Bidang Manual)</option>
+              </select>
+              {sdmBidangPengurus === 'LAINNYA' && (
+                <input
+                  type="text"
+                  required
+                  value={sdmBidangPengurusManual}
+                  onChange={(e) => setSdmBidangPengurusManual(e.target.value)}
+                  placeholder="Tulis nama bidang kepengurusan..."
+                  className="w-full px-3 py-2 rounded-xl border border-amber-300 text-sm bg-white"
+                />
+              )}
+            </div>
+          )}
+
+          {sdmRanah === 'asatidz' && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Kelas / Halaqah Diampu (Opsional)
+              </label>
+              <input
+                type="text"
+                value={sdmKelasDiampu}
+                onChange={(e) => setSdmKelasDiampu(e.target.value)}
+                placeholder="Contoh: Halaqah Tahfidz Juz 1–10"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+              />
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setSdmModalOpen(false)}
+              className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={savingSdm}
+              className="px-4 py-2 rounded-xl bg-[#0B3D2E] hover:bg-[#155742] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+            >
+              {savingSdm ? 'Menyimpan...' : editingSdm ? 'Simpan Perubahan' : 'Tambah ke Master SDM'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

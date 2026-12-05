@@ -1,9 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
+  Bell,
   CalendarClock,
   CalendarRange,
+  CheckCircle2,
+  ClipboardList,
   Download,
+  EyeOff,
   FileCheck2,
   Home,
   KeyRound,
@@ -13,15 +17,19 @@ import {
   Search,
   Trash2,
   Users,
+  Wallet,
 } from 'lucide-react';
 import type {
+  AbsensiRecord,
   AdminAccountView,
   AuditLogRecord,
   HafalanRecord,
   JadwalHarianItem,
   KasRecord,
+  KasSantriRecord,
   KebijakanRecord,
   KedisiplinanRecord,
+  KelasRecord,
   KomplekSantri,
   LaporanPembelajaranRecord,
   MonitoringLiburanResponse,
@@ -34,23 +42,18 @@ import type {
   UserAccount,
 } from '../shared/types';
 import { apiRequest } from '../lib/api';
-import {
-  formatDateId,
-  formatDateTimeId,
-  formatLateness,
-  formatRupiah,
-  formatVerificationMethod,
-  getPerizinanStatusLabel,
-} from '../lib/format';
+import { formatDateId, formatRupiah } from '../lib/format';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
 import { ManajemenAkunModule } from '../components/admin/ManajemenAkunModule';
+import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
 import {
   SantriCountDrilldownCard,
   resolveUserKomplek,
 } from '../components/shared/SantriCountDrilldownCard';
 import {
+  BackToBerandaButton,
   DataPanel,
   EmptyState,
   HorizontalBarStat,
@@ -61,7 +64,26 @@ import {
   StatusIndicator,
 } from '../components/ui/Primitives';
 
-const LEARNING_HALL_IMG = '/src/assets/images/pesantren_learning_hall_1796092531213.jpg';
+interface KasSantriApiResponse {
+  periode: string;
+  nominalIuran: number;
+  summary: {
+    totalSantriAktif: number;
+    lunasCount: number;
+    belumBayarCount: number;
+    saldoPeriodeIni: number;
+    totalTerkumpul: number;
+  };
+  records: KasSantriRecord[];
+}
+
+function getJakartaPeriodeNow(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+  }).format(new Date());
+}
 
 function downloadCsvFile(filename: string, headers: string[], rows: Array<Array<string | number>>) {
   const escapeCell = (val: string | number) => {
@@ -96,9 +118,18 @@ interface OverviewMetrics {
   verifikasiManualCount: number;
   persentaseHadir: number;
   rataNilai: number;
+  kasUtamaVisible?: boolean;
+  tampilkanKasUtamaKePengasuh?: boolean;
   saldoKas: number | null;
   totalPemasukan: number | null;
   totalPengeluaran: number | null;
+  kasSantriSummary?: {
+    periode: string;
+    nominalIuran: number;
+    totalTerkumpul: number;
+    jumlahLunasPeriode: number;
+    totalSantriAktif: number;
+  } | null;
 }
 
 export function DewanPengasuhPortal({
@@ -119,16 +150,23 @@ export function DewanPengasuhPortal({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [imgErr, setImgErr] = useState(false);
 
   const [metrics, setMetrics] = useState<OverviewMetrics | null>(null);
+  const [kasUtamaVisible, setKasUtamaVisible] = useState(false);
   const [santri, setSantri] = useState<SantriRecord[]>([]);
   const [staff, setStaff] = useState<StaffRecord[]>([]);
+  const [kelas, setKelas] = useState<KelasRecord[]>([]);
+  const [absensi, setAbsensi] = useState<AbsensiRecord[]>([]);
   const [perizinan, setPerizinan] = useState<PerizinanRecord[]>([]);
   const [nilai, setNilai] = useState<NilaiRecord[]>([]);
   const [hafalan, setHafalan] = useState<HafalanRecord[]>([]);
   const [tagihan, setTagihan] = useState<TagihanRecord[]>([]);
   const [kas, setKas] = useState<KasRecord[]>([]);
+  const [kasSantriPeriode, setKasSantriPeriode] = useState<string>(() => getJakartaPeriodeNow());
+  const [kasSantriData, setKasSantriData] = useState<KasSantriApiResponse | null>(null);
+  const [kasSantriSearch, setKasSantriSearch] = useState('');
+  const [kasSantriFilter, setKasSantriFilter] = useState<'semua' | 'lunas' | 'belum_bayar'>('semua');
+
   const [kebijakan, setKebijakan] = useState<KebijakanRecord[]>([]);
   const [laporanBelajar, setLaporanBelajar] = useState<LaporanPembelajaranRecord[]>([]);
   const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>([]);
@@ -145,6 +183,13 @@ export function DewanPengasuhPortal({
 
   // Report sub-tab
   const [reportTab, setReportTab] = useState<'pendidikan' | 'keamanan' | 'keuangan'>('pendidikan');
+  const [keuanganKasFilter, setKeuanganKasFilter] = useState<'semua' | 'pemasukan' | 'pengeluaran'>(
+    'semua'
+  );
+  const pendidikanIndikatorRef = useRef<HTMLDivElement | null>(null);
+  const laporanAsatidzRef = useRef<HTMLDivElement | null>(null);
+  const logDisiplinRef = useRef<HTMLDivElement | null>(null);
+  const mutasiKasRef = useRef<HTMLDivElement | null>(null);
 
   // Policy create modal
   const [policyModalOpen, setPolicyModalOpen] = useState(false);
@@ -175,15 +220,24 @@ export function DewanPengasuhPortal({
     setLoading(true);
     setError(null);
     try {
-      const [ov, snt, stf, izn, nil, hfl, keu, kbj, lpr, dsp, pem, lib, acc, aud, jhr] =
+      const [ov, snt, stf, kls, abs, izn, nil, hfl, keu, ksn, kbj, lpr, dsp, pem, lib, acc, aud, jhr] =
         await Promise.all([
           apiRequest<{ metrics: OverviewMetrics }>('/api/overview'),
           apiRequest<{ data: SantriRecord[] }>('/api/santri'),
           apiRequest<{ data: StaffRecord[] }>('/api/staff'),
+          apiRequest<{ data: KelasRecord[] }>('/api/kelas'),
+          apiRequest<{ data: AbsensiRecord[] }>('/api/absensi'),
           apiRequest<{ data: PerizinanRecord[] }>('/api/perizinan'),
           apiRequest<{ data: NilaiRecord[] }>('/api/nilai'),
           apiRequest<{ data: HafalanRecord[] }>('/api/hafalan'),
-          apiRequest<{ tagihan: TagihanRecord[]; kas: KasRecord[] }>('/api/keuangan'),
+          apiRequest<{
+            tagihan: TagihanRecord[];
+            kas: KasRecord[];
+            kasUtamaVisible?: boolean;
+          }>('/api/keuangan'),
+          apiRequest<KasSantriApiResponse>(
+            `/api/kas-santri?periode=${encodeURIComponent(kasSantriPeriode)}`
+          ),
           apiRequest<{ data: KebijakanRecord[] }>('/api/kebijakan'),
           apiRequest<{ data: LaporanPembelajaranRecord[] }>('/api/laporan-pembelajaran'),
           apiRequest<{ data: KedisiplinanRecord[] }>('/api/kedisiplinan'),
@@ -194,13 +248,22 @@ export function DewanPengasuhPortal({
           apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian'),
         ]);
       setMetrics(ov.metrics);
+      const isSuperadminPreview =
+        user.kodeIdentitas === 'SA-001' || user.id === 'usr-superadmin-01';
+      const canSeeKasUtama = isSuperadminPreview
+        ? Boolean(ov.metrics.tampilkanKasUtamaKePengasuh)
+        : Boolean(keu.kasUtamaVisible ?? ov.metrics.kasUtamaVisible);
+      setKasUtamaVisible(canSeeKasUtama);
       setSantri(snt.data);
       setStaff(stf.data);
+      setKelas(kls.data);
+      setAbsensi(abs.data);
       setPerizinan(izn.data);
       setNilai(nil.data);
       setHafalan(hfl.data);
-      setTagihan(keu.tagihan);
-      setKas(keu.kas);
+      setTagihan(canSeeKasUtama ? keu.tagihan : []);
+      setKas(canSeeKasUtama ? keu.kas : []);
+      setKasSantriData(ksn);
       setKebijakan(kbj.data);
       setLaporanBelajar(lpr.data);
       setKedisiplinan(dsp.data);
@@ -215,7 +278,7 @@ export function DewanPengasuhPortal({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [kasSantriPeriode, user.id, user.kodeIdentitas]);
 
   useEffect(() => {
     void loadData();
@@ -286,34 +349,39 @@ export function DewanPengasuhPortal({
   }, [pemantauanPulang, selectedKomplek, scopedSantriIds, scopedSantri]);
 
   const navItems: NavItem[] = [
-    { id: 'ringkasan', label: 'Statistik Pesantren', icon: LayoutDashboard },
+    { id: 'ringkasan', label: 'Beranda Pengasuh', shortLabel: 'Beranda', icon: LayoutDashboard },
     {
       id: 'pemantauan_pulang',
       label: 'Pemantauan Pulang',
+      shortLabel: 'Pulang',
       icon: Home,
       badgeCount: scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0,
     },
     {
       id: 'mode_liburan',
       label: 'Kegiatan Liburan Santri',
+      shortLabel: 'Liburan',
       icon: CalendarRange,
       badgeCount:
         liburanData?.config.statusEfektif === 'aktif'
           ? liburanData.ringkasan.santriBelumMengisi
           : 0,
     },
-    { id: 'monitoring', label: 'Monitoring Santri & SDM', icon: Users },
-    { id: 'laporan', label: 'Laporan Terpadu', icon: BarChart3 },
-    { id: 'jadwal_harian', label: 'Jadwal Harian Pesantren', icon: CalendarClock },
+    { id: 'monitoring', label: 'Monitoring Santri & SDM', shortLabel: 'SDM', icon: Users },
+    { id: 'rekap_santri', label: 'Rekap Per Santri', shortLabel: 'Rekap', icon: ClipboardList },
+    { id: 'laporan', label: 'Laporan Terpadu', shortLabel: 'Laporan', icon: BarChart3 },
+    { id: 'jadwal_harian', label: 'Jadwal Harian Pesantren', shortLabel: 'Jadwal', icon: CalendarClock },
     {
       id: 'kebijakan',
       label: 'Pengawasan Kebijakan',
+      shortLabel: 'Kebijakan',
       icon: FileCheck2,
       badgeCount: kebijakan.filter((k) => k.status === 'dalam_tinjauan').length,
     },
     {
       id: 'manajemen_akun',
       label: 'Akun & Audit Keamanan',
+      shortLabel: 'Akun',
       icon: KeyRound,
       badgeCount: accounts.filter((a) => !a.isActivated).length,
     },
@@ -413,18 +481,35 @@ export function DewanPengasuhPortal({
 
   const handleExportReportCsv = () => {
     if (reportTab === 'keuangan') {
-      downloadCsvFile(
-        `Laporan-Keuangan-DewanPengasuh-${new Date().toISOString().slice(0, 10)}.csv`,
-        ['Tanggal', 'Jenis', 'Kategori', 'Keterangan', 'Nominal (Rp)', 'Pencatat'],
-        kas.map((k) => [
-          k.tanggal,
-          k.jenis === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran',
-          k.kategori,
-          k.keterangan,
-          k.nominal,
-          k.dicatatOleh,
-        ])
-      );
+      if (kasUtamaVisible) {
+        downloadCsvFile(
+          `Laporan-Keuangan-DewanPengasuh-${new Date().toISOString().slice(0, 10)}.csv`,
+          ['Tanggal', 'Jenis', 'Kategori', 'Keterangan', 'Nominal (Rp)', 'Pencatat'],
+          kas.map((k) => [
+            k.tanggal,
+            k.jenis === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran',
+            k.kategori,
+            k.keterangan,
+            k.nominal,
+            k.dicatatOleh,
+          ])
+        );
+      } else {
+        downloadCsvFile(
+          `Laporan-KasSantri-${kasSantriPeriode}.csv`,
+          ['Santri', 'NIS', 'Asrama', 'Periode', 'Nominal', 'Status', 'Tanggal Setor', 'Pencatat'],
+          (kasSantriData?.records ?? []).map((r) => [
+            r.namaSantri,
+            r.nisSantri,
+            r.asrama,
+            r.periode,
+            r.nominal,
+            r.status,
+            r.tanggalSetor ?? '-',
+            r.dicatatOleh ?? '-',
+          ])
+        );
+      }
     } else if (reportTab === 'keamanan') {
       downloadCsvFile(
         `Laporan-Kedisiplinan-${selectedKomplek}-${new Date().toISOString().slice(0, 10)}.csv`,
@@ -498,44 +583,207 @@ export function DewanPengasuhPortal({
       {loading ? (
         <LoadingSkeleton rows={6} />
       ) : (
-        <>
-          {/* SECTION 1: RINGKASAN STATISTIK PESANTREN */}
+        <div className="space-y-5">
+          {section !== 'ringkasan' && (
+            <BackToBerandaButton
+              onClick={() => {
+                setNotice(null);
+                setSection('ringkasan');
+              }}
+            />
+          )}
+
+          {/* SECTION 1: BERANDA DEWAN PENGASUH */}
           {section === 'ringkasan' && metrics && (
-            <div className="space-y-6">
-              <PageHeader
-                title="Dashboard Statistik Pesantren"
-                subtitle="Ikhtisar menyeluruh kependidikan, keamanan perizinan, kedisiplinan, dan arus kas Pondok Pesantren Al-Hikam Kemayoran."
-                action={
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="inline-flex rounded-lg bg-[#EDF3F0] p-1">
+            <div className="space-y-3.5 sm:space-y-4">
+              {/* Curved Emerald Hero Banner + Overlapping Floating Summary Card */}
+              <div>
+                <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B3D2E] to-[#155742] text-white px-4 pt-4 pb-8 sm:px-6 sm:pt-5 sm:pb-9 shadow-md">
+                  <div className="islamic-geo-dark absolute inset-0 opacity-60" aria-hidden="true" />
+                  <div
+                    className="absolute inset-x-0 bottom-0 h-1.5 bg-gradient-to-r from-[#D4AF37]/40 via-[#D4AF37] to-[#D4AF37]/40"
+                    aria-hidden="true"
+                  />
+                  <div className="relative z-10 flex items-start justify-between gap-4">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#082C21] border-2 border-[#D4AF37] flex items-center justify-center font-display text-lg sm:text-xl font-bold text-[#D4AF37] shrink-0 shadow-sm">
+                        {user.nama
+                          .split(/\s+/)
+                          .filter(Boolean)
+                          .slice(0, 2)
+                          .map((part) => part[0]?.toUpperCase() ?? '')
+                          .join('')}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/15 text-[#F6DF8F] text-[11px] font-semibold tracking-wide mb-1">
+                          Portal Dewan Pengasuh
+                        </div>
+                        <div className="text-xs font-medium text-[#D4AF37]">
+                          Assalamu&apos;alaikum,{' '}
+                          {user.jabatan.toLowerCase().includes('administrator')
+                            ? 'Dewan Pengasuh'
+                            : user.jabatan}
+                        </div>
+                        <h1 className="font-display text-lg sm:text-xl font-bold text-white leading-snug mt-0.5 truncate">
+                          {user.nama}
+                        </h1>
+                        <p className="text-xs text-[#D6ECE2] mt-0.5 leading-snug">
+                          {user.unit} · ID{' '}
+                          <span className="font-mono font-semibold text-white">
+                            {user.kodeIdentitas}
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSection(
+                          (scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0) > 0
+                            ? 'pemantauan_pulang'
+                            : 'kebijakan'
+                        )
+                      }
+                      aria-label="Lihat Pengawasan Kebijakan dan Pemantauan"
+                      className="relative min-w-[44px] min-h-[44px] rounded-2xl bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                    >
+                      <Bell className="w-5 h-5 text-[#D4AF37]" />
+                      {kebijakan.filter((k) => k.status === 'dalam_tinjauan').length +
+                        (scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0) >
+                        0 && (
+                        <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D4AF37] text-[#06211A] font-mono text-[10px] font-bold flex items-center justify-center tabular-nums">
+                          {kebijakan.filter((k) => k.status === 'dalam_tinjauan').length +
+                            (scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0)}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                </section>
+
+                {/* Floating White Summary Card */}
+                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-white shadow-md border border-emerald-900/5 p-3 sm:px-5 sm:py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                  <div className="grid grid-cols-2 sm:flex sm:items-center gap-4 sm:gap-8">
+                    <div>
+                      <div className="text-[11px] font-medium text-[#597067]">
+                        Santri di Pondok
+                      </div>
+                      <div className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] tabular-nums mt-0.5">
+                        {scopedPemantauanPulang?.diPesantren ??
+                          scopedSantri.filter((s) => s.status === 'aktif').length}{' '}
+                        Santri
+                      </div>
+                    </div>
+                    <div className="sm:border-l sm:border-slate-200 sm:pl-6">
+                      <div className="text-[11px] font-medium text-[#597067]">
+                        {kasUtamaVisible
+                          ? 'Kepatuhan Syahriah'
+                          : `Kas Santri (${kasSantriPeriode})`}
+                      </div>
+                      <div className="font-display text-base sm:text-lg font-bold text-[#9A721A] tabular-nums mt-0.5">
+                        {kasUtamaVisible
+                          ? `${kepatuhanSpp}% (${lunasCount}/${scopedTagihan.length})`
+                          : `${kasSantriData?.summary.lunasCount ?? 0}/${kasSantriData?.summary.totalSantriAktif ?? 0} Lunas`}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
+                    <div className="inline-flex rounded-xl bg-[#EDF3F0] p-1">
                       {(['Semua', 'Putra', 'Putri'] as const).map((mode) => (
                         <button
                           key={mode}
                           type="button"
                           onClick={() => setSelectedKomplek(mode)}
-                          className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                             selectedKomplek === mode
-                              ? 'bg-[#0C3B2E] text-white'
-                              : 'text-[#526B61] hover:text-[#0C3B2E]'
+                              ? 'bg-[#0B3D2E] text-white shadow-xs'
+                              : 'text-[#526B61] hover:text-[#0B3D2E]'
                           }`}
                         >
-                          {mode === 'Semua' ? 'Semua' : `Santri ${mode}`}
+                          {mode === 'Semua' ? 'Semua' : mode}
                         </button>
                       ))}
                     </div>
+
                     <button
                       type="button"
-                      onClick={() => setSection('laporan')}
-                      className="px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                      onClick={() => setSection('rekap_santri')}
+                      className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-2xl bg-[#0B3D2E] hover:bg-[#155742] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
                     >
-                      Buka Laporan Terpadu
+                      <ClipboardList className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                      <span>Rekap Per Santri</span>
                     </button>
                   </div>
-                }
-              />
+                </div>
+              </div>
+
+              {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
+              <div
+                className="grid grid-cols-3 md:grid-cols-6 gap-2.5 sm:gap-3"
+                aria-label="Pintasan Cepat Dewan Pengasuh"
+              >
+                {[
+                  {
+                    label: 'Pulang',
+                    icon: Home,
+                    tint: 'bg-orange-50 text-orange-700 ring-1 ring-orange-200/70',
+                    target: 'pemantauan_pulang',
+                  },
+                  {
+                    label: 'Liburan',
+                    icon: CalendarRange,
+                    tint: 'bg-amber-50 text-[#9A721A] ring-1 ring-amber-200/70',
+                    target: 'mode_liburan',
+                  },
+                  {
+                    label: 'Rekap Santri',
+                    icon: ClipboardList,
+                    tint: 'bg-emerald-50 text-[#0B3D2E] ring-1 ring-emerald-200/70',
+                    target: 'rekap_santri',
+                  },
+                  {
+                    label: 'Santri & SDM',
+                    icon: Users,
+                    tint: 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/70',
+                    target: 'monitoring',
+                  },
+                  {
+                    label: 'Laporan',
+                    icon: BarChart3,
+                    tint: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200/70',
+                    target: 'laporan',
+                  },
+                  {
+                    label: 'Kebijakan',
+                    icon: FileCheck2,
+                    tint: 'bg-purple-50 text-purple-700 ring-1 ring-purple-200/70',
+                    target: 'kebijakan',
+                  },
+                ].map((shortcut) => {
+                  const Icon = shortcut.icon;
+                  return (
+                    <button
+                      key={shortcut.label}
+                      type="button"
+                      onClick={() => setSection(shortcut.target)}
+                      className="min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white border border-slate-200/80 py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/35 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+                    >
+                      <div
+                        className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${shortcut.tint}`}
+                      >
+                        <Icon className="w-[18px] h-[18px]" />
+                      </div>
+                      <span className="text-[11px] sm:text-xs font-semibold text-[#14241E] leading-tight">
+                        {shortcut.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
 
               {/* Primary KPI Strip */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
                 <SantriCountDrilldownCard
                   user={user}
                   santriList={santri}
@@ -545,300 +793,82 @@ export function DewanPengasuhPortal({
                 <MetricTile
                   label="Asatidz & Pengurus"
                   value={metrics.totalAsatidz + metrics.totalPengurus}
-                  detail={`${metrics.totalAsatidz} Asatidz · ${metrics.totalPengurus} Pengurus operasional`}
+                  detail={`${metrics.totalAsatidz} Asatidz · ${metrics.totalPengurus} Pengurus`}
+                  accent="blue"
+                  icon={Users}
+                  onClick={() => {
+                    setMonitorTab('asatidz');
+                    setSection('monitoring');
+                  }}
                 />
                 <MetricTile
-                  label="Kehadiran & Rata Nilai"
+                  label="Hadir & Nilai"
                   value={`${metrics.persentaseHadir}%`}
-                  detail={`Rata-rata nilai diniyah & tahfidz ${scopedRataNilai}`}
-                  accent="emerald"
+                  detail={`Rata nilai ${scopedRataNilai}`}
+                  accent="teal"
+                  icon={BarChart3}
+                  onClick={() => {
+                    setReportTab('pendidikan');
+                    setSection('laporan');
+                  }}
                 />
-                <MetricTile
-                  label="Saldo Kas Operasional"
-                  value={formatRupiah(metrics.saldoKas ?? 0)}
-                  detail={`Kepatuhan syahriah ${kepatuhanSpp}% (${lunasCount}/${scopedTagihan.length} lunas)`}
-                  accent="gold"
-                />
+                {kasUtamaVisible ? (
+                  <MetricTile
+                    label="Saldo Kas Utama"
+                    value={formatRupiah(metrics.saldoKas ?? 0)}
+                    detail={`SPP ${kepatuhanSpp}% · Kas Santri ${formatRupiah(kasSantriData?.summary.totalTerkumpul ?? 0)}`}
+                    accent="amber"
+                    icon={Wallet}
+                    onClick={() => {
+                      setReportTab('keuangan');
+                      setSection('laporan');
+                    }}
+                  />
+                ) : (
+                  <MetricTile
+                    label="Kas Santri (Rp 10rb)"
+                    value={formatRupiah(kasSantriData?.summary.totalTerkumpul ?? 0)}
+                    detail={`${kasSantriData?.summary.lunasCount ?? 0}/${kasSantriData?.summary.totalSantriAktif ?? 0} lunas bln ini`}
+                    accent="amber"
+                    icon={Wallet}
+                    onClick={() => {
+                      setReportTab('keuangan');
+                      setSection('laporan');
+                    }}
+                  />
+                )}
               </div>
 
-              {scopedPemantauanPulang && (
-                <DataPanel
-                  title="Pemantauan Keberadaan Santri & Mode Liburan"
-                  subtitle={
-                    liburanData?.config.statusEfektif === 'aktif'
-                      ? `${liburanData.config.namaPeriode} sedang berjalan · ${liburanData.ringkasan.santriSudahMengisi}/${liburanData.ringkasan.totalSantriLiburan} santri telah melapor (${liburanData.ringkasan.persentasePelaksanaan}%).`
-                      : 'Ringkasan langsung keberadaan santri di pondok, sedang pulang, izin keluar, dan keterlambatan jadwal kembali.'
-                  }
-                  action={
-                    <div className="flex flex-wrap items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setSection('pemantauan_pulang')}
-                        className="text-xs font-semibold text-[#0C3B2E] hover:text-[#9A721A] cursor-pointer whitespace-nowrap"
-                      >
-                        Pemantauan Pulang →
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSection('mode_liburan')}
-                        className="text-xs font-semibold text-[#9A721A] hover:text-[#0C3B2E] cursor-pointer whitespace-nowrap"
-                      >
-                        Monitoring Liburan →
-                      </button>
-                    </div>
-                  }
-                >
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                    {[
-                      { label: 'Total Santri', value: scopedPemantauanPulang.totalSantri, tone: 'text-[#0C3B2E]' },
-                      { label: 'Di Pondok', value: scopedPemantauanPulang.diPesantren, tone: 'text-[#157347]' },
-                      { label: 'Sedang Pulang', value: scopedPemantauanPulang.sedangPulang, tone: 'text-[#0C3B2E]' },
-                      { label: 'Izin Keluar', value: scopedPemantauanPulang.izinKeluar, tone: 'text-[#9A721A]' },
-                      {
-                        label: 'Terlambat Kembali',
-                        value: scopedPemantauanPulang.belumKembaliSesuaiJadwal,
-                        tone:
+              {(liburanData?.config.statusEfektif === 'aktif' ||
+                (scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0) > 0 ||
+                kebijakan.some((k) => k.status === 'dalam_tinjauan')) && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/90 to-emerald-50/60 px-4 py-3">
+                  <div className="text-xs font-medium text-[#14241E]">
+                    {scopedPemantauanPulang &&
+                    scopedPemantauanPulang.belumKembaliSesuaiJadwal > 0
+                      ? `${scopedPemantauanPulang.belumKembaliSesuaiJadwal} santri belum kembali sesuai jadwal izin.`
+                      : kebijakan.some((k) => k.status === 'dalam_tinjauan')
+                      ? `${kebijakan.filter((k) => k.status === 'dalam_tinjauan').length} kebijakan menunggu tinjauan & pengesahan Dewan.`
+                      : `${liburanData?.config.namaPeriode ?? 'Mode Liburan'} aktif · ${liburanData?.ringkasan.persentasePelaksanaan ?? 0}% pelaksanaan kegiatan.`}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSection(
+                        scopedPemantauanPulang &&
                           scopedPemantauanPulang.belumKembaliSesuaiJadwal > 0
-                            ? 'text-[#B91C1C]'
-                            : 'text-[#157347]',
-                      },
-                    ].map((item) => (
-                      <div
-                        key={item.label}
-                        className="p-3 rounded-lg bg-[#F9FBFA] border border-[#E5ECE8]"
-                      >
-                        <div className="text-[11px] font-medium text-[#597067]">{item.label}</div>
-                        <div className={`font-display text-xl font-bold tabular-nums mt-1 ${item.tone}`}>
-                          {item.value}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {scopedPemantauanPulang.daftar.length > 0 && (
-                    <div className="mt-4 pt-4 border-t border-[#EBF1EE] overflow-x-auto">
-                      <div className="text-xs font-semibold text-[#0C3B2E] mb-2">
-                        Daftar Santri Sedang Pulang / Izin Keluar
-                      </div>
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead>
-                          <tr className="border-b border-[#E3EAE6] text-[11px] text-[#526B61]">
-                            <th className="py-2 pr-3">Santri</th>
-                            <th className="py-2 px-3">Tanggal Keluar</th>
-                            <th className="py-2 px-3">Alasan &amp; Tujuan</th>
-                            <th className="py-2 px-3">Rencana Kembali</th>
-                            <th className="py-2 pl-3">Status Kepulangan</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#EBF1EE]">
-                          {scopedPemantauanPulang.daftar.slice(0, 4).map((row) => (
-                            <tr key={`dp-${row.santriId}-${row.kodeIzin ?? 'lib'}`}>
-                              <td className="py-2.5 pr-3 font-semibold text-[#0C3B2E]">
-                                {row.namaSantri}
-                              </td>
-                              <td className="py-2.5 px-3 font-mono text-[11px] whitespace-nowrap">
-                                {formatDateTimeId(row.waktuKeluar)}
-                              </td>
-                              <td className="py-2.5 px-3 text-[#4C635A] max-w-[220px] truncate">
-                                {row.alasanPulang}
-                              </td>
-                              <td className="py-2.5 px-3 font-mono text-[11px] text-[#9A721A] whitespace-nowrap">
-                                {formatDateTimeId(row.batasKembali)}
-                              </td>
-                              <td className="py-2.5 pl-3 whitespace-nowrap">
-                                <StatusIndicator
-                                  label={
-                                    row.statusKepulangan === 'belum_kembali_terlambat'
-                                      ? 'Terlambat Kembali'
-                                      : row.statusKepulangan === 'sedang_pulang'
-                                      ? 'Sedang Pulang'
-                                      : row.statusKepulangan === 'izin_keluar_biasa'
-                                      ? 'Sedang Izin Keluar'
-                                      : row.statusKepulangan === 'sudah_kembali'
-                                      ? 'Sudah Kembali'
-                                      : 'Masih di Pondok'
-                                  }
-                                  tone={
-                                    row.statusKepulangan === 'belum_kembali_terlambat'
-                                      ? 'danger'
-                                      : row.statusKepulangan === 'sudah_kembali'
-                                      ? 'success'
-                                      : 'warning'
-                                  }
-                                />
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </DataPanel>
-              )}
-
-              {/* 2-Column Executive Overview */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-                <div className="lg:col-span-7 flex flex-col gap-6">
-                  <DataPanel
-                    title="Distribusi Indikator Kunci Pesantren"
-                    subtitle="Perbandingan capaian akademik, kedisiplinan izin, dan kepatuhan keuangan."
-                  >
-                    <div className="space-y-5">
-                      <HorizontalBarStat
-                        label="Kehadiran Halaqah & Madrasah Diniyah"
-                        valueLabel={`${metrics.persentaseHadir}%`}
-                        percentage={metrics.persentaseHadir}
-                        tone="emerald"
-                      />
-                      <HorizontalBarStat
-                        label="Rata-Rata Nilai Akademik & Tahfidz"
-                        valueLabel={`${scopedRataNilai} / 100`}
-                        percentage={scopedRataNilai}
-                        tone="emerald"
-                      />
-                      <HorizontalBarStat
-                        label="Ketepatan Waktu Kembali Perizinan"
-                        valueLabel={`${scopedPerizinan.length - scopedIzinTerlambat} / ${scopedPerizinan.length} izin`}
-                        percentage={
-                          scopedPerizinan.length > 0
-                            ? ((scopedPerizinan.length - scopedIzinTerlambat) /
-                                scopedPerizinan.length) *
-                              100
-                            : 100
-                        }
-                        tone="gold"
-                      />
-                      <HorizontalBarStat
-                        label="Kepatuhan Pembayaran Syahriah"
-                        valueLabel={`${kepatuhanSpp}%`}
-                        percentage={kepatuhanSpp}
-                        tone="muted"
-                      />
-                    </div>
-                  </DataPanel>
-
-                  <DataPanel
-                    title="Ringkasan Keamanan Gerbang & Izin Terbaru"
-                    subtitle="Pemantauan langsung izin aktif, keterlambatan, dan penggunaan verifikasi manual."
-                    action={
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReportTab('keamanan');
-                          setSection('laporan');
-                        }}
-                        className="text-xs font-semibold text-[#0C3B2E] hover:text-[#9A721A] cursor-pointer"
-                      >
-                        Lihat Audit Keamanan →
-                      </button>
+                          ? 'pemantauan_pulang'
+                          : kebijakan.some((k) => k.status === 'dalam_tinjauan')
+                          ? 'kebijakan'
+                          : 'mode_liburan'
+                      )
                     }
-                    noPadding
+                    className="text-xs font-bold text-[#0B3D2E] hover:text-[#9A721A] cursor-pointer whitespace-nowrap"
                   >
-                    <div className="divide-y divide-[#EBF1EE]">
-                      {scopedPerizinan.slice(0, 3).map((izin) => {
-                        const st = getPerizinanStatusLabel(izin.status);
-                        return (
-                          <div
-                            key={izin.id}
-                            className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
-                          >
-                            <div className="min-w-0">
-                              <div className="text-sm font-semibold text-[#14241E]">
-                                {izin.namaSantri}
-                              </div>
-                              <div className="text-xs text-[#597067]">
-                                {izin.jenisIzin} · {izin.asrama} ·{' '}
-                                {formatVerificationMethod(
-                                  izin.metodeVerifikasiKembali ?? izin.metodeVerifikasiKeluar
-                                )}
-                              </div>
-                            </div>
-                            <div className="shrink-0 sm:text-right">
-                              <StatusIndicator label={st.label} tone={st.tone} />
-                              {izin.keterlambatanMenit > 0 && (
-                                <div className="text-[11px] font-mono text-[#B91C1C] mt-0.5">
-                                  {formatLateness(izin.keterlambatanMenit)}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </DataPanel>
+                    Tindak Lanjut →
+                  </button>
                 </div>
-
-                {/* Right Institutional Focus Card with Architectural Photo */}
-                <div className="lg:col-span-5 flex flex-col gap-6">
-                  <div className="bg-white border border-[#DCE5E0] rounded-lg overflow-hidden flex flex-col h-full">
-                    <div className="relative h-48 bg-[#0C3B2E]">
-                      {!imgErr && (
-                        <img
-                          src={LEARNING_HALL_IMG}
-                          alt="Ruang kajian dan perpustakaan kitab Pondok Pesantren Al-Hikam Kemayoran"
-                          referrerPolicy="no-referrer"
-                          onError={() => setImgErr(true)}
-                          className="w-full h-full object-cover"
-                        />
-                      )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#06211A]/85 via-[#06211A]/25 to-transparent" />
-                      <div className="absolute bottom-4 left-5 right-5 text-white">
-                        <div className="text-[11px] font-medium text-[#E3BA54]">
-                          Pengawasan Kebijakan Aktif
-                        </div>
-                        <div className="font-display text-lg font-bold leading-snug mt-0.5">
-                          Tata Kelola Al-Hikam Kemayoran
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                      <div className="space-y-3">
-                        {kebijakan.slice(0, 3).map((kb) => (
-                          <div
-                            key={kb.id}
-                            className="pb-3 border-b border-[#EDF3F0] last:border-b-0 last:pb-0"
-                          >
-                            <div className="flex items-center justify-between gap-2 text-[11px] text-[#597067] font-mono">
-                              <span>{kb.nomorSurat}</span>
-                              <span>{kb.bidang}</span>
-                            </div>
-                            <div className="text-sm font-semibold text-[#0C3B2E] mt-0.5">
-                              {kb.judul}
-                            </div>
-                            <div className="mt-1">
-                              <StatusIndicator
-                                label={
-                                  kb.status === 'berlaku'
-                                    ? 'Berlaku Aktif'
-                                    : kb.status === 'dalam_tinjauan'
-                                    ? 'Dalam Tinjauan Dewan'
-                                    : 'Diarsipkan'
-                                }
-                                tone={
-                                  kb.status === 'berlaku'
-                                    ? 'success'
-                                    : kb.status === 'dalam_tinjauan'
-                                    ? 'warning'
-                                    : 'neutral'
-                                }
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setSection('kebijakan')}
-                        className="w-full py-2 px-4 rounded-lg border border-[#0C3B2E] text-[#0C3B2E] hover:bg-[#F3FAF6] text-xs font-semibold transition-colors cursor-pointer"
-                      >
-                        Kelola Pengawasan Kebijakan
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -1114,30 +1144,92 @@ export function DewanPengasuhPortal({
 
               {reportTab === 'pendidikan' && (
                 <div className="space-y-6">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
                     <MetricTile
                       label="Rata-Rata Nilai Semester"
                       value={scopedRataNilai}
-                      detail={`Dari ${scopedNilai.length} komponen penilaian tercatat`}
+                      detail={`Lihat indikator (${scopedNilai.length} nilai)`}
                       accent="emerald"
+                      icon={BarChart3}
+                      onClick={() =>
+                        pendidikanIndikatorRef.current?.scrollIntoView({
+                          behavior: 'smooth',
+                          block: 'start',
+                        })
+                      }
                     />
                     <MetricTile
-                      label="Setoran Hafalan Terverifikasi"
+                      label="Hafalan Terverifikasi"
                       value={scopedHafalan.filter((h) => h.statusVerifikasi === 'terverifikasi').length}
-                      detail={`${scopedHafalan.filter((h) => h.statusVerifikasi === 'menunggu').length} menunggu uji musyrif`}
+                      detail="Buka monitoring tahfidz santri"
+                      accent="blue"
+                      onClick={() => {
+                        setMonitorTab('santri');
+                        setSection('monitoring');
+                      }}
                     />
                     <MetricTile
-                      label="Laporan Pembelajaran Asatidz"
+                      label="Laporan Asatidz"
                       value={laporanBelajar.length}
-                      detail="Jurnal halaqah & diniyah tersimpan"
+                      detail="Lihat jurnal pembelajaran"
+                      accent="amber"
+                      onClick={() =>
+                        laporanAsatidzRef.current?.scrollIntoView({
+                          behavior: 'smooth',
+                          block: 'start',
+                        })
+                      }
                     />
                   </div>
 
-                  <DataPanel
-                    title="Laporan Pembelajaran Terbaru dari Asatidz"
-                    subtitle="Materi ajar, kehadiran kelas, kendala, dan rekomendasi tindak lanjut."
-                    noPadding
-                  >
+                  <div ref={pendidikanIndikatorRef} className="scroll-mt-4">
+                    <DataPanel
+                      title="Distribusi Indikator Kunci Pesantren"
+                      subtitle="Perbandingan capaian akademik, kedisiplinan izin, dan kepatuhan keuangan."
+                    >
+                      <div className="space-y-4">
+                        <HorizontalBarStat
+                          label="Kehadiran Halaqah & Madrasah Diniyah"
+                          valueLabel={`${metrics.persentaseHadir}%`}
+                          percentage={metrics.persentaseHadir}
+                          tone="emerald"
+                        />
+                        <HorizontalBarStat
+                          label="Rata-Rata Nilai Akademik & Tahfidz"
+                          valueLabel={`${scopedRataNilai} / 100`}
+                          percentage={scopedRataNilai}
+                          tone="emerald"
+                        />
+                        <HorizontalBarStat
+                          label="Ketepatan Waktu Kembali Perizinan"
+                          valueLabel={`${scopedPerizinan.length - scopedIzinTerlambat} / ${scopedPerizinan.length} izin`}
+                          percentage={
+                            scopedPerizinan.length > 0
+                              ? ((scopedPerizinan.length - scopedIzinTerlambat) /
+                                  scopedPerizinan.length) *
+                                100
+                              : 100
+                          }
+                          tone="gold"
+                        />
+                        {kasUtamaVisible && (
+                          <HorizontalBarStat
+                            label="Kepatuhan Pembayaran Syahriah"
+                            valueLabel={`${kepatuhanSpp}%`}
+                            percentage={kepatuhanSpp}
+                            tone="muted"
+                          />
+                        )}
+                      </div>
+                    </DataPanel>
+                  </div>
+
+                  <div ref={laporanAsatidzRef} className="scroll-mt-4">
+                    <DataPanel
+                      title="Laporan Pembelajaran Terbaru dari Asatidz"
+                      subtitle="Materi ajar, kehadiran kelas, kendala, dan rekomendasi tindak lanjut."
+                      noPadding
+                    >
                     <div className="divide-y divide-[#EBF1EE]">
                       {laporanBelajar.map((lp) => (
                         <div key={lp.id} className="p-5 space-y-2">
@@ -1163,123 +1255,379 @@ export function DewanPengasuhPortal({
                         </div>
                       ))}
                     </div>
-                  </DataPanel>
+                    </DataPanel>
+                  </div>
                 </div>
               )}
 
               {reportTab === 'keamanan' && (
                 <div className="space-y-6">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
                     <MetricTile
                       label="Santri Sedang Di Luar"
                       value={scopedPerizinan.filter((p) => p.status === 'sedang_keluar').length}
-                      detail={`${scopedPerizinan.filter((p) => p.status === 'menunggu_persetujuan').length} permohonan menunggu persetujuan`}
-                      accent="gold"
+                      detail="Buka pemantauan pulang"
+                      accent="amber"
+                      onClick={() => setSection('pemantauan_pulang')}
                     />
                     <MetricTile
-                      label="Kasus Keterlambatan Izin"
+                      label="Keterlambatan Izin"
                       value={scopedIzinTerlambat}
-                      detail="Tercatat otomatis pada verifikasi kembali"
+                      detail="Buka pemantauan terlambat"
                       accent={scopedIzinTerlambat > 0 ? 'danger' : 'emerald'}
+                      onClick={() => setSection('pemantauan_pulang')}
                     />
                     <MetricTile
-                      label="Penggunaan Verifikasi Manual"
+                      label="Verifikasi Manual"
                       value={metrics.verifikasiManualCount}
-                      detail="Seluruhnya disertai alasan & identitas petugas"
+                      detail="Lihat log kedisiplinan"
+                      accent="blue"
+                      onClick={() =>
+                        logDisiplinRef.current?.scrollIntoView({
+                          behavior: 'smooth',
+                          block: 'start',
+                        })
+                      }
                     />
                   </div>
 
-                  <DataPanel
-                    title="Log Kedisiplinan & Apresiasi Santri"
-                    noPadding
-                  >
-                    <div className="divide-y divide-[#EBF1EE] text-xs">
-                      {scopedKedisiplinan.map((d) => (
-                        <div
-                          key={d.id}
-                          className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
-                        >
-                          <div>
-                            <div className="font-semibold text-[#0C3B2E]">
-                              {d.namaSantri} · {d.kategori}
-                            </div>
-                            <div className="text-[#4C635A] mt-0.5">{d.keterangan}</div>
-                            <div className="text-[11px] text-[#647D73] mt-0.5">
-                              {formatDateId(d.tanggal)} · Petugas: {d.petugas}
-                            </div>
-                          </div>
+                  <div ref={logDisiplinRef} className="scroll-mt-4">
+                    <DataPanel
+                      title="Log Kedisiplinan & Apresiasi Santri"
+                      noPadding
+                    >
+                      <div className="divide-y divide-[#EBF1EE] text-xs">
+                        {scopedKedisiplinan.map((d) => (
                           <div
-                            className={`font-mono font-bold tabular-nums shrink-0 ${
-                              d.poin >= 0 ? 'text-[#157347]' : 'text-[#B91C1C]'
-                            }`}
+                            key={d.id}
+                            className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
                           >
-                            {d.poin > 0 ? `+${d.poin}` : d.poin} poin
+                            <div>
+                              <div className="font-semibold text-[#0C3B2E]">
+                                {d.namaSantri} · {d.kategori}
+                              </div>
+                              <div className="text-[#4C635A] mt-0.5">{d.keterangan}</div>
+                              <div className="text-[11px] text-[#647D73] mt-0.5">
+                                {formatDateId(d.tanggal)} · Petugas: {d.petugas}
+                              </div>
+                            </div>
+                            <div
+                              className={`font-mono font-bold tabular-nums shrink-0 ${
+                                d.poin >= 0 ? 'text-[#157347]' : 'text-[#B91C1C]'
+                              }`}
+                            >
+                              {d.poin > 0 ? `+${d.poin}` : d.poin} poin
+                            </div>
                           </div>
-                        </div>
-                      ))}
-                    </div>
-                  </DataPanel>
+                        ))}
+                      </div>
+                    </DataPanel>
+                  </div>
                 </div>
               )}
 
               {reportTab === 'keuangan' && (
                 <div className="space-y-6">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <MetricTile
-                      label="Total Pemasukan Kas"
-                      value={formatRupiah(metrics.totalPemasukan ?? 0)}
-                      accent="emerald"
-                    />
-                    <MetricTile
-                      label="Total Pengeluaran Kas"
-                      value={formatRupiah(metrics.totalPengeluaran ?? 0)}
-                    />
-                    <MetricTile
-                      label="Saldo Bersih"
-                      value={formatRupiah(metrics.saldoKas ?? 0)}
-                      accent="gold"
-                    />
-                  </div>
+                  {/* Kas Khusus Santri (Rp 10.000 / bulan) — Selalu Terbuka untuk Dewan Pengasuh */}
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
+                      <MetricTile
+                        label="Total Kas Santri Terkumpul"
+                        value={formatRupiah(kasSantriData?.summary.totalTerkumpul ?? 0)}
+                        detail="Akumulasi seluruh bulan"
+                        accent="emerald"
+                        icon={Wallet}
+                      />
+                      <MetricTile
+                        label={`Periode ${kasSantriPeriode}`}
+                        value={formatRupiah(kasSantriData?.summary.saldoPeriodeIni ?? 0)}
+                        detail="Iuran wajib Rp 10.000 / bulan"
+                        accent="amber"
+                        icon={CheckCircle2}
+                      />
+                      <MetricTile
+                        label="Santri Lunas Bulan Ini"
+                        value={`${kasSantriData?.summary.lunasCount ?? 0} / ${kasSantriData?.summary.totalSantriAktif ?? 0}`}
+                        detail={`${kasSantriData?.summary.belumBayarCount ?? 0} belum menyetor`}
+                        accent="teal"
+                        icon={Users}
+                      />
+                    </div>
 
-                  <DataPanel title="Mutasi Arus Kas Pesantren" noPadding>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse">
-                        <thead>
-                          <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
-                            <th className="py-3 px-4">Tanggal</th>
-                            <th className="py-3 px-4">Kategori & Keterangan</th>
-                            <th className="py-3 px-4">Dicatat Oleh</th>
-                            <th className="py-3 px-4 text-right">Nominal</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#EBF1EE] text-xs">
-                          {kas.map((k) => (
-                            <tr key={k.id}>
-                              <td className="py-3 px-4 font-mono text-[11px] text-[#597067] whitespace-nowrap">
-                                {formatDateId(k.tanggal)}
-                              </td>
-                              <td className="py-3 px-4">
-                                <div className="font-semibold text-[#14241E]">{k.kategori}</div>
-                                <div className="text-[#597067]">{k.keterangan}</div>
-                              </td>
-                              <td className="py-3 px-4 text-[#4C635A]">{k.dicatatOleh}</td>
-                              <td
-                                className={`py-3 px-4 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
-                                  k.jenis === 'pemasukan'
-                                    ? 'text-[#157347]'
-                                    : 'text-[#B91C1C]'
+                    <DataPanel
+                      title={`Pemantauan Kas Khusus Santri · Periode ${kasSantriPeriode}`}
+                      subtitle="Rekap iuran Kas Santri Rp 10.000 / bulan (Read-Only untuk pengawasan Dewan Pengasuh)."
+                      action={
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="month"
+                            value={kasSantriPeriode}
+                            onChange={(e) => {
+                              const next = e.target.value;
+                              if (/^\d{4}-\d{2}$/.test(next)) setKasSantriPeriode(next);
+                            }}
+                            className="px-2.5 py-1.5 text-xs font-mono rounded-lg border border-[#CBD7D1] bg-white"
+                          />
+                          <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                            {(
+                              [
+                                { id: 'semua', label: 'Semua' },
+                                { id: 'lunas', label: 'Lunas' },
+                                { id: 'belum_bayar', label: 'Belum' },
+                              ] as const
+                            ).map((f) => (
+                              <button
+                                key={f.id}
+                                type="button"
+                                onClick={() => setKasSantriFilter(f.id)}
+                                className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                                  kasSantriFilter === f.id
+                                    ? 'bg-white text-[#0C3B2E] shadow-xs'
+                                    : 'text-[#526B61] hover:text-[#0C3B2E]'
                                 }`}
                               >
-                                {k.jenis === 'pemasukan' ? '+' : '-'} {formatRupiah(k.nominal)}
-                              </td>
+                                {f.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      }
+                      noPadding
+                    >
+                      <div className="p-3 border-b border-slate-100">
+                        <div className="relative max-w-sm">
+                          <Search className="w-4 h-4 text-[#647D73] absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="search"
+                            value={kasSantriSearch}
+                            onChange={(e) => setKasSantriSearch(e.target.value)}
+                            placeholder="Cari nama, NIS, atau asrama santri..."
+                            className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                              <th className="py-3 px-4">Santri &amp; NIS</th>
+                              <th className="py-3 px-4">Asrama</th>
+                              <th className="py-3 px-4 text-right">Nominal</th>
+                              <th className="py-3 px-4">Status</th>
+                              <th className="py-3 px-4">Tanggal &amp; Pencatat</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </DataPanel>
+                          </thead>
+                          <tbody className="divide-y divide-[#EBF1EE]">
+                            {(kasSantriData?.records ?? [])
+                              .filter((rec) => {
+                                if (selectedKomplek !== 'Semua' && !scopedSantriIds.has(rec.santriId)) {
+                                  return false;
+                                }
+                                if (kasSantriFilter !== 'semua' && rec.status !== kasSantriFilter) {
+                                  return false;
+                                }
+                                const q = kasSantriSearch.trim().toLowerCase();
+                                if (!q) return true;
+                                return (
+                                  rec.namaSantri.toLowerCase().includes(q) ||
+                                  rec.nisSantri.includes(q) ||
+                                  rec.asrama.toLowerCase().includes(q)
+                                );
+                              })
+                              .map((rec) => (
+                                <tr key={rec.santriId} className="hover:bg-[#FAFDFB]">
+                                  <td className="py-3 px-4">
+                                    <div className="font-semibold text-[#0C3B2E]">{rec.namaSantri}</div>
+                                    <div className="font-mono text-[11px] text-[#647D73]">
+                                      NIS {rec.nisSantri}
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-4 text-[#4C635A]">{rec.asrama}</td>
+                                  <td className="py-3 px-4 text-right font-mono font-semibold text-[#0C3B2E]">
+                                    {formatRupiah(rec.nominal)}
+                                  </td>
+                                  <td className="py-3 px-4">
+                                    <StatusIndicator
+                                      label={rec.status === 'lunas' ? 'Lunas' : 'Belum Bayar'}
+                                      tone={rec.status === 'lunas' ? 'success' : 'warning'}
+                                    />
+                                  </td>
+                                  <td className="py-3 px-4 text-[#597067]">
+                                    {rec.tanggalSetor
+                                      ? `${formatDateId(rec.tanggalSetor)} · ${rec.dicatatOleh ?? '-'}`
+                                      : '—'}
+                                  </td>
+                                </tr>
+                              ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </DataPanel>
+                  </div>
+
+                  {/* Kas Utama & Syahriah — Dibatasi Privasi Bendahara Utama */}
+                  {kasUtamaVisible ? (
+                    <>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+                        <MetricTile
+                          label="Total Pemasukan Kas Utama"
+                          value={formatRupiah(metrics.totalPemasukan ?? 0)}
+                          detail="Filter pemasukan kas"
+                          accent="emerald"
+                          icon={Wallet}
+                          onClick={() => {
+                            setKeuanganKasFilter('pemasukan');
+                            mutasiKasRef.current?.scrollIntoView({
+                              behavior: 'smooth',
+                              block: 'start',
+                            });
+                          }}
+                        />
+                        <MetricTile
+                          label="Total Pengeluaran Kas Utama"
+                          value={formatRupiah(metrics.totalPengeluaran ?? 0)}
+                          detail="Filter pengeluaran kas"
+                          accent="blue"
+                          icon={Wallet}
+                          onClick={() => {
+                            setKeuanganKasFilter('pengeluaran');
+                            mutasiKasRef.current?.scrollIntoView({
+                              behavior: 'smooth',
+                              block: 'start',
+                            });
+                          }}
+                        />
+                        <MetricTile
+                          label="Saldo Bersih Kas Utama"
+                          value={formatRupiah(metrics.saldoKas ?? 0)}
+                          detail="Lihat seluruh mutasi kas"
+                          accent="amber"
+                          icon={Wallet}
+                          onClick={() => {
+                            setKeuanganKasFilter('semua');
+                            mutasiKasRef.current?.scrollIntoView({
+                              behavior: 'smooth',
+                              block: 'start',
+                            });
+                          }}
+                        />
+                      </div>
+
+                      <div ref={mutasiKasRef} className="scroll-mt-4">
+                        <DataPanel
+                          title="Mutasi Arus Kas Utama Pesantren"
+                          action={
+                            <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                              {(
+                                [
+                                  { id: 'semua', label: 'Semua' },
+                                  { id: 'pemasukan', label: 'Pemasukan' },
+                                  { id: 'pengeluaran', label: 'Pengeluaran' },
+                                ] as const
+                              ).map((f) => (
+                                <button
+                                  key={f.id}
+                                  type="button"
+                                  onClick={() => setKeuanganKasFilter(f.id)}
+                                  className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                                    keuanganKasFilter === f.id
+                                      ? 'bg-white text-[#0C3B2E] shadow-xs'
+                                      : 'text-[#526B61] hover:text-[#0C3B2E]'
+                                  }`}
+                                >
+                                  {f.label}
+                                </button>
+                              ))}
+                            </div>
+                          }
+                          noPadding
+                        >
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-left border-collapse">
+                              <thead>
+                                <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                                  <th className="py-3 px-4">Tanggal</th>
+                                  <th className="py-3 px-4">Kategori & Keterangan</th>
+                                  <th className="py-3 px-4">Dicatat Oleh</th>
+                                  <th className="py-3 px-4 text-right">Nominal</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                                {kas
+                                  .filter((k) =>
+                                    keuanganKasFilter === 'semua'
+                                      ? true
+                                      : k.jenis === keuanganKasFilter
+                                  )
+                                  .map((k) => (
+                                    <tr key={k.id}>
+                                      <td className="py-3 px-4 font-mono text-[11px] text-[#597067] whitespace-nowrap">
+                                        {formatDateId(k.tanggal)}
+                                      </td>
+                                      <td className="py-3 px-4">
+                                        <div className="font-semibold text-[#14241E]">{k.kategori}</div>
+                                        <div className="text-[#597067]">{k.keterangan}</div>
+                                      </td>
+                                      <td className="py-3 px-4 text-[#4C635A]">{k.dicatatOleh}</td>
+                                      <td
+                                        className={`py-3 px-4 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
+                                          k.jenis === 'pemasukan'
+                                            ? 'text-[#157347]'
+                                            : 'text-[#B91C1C]'
+                                        }`}
+                                      >
+                                        {k.jenis === 'pemasukan' ? '+' : '-'} {formatRupiah(k.nominal)}
+                                      </td>
+                                    </tr>
+                                  ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </DataPanel>
+                      </div>
+                    </>
+                  ) : (
+                    <DataPanel title="Rincian Kas Utama & Syahriah Diprivasi">
+                      <div className="flex items-start gap-3 text-xs text-[#4C635A]">
+                        <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-[#9A721A] flex items-center justify-center shrink-0">
+                          <EyeOff className="w-5 h-5" />
+                        </div>
+                        <div className="space-y-1">
+                          <div className="font-bold text-[#0B3D2E] text-sm">
+                            Laporan Kas Utama Pesantren saat ini diprivasi oleh Bendahara Utama.
+                          </div>
+                          <p className="leading-relaxed">
+                            Sesuai pengaturan privasi Bendahara Utama, rincian saldo Kas Pondok dan Syahriah disembunyikan dari Portal Dewan Pengasuh. Pemantauan iuran Kas Khusus Santri (Rp 10.000/bulan) tetap tampil lengkap di atas.
+                          </p>
+                        </div>
+                      </div>
+                    </DataPanel>
+                  )}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* REKAP LAPORAN TERPADU PER SANTRI */}
+          {section === 'rekap_santri' && (
+            <div className="space-y-6">
+              <PageHeader
+                title="Rekap Laporan Terpadu Per Santri"
+                subtitle="Evaluasi lengkap Harian, Mingguan, dan Bulanan mencakup Kehadiran, Ibadah & Pembiasaan, Nilai & Hafalan, serta Kedisiplinan Santri."
+              />
+              <SantriComprehensiveReport
+                santriList={scopedSantri}
+                kelasList={kelas}
+                absensi={absensi}
+                nilai={scopedNilai}
+                hafalan={scopedHafalan}
+                perizinan={scopedPerizinan}
+                kedisiplinan={scopedKedisiplinan}
+                liburanData={liburanData}
+                canRecordDisiplin={true}
+                onReload={loadData}
+              />
             </div>
           )}
 
@@ -1533,7 +1881,7 @@ export function DewanPengasuhPortal({
               onReload={loadData}
             />
           )}
-        </>
+        </div>
       )}
 
       {/* Modal Tambah Kebijakan */}

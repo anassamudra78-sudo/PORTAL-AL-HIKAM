@@ -1,29 +1,33 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import type {
-  AbsensiRecord,
-  HafalanRecord,
-  JadwalPelajaranItem,
-  JenjangRecord,
-  KasRecord,
-  KebijakanRecord,
-  KedisiplinanRecord,
-  KegiatanRumahItem,
-  KelompokLiburanTipe,
-  LaporanPembelajaranRecord,
-  MataPelajaranRecord,
-  MonitoringLiburanResponse,
-  NilaiRecord,
-  PemantauanPulangSummary,
-  PemantauanSantriPulangRow,
-  PengumumanRecord,
-  PerizinanRecord,
-  SantriKegiatanMonitorRow,
-  SantriRecord,
-  TagihanRecord,
-  UserAccount,
-  UserRole,
-  VerificationMethod,
+import {
+  PENGURUS_BIDANG_OPTIONS,
+  type AbsensiRecord,
+  type HafalanRecord,
+  type JadwalPelajaranItem,
+  type JenjangRecord,
+  type KasRecord,
+  type KasSantriRecord,
+  type KebijakanRecord,
+  type KedisiplinanRecord,
+  type KegiatanRumahItem,
+  type KelasRecord,
+  type KelompokLiburanTipe,
+  type LaporanPembelajaranRecord,
+  type MataPelajaranRecord,
+  type MonitoringLiburanResponse,
+  type NilaiRecord,
+  type PemantauanPulangSummary,
+  type PemantauanSantriPulangRow,
+  type PengumumanRecord,
+  type PerizinanRecord,
+  type SantriKegiatanMonitorRow,
+  type SantriRecord,
+  type StaffRecord,
+  type TagihanRecord,
+  type UserAccount,
+  type UserRole,
+  type VerificationMethod,
 } from '../shared/types.ts';
 import {
   type AuthenticatedRequest,
@@ -74,6 +78,242 @@ function computeLatenessMinutes(batasKembaliIso: string, actualReturnIso: string
   if (Number.isNaN(deadline) || Number.isNaN(actual)) return 0;
   const diffMin = Math.round((actual - deadline) / 60000);
   return diffMin > 0 ? diffMin : 0;
+}
+
+const publicReadRateMap = new Map<string, { count: number; resetAt: number }>();
+
+function checkPublicReadRateLimit(key: string, maxRequests = 60, windowMs = 60_000): boolean {
+  const now = Date.now();
+  const entry = publicReadRateMap.get(key);
+  if (!entry || now > entry.resetAt) {
+    publicReadRateMap.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (entry.count >= maxRequests) {
+    return false;
+  }
+  entry.count += 1;
+  return true;
+}
+
+function generateSantriUsername(fullName: string, nis: string, excludeUserId?: string): string {
+  const rawTokens = fullName
+    .trim()
+    .split(/\s+/)
+    .map((t) => t.replace(/[^a-zA-Z0-9]/g, '').toLowerCase())
+    .filter(Boolean);
+
+  const tokens = rawTokens.length > 0 && rawTokens[0].length === 1 ? rawTokens.slice(1) : rawTokens;
+  const cleanNis = nis.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || '001';
+  const nisTail3 = cleanNis.slice(-3) || cleanNis;
+
+  let base: string;
+  if (tokens.length >= 2) {
+    base = `${tokens[0]}.${tokens[1]}`;
+  } else if (tokens.length === 1) {
+    base = `${tokens[0]}.${cleanNis}`;
+  } else {
+    base = `santri.${cleanNis}`;
+  }
+
+  const isTaken = (candidate: string) =>
+    store.users.some(
+      (u) => u.id !== excludeUserId && u.username.toLowerCase() === candidate.toLowerCase()
+    );
+
+  if (!isTaken(base)) return base;
+
+  const withTail = `${base}.${nisTail3}`;
+  if (!isTaken(withTail)) return withTail;
+
+  let suffix = 2;
+  while (isTaken(`${withTail}.${suffix}`)) {
+    suffix += 1;
+  }
+  return `${withTail}.${suffix}`;
+}
+
+function generateStaffUsername(fullName: string, nip: string, excludeUserId?: string): string {
+  const honorifics = new Set([
+    'kh',
+    'ust',
+    'ustadz',
+    'ustadzah',
+    'nyai',
+    'hj',
+    'h',
+    'sdr',
+    'sdri',
+    'dr',
+    'drs',
+    'dra',
+    'ir',
+    'bpk',
+    'ibu',
+    'lc',
+    'mag',
+    'mpd',
+    'mpdi',
+    'spdi',
+    'spd',
+    'se',
+    'sh',
+    'sag',
+    'ssi',
+    'ma',
+    'msi',
+  ]);
+  const rawTokens = fullName
+    .trim()
+    .split(/\s+/)
+    .map((t) => t.replace(/[^a-zA-Z0-9]/g, '').toLowerCase())
+    .filter((t) => Boolean(t) && !honorifics.has(t));
+
+  const cleanNip = nip.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'stf';
+  let base: string;
+  if (rawTokens.length >= 2) {
+    base = `${rawTokens[0]}.${rawTokens[1]}`;
+  } else if (rawTokens.length === 1) {
+    base = `${rawTokens[0]}.${cleanNip}`;
+  } else {
+    base = `staf.${cleanNip}`;
+  }
+
+  const isTaken = (candidate: string) =>
+    store.users.some(
+      (u) => u.id !== excludeUserId && u.username.toLowerCase() === candidate.toLowerCase()
+    );
+
+  if (!isTaken(base)) return base;
+
+  const nipTail = cleanNip.slice(-3) || cleanNip;
+  const withNip = `${base}.${nipTail}`;
+  if (!isTaken(withNip)) return withNip;
+
+  let suffix = 2;
+  while (isTaken(`${withNip}.${suffix}`)) {
+    suffix += 1;
+  }
+  return `${withNip}.${suffix}`;
+}
+
+function generateWaliUsername(fullName: string, nisAnak: string, excludeUserId?: string): string {
+  const honorifics = new Set([
+    'kh',
+    'ust',
+    'ustadz',
+    'ustadzah',
+    'nyai',
+    'hj',
+    'h',
+    'sdr',
+    'sdri',
+    'dr',
+    'drs',
+    'dra',
+    'ir',
+    'bpk',
+    'bapak',
+    'ibu',
+    'lc',
+    'mag',
+    'mpd',
+    'mpdi',
+    'spdi',
+    'spd',
+    'se',
+    'sh',
+    'sag',
+    'ssi',
+    'ma',
+    'msi',
+    'mm',
+    'mt',
+    'st',
+    'skom',
+  ]);
+  const rawTokens = fullName
+    .trim()
+    .split(/\s+/)
+    .map((t) => t.replace(/[^a-zA-Z0-9]/g, '').toLowerCase())
+    .filter((t) => Boolean(t) && !honorifics.has(t));
+
+  const cleanNis = nisAnak.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || '001';
+  const nisTail3 = cleanNis.slice(-3) || cleanNis;
+
+  let base: string;
+  if (rawTokens.length >= 2) {
+    base = `${rawTokens[0]}.${rawTokens[1]}`;
+  } else if (rawTokens.length === 1) {
+    base = `${rawTokens[0]}.${nisTail3}`;
+  } else {
+    base = `wali.${nisTail3}`;
+  }
+
+  const isTaken = (candidate: string) =>
+    store.users.some(
+      (u) => u.id !== excludeUserId && u.username.toLowerCase() === candidate.toLowerCase()
+    );
+
+  if (!isTaken(base)) return base;
+
+  const withTail = `${base}.${nisTail3}`;
+  if (!isTaken(withTail)) return withTail;
+
+  let suffix = 2;
+  while (isTaken(`${withTail}.${suffix}`)) {
+    suffix += 1;
+  }
+  return `${withTail}.${suffix}`;
+}
+
+type PengurusCapability =
+  | 'keamanan_izin'
+  | 'kas_utama'
+  | 'kas_santri'
+  | 'psb_admin'
+  | 'umum';
+
+function resolvePengurusCapabilities(user: UserAccount): Set<PengurusCapability> | null {
+  if (user.role !== 'pengurus') return null;
+  // Superadmin previewing Pengurus portal retains full testing capabilities
+  if (user.kodeIdentitas === 'SA-001' || user.id === 'usr-superadmin-01') {
+    return null;
+  }
+  const bidang = (user.bidangPengurus || '').trim().toLowerCase();
+  if (!bidang) {
+    return new Set(['keamanan_izin', 'kas_utama', 'kas_santri', 'psb_admin', 'umum']);
+  }
+  if (bidang.includes('keamanan') || bidang.includes('ketertiban')) {
+    return new Set(['keamanan_izin', 'umum']);
+  }
+  if (
+    bidang.includes('bendahara utama') ||
+    bidang.includes('syahriah') ||
+    bidang.includes('kas pondok')
+  ) {
+    return new Set(['kas_utama', 'kas_santri', 'umum']);
+  }
+  if (bidang.includes('kas santri')) {
+    return new Set(['kas_santri', 'umum']);
+  }
+  if (bidang.includes('kesekretariatan') || bidang.includes('psb')) {
+    return new Set(['psb_admin', 'umum']);
+  }
+  return new Set(['umum']);
+}
+
+function hasPengurusCapability(user: UserAccount, cap: PengurusCapability): boolean {
+  const caps = resolvePengurusCapabilities(user);
+  if (caps === null) return true;
+  return caps.has(cap);
+}
+
+function isAllowedFotoUrl(value: string): boolean {
+  if (!value || value.length > 350_000) return false;
+  if (/^https?:\/\/\S+$/i.test(value)) return true;
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(value)) return true;
+  return false;
 }
 
 export function createApiRouter(): Router {
@@ -226,17 +466,21 @@ export function createApiRouter(): Router {
 
   router.post('/auth/login/santri', (req, res) => {
     const namaLengkap = cleanStr(req.body?.namaLengkap, 120);
-    const nis = cleanStr(req.body?.nis, 40);
+    const identifier = cleanStr(
+      req.body?.identifier || req.body?.username || req.body?.nis,
+      80
+    );
     const password = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
 
-    if (!namaLengkap || !nis || !password) {
+    if (!identifier || !password) {
       res.status(400).json({
-        error: 'Nama lengkap santri, NIS, dan password pribadi wajib diisi.',
+        error: 'Username/NIS dan kata sandi pribadi wajib diisi.',
       });
       return;
     }
 
-    const rateKey = `santri:${getClientIp(req)}:${nis}`;
+    const cleanIdentifier = identifier.trim().toLowerCase();
+    const rateKey = `santri:${getClientIp(req)}:${cleanIdentifier}`;
     const limit = checkLoginRateLimit(rateKey);
     if (!limit.allowed) {
       const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
@@ -246,23 +490,33 @@ export function createApiRouter(): Router {
       return;
     }
 
-    const found = store.findStoredSantriUser(namaLengkap, nis);
+    const matchedSantri = store.santri.find(
+      (s) => s.nis.trim().toLowerCase() === cleanIdentifier
+    );
+    const found = store.users.find(
+      (u) =>
+        u.role === 'santri' &&
+        (u.username.trim().toLowerCase() === cleanIdentifier ||
+          u.kodeIdentitas.trim().toLowerCase() === cleanIdentifier ||
+          (matchedSantri ? u.santriId === matchedSantri.id : false))
+    );
+
     if (!found) {
       const fail = recordFailedLogin(rateKey);
       store.addAuditLog({
         aksi: 'LOGIN_GAGAL',
         kategori: 'Autentikasi',
         aktorId: 'anonim',
-        aktorNama: namaLengkap,
+        aktorNama: namaLengkap || identifier,
         aktorRole: 'anonim',
-        target: `Santri NIS ${nis}`,
-        detail: 'Nama santri dan NIS tidak cocok dengan akun terdaftar.',
+        target: `Santri ${identifier}`,
+        detail: 'Username/NIS tidak cocok dengan akun santri terdaftar.',
         status: 'ditolak',
       });
       res.status(fail.locked ? 429 : 401).json({
         error: fail.locked
           ? 'Percobaan login dibatasi sementara selama 10 menit.'
-          : 'Nama lengkap santri, NIS, atau password tidak sesuai.',
+          : 'Username/NIS atau kata sandi pribadi tidak sesuai.',
       });
       return;
     }
@@ -275,7 +529,7 @@ export function createApiRouter(): Router {
     if (!found.isActivated) {
       res.status(403).json({
         error:
-          'Akun santri belum diaktivasi. Silakan lakukan aktivasi pertama menggunakan Kode Aktivasi dari pengurus pada tab Aktivasi Akun.',
+          'Akun santri belum diaktivasi. Silakan pilih tab Buat Akun Santri atau Aktivasi Akun untuk mengaktifkan akun terlebih dahulu.',
       });
       return;
     }
@@ -296,7 +550,7 @@ export function createApiRouter(): Router {
         aktorId: found.id,
         aktorNama: found.nama,
         aktorRole: 'santri',
-        target: `NIS ${nis}`,
+        target: `Santri ${found.kodeIdentitas}`,
         detail: `Password santri salah. Sisa percobaan: ${fail.remainingAttempts}.`,
         status: 'ditolak',
       });
@@ -318,27 +572,705 @@ export function createApiRouter(): Router {
       aktorId: found.id,
       aktorNama: found.nama,
       aktorRole: 'santri',
-      target: `NIS ${nis}`,
+      target: `Santri ${found.username}`,
       detail: 'Login portal santri berhasil diverifikasi.',
       status: 'berhasil',
     });
     res.json({ token, user: publicUser });
   });
 
-  router.post('/auth/login/wali', (req, res) => {
-    const namaWali = cleanStr(req.body?.namaWali, 120);
-    const namaAnak = cleanStr(req.body?.namaAnak, 120);
-    const nisAnak = cleanStr(req.body?.nisAnak, 40);
-    const password = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+  router.get('/auth/santri-onboarding/options', (req, res) => {
+    const ip = getClientIp(req);
+    if (!checkPublicReadRateLimit(`onboarding-opt:${ip}`, 60, 60_000)) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan. Coba lagi sebentar.' });
+      return;
+    }
 
-    if (!namaWali || !namaAnak || !nisAnak || !password) {
-      res.status(400).json({
-        error: 'Nama lengkap wali, nama lengkap anak, NIS anak, dan password pribadi wajib diisi.',
+    const eligibleSantri = store.santri
+      .filter((s) => {
+        if (s.status !== 'aktif') return false;
+        const existingUser = store.users.find(
+          (u) => u.role === 'santri' && u.santriId === s.id
+        );
+        return !existingUser || !existingUser.isActivated;
+      })
+      .map((s) => {
+        const daerahMatch =
+          (s.daerahId
+            ? store.daerahAsrama.find((d) => d.id === s.daerahId)
+            : undefined) ||
+          store.daerahAsrama.find(
+            (d) => d.namaDaerah.trim().toLowerCase() === s.asrama.trim().toLowerCase()
+          );
+
+        const kamarMatch =
+          (s.kamarId ? store.kamarAsrama.find((k) => k.id === s.kamarId) : undefined) ||
+          store.kamarAsrama.find(
+            (k) =>
+              (!daerahMatch || k.daerahId === daerahMatch.id) &&
+              k.namaKamar.trim().toLowerCase() === s.kamar.trim().toLowerCase()
+          );
+
+        return {
+          id: s.id,
+          nama: s.nama,
+          asrama: s.asrama,
+          kamar: s.kamar,
+          daerahId: daerahMatch?.id || s.daerahId || '',
+          kamarId: kamarMatch?.id || s.kamarId || '',
+          jenjang: s.jenjang,
+        };
+      });
+
+    res.json({
+      daerah: store.daerahAsrama.map((d) => ({
+        id: d.id,
+        namaDaerah: d.namaDaerah,
+        komplek: d.komplek,
+      })),
+      kamar: store.kamarAsrama.map((k) => ({
+        id: k.id,
+        daerahId: k.daerahId,
+        namaKamar: k.namaKamar,
+      })),
+      santri: eligibleSantri,
+    });
+  });
+
+  router.post('/auth/santri-onboarding/verify', (req, res) => {
+    const santriId = cleanStr(req.body?.santriId, 60);
+    const nis = cleanStr(req.body?.nis, 40);
+
+    if (!santriId || !nis) {
+      res.status(400).json({ error: 'Pilih nama santri dan masukkan NIS untuk verifikasi.' });
+      return;
+    }
+
+    const rateKey = `onboarding-verify:${getClientIp(req)}:${santriId}`;
+    const limit = checkLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
+      res.status(429).json({
+        error: `Terlalu banyak percobaan verifikasi NIS gagal. Coba lagi dalam ${mins} menit.`,
       });
       return;
     }
 
-    const rateKey = `wali:${getClientIp(req)}:${nisAnak}:${namaWali.toLowerCase()}`;
+    const santri = store.santri.find((s) => s.id === santriId && s.status === 'aktif');
+    if (!santri) {
+      recordFailedLogin(rateKey);
+      res.status(400).json({ error: 'Data santri aktif tidak ditemukan.' });
+      return;
+    }
+
+    const existingUser = store.users.find(
+      (u) => u.role === 'santri' && u.santriId === santri.id
+    );
+    if (existingUser?.isActivated) {
+      res.status(403).json({
+        error: 'Akun santri ini sudah aktif. Silakan masuk melalui tab Masuk Akun.',
+      });
+      return;
+    }
+
+    if (santri.nis.trim().toLowerCase() !== nis.trim().toLowerCase()) {
+      const fail = recordFailedLogin(rateKey);
+      store.addAuditLog({
+        aksi: 'ONBOARDING_VERIFY_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: 'anonim',
+        aktorNama: santri.nama,
+        aktorRole: 'anonim',
+        target: santri.id,
+        detail: `Verifikasi NIS santri gagal pada onboarding mandiri. Sisa percobaan: ${fail.remainingAttempts}.`,
+        status: 'ditolak',
+      });
+      res.status(fail.locked ? 429 : 400).json({
+        error: fail.locked
+          ? 'Percobaan verifikasi dibatasi sementara selama 10 menit.'
+          : `NIS tidak sesuai dengan catatan resmi santri. Sisa percobaan: ${fail.remainingAttempts}.`,
+      });
+      return;
+    }
+
+    clearFailedLogins(rateKey);
+    const suggestedUsername = generateSantriUsername(santri.nama, santri.nis, existingUser?.id);
+
+    res.json({
+      ok: true,
+      santri: {
+        id: santri.id,
+        nama: santri.nama,
+        asrama: santri.asrama,
+        kamar: santri.kamar,
+        jenjang: santri.jenjang,
+        namaKelas: santri.namaKelas || santri.jenjang,
+      },
+      suggestedUsername,
+    });
+  });
+
+  router.post('/auth/santri-onboarding/complete', (req, res) => {
+    const santriId = cleanStr(req.body?.santriId, 60);
+    const nis = cleanStr(req.body?.nis, 40);
+    const passwordBaru = typeof req.body?.passwordBaru === 'string' ? req.body.passwordBaru.trim() : '';
+
+    if (!santriId || !nis || !passwordBaru) {
+      res.status(400).json({ error: 'Data santri, NIS, dan kata sandi baru wajib diisi.' });
+      return;
+    }
+
+    if (passwordBaru.length < 8 || passwordBaru.length > 72) {
+      res.status(400).json({
+        error: 'Kata sandi baru wajib minimal 8 karakter dan maksimal 72 karakter.',
+      });
+      return;
+    }
+
+    const rateKey = `onboarding-complete:${getClientIp(req)}:${santriId}`;
+    const limit = checkLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
+      res.status(429).json({
+        error: `Terlalu banyak percobaan pembuatan akun gagal. Coba lagi dalam ${mins} menit.`,
+      });
+      return;
+    }
+
+    const santri = store.santri.find((s) => s.id === santriId && s.status === 'aktif');
+    if (!santri) {
+      recordFailedLogin(rateKey);
+      res.status(400).json({ error: 'Data santri aktif tidak ditemukan.' });
+      return;
+    }
+
+    const existingUser = store.users.find(
+      (u) => u.role === 'santri' && u.santriId === santri.id
+    );
+    if (existingUser?.isActivated) {
+      res.status(403).json({
+        error: 'Akun santri ini sudah diaktivasi sebelumnya. Silakan masuk melalui Masuk Akun.',
+      });
+      return;
+    }
+
+    if (santri.nis.trim().toLowerCase() !== nis.trim().toLowerCase()) {
+      const fail = recordFailedLogin(rateKey);
+      res.status(fail.locked ? 429 : 403).json({
+        error: fail.locked
+          ? 'Percobaan dibatasi sementara selama 10 menit.'
+          : 'Verifikasi NIS tidak cocok dengan data santri.',
+      });
+      return;
+    }
+
+    clearFailedLogins(rateKey);
+    const generatedUsername = generateSantriUsername(santri.nama, santri.nis, existingUser?.id);
+    const nowIso = store.getJakartaNowIso();
+    const hashed = hashPassword(passwordBaru);
+
+    let targetUser: StoredUserRecord;
+    if (existingUser) {
+      existingUser.username = generatedUsername;
+      existingUser.nama = santri.nama;
+      existingUser.kodeIdentitas = santri.nis;
+      existingUser.unit = `${santri.asrama} · Kamar ${santri.kamar}`;
+      existingUser.jabatan = `Santri ${santri.jenjang}`;
+      existingUser.passwordHash = hashed;
+      existingUser.activationCode = null;
+      existingUser.isActivated = true;
+      existingUser.isActive = true;
+      existingUser.mustChangePassword = false;
+      existingUser.lastLoginAt = nowIso;
+      targetUser = existingUser;
+    } else {
+      targetUser = {
+        id: genId('usr-snt'),
+        username: generatedUsername,
+        nama: santri.nama,
+        role: 'santri',
+        jabatan: `Santri ${santri.jenjang}`,
+        unit: `${santri.asrama} · Kamar ${santri.kamar}`,
+        kodeIdentitas: santri.nis,
+        santriId: santri.id,
+        passwordHash: hashed,
+        activationCode: null,
+        isActivated: true,
+        isActive: true,
+        mustChangePassword: false,
+        lastLoginAt: nowIso,
+      };
+      store.users.push(targetUser);
+    }
+
+    const publicUser = store.toPublicUser(targetUser);
+    const token = createSessionToken(publicUser);
+
+    store.addAuditLog({
+      aksi: 'ONBOARDING_AKUN_SANTRI',
+      kategori: 'Autentikasi',
+      aktorId: targetUser.id,
+      aktorNama: targetUser.nama,
+      aktorRole: 'santri',
+      target: `${targetUser.username} (NIS ${santri.nis})`,
+      detail: `Santri membuat akun mandiri dengan verifikasi NIS dan memperoleh username otomatis ${targetUser.username}.`,
+      status: 'berhasil',
+    });
+
+    res.status(200).json({ token, user: publicUser });
+  });
+
+  // =========================================================================
+  // STAFF SELF-ACTIVATION / ONBOARDING MANDIRI (DEWAN PENGASUH, PENGURUS, ASATIDZ)
+  // =========================================================================
+
+  router.get('/auth/staff-onboarding/options', (req, res) => {
+    const ip = getClientIp(req);
+    if (!checkPublicReadRateLimit(`staff-onboarding-opt:${ip}`, 60, 60_000)) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan. Coba lagi sebentar.' });
+      return;
+    }
+
+    const enriched = store.getEnrichedStaffList();
+    const eligible = enriched
+      .filter((st) => !st.isActivated)
+      .map((st) => ({
+        id: st.id,
+        nip: st.nip,
+        nama: st.nama,
+        ranah: st.ranah ?? 'pengurus',
+        jabatan: st.jabatan,
+        bidang: st.bidang,
+        bidangPengurus: st.bidangPengurus ?? '',
+      }));
+
+    res.json({
+      staf: eligible,
+      bidangOptions: PENGURUS_BIDANG_OPTIONS,
+    });
+  });
+
+  router.post('/auth/staff-onboarding/preview', (req, res) => {
+    const ip = getClientIp(req);
+    if (!checkPublicReadRateLimit(`staff-onboarding-prev:${ip}`, 60, 60_000)) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan. Coba lagi sebentar.' });
+      return;
+    }
+
+    const staffId = cleanStr(req.body?.staffId, 60);
+    const ranah = cleanStr(req.body?.ranah, 30);
+    if (!staffId || !['dewan_pengasuh', 'pengurus', 'asatidz'].includes(ranah)) {
+      res.status(400).json({ error: 'Pilih ranah dan nama staf yang terdaftar terlebih dahulu.' });
+      return;
+    }
+
+    const found = store.getEnrichedStaffList().find((s) => s.id === staffId && s.ranah === ranah);
+    if (!found) {
+      res.status(404).json({ error: 'Data SDM staf pada ranah tersebut tidak ditemukan.' });
+      return;
+    }
+    if (found.isActivated) {
+      res.status(403).json({
+        error: 'Akun staf ini sudah diaktivasi sebelumnya. Silakan masuk melalui tab Staf.',
+      });
+      return;
+    }
+
+    const suggestedUsername = generateStaffUsername(
+      found.nama,
+      found.nip,
+      found.linkedUserId ?? undefined
+    );
+
+    res.json({
+      ok: true,
+      staff: {
+        id: found.id,
+        nip: found.nip,
+        nama: found.nama,
+        ranah: found.ranah,
+        jabatan: found.jabatan,
+        bidang: found.bidang,
+        bidangPengurus: found.bidangPengurus ?? '',
+      },
+      suggestedUsername,
+    });
+  });
+
+  router.post('/auth/staff-onboarding/complete', (req, res) => {
+    const staffId = cleanStr(req.body?.staffId, 60);
+    const ranah = cleanStr(req.body?.ranah, 30) as 'dewan_pengasuh' | 'pengurus' | 'asatidz';
+    const bidangPengurusRaw = cleanStr(req.body?.bidangPengurus, 100);
+    const passwordBaru =
+      typeof req.body?.passwordBaru === 'string' ? req.body.passwordBaru.trim() : '';
+
+    if (!staffId || !['dewan_pengasuh', 'pengurus', 'asatidz'].includes(ranah)) {
+      res.status(400).json({ error: 'Ranah dan data SDM staf wajib dipilih dengan valid.' });
+      return;
+    }
+    if (ranah === 'pengurus' && bidangPengurusRaw.length < 2) {
+      res.status(400).json({
+        error: 'Staf Pengurus wajib memilih atau mengisi Bidang Kepengurusan terlebih dahulu.',
+      });
+      return;
+    }
+    if (passwordBaru.length < 8 || passwordBaru.length > 72) {
+      res.status(400).json({
+        error: 'Kata sandi baru wajib minimal 8 karakter dan maksimal 72 karakter.',
+      });
+      return;
+    }
+
+    const rateKey = `staff-onboarding-complete:${getClientIp(req)}:${staffId}`;
+    const limit = checkLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
+      res.status(429).json({
+        error: `Terlalu banyak percobaan aktivasi gagal. Coba lagi dalam ${mins} menit.`,
+      });
+      return;
+    }
+
+    const enrichedMatch = store
+      .getEnrichedStaffList()
+      .find((s) => s.id === staffId && s.ranah === ranah);
+    const rawStaff = store.staff.find((s) => s.id === staffId);
+    if (!enrichedMatch || !rawStaff) {
+      recordFailedLogin(rateKey);
+      res.status(404).json({ error: 'Data SDM tidak ditemukan dalam Master SDM Superadmin.' });
+      return;
+    }
+    if (enrichedMatch.isActivated) {
+      res.status(403).json({
+        error: 'Akun staf ini sudah aktif sebelumnya. Silakan login melalui formulir Staf.',
+      });
+      return;
+    }
+
+    clearFailedLogins(rateKey);
+    const generatedUsername = generateStaffUsername(
+      rawStaff.nama,
+      rawStaff.nip,
+      enrichedMatch.linkedUserId ?? undefined
+    );
+    const nowIso = store.getJakartaNowIso();
+    const hashed = hashPassword(passwordBaru);
+    const finalBidangPengurus =
+      ranah === 'pengurus' ? bidangPengurusRaw || rawStaff.bidangPengurus || rawStaff.bidang : undefined;
+
+    const existingLinked = enrichedMatch.linkedUserId
+      ? store.users.find((u) => u.id === enrichedMatch.linkedUserId)
+      : undefined;
+
+    const defaultUnit =
+      ranah === 'dewan_pengasuh'
+        ? 'Dewan Pengasuh'
+        : ranah === 'asatidz'
+        ? 'Bidang Pendidikan & Diniyah'
+        : finalBidangPengurus || 'Kesekretariatan & Pengurus';
+
+    let targetUser: StoredUserRecord;
+    if (existingLinked) {
+      existingLinked.username = generatedUsername;
+      existingLinked.nama = rawStaff.nama;
+      existingLinked.role = ranah;
+      existingLinked.jabatan = rawStaff.jabatan;
+      existingLinked.unit = defaultUnit;
+      if (finalBidangPengurus) {
+        existingLinked.bidangPengurus = finalBidangPengurus;
+      }
+      existingLinked.komplek = rawStaff.komplek ?? 'Semua';
+      existingLinked.kodeIdentitas = rawStaff.nip;
+      existingLinked.passwordHash = hashed;
+      existingLinked.activationCode = null;
+      existingLinked.isActivated = true;
+      existingLinked.isActive = true;
+      existingLinked.mustChangePassword = false;
+      existingLinked.lastLoginAt = nowIso;
+      targetUser = existingLinked;
+    } else {
+      targetUser = {
+        id: genId(`usr-${ranah}`),
+        username: generatedUsername,
+        nama: rawStaff.nama,
+        role: ranah,
+        jabatan: rawStaff.jabatan,
+        unit: defaultUnit,
+        bidangPengurus: finalBidangPengurus,
+        komplek: rawStaff.komplek ?? 'Semua',
+        kodeIdentitas: rawStaff.nip,
+        passwordHash: hashed,
+        activationCode: null,
+        isActivated: true,
+        isActive: true,
+        mustChangePassword: false,
+        lastLoginAt: nowIso,
+      };
+      store.users.unshift(targetUser);
+    }
+
+    rawStaff.ranah = ranah;
+    if (finalBidangPengurus) {
+      rawStaff.bidangPengurus = finalBidangPengurus;
+    }
+    rawStaff.linkedUserId = targetUser.id;
+    rawStaff.isActivated = true;
+    rawStaff.username = targetUser.username;
+
+    const publicUser = store.toPublicUser(targetUser);
+    const token = createSessionToken(publicUser);
+
+    store.addAuditLog({
+      aksi: 'AKTIVASI_AKUN_STAF_MANDIRI',
+      kategori: 'Autentikasi',
+      aktorId: targetUser.id,
+      aktorNama: targetUser.nama,
+      aktorRole: targetUser.role,
+      target: `${targetUser.username} (ID ${rawStaff.nip})`,
+      detail: `Aktivasi akun mandiri staf ranah ${ranah}${
+        finalBidangPengurus ? ` · Bidang: ${finalBidangPengurus}` : ''
+      } dengan username ${targetUser.username}.`,
+      status: 'berhasil',
+    });
+
+    res.status(200).json({ token, user: publicUser });
+  });
+
+  router.post('/auth/register-wali', (req, res) => {
+    const nis = cleanStr(req.body?.nis ?? req.body?.nisAnak, 40);
+    const namaSantri = cleanStr(req.body?.namaSantri ?? req.body?.namaAnak, 120);
+    const namaWali = cleanStr(req.body?.namaWali, 120);
+    const noWaWali = cleanStr(req.body?.noWaWali ?? req.body?.noWa ?? req.body?.kontakWali, 35);
+    const hubunganRaw = cleanStr(req.body?.hubunganWali, 20);
+    const hubunganWali: 'Ayah' | 'Ibu' | 'Wali' =
+      hubunganRaw === 'Ayah' || hubunganRaw === 'Ibu' ? hubunganRaw : 'Wali';
+    const password =
+      typeof req.body?.password === 'string'
+        ? req.body.password.trim()
+        : typeof req.body?.passwordBaru === 'string'
+        ? req.body.passwordBaru.trim()
+        : '';
+
+    if (!nis || !namaSantri || !namaWali || !password) {
+      res.status(400).json({
+        error: 'NIS anak, nama lengkap anak, nama lengkap wali, dan kata sandi wajib diisi.',
+      });
+      return;
+    }
+
+    if (password.length < 8 || password.length > 72) {
+      res.status(400).json({
+        error: 'Kata sandi baru wajib minimal 8 karakter dan maksimal 72 karakter.',
+      });
+      return;
+    }
+
+    const normText = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+    const cleanNis = nis.trim().toLowerCase();
+    const rateKey = `register-wali:${getClientIp(req)}:${cleanNis}`;
+    const limit = checkLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
+      res.status(429).json({
+        error: `Terlalu banyak percobaan aktivasi wali gagal. Coba lagi dalam ${mins} menit.`,
+      });
+      return;
+    }
+
+    const child = store.santri.find(
+      (s) =>
+        s.nis.trim().toLowerCase() === cleanNis &&
+        normText(s.nama) === normText(namaSantri)
+    );
+
+    if (!child) {
+      const fail = recordFailedLogin(rateKey);
+      store.addAuditLog({
+        aksi: 'REGISTER_WALI_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: 'anonim',
+        aktorNama: namaWali,
+        aktorRole: 'anonim',
+        target: `NIS ${nis}`,
+        detail: `Kecocokan NIS dan nama lengkap santri tidak ditemukan di Data Master. Sisa percobaan: ${fail.remainingAttempts}.`,
+        status: 'ditolak',
+      });
+      res.status(fail.locked ? 429 : 400).json({
+        error: fail.locked
+          ? 'Percobaan verifikasi dibatasi sementara selama 10 menit.'
+          : `NIS dan Nama Lengkap Anak tidak cocok dengan Data Master pesantren. Sisa percobaan: ${fail.remainingAttempts}.`,
+      });
+      return;
+    }
+
+    if (child.status === 'pendaftar_baru') {
+      res.status(403).json({
+        error:
+          'Data santri masih berstatus pendaftar baru. Aktivasi akun wali tersedia setelah santri resmi aktif.',
+      });
+      return;
+    }
+
+    clearFailedLogins(rateKey);
+    const nowIso = store.getJakartaNowIso();
+
+    // Cek apakah sudah ada akun wali dengan namaWali yang sama
+    const existingSameWali = store.users.find(
+      (u) => u.role === 'wali_santri' && normText(u.nama) === normText(namaWali)
+    );
+
+    if (existingSameWali) {
+      const existingAnakIds = Array.isArray(existingSameWali.anakIds)
+        ? existingSameWali.anakIds
+        : [];
+
+      if (existingSameWali.isActivated) {
+        if (existingAnakIds.includes(child.id)) {
+          res.status(409).json({
+            error:
+              'Akun wali untuk pasangan wali dan santri ini sudah diaktivasi. Silakan masuk melalui form Masuk Wali.',
+          });
+          return;
+        }
+
+        // Menautkan saudara kandung ke akun wali yang sudah aktif: wajib verifikasi sandi akun wali aktif tersebut
+        const existingHash = store.getEffectivePasscodeHash(existingSameWali);
+        if (!existingHash || !verifyPassword(password, existingHash)) {
+          res.status(401).json({
+            error:
+              'Akun wali atas nama ini sudah aktif untuk anak sebelumnya. Untuk menautkan saudara kandung, masukkan kata sandi akun wali Anda yang sudah aktif.',
+          });
+          return;
+        }
+
+        if (!existingSameWali.isActive) {
+          res.status(403).json({ error: 'Akun wali ini sedang dinonaktifkan administrator.' });
+          return;
+        }
+
+        existingSameWali.anakIds = Array.from(new Set([...existingAnakIds, child.id]));
+        if (noWaWali) {
+          existingSameWali.noWaWali = noWaWali;
+        }
+        existingSameWali.lastLoginAt = nowIso;
+
+        const publicUser = store.toPublicUser(existingSameWali);
+        const token = createSessionToken(publicUser);
+        store.addAuditLog({
+          aksi: 'TAUTKAN_SANTRI_WALI',
+          kategori: 'Autentikasi',
+          aktorId: existingSameWali.id,
+          aktorNama: existingSameWali.nama,
+          aktorRole: 'wali_santri',
+          target: `${existingSameWali.username} -> ${child.nama} (${child.nis})`,
+          detail: `Akun wali aktif menautkan saudara kandung (${child.nama}) dengan verifikasi kata sandi.`,
+          status: 'berhasil',
+        });
+        res.status(200).json({ token, user: publicUser });
+        return;
+      }
+
+      // Akun wali tersedia namun belum diaktivasi -> aktivasi sekarang
+      const generatedUsername = generateWaliUsername(namaWali, child.nis, existingSameWali.id);
+      existingSameWali.username = generatedUsername;
+      existingSameWali.nama = namaWali;
+      existingSameWali.anakIds = Array.from(new Set([...existingAnakIds, child.id]));
+      if (noWaWali) {
+        existingSameWali.noWaWali = noWaWali;
+        existingSameWali.unit = `Keluarga Santri · WA ${noWaWali}`;
+      }
+      existingSameWali.passwordHash = hashPassword(password);
+      existingSameWali.activationCode = null;
+      existingSameWali.isActivated = true;
+      existingSameWali.isActive = true;
+      existingSameWali.mustChangePassword = false;
+      existingSameWali.lastLoginAt = nowIso;
+
+      const publicUser = store.toPublicUser(existingSameWali);
+      const token = createSessionToken(publicUser);
+      store.addAuditLog({
+        aksi: 'AKTIVASI_AKUN_WALI_MANDIRI',
+        kategori: 'Autentikasi',
+        aktorId: existingSameWali.id,
+        aktorNama: existingSameWali.nama,
+        aktorRole: 'wali_santri',
+        target: `${existingSameWali.username} (Anak ${child.nis})`,
+        detail: `Wali santri mengaktifkan akun mandiri untuk ${child.nama} dan memperoleh username ${existingSameWali.username}.`,
+        status: 'berhasil',
+      });
+      res.status(200).json({ token, user: publicUser });
+      return;
+    }
+
+    // Buat akun wali baru
+    const generatedUsername = generateWaliUsername(namaWali, child.nis);
+    let kodeIdentitas = `WS-${child.nis}`;
+    let kodeCounter = 2;
+    while (store.users.some((u) => u.kodeIdentitas.toLowerCase() === kodeIdentitas.toLowerCase())) {
+      kodeIdentitas = `WS-${child.nis}-${kodeCounter}`;
+      kodeCounter += 1;
+    }
+
+    const targetUser: StoredUserRecord = {
+      id: genId('usr-wli'),
+      username: generatedUsername,
+      nama: namaWali,
+      role: 'wali_santri',
+      jabatan: `Wali Santri (${hubunganWali})`,
+      unit: noWaWali
+        ? `Keluarga Santri · WA ${noWaWali}`
+        : `Keluarga Santri · ${child.kotaAsal || 'Al-Hikam'}`,
+      kodeIdentitas,
+      anakIds: [child.id],
+      hubunganWali,
+      noWaWali: noWaWali || undefined,
+      passwordHash: hashPassword(password),
+      activationCode: null,
+      isActivated: true,
+      isActive: true,
+      mustChangePassword: false,
+      lastLoginAt: nowIso,
+    };
+
+    store.users.unshift(targetUser);
+    const publicUser = store.toPublicUser(targetUser);
+    const token = createSessionToken(publicUser);
+
+    store.addAuditLog({
+      aksi: 'AKTIVASI_AKUN_WALI_MANDIRI',
+      kategori: 'Autentikasi',
+      aktorId: targetUser.id,
+      aktorNama: targetUser.nama,
+      aktorRole: 'wali_santri',
+      target: `${targetUser.username} (Anak ${child.nama} · ${child.nis})`,
+      detail: `Wali santri membuat akun mandiri dengan verifikasi data anak dan memperoleh username 2 kata ${targetUser.username}.`,
+      status: 'berhasil',
+    });
+
+    res.status(201).json({ token, user: publicUser });
+  });
+
+  const handleWaliLoginRoute = (req: import('express').Request, res: import('express').Response) => {
+    const identifier = cleanStr(
+      req.body?.identifier || req.body?.username || req.body?.nisAnak || req.body?.nis,
+      120
+    );
+    const password =
+      typeof req.body?.password === 'string'
+        ? req.body.password.trim()
+        : typeof req.body?.kataSandi === 'string'
+        ? req.body.kataSandi.trim()
+        : '';
+
+    if (!identifier || !password) {
+      res.status(400).json({
+        error: 'Username Wali atau NIS Anak dan Kata Sandi wajib diisi.',
+      });
+      return;
+    }
+
+    const cleanIdentifier = identifier.trim().toLowerCase();
+    const rateKey = `wali:${getClientIp(req)}:${cleanIdentifier}`;
     const limit = checkLoginRateLimit(rateKey);
     if (!limit.allowed) {
       const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
@@ -348,28 +1280,110 @@ export function createApiRouter(): Router {
       return;
     }
 
-    const matched = store.findStoredWaliUser(namaWali, namaAnak, nisAnak);
-    if (!matched) {
+    // 1. Cek apakah identifier berupa NIS Anak di Data Master
+    const matchedChildByNis = store.santri.find(
+      (s) => s.nis.trim().toLowerCase() === cleanIdentifier
+    );
+
+    if (matchedChildByNis) {
+      const linkedWalis = store.users.filter(
+        (u) =>
+          u.role === 'wali_santri' &&
+          Array.isArray(u.anakIds) &&
+          u.anakIds.includes(matchedChildByNis.id)
+      );
+      const activatedWalis = linkedWalis.filter((u) => u.isActivated);
+
+      if (activatedWalis.length === 0) {
+        res.status(403).json({
+          error:
+            "Akun wali untuk NIS ini belum diaktivasi. Silakan tekan 'Buat Akun Wali' di bawah.",
+        });
+        return;
+      }
+
+      const activeWalis = activatedWalis.filter((u) => u.isActive);
+      if (activeWalis.length === 0) {
+        res.status(403).json({ error: 'Akun wali ini sedang dinonaktifkan administrator.' });
+        return;
+      }
+
+      const matchedByPassword = activeWalis.find((w) => {
+        const effHash = store.getEffectivePasscodeHash(w);
+        return Boolean(effHash) && verifyPassword(password, effHash);
+      });
+
+      if (!matchedByPassword) {
+        const anyHasHash = activeWalis.some((w) => Boolean(store.getEffectivePasscodeHash(w)));
+        if (!anyHasHash) {
+          res.status(400).json({ error: 'Kata sandi awal portal belum dikonfigurasi.' });
+          return;
+        }
+        const fail = recordFailedLogin(rateKey);
+        store.addAuditLog({
+          aksi: 'LOGIN_GAGAL',
+          kategori: 'Autentikasi',
+          aktorId: activeWalis[0].id,
+          aktorNama: activeWalis[0].nama,
+          aktorRole: 'wali_santri',
+          target: `NIS Anak ${matchedChildByNis.nis}`,
+          detail: `Kata sandi wali salah saat login dengan NIS anak. Sisa percobaan: ${fail.remainingAttempts}.`,
+          status: 'ditolak',
+        });
+        res.status(fail.locked ? 429 : 401).json({
+          error: fail.locked
+            ? 'Terlalu banyak percobaan gagal. Coba lagi dalam 10 menit.'
+            : `Kata sandi wali tidak sesuai. Sisa percobaan: ${fail.remainingAttempts}.`,
+        });
+        return;
+      }
+
+      clearFailedLogins(rateKey);
+      matchedByPassword.lastLoginAt = store.getJakartaNowIso();
+      const publicUser = store.toPublicUser(matchedByPassword);
+      const token = createSessionToken(publicUser);
+      store.addAuditLog({
+        aksi: 'LOGIN_BERHASIL',
+        kategori: 'Autentikasi',
+        aktorId: matchedByPassword.id,
+        aktorNama: matchedByPassword.nama,
+        aktorRole: 'wali_santri',
+        target: `NIS Anak ${matchedChildByNis.nis}`,
+        detail: `Login wali (${matchedByPassword.username}) berhasil via NIS anak.`,
+        status: 'berhasil',
+      });
+      res.json({ token, user: publicUser });
+      return;
+    }
+
+    // 2. Cek berdasarkan username wali atau kodeIdentitas
+    const found = store.users.find(
+      (u) =>
+        u.role === 'wali_santri' &&
+        (u.username.trim().toLowerCase() === cleanIdentifier ||
+          u.kodeIdentitas.trim().toLowerCase() === cleanIdentifier)
+    );
+
+    if (!found) {
       const fail = recordFailedLogin(rateKey);
       store.addAuditLog({
         aksi: 'LOGIN_GAGAL',
         kategori: 'Autentikasi',
         aktorId: 'anonim',
-        aktorNama: namaWali,
+        aktorNama: identifier,
         aktorRole: 'anonim',
-        target: `Anak ${namaAnak} (${nisAnak})`,
-        detail: 'Data wali atau tautan resmi wali-anak tidak ditemukan.',
+        target: `Wali ${identifier}`,
+        detail: 'Username wali atau NIS anak tidak ditemukan.',
         status: 'ditolak',
       });
       res.status(fail.locked ? 429 : 401).json({
         error: fail.locked
           ? 'Percobaan login dibatasi sementara selama 10 menit.'
-          : 'Data wali, nama anak, NIS anak, atau password tidak sesuai dengan catatan resmi pesantren.',
+          : 'Username wali / NIS anak atau kata sandi tidak sesuai.',
       });
       return;
     }
 
-    const found = matched.user;
     if (!found.isActive) {
       res.status(403).json({ error: 'Akun wali ini sedang dinonaktifkan administrator.' });
       return;
@@ -378,7 +1392,7 @@ export function createApiRouter(): Router {
     if (!found.isActivated) {
       res.status(403).json({
         error:
-          'Akun wali santri belum diaktivasi. Silakan lakukan aktivasi pertama menggunakan Kode Aktivasi dari pengurus pada tab Aktivasi Akun.',
+          "Akun wali untuk NIS ini belum diaktivasi. Silakan tekan 'Buat Akun Wali' di bawah.",
       });
       return;
     }
@@ -397,14 +1411,14 @@ export function createApiRouter(): Router {
         aktorId: found.id,
         aktorNama: found.nama,
         aktorRole: 'wali_santri',
-        target: `NIS Anak ${nisAnak}`,
+        target: `Wali ${found.username}`,
         detail: `Password wali salah. Sisa percobaan: ${fail.remainingAttempts}.`,
         status: 'ditolak',
       });
       res.status(fail.locked ? 429 : 401).json({
         error: fail.locked
           ? 'Terlalu banyak percobaan gagal. Coba lagi dalam 10 menit.'
-          : `Password pribadi tidak sesuai. Sisa percobaan: ${fail.remainingAttempts}.`,
+          : `Kata sandi tidak sesuai. Sisa percobaan: ${fail.remainingAttempts}.`,
       });
       return;
     }
@@ -419,11 +1433,24 @@ export function createApiRouter(): Router {
       aktorId: found.id,
       aktorNama: found.nama,
       aktorRole: 'wali_santri',
-      target: `Anak ${matched.matchedChild.nama} (${nisAnak})`,
+      target: `Wali ${found.username}`,
       detail: `Login wali (${found.hubunganWali ?? 'Wali'}) berhasil diverifikasi.`,
       status: 'berhasil',
     });
     res.json({ token, user: publicUser });
+  };
+
+  router.post('/auth/login/wali', handleWaliLoginRoute);
+
+  router.post('/auth/login', (req, res) => {
+    const ranah = cleanStr(req.body?.ranah || req.body?.role, 30).toLowerCase();
+    if (!ranah || ranah === 'wali' || ranah === 'wali_santri') {
+      handleWaliLoginRoute(req, res);
+      return;
+    }
+    res.status(400).json({
+      error: 'Gunakan endpoint login sesuai ranah (staf, santri, atau wali).',
+    });
   });
 
   router.post('/auth/activate', (req, res) => {
@@ -601,6 +1628,26 @@ export function createApiRouter(): Router {
     const persentaseHadir =
       visibleAbsensi.length > 0 ? Math.round((hadirCount / visibleAbsensi.length) * 100) : 100;
 
+    const canSeeKasUtama =
+      user.role === 'superadmin' ||
+      (user.role === 'dewan_pengasuh' && store.keuanganConfig.tampilkanKasUtamaKePengasuh) ||
+      (user.role === 'pengurus' && hasPengurusCapability(user, 'kas_utama'));
+
+    const canSeeKasSantri =
+      user.role === 'superadmin' ||
+      user.role === 'dewan_pengasuh' ||
+      user.role === 'pengurus';
+
+    const currentPeriode = store.getJakartaTodayDate().slice(0, 7);
+    const activeSantriList = store.santri.filter((s) => s.status === 'aktif');
+    const kasSantriPeriodeIni = store.kasSantri.filter((k) => k.periode === currentPeriode);
+    const kasSantriLunasPeriode = activeSantriList.filter((s) =>
+      kasSantriPeriodeIni.some((k) => k.santriId === s.id && k.status === 'lunas')
+    ).length;
+    const totalKasSantriTerkumpul = store.kasSantri
+      .filter((k) => k.status === 'lunas')
+      .reduce((acc, k) => acc + k.nominal, 0);
+
     res.json({
       role: user.role,
       metrics: {
@@ -617,22 +1664,26 @@ export function createApiRouter(): Router {
         persentaseHadir,
         rataNilai,
         hafalanMenungguUji: visibleHafalan.filter((h) => h.statusVerifikasi === 'menunggu').length,
-        tagihanBelumBayar: visibleTagihan.filter((t) => t.status === 'belum_bayar').length,
-        tagihanMenungguVerifikasi: visibleTagihan.filter(
-          (t) => t.status === 'menunggu_verifikasi'
-        ).length,
-        saldoKas:
-          user.role === 'superadmin' || user.role === 'dewan_pengasuh' || user.role === 'pengurus'
-            ? totalPemasukan - totalPengeluaran
-            : null,
-        totalPemasukan:
-          user.role === 'superadmin' || user.role === 'dewan_pengasuh' || user.role === 'pengurus'
-            ? totalPemasukan
-            : null,
-        totalPengeluaran:
-          user.role === 'superadmin' || user.role === 'dewan_pengasuh' || user.role === 'pengurus'
-            ? totalPengeluaran
-            : null,
+        tagihanBelumBayar: canSeeKasUtama || user.role === 'wali_santri' || user.role === 'santri'
+          ? visibleTagihan.filter((t) => t.status === 'belum_bayar').length
+          : 0,
+        tagihanMenungguVerifikasi: canSeeKasUtama || user.role === 'wali_santri' || user.role === 'santri'
+          ? visibleTagihan.filter((t) => t.status === 'menunggu_verifikasi').length
+          : 0,
+        kasUtamaVisible: canSeeKasUtama,
+        tampilkanKasUtamaKePengasuh: store.keuanganConfig.tampilkanKasUtamaKePengasuh,
+        saldoKas: canSeeKasUtama ? totalPemasukan - totalPengeluaran : null,
+        totalPemasukan: canSeeKasUtama ? totalPemasukan : null,
+        totalPengeluaran: canSeeKasUtama ? totalPengeluaran : null,
+        kasSantriSummary: canSeeKasSantri
+          ? {
+              periode: currentPeriode,
+              nominalIuran: 10000,
+              totalTerkumpul: totalKasSantriTerkumpul,
+              jumlahLunasPeriode: kasSantriLunasPeriode,
+              totalSantriAktif: activeSantriList.length,
+            }
+          : null,
       },
     });
   });
@@ -654,6 +1705,12 @@ export function createApiRouter(): Router {
     requireAuth,
     requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
+      if (req.user!.role === 'pengurus' && !hasPengurusCapability(req.user!, 'psb_admin')) {
+        res.status(403).json({
+          error: 'Akses ditolak: Pendaftaran Santri Baru (PSB) hanya dapat dilakukan oleh Bidang Kesekretariatan & PSB.',
+        });
+        return;
+      }
       const nama = cleanStr(req.body?.nama, 120);
       const jenisKelamin = req.body?.jenisKelamin === 'Putri' ? 'Putri' : 'Putra';
       const daerahId = cleanStr(req.body?.daerahId, 60);
@@ -800,6 +1857,48 @@ export function createApiRouter(): Router {
   );
 
   router.patch(
+    '/santri/me/photo',
+    requireAuth,
+    requireRole(['santri']),
+    (req: AuthenticatedRequest, res) => {
+      const santriId = req.user?.santriId;
+      if (!santriId) {
+        res.status(404).json({ error: 'Profil santri tidak tertaut pada akun ini.' });
+        return;
+      }
+
+      const rawFotoUrl = typeof req.body?.fotoUrl === 'string' ? req.body.fotoUrl.trim() : '';
+      if (!isAllowedFotoUrl(rawFotoUrl)) {
+        res.status(400).json({
+          error:
+            'Format foto profil tidak valid atau ukuran melebihi batas (maksimal 350 KB terkompresi).',
+        });
+        return;
+      }
+
+      const target = store.santri.find((s) => s.id === santriId);
+      if (!target) {
+        res.status(404).json({ error: 'Data santri tidak ditemukan.' });
+        return;
+      }
+
+      target.fotoUrl = rawFotoUrl;
+      store.addAuditLog({
+        aksi: 'PERBARUI_FOTO_PROFIL_SANTRI',
+        kategori: 'Autentikasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${target.nama} (NIS ${target.nis})`,
+        detail: 'Santri memperbarui foto profil secara mandiri.',
+        status: 'berhasil',
+      });
+
+      res.json({ data: target });
+    }
+  );
+
+  router.patch(
     '/santri/:id',
     requireAuth,
     requireRole(['pengurus', 'dewan_pengasuh']),
@@ -831,9 +1930,9 @@ export function createApiRouter(): Router {
   router.get(
     '/staff',
     requireAuth,
-    requireRole(['dewan_pengasuh', 'pengurus']),
+    requireRole(['dewan_pengasuh', 'pengurus', 'superadmin']),
     (_req, res) => {
-      res.json({ data: store.staff });
+      res.json({ data: store.getEnrichedStaffList() });
     }
   );
 
@@ -1405,12 +2504,81 @@ export function createApiRouter(): Router {
     requireRole(['dewan_pengasuh', 'pengurus', 'wali_santri']),
     (req: AuthenticatedRequest, res) => {
       const user = req.user!;
-      const scopedIds = getScopedSantriIds(user);
-      const tagihan = scopedIds
-        ? store.tagihan.filter((t) => scopedIds.includes(t.santriId))
-        : store.tagihan;
-      const kas = user.role === 'wali_santri' ? [] : store.kas;
-      res.json({ tagihan, kas });
+      if (user.role === 'wali_santri') {
+        const scopedIds = getScopedSantriIds(user) ?? [];
+        const tagihan = store.tagihan.filter((t) => scopedIds.includes(t.santriId));
+        res.json({
+          tagihan,
+          kas: [],
+          kasUtamaVisible: false,
+        });
+        return;
+      }
+
+      if (user.role === 'dewan_pengasuh') {
+        const canView = store.keuanganConfig.tampilkanKasUtamaKePengasuh;
+        res.json({
+          tagihan: canView ? store.tagihan : [],
+          kas: canView ? store.kas : [],
+          kasUtamaVisible: canView,
+          keuanganConfig: store.keuanganConfig,
+        });
+        return;
+      }
+
+      if (user.role === 'pengurus' && !hasPengurusCapability(user, 'kas_utama')) {
+        res.json({
+          tagihan: [],
+          kas: [],
+          kasUtamaVisible: false,
+          keuanganConfig: store.keuanganConfig,
+        });
+        return;
+      }
+
+      res.json({
+        tagihan: store.tagihan,
+        kas: store.kas,
+        kasUtamaVisible: true,
+        keuanganConfig: store.keuanganConfig,
+      });
+    }
+  );
+
+  router.patch(
+    '/keuangan/privacy',
+    requireAuth,
+    requireRole(['pengurus', 'superadmin']),
+    (req: AuthenticatedRequest, res) => {
+      const user = req.user!;
+      if (user.role === 'pengurus' && !hasPengurusCapability(user, 'kas_utama')) {
+        res.status(403).json({
+          error: 'Hanya Bendahara Utama (Syahriah & Kas Pondok) yang dapat mengatur privasi Kas Utama.',
+        });
+        return;
+      }
+
+      const nextVisible = Boolean(req.body?.tampilkanKasUtamaKePengasuh);
+      store.keuanganConfig = {
+        tampilkanKasUtamaKePengasuh: nextVisible,
+        diperbaruiOleh: user.nama,
+        diperbaruiPada: store.getJakartaNowIso(),
+      };
+
+      store.addAuditLog({
+        aksi: 'UBAH_PRIVASI_KAS_UTAMA',
+        kategori: 'Keuangan',
+        aktorId: user.id,
+        aktorNama: user.nama,
+        aktorRole: user.role,
+        target: 'Akses Dewan Pengasuh ke Kas Utama',
+        detail: nextVisible
+          ? 'Bendahara Utama mengizinkan Dewan Pengasuh melihat rincian Kas Utama & Syahriah.'
+          : 'Bendahara Utama menyembunyikan rincian Kas Utama & Syahriah dari Dewan Pengasuh.',
+        status: 'berhasil',
+      });
+
+      res.json({ keuanganConfig: store.keuanganConfig });
     }
   );
 
@@ -1419,6 +2587,12 @@ export function createApiRouter(): Router {
     requireAuth,
     requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
+      if (req.user!.role === 'pengurus' && !hasPengurusCapability(req.user!, 'kas_utama')) {
+        res.status(403).json({
+          error: 'Akses ditolak: Hanya Bendahara Utama yang dapat menerbitkan tagihan Syahriah.',
+        });
+        return;
+      }
       const santriId = cleanStr(req.body?.santriId, 60);
       const periode = cleanStr(req.body?.periode, 50);
       const jenisTagihan = cleanStr(req.body?.jenisTagihan, 100) || 'Syahriah & Konsumsi Asrama';
@@ -1458,6 +2632,12 @@ export function createApiRouter(): Router {
     requireRole(['wali_santri', 'pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
       const user = req.user!;
+      if (user.role === 'pengurus' && !hasPengurusCapability(user, 'kas_utama')) {
+        res.status(403).json({
+          error: 'Akses ditolak: Verifikasi pembayaran Syahriah khusus untuk Bendahara Utama.',
+        });
+        return;
+      }
       const tagihan = store.tagihan.find((t) => t.id === req.params.id);
       if (!tagihan) {
         res.status(404).json({ error: 'Tagihan tidak ditemukan.' });
@@ -1513,6 +2693,12 @@ export function createApiRouter(): Router {
     requireAuth,
     requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
+      if (req.user!.role === 'pengurus' && !hasPengurusCapability(req.user!, 'kas_utama')) {
+        res.status(403).json({
+          error: 'Akses ditolak: Pencatatan Kas Utama khusus untuk Bendahara Utama.',
+        });
+        return;
+      }
       const kategori = cleanStr(req.body?.kategori, 80);
       const jenis = req.body?.jenis === 'pengeluaran' ? 'pengeluaran' : 'pemasukan';
       const nominal = Number(req.body?.nominal);
@@ -1534,6 +2720,139 @@ export function createApiRouter(): Router {
       };
       store.kas.unshift(record);
       res.status(201).json({ data: record });
+    }
+  );
+
+  // =========================================================================
+  // KAS KHUSUS SANTRI (RP 10.000 / BULAN — KHUSUS DEWAN PENGASUH & PENGURUS)
+  // =========================================================================
+
+  router.get(
+    '/kas-santri',
+    requireAuth,
+    requireRole(['dewan_pengasuh', 'pengurus', 'superadmin']),
+    (req: AuthenticatedRequest, res) => {
+      const requestedPeriode = cleanStr(req.query?.periode, 10);
+      const periode = /^\d{4}-\d{2}$/.test(requestedPeriode)
+        ? requestedPeriode
+        : store.getJakartaTodayDate().slice(0, 7);
+
+      const activeSantri = store.santri.filter((s) => s.status === 'aktif');
+      const records: KasSantriRecord[] = activeSantri.map((s) => {
+        const existing = store.kasSantri.find(
+          (k) => k.santriId === s.id && k.periode === periode
+        );
+        if (existing) return existing;
+        return {
+          id: `ksn-virtual-${s.id}-${periode}`,
+          santriId: s.id,
+          namaSantri: s.nama,
+          nisSantri: s.nis,
+          asrama: s.asrama,
+          periode,
+          nominal: 10000,
+          status: 'belum_bayar',
+          tanggalSetor: null,
+          dicatatOleh: null,
+          catatan: null,
+        };
+      });
+
+      const lunasCount = records.filter((r) => r.status === 'lunas').length;
+      const belumBayarCount = records.length - lunasCount;
+      const saldoPeriodeIni = records
+        .filter((r) => r.status === 'lunas')
+        .reduce((acc, r) => acc + r.nominal, 0);
+      const totalTerkumpulSemuaPeriode = store.kasSantri
+        .filter((r) => r.status === 'lunas')
+        .reduce((acc, r) => acc + r.nominal, 0);
+
+      res.json({
+        periode,
+        nominalIuran: 10000,
+        summary: {
+          totalSantriAktif: records.length,
+          lunasCount,
+          belumBayarCount,
+          saldoPeriodeIni,
+          totalTerkumpul: totalTerkumpulSemuaPeriode,
+        },
+        records,
+      });
+    }
+  );
+
+  router.post(
+    '/kas-santri/toggle',
+    requireAuth,
+    requireRole(['pengurus', 'superadmin']),
+    (req: AuthenticatedRequest, res) => {
+      const user = req.user!;
+      if (user.role === 'pengurus' && !hasPengurusCapability(user, 'kas_santri')) {
+        res.status(403).json({
+          error: 'Akses ditolak: Pencatatan Kas Santri hanya untuk Bendahara Kas Santri atau Bendahara Utama.',
+        });
+        return;
+      }
+
+      const santriId = cleanStr(req.body?.santriId, 60);
+      const periodeRaw = cleanStr(req.body?.periode, 10);
+      const periode = /^\d{4}-\d{2}$/.test(periodeRaw)
+        ? periodeRaw
+        : store.getJakartaTodayDate().slice(0, 7);
+      const nextStatus: 'lunas' | 'belum_bayar' =
+        req.body?.status === 'belum_bayar' ? 'belum_bayar' : 'lunas';
+      const catatan = cleanStr(req.body?.catatan, 200);
+
+      const santri = store.santri.find((s) => s.id === santriId);
+      if (!santri) {
+        res.status(404).json({ error: 'Santri tidak ditemukan.' });
+        return;
+      }
+
+      const today = store.getJakartaTodayDate();
+      let record = store.kasSantri.find(
+        (k) => k.santriId === santri.id && k.periode === periode
+      );
+
+      if (record) {
+        record.status = nextStatus;
+        record.nominal = 10000;
+        record.tanggalSetor = nextStatus === 'lunas' ? today : null;
+        record.dicatatOleh = nextStatus === 'lunas' ? user.nama : null;
+        record.catatan = catatan || (nextStatus === 'lunas' ? 'Setor iuran kas santri Rp 10.000' : null);
+      } else {
+        record = {
+          id: genId('ksn'),
+          santriId: santri.id,
+          namaSantri: santri.nama,
+          nisSantri: santri.nis,
+          asrama: santri.asrama,
+          periode,
+          nominal: 10000,
+          status: nextStatus,
+          tanggalSetor: nextStatus === 'lunas' ? today : null,
+          dicatatOleh: nextStatus === 'lunas' ? user.nama : null,
+          catatan: catatan || (nextStatus === 'lunas' ? 'Setor iuran kas santri Rp 10.000' : null),
+        };
+        store.kasSantri.unshift(record);
+      }
+
+      store.addAuditLog({
+        aksi: nextStatus === 'lunas' ? 'CATAT_KAS_SANTRI_LUNAS' : 'BATALKAN_KAS_SANTRI',
+        kategori: 'Keuangan',
+        aktorId: user.id,
+        aktorNama: user.nama,
+        aktorRole: user.role,
+        target: `${santri.nama} (${periode})`,
+        detail:
+          nextStatus === 'lunas'
+            ? `Kas santri periode ${periode} (Rp 10.000) ditandai lunas.`
+            : `Status kas santri periode ${periode} dikembalikan ke belum bayar.`,
+        status: 'berhasil',
+      });
+
+      res.json({ data: record });
     }
   );
 
@@ -1697,7 +3016,17 @@ export function createApiRouter(): Router {
     requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
       const namaKelas = cleanStr(req.body?.namaKelas, 100);
-      const program = cleanStr(req.body?.program, 80) || 'Madrasah Diniyah';
+      const programRaw = cleanStr(req.body?.program, 80);
+      const validPrograms: KelasRecord['program'][] = [
+        'Tahfidz Al-Quran',
+        'Madrasah Diniyah',
+        'Kajian Kitab Kuning',
+      ];
+      const program: KelasRecord['program'] = validPrograms.includes(
+        programRaw as KelasRecord['program']
+      )
+        ? (programRaw as KelasRecord['program'])
+        : 'Madrasah Diniyah';
       const ustadzNama = cleanStr(req.body?.ustadzNama, 100) || req.user!.nama;
       const jadwal = cleanStr(req.body?.jadwal, 100) || 'Senin–Sabtu';
       const ruang = cleanStr(req.body?.ruang, 80) || 'Ruang Kelas Pondok';
@@ -1708,7 +3037,7 @@ export function createApiRouter(): Router {
         return;
       }
 
-      const created = {
+      const created: KelasRecord = {
         id: genId('kls'),
         namaKelas,
         program,
@@ -1747,7 +3076,14 @@ export function createApiRouter(): Router {
         target.namaKelas = cleanStr(req.body.namaKelas, 100);
       }
       if (typeof req.body?.program === 'string' && req.body.program.trim()) {
-        target.program = cleanStr(req.body.program, 80);
+        const progClean = cleanStr(req.body.program, 80);
+        if (
+          progClean === 'Tahfidz Al-Quran' ||
+          progClean === 'Madrasah Diniyah' ||
+          progClean === 'Kajian Kitab Kuning'
+        ) {
+          target.program = progClean;
+        }
       }
       if (typeof req.body?.ustadzNama === 'string' && req.body.ustadzNama.trim()) {
         target.ustadzNama = cleanStr(req.body.ustadzNama, 100);
@@ -3553,5 +4889,213 @@ export function createApiRouter(): Router {
       res.json({ ok: true, mode });
     }
   );
+
+  // =========================================================================
+  // MASTER SDM PESANTREN (SUPERADMIN CRUD + READ UNTUK PENGASUH/PENGURUS)
+  // =========================================================================
+
+  router.get(
+    '/admin/sdm',
+    requireAuth,
+    requireRole(['superadmin', 'dewan_pengasuh', 'pengurus']),
+    (_req, res) => {
+      res.json({ data: store.getEnrichedStaffList() });
+    }
+  );
+
+  router.post(
+    '/admin/sdm',
+    requireAuth,
+    requireRole(['superadmin']),
+    (req: AuthenticatedRequest, res) => {
+      const nama = cleanStr(req.body?.nama, 120);
+      const nipRaw = cleanStr(req.body?.nip, 40).toUpperCase();
+      const ranah = cleanStr(req.body?.ranah, 30) as 'dewan_pengasuh' | 'pengurus' | 'asatidz';
+      const jabatan = cleanStr(req.body?.jabatan, 100);
+      const bidang = cleanStr(req.body?.bidang, 100);
+      const bidangPengurus = cleanStr(req.body?.bidangPengurus, 100);
+      const kelasDiampu = cleanStr(req.body?.kelasDiampu, 140);
+      const komplekRaw = cleanStr(req.body?.komplek, 20);
+      const komplek: StaffRecord['komplek'] =
+        komplekRaw === 'Putra' || komplekRaw === 'Putri' ? komplekRaw : 'Semua';
+
+      if (!nama || !['dewan_pengasuh', 'pengurus', 'asatidz'].includes(ranah)) {
+        res.status(400).json({ error: 'Nama lengkap dan ranah SDM wajib diisi.' });
+        return;
+      }
+
+      const prefix = ranah === 'dewan_pengasuh' ? 'DP' : ranah === 'asatidz' ? 'AS' : 'PG';
+      const nip =
+        nipRaw || `${prefix}-${String(store.staff.length + 101).padStart(3, '0')}`;
+
+      if (store.staff.some((s) => s.nip.toLowerCase() === nip.toLowerCase())) {
+        res.status(409).json({
+          error: `Kode / NIP ${nip} sudah terdaftar di Master SDM Pesantren.`,
+        });
+        return;
+      }
+
+      const kategori: StaffRecord['kategori'] =
+        ranah === 'dewan_pengasuh' ? 'pengasuh' : ranah === 'asatidz' ? 'asatidz' : 'pengurus';
+
+      const created: StaffRecord = {
+        id: genId('stf'),
+        nip,
+        nama,
+        kategori,
+        ranah,
+        jabatan:
+          jabatan ||
+          (ranah === 'dewan_pengasuh'
+            ? 'Anggota Dewan Pengasuh'
+            : ranah === 'asatidz'
+            ? 'Asatidz / Pengajar'
+            : 'Pengurus Pesantren'),
+        bidang:
+          bidang ||
+          bidangPengurus ||
+          (ranah === 'dewan_pengasuh'
+            ? 'Pimpinan & Pengawasan'
+            : ranah === 'asatidz'
+            ? 'Pendidikan & Tahfidz'
+            : 'Kesekretariatan & Operasional'),
+        bidangPengurus: ranah === 'pengurus' ? bidangPengurus || undefined : undefined,
+        statusKehadiran: 'hadir',
+        kelasDiampu: kelasDiampu || undefined,
+        komplek,
+        linkedUserId: null,
+        isActivated: false,
+        username: null,
+      };
+
+      store.staff.unshift(created);
+      store.addAuditLog({
+        aksi: 'TAMBAH_MASTER_SDM',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${created.nama} (${created.nip} · ${ranah})`,
+        detail: `Superadmin mendaftarkan data induk SDM baru pada ranah ${ranah}.`,
+        status: 'berhasil',
+      });
+
+      const enriched = store.getEnrichedStaffList().find((s) => s.id === created.id) ?? created;
+      res.status(201).json({ data: enriched });
+    }
+  );
+
+  router.patch(
+    '/admin/sdm/:id',
+    requireAuth,
+    requireRole(['superadmin']),
+    (req: AuthenticatedRequest, res) => {
+      const target = store.staff.find((s) => s.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Data SDM tidak ditemukan.' });
+        return;
+      }
+
+      if (typeof req.body?.nama === 'string' && req.body.nama.trim()) {
+        target.nama = cleanStr(req.body.nama, 120);
+      }
+      if (typeof req.body?.nip === 'string' && req.body.nip.trim()) {
+        const nextNip = cleanStr(req.body.nip, 40).toUpperCase();
+        if (
+          store.staff.some(
+            (s) => s.id !== target.id && s.nip.toLowerCase() === nextNip.toLowerCase()
+          )
+        ) {
+          res.status(409).json({ error: `Kode / NIP ${nextNip} sudah digunakan SDM lain.` });
+          return;
+        }
+        target.nip = nextNip;
+      }
+      const ranahRaw = cleanStr(req.body?.ranah, 30);
+      if (ranahRaw === 'dewan_pengasuh' || ranahRaw === 'pengurus' || ranahRaw === 'asatidz') {
+        target.ranah = ranahRaw;
+        target.kategori =
+          ranahRaw === 'dewan_pengasuh'
+            ? 'pengasuh'
+            : ranahRaw === 'asatidz'
+            ? 'asatidz'
+            : 'pengurus';
+      }
+      if (typeof req.body?.jabatan === 'string' && req.body.jabatan.trim()) {
+        target.jabatan = cleanStr(req.body.jabatan, 100);
+      }
+      if (typeof req.body?.bidang === 'string' && req.body.bidang.trim()) {
+        target.bidang = cleanStr(req.body.bidang, 100);
+      }
+      if (typeof req.body?.bidangPengurus === 'string') {
+        target.bidangPengurus = cleanStr(req.body.bidangPengurus, 100) || undefined;
+      }
+      if (typeof req.body?.kelasDiampu === 'string') {
+        target.kelasDiampu = cleanStr(req.body.kelasDiampu, 140) || undefined;
+      }
+      const statusHad = cleanStr(req.body?.statusKehadiran, 20);
+      if (statusHad === 'hadir' || statusHad === 'tugas_luar' || statusHad === 'izin') {
+        target.statusKehadiran = statusHad;
+      }
+      const komplekRaw = cleanStr(req.body?.komplek, 20);
+      if (komplekRaw === 'Putra' || komplekRaw === 'Putri' || komplekRaw === 'Semua') {
+        target.komplek = komplekRaw;
+      }
+
+      if (target.linkedUserId) {
+        const linked = store.users.find((u) => u.id === target.linkedUserId);
+        if (linked) {
+          linked.nama = target.nama;
+          linked.kodeIdentitas = target.nip;
+          linked.jabatan = target.jabatan;
+          if (target.ranah) linked.role = target.ranah;
+          if (target.ranah === 'pengurus' && target.bidangPengurus) {
+            linked.bidangPengurus = target.bidangPengurus;
+          }
+          if (target.komplek) linked.komplek = target.komplek;
+        }
+      }
+
+      store.addAuditLog({
+        aksi: 'UBAH_MASTER_SDM',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${target.nama} (${target.nip})`,
+        detail: 'Memperbarui data Master SDM Pesantren.',
+        status: 'berhasil',
+      });
+
+      const enriched = store.getEnrichedStaffList().find((s) => s.id === target.id) ?? target;
+      res.json({ data: enriched });
+    }
+  );
+
+  router.delete(
+    '/admin/sdm/:id',
+    requireAuth,
+    requireRole(['superadmin']),
+    (req: AuthenticatedRequest, res) => {
+      const idx = store.staff.findIndex((s) => s.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Data SDM tidak ditemukan.' });
+        return;
+      }
+      const [removed] = store.staff.splice(idx, 1);
+      store.addAuditLog({
+        aksi: 'HAPUS_MASTER_SDM',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${removed.nama} (${removed.nip})`,
+        detail: 'Menghapus entri dari Master SDM Pesantren.',
+        status: 'peringatan',
+      });
+      res.json({ deleted: removed });
+    }
+  );
+
   return router;
 }

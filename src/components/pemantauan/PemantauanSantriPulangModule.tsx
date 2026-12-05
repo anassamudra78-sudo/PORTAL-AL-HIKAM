@@ -1,5 +1,14 @@
-import React, { useMemo, useState } from 'react';
-import { Calendar, DoorOpen, Home, Search } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Calendar,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  DoorOpen,
+  Home,
+  Search,
+} from 'lucide-react';
 import type { PemantauanPulangSummary, PemantauanSantriPulangRow } from '../../shared/types';
 import {
   formatDateTimeId,
@@ -10,9 +19,18 @@ import {
   DataPanel,
   EmptyState,
   MetricTile,
-  StatusIndicator,
+  Modal,
   type StatusTone,
 } from '../ui/Primitives';
+
+function getInitials(nama: string): string {
+  return nama
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('');
+}
 
 function getKepulanganBadge(row: PemantauanSantriPulangRow): {
   label: string;
@@ -49,6 +67,13 @@ export function PemantauanSantriPulangModule({
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('semua');
+  const [selectedPemantauanItem, setSelectedPemantauanItem] =
+    useState<PemantauanSantriPulangRow | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollToList = () => {
+    listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const pulangList = useMemo(
     () => data.daftar.filter((row) => row.jenisIzin === 'Izin Pulang'),
@@ -80,7 +105,15 @@ export function PemantauanSantriPulangModule({
       ) {
         return false;
       }
-      if (statusFilter !== 'semua' && row.statusKepulangan !== statusFilter) {
+      if (statusFilter === 'di_pondok') {
+        if (
+          row.statusKepulangan !== 'masih_di_pondok' &&
+          row.statusKepulangan !== 'menunggu_keberangkatan' &&
+          row.statusKepulangan !== 'sudah_kembali'
+        ) {
+          return false;
+        }
+      } else if (statusFilter !== 'semua' && row.statusKepulangan !== statusFilter) {
         return false;
       }
       if (dateFilter) {
@@ -94,6 +127,61 @@ export function PemantauanSantriPulangModule({
     });
   }, [data.daftar, pulangList, keluarList, categoryTab, search, statusFilter, dateFilter]);
 
+  const totalMasihDiLuar = useMemo(
+    () =>
+      data.daftar.filter(
+        (r) =>
+          r.statusKepulangan === 'sedang_pulang' ||
+          r.statusKepulangan === 'izin_keluar_biasa' ||
+          r.statusKepulangan === 'belum_kembali_terlambat'
+      ).length,
+    [data.daftar]
+  );
+  const totalSudahKembali = useMemo(
+    () => data.daftar.filter((r) => r.statusKepulangan === 'sudah_kembali').length,
+    [data.daftar]
+  );
+  const totalMenunggu = useMemo(
+    () => data.daftar.filter((r) => r.statusKepulangan === 'menunggu_keberangkatan').length,
+    [data.daftar]
+  );
+
+  const pulangMasihDiLuar = useMemo(
+    () =>
+      pulangList.filter(
+        (r) =>
+          r.statusKepulangan === 'sedang_pulang' ||
+          r.statusKepulangan === 'belum_kembali_terlambat'
+      ).length,
+    [pulangList]
+  );
+  const pulangSudahKembali = useMemo(
+    () => pulangList.filter((r) => r.statusKepulangan === 'sudah_kembali').length,
+    [pulangList]
+  );
+  const pulangMenunggu = useMemo(
+    () => pulangList.filter((r) => r.statusKepulangan === 'menunggu_keberangkatan').length,
+    [pulangList]
+  );
+
+  const keluarMasihDiLuar = useMemo(
+    () =>
+      keluarList.filter(
+        (r) =>
+          r.statusKepulangan === 'izin_keluar_biasa' ||
+          r.statusKepulangan === 'belum_kembali_terlambat'
+      ).length,
+    [keluarList]
+  );
+  const keluarSudahKembali = useMemo(
+    () => keluarList.filter((r) => r.statusKepulangan === 'sudah_kembali').length,
+    [keluarList]
+  );
+  const keluarMenunggu = useMemo(
+    () => keluarList.filter((r) => r.statusKepulangan === 'menunggu_keberangkatan').length,
+    [keluarList]
+  );
+
   return (
     <div className="space-y-6">
       {/* 5 Core Counters */}
@@ -101,90 +189,128 @@ export function PemantauanSantriPulangModule({
         <MetricTile
           label="Total Santri Aktif"
           value={data.totalSantri}
-          detail="Terdaftar aktif"
+          detail="Tampilkan semua catatan"
           accent="emerald"
+          onClick={() => {
+            setCategoryTab('semua');
+            setStatusFilter('semua');
+            setSearch('');
+            setDateFilter('');
+            scrollToList();
+          }}
         />
         <MetricTile
           label="Berada di Pesantren"
           value={data.diPesantren}
-          detail="Di dalam asrama"
-          accent="emerald"
+          detail="Filter di lingkungan pondok"
+          accent="teal"
+          onClick={() => {
+            setCategoryTab('semua');
+            setStatusFilter('di_pondok');
+            scrollToList();
+          }}
         />
         <MetricTile
           label="Sedang Pulang"
           value={data.sedangPulang}
-          detail="Status izin pulang"
-          accent="gold"
+          detail="Filter izin pulang"
+          accent="amber"
+          onClick={() => {
+            setCategoryTab('izin_pulang');
+            setStatusFilter('sedang_pulang');
+            scrollToList();
+          }}
         />
         <MetricTile
           label="Izin Keluar Sementara"
           value={data.izinKeluar}
-          detail="Berobat / urusan luar"
+          detail="Filter keluar sementara"
+          accent="blue"
+          onClick={() => {
+            setCategoryTab('izin_keluar');
+            setStatusFilter('izin_keluar_biasa');
+            scrollToList();
+          }}
         />
         <MetricTile
           label="Belum Kembali Jadwal"
           value={data.belumKembaliSesuaiJadwal}
-          detail="Melewati batas waktu"
-          accent={data.belumKembaliSesuaiJadwal > 0 ? 'danger' : 'emerald'}
+          detail="Filter lewat batas waktu"
+          accent={data.belumKembaliSesuaiJadwal > 0 ? 'danger' : 'purple'}
+          onClick={() => {
+            setCategoryTab('semua');
+            setStatusFilter('belum_kembali_terlambat');
+            scrollToList();
+          }}
         />
       </div>
 
       {/* Pemisahan Kategori Utama: Izin Pulang vs. Izin Keluar Sementara */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div ref={listRef} className="grid grid-cols-1 sm:grid-cols-3 gap-3 scroll-mt-4">
         <button
           type="button"
           onClick={() => setCategoryTab('semua')}
-          className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+          className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
             categoryTab === 'semua'
               ? 'border-[#0C3B2E] bg-[#0C3B2E] text-white'
               : 'border-[#DCE5E0] bg-white hover:border-[#0C3B2E]/50 text-[#14241E]'
           }`}
         >
           <div className="text-[11px] font-semibold opacity-80">Semua Pemantauan Gerbang</div>
-          <div className="mt-1 font-display text-xl font-bold tabular-nums">
-            {data.daftar.length} Catatan
+          <div className="mt-1 font-display text-base sm:text-lg font-bold tabular-nums leading-snug">
+            Riwayat Gerbang: {data.daftar.length} Catatan
+          </div>
+          <div className="mt-1 text-[11px] opacity-80 tabular-nums">
+            {totalMasihDiLuar} masih di luar · {totalSudahKembali} sudah kembali
+            {totalMenunggu > 0 ? ` · ${totalMenunggu} menunggu` : ''}
           </div>
         </button>
 
         <button
           type="button"
           onClick={() => setCategoryTab('izin_pulang')}
-          className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+          className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
             categoryTab === 'izin_pulang'
               ? 'border-[#0C3B2E] bg-[#0C3B2E] text-white'
               : 'border-[#DCE5E0] bg-white hover:border-[#0C3B2E]/50 text-[#14241E]'
           }`}
         >
-          <div className="flex items-center justify-between text-[11px] font-semibold">
+          <div className="flex items-center justify-between text-[11px] font-semibold opacity-85">
             <span className="inline-flex items-center gap-1.5">
               <Home className="w-3.5 h-3.5" />
               Izin Pulang ke Rumah
             </span>
-            <span className="opacity-80">{data.sedangPulang} pulang</span>
           </div>
-          <div className="mt-1 font-display text-xl font-bold tabular-nums">
-            {pulangList.length} Catatan
+          <div className="mt-1 font-display text-base sm:text-lg font-bold tabular-nums leading-snug">
+            Riwayat Izin Pulang: {pulangList.length} Catatan
+          </div>
+          <div className="mt-1 text-[11px] opacity-80 tabular-nums">
+            {pulangMasihDiLuar} masih di luar · {pulangSudahKembali} sudah kembali
+            {pulangMenunggu > 0 ? ` · ${pulangMenunggu} menunggu` : ''}
           </div>
         </button>
 
         <button
           type="button"
           onClick={() => setCategoryTab('izin_keluar')}
-          className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+          className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
             categoryTab === 'izin_keluar'
               ? 'border-[#0C3B2E] bg-[#0C3B2E] text-white'
               : 'border-[#DCE5E0] bg-white hover:border-[#0C3B2E]/50 text-[#14241E]'
           }`}
         >
-          <div className="flex items-center justify-between text-[11px] font-semibold">
+          <div className="flex items-center justify-between text-[11px] font-semibold opacity-85">
             <span className="inline-flex items-center gap-1.5">
               <DoorOpen className="w-3.5 h-3.5" />
               Izin Keluar Sementara
             </span>
-            <span className="opacity-80">{data.izinKeluar} di luar</span>
           </div>
-          <div className="mt-1 font-display text-xl font-bold tabular-nums">
-            {keluarList.length} Catatan
+          <div className="mt-1 font-display text-base sm:text-lg font-bold tabular-nums leading-snug">
+            Riwayat Izin Keluar: {keluarList.length} Catatan
+          </div>
+          <div className="mt-1 text-[11px] opacity-80 tabular-nums">
+            {keluarMasihDiLuar} masih di luar · {keluarSudahKembali} sudah kembali
+            {keluarMenunggu > 0 ? ` · ${keluarMenunggu} menunggu` : ''}
           </div>
         </button>
       </div>
@@ -194,6 +320,7 @@ export function PemantauanSantriPulangModule({
         <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EDF3F0] rounded-lg w-fit">
           {[
             { id: 'semua', label: 'Semua Status' },
+            { id: 'di_pondok', label: 'Di Pesantren' },
             { id: 'sedang_pulang', label: 'Sedang Pulang' },
             { id: 'belum_kembali_terlambat', label: 'Belum Kembali' },
             { id: 'izin_keluar_biasa', label: 'Izin Keluar' },
@@ -249,7 +376,7 @@ export function PemantauanSantriPulangModule({
         </div>
       </div>
 
-      {/* Daftar Santri Table */}
+      {/* Daftar Kartu Laporan Terstruktur */}
       <DataPanel
         title={
           categoryTab === 'izin_pulang'
@@ -267,102 +394,271 @@ export function PemantauanSantriPulangModule({
             description="Coba ubah kategori, kata kunci pencarian, tanggal, atau filter status kepulangan."
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
-                  <th className="py-3 px-4">Nama Santri</th>
-                  <th className="py-3 px-4">Kelas / Tingkat</th>
-                  <th className="py-3 px-4">Tanggal & Waktu Keluar</th>
-                  <th className="py-3 px-4">Rencana Kembali</th>
-                  <th className="py-3 px-4">Alasan Pulang / Izin</th>
-                  <th className="py-3 px-4">Status Perizinan</th>
-                  <th className="py-3 px-4">Status Kepulangan</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EBF1EE] text-xs">
-                {filteredRows.map((row) => {
-                  const isPulang = row.jenisIzin === 'Izin Pulang';
-                  const izinBadge =
-                    row.statusPerizinan === 'liburan_resmi'
-                      ? { label: 'Liburan Resmi', tone: 'info' as StatusTone }
-                      : getPerizinanStatusLabel(
-                          row.statusPerizinan,
-                          isPulang ? 'izin_pulang' : 'izin_keluar'
-                        );
-                  const pulangBadge = getKepulanganBadge(row);
+          <div className="p-3 sm:p-4 bg-[#F7FAF8] space-y-3">
+            {filteredRows.map((row) => {
+              const isPulang = row.jenisIzin === 'Izin Pulang';
+              const izinBadge =
+                row.statusPerizinan === 'liburan_resmi'
+                  ? { label: 'Liburan Resmi', tone: 'info' as StatusTone }
+                  : getPerizinanStatusLabel(
+                      row.statusPerizinan,
+                      isPulang ? 'izin_pulang' : 'izin_keluar'
+                    );
+              const pulangBadge = getKepulanganBadge(row);
 
-                  return (
-                    <tr
-                      key={`${row.santriId}-${row.kodeIzin ?? 'lib'}`}
-                      className="hover:bg-[#FAFDFB] align-top"
-                    >
-                      <td className="py-3.5 px-4">
-                        <div className="font-semibold text-[#0C3B2E]">{row.namaSantri}</div>
-                        <div className="text-[11px] font-mono text-[#647D73] tabular-nums">
-                          NIS {row.nis} · {row.asrama}
+              const statusVisual =
+                row.statusKepulangan === 'belum_kembali_terlambat'
+                  ? {
+                      badgeClass: 'bg-rose-50 text-rose-700 border border-rose-200',
+                      Icon: AlertTriangle,
+                    }
+                  : row.statusKepulangan === 'sedang_pulang'
+                  ? {
+                      badgeClass: 'bg-amber-50 text-amber-800 border border-amber-200',
+                      Icon: Home,
+                    }
+                  : row.statusKepulangan === 'izin_keluar_biasa'
+                  ? {
+                      badgeClass: 'bg-blue-50 text-blue-700 border border-blue-200',
+                      Icon: DoorOpen,
+                    }
+                  : row.statusKepulangan === 'sudah_kembali'
+                  ? {
+                      badgeClass:
+                        row.keterlambatanMenit > 0
+                          ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+                      Icon: CheckCircle2,
+                    }
+                  : {
+                      badgeClass: 'bg-slate-100 text-slate-700 border border-slate-200',
+                      Icon: Clock,
+                    };
+
+              const StatusIcon = statusVisual.Icon;
+              const statusLabel =
+                row.statusKepulangan === 'menunggu_keberangkatan'
+                  ? izinBadge.label
+                  : pulangBadge.label;
+
+              return (
+                <button
+                  key={`${row.santriId}-${row.kodeIzin ?? 'lib'}`}
+                  type="button"
+                  onClick={() => setSelectedPemantauanItem(row)}
+                  className="w-full text-left rounded-2xl bg-white border border-slate-200/80 p-3.5 sm:p-4 shadow-sm hover:border-emerald-400 hover:shadow-md transition-all cursor-pointer"
+                >
+                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 md:gap-4">
+                    {/* Kiri: Avatar Inisial + Nama Santri + Badge Jenis Izin */}
+                    <div className="flex items-center gap-3 min-w-0 md:w-[260px] shrink-0">
+                      <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200/80 text-[#0B3D2E] font-display text-xs font-bold flex items-center justify-center shrink-0">
+                        {getInitials(row.namaSantri)}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-display text-sm font-semibold text-slate-900 truncate">
+                          {row.namaSantri}
                         </div>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="font-medium text-[#14241E]">{row.jenjang}</div>
-                        <div className="text-[11px] text-[#597067]">{row.namaKelas}</div>
-                      </td>
-                      <td className="py-3.5 px-4 font-mono text-[11px] tabular-nums whitespace-nowrap text-[#14241E]">
-                        {formatDateTimeId(row.waktuKeluar)}
-                      </td>
-                      <td className="py-3.5 px-4 font-mono text-[11px] tabular-nums whitespace-nowrap">
-                        <div className="font-semibold text-[#9A721A]">
-                          {formatDateTimeId(row.batasKembali)}
-                        </div>
-                        {row.waktuKembaliAktual && (
-                          <div className="text-[#597067] mt-0.5">
-                            Aktual: {formatDateTimeId(row.waktuKembaliAktual)}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 max-w-[240px]">
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold mb-1 ${
+                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold mt-0.5 whitespace-nowrap ${
                             isPulang
-                              ? 'bg-amber-100 text-[#9A721A]'
+                              ? 'bg-amber-100 text-amber-900'
+                              : row.jenisIzin.toLowerCase().includes('berobat')
+                              ? 'bg-sky-100 text-sky-900'
                               : 'bg-emerald-50 text-[#0C3B2E]'
                           }`}
                         >
                           {isPulang ? 'Izin Pulang' : row.jenisIzin}
                         </span>
-                        {row.tujuan && (
-                          <div className="text-[11px] font-medium text-[#0C3B2E]">
-                            Tujuan: {row.tujuan}
-                          </div>
-                        )}
-                        <div className="text-[#4C635A] mt-0.5 leading-snug">
-                          {row.alasanPulang}
-                        </div>
-                        {row.disetujuiOleh && (
-                          <div className="text-[11px] text-[#647D73] mt-0.5">
-                            Disetujui: {row.disetujuiOleh}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <StatusIndicator label={izinBadge.label} tone={izinBadge.tone} />
-                      </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <StatusIndicator label={pulangBadge.label} tone={pulangBadge.tone} />
-                        {row.statusKepulangan === 'belum_kembali_terlambat' && (
-                          <div className="text-[11px] font-mono text-[#B91C1C] mt-0.5 tabular-nums">
-                            Lewat {formatLateness(row.keterlambatanMenit)}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      </div>
+                    </div>
+
+                    {/* Tengah: Batas Waktu Kembali + Tujuan Singkat 1 Baris */}
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5 text-xs font-mono font-semibold text-[#9A6700] tabular-nums truncate">
+                        <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">
+                          Batas Kembali: {formatDateTimeId(row.batasKembali)}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-600 truncate">
+                        Tujuan: {row.tujuan ? row.tujuan : row.alasanPulang}
+                      </div>
+                    </div>
+
+                    {/* Kanan: Badge Status + Tombol Ringkas Detail & Alasan */}
+                    <div className="shrink-0 flex items-center justify-between md:justify-end gap-2.5 pt-2 md:pt-0 border-t border-slate-100 md:border-t-0">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap ${statusVisual.badgeClass}`}
+                      >
+                        <StatusIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>{statusLabel}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#0B3D2E] whitespace-nowrap">
+                        <span>Detail &amp; Alasan</span>
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         )}
       </DataPanel>
+
+      {/* Pop-up Detail & Alasan Pulang */}
+      <Modal
+        open={Boolean(selectedPemantauanItem)}
+        onClose={() => setSelectedPemantauanItem(null)}
+        title="Detail Pemantauan & Alasan Izin"
+        subtitle="Rincian lengkap identitas santri, tujuan perjalanan, waktu gerbang, dan status verifikasi."
+        maxWidth="max-w-lg"
+      >
+        {selectedPemantauanItem && (() => {
+          const item = selectedPemantauanItem;
+          const isPulang = item.jenisIzin === 'Izin Pulang';
+          const izinBadge =
+            item.statusPerizinan === 'liburan_resmi'
+              ? { label: 'Liburan Resmi', tone: 'info' as StatusTone }
+              : getPerizinanStatusLabel(
+                  item.statusPerizinan,
+                  isPulang ? 'izin_pulang' : 'izin_keluar'
+                );
+          const pulangBadge = getKepulanganBadge(item);
+          const modalStatusLabel =
+            item.statusKepulangan === 'menunggu_keberangkatan'
+              ? izinBadge.label
+              : pulangBadge.label;
+          const modalStatusBadge =
+            item.statusKepulangan === 'belum_kembali_terlambat'
+              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+              : item.statusKepulangan === 'sedang_pulang'
+              ? 'bg-amber-50 text-amber-800 border border-amber-200'
+              : item.statusKepulangan === 'izin_keluar_biasa'
+              ? 'bg-blue-50 text-blue-700 border border-blue-200'
+              : item.statusKepulangan === 'sudah_kembali'
+              ? item.keterlambatanMenit > 0
+                ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+              : 'bg-slate-100 text-slate-700 border border-slate-200';
+
+          return (
+            <div className="space-y-4">
+              {/* Identitas Santri */}
+              <div className="flex items-center gap-3.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                <div className="w-11 h-11 rounded-full bg-[#0B3D2E] text-white font-display text-sm font-bold flex items-center justify-center shrink-0">
+                  {getInitials(item.namaSantri)}
+                </div>
+                <div className="min-w-0">
+                  <div className="font-display text-base font-bold text-[#0B3D2E]">
+                    {item.namaSantri}
+                  </div>
+                  <div className="text-xs text-slate-600 mt-0.5">
+                    <span className="font-mono tabular-nums">NIS {item.nis}</span> ·{' '}
+                    {item.asrama}
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    {item.jenjang} · {item.namaKelas}
+                  </div>
+                </div>
+              </div>
+
+              {/* Jenis & Status Izin */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <div className="p-3 rounded-xl border border-slate-200/80 bg-white">
+                  <div className="text-[11px] text-slate-500">Nomor Izin</div>
+                  <div className="font-mono font-bold text-[#0B3D2E] mt-0.5 tabular-nums">
+                    {item.kodeIzin ? `#${item.kodeIzin}` : 'Liburan Resmi'}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl border border-slate-200/80 bg-white">
+                  <div className="text-[11px] text-slate-500">Jenis Izin</div>
+                  <div className="font-semibold text-slate-900 mt-0.5">
+                    {isPulang ? 'Izin Pulang' : item.jenisIzin}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl border border-slate-200/80 bg-white">
+                  <div className="text-[11px] text-slate-500 mb-1">Status Terkini</div>
+                  <span
+                    className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-[11px] font-semibold whitespace-nowrap ${modalStatusBadge}`}
+                  >
+                    {modalStatusLabel}
+                  </span>
+                </div>
+              </div>
+
+              {/* Tujuan & Alasan Pulang */}
+              <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-xl p-3.5 space-y-2.5">
+                <div>
+                  <div className="text-[11px] font-semibold text-[#0B3D2E] uppercase tracking-wide">
+                    Tujuan Lengkap
+                  </div>
+                  <div className="text-sm font-semibold text-slate-900 mt-0.5">
+                    {item.tujuan || '—'}
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-emerald-200/70">
+                  <div className="text-[11px] font-semibold text-[#0B3D2E] uppercase tracking-wide">
+                    Alasan / Keterangan Pulang
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-700 leading-relaxed mt-0.5 whitespace-pre-line">
+                    {item.alasanPulang || '—'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Rincian Waktu & Penyetuju */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="p-3 rounded-xl border border-slate-200/80 bg-white">
+                  <div className="text-[11px] text-slate-500">Waktu Keluar</div>
+                  <div className="font-mono font-semibold text-slate-900 mt-0.5 tabular-nums">
+                    {formatDateTimeId(item.waktuKeluar)}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl border border-slate-200/80 bg-white">
+                  <div className="text-[11px] text-slate-500">Batas Waktu Kembali</div>
+                  <div className="font-mono font-semibold text-[#9A6700] mt-0.5 tabular-nums">
+                    {formatDateTimeId(item.batasKembali)}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl border border-slate-200/80 bg-white">
+                  <div className="text-[11px] text-slate-500">Waktu Aktual Kembali</div>
+                  <div className="font-mono font-semibold text-[#157347] mt-0.5 tabular-nums">
+                    {item.waktuKembaliAktual
+                      ? formatDateTimeId(item.waktuKembaliAktual)
+                      : 'Belum tercatat kembali'}
+                  </div>
+                  {(item.statusKepulangan === 'belum_kembali_terlambat' ||
+                    item.keterlambatanMenit > 0) && (
+                    <div className="text-[11px] font-mono font-semibold text-rose-700 mt-1 tabular-nums">
+                      Keterlambatan: {formatLateness(item.keterlambatanMenit)}
+                    </div>
+                  )}
+                </div>
+                <div className="p-3 rounded-xl border border-slate-200/80 bg-white">
+                  <div className="text-[11px] text-slate-500">Disetujui Oleh</div>
+                  <div className="font-semibold text-slate-900 mt-0.5">
+                    {item.disetujuiOleh ?? 'Menunggu persetujuan pengurus'}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Verifikasi: {izinBadge.label}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSelectedPemantauanItem(null)}
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0B3D2E] hover:bg-[#134E3D] text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
     </div>
   );
 }

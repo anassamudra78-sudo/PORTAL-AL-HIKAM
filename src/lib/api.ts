@@ -63,24 +63,109 @@ export async function loginStaf(kodeIdentitas: string, username: string, passwor
   return res.user;
 }
 
-export async function loginSantri(namaLengkap: string, nis: string, password: string) {
+export async function loginSantri(usernameOrNis: string, password: string) {
   const res = await apiRequest<{ token: string; user: UserAccount }>('/api/auth/login/santri', {
     method: 'POST',
-    body: { namaLengkap, nis, password },
+    body: {
+      identifier: usernameOrNis,
+      username: usernameOrNis,
+      nis: usernameOrNis,
+      password,
+    },
   });
   setAuthToken(res.token);
   return res.user;
 }
 
-export async function loginWali(
-  namaWali: string,
-  namaAnak: string,
-  nisAnak: string,
-  password: string
+export interface SantriOnboardingOptionsResponse {
+  daerah: Array<{
+    id: string;
+    namaDaerah: string;
+    komplek: string;
+  }>;
+  kamar: Array<{
+    id: string;
+    daerahId: string;
+    namaKamar: string;
+  }>;
+  santri: Array<{
+    id: string;
+    nama: string;
+    asrama: string;
+    kamar: string;
+    daerahId: string;
+    kamarId: string;
+    jenjang: string;
+  }>;
+}
+
+export interface SantriOnboardingVerifyResponse {
+  ok: boolean;
+  santri: {
+    id: string;
+    nama: string;
+    asrama: string;
+    kamar: string;
+    jenjang: string;
+    namaKelas: string;
+  };
+  suggestedUsername: string;
+}
+
+export async function fetchSantriOnboardingOptions() {
+  return apiRequest<SantriOnboardingOptionsResponse>('/api/auth/santri-onboarding/options');
+}
+
+export async function verifySantriOnboarding(santriId: string, nis: string) {
+  return apiRequest<SantriOnboardingVerifyResponse>('/api/auth/santri-onboarding/verify', {
+    method: 'POST',
+    body: { santriId, nis },
+  });
+}
+
+export async function completeSantriOnboarding(
+  santriId: string,
+  nis: string,
+  passwordBaru: string
 ) {
+  const res = await apiRequest<{ token: string; user: UserAccount }>(
+    '/api/auth/santri-onboarding/complete',
+    {
+      method: 'POST',
+      body: { santriId, nis, passwordBaru },
+    }
+  );
+  setAuthToken(res.token);
+  return res.user;
+}
+
+export async function updateMySantriPhoto(fotoUrl: string) {
+  return apiRequest<{ data: import('../shared/types').SantriRecord }>('/api/santri/me/photo', {
+    method: 'PATCH',
+    body: { fotoUrl },
+  });
+}
+
+export async function loginWali(identifier: string, password: string) {
   const res = await apiRequest<{ token: string; user: UserAccount }>('/api/auth/login/wali', {
     method: 'POST',
-    body: { namaWali, namaAnak, nisAnak, password },
+    body: { identifier, password },
+  });
+  setAuthToken(res.token);
+  return res.user;
+}
+
+export async function apiRegisterWali(payload: {
+  nis: string;
+  namaSantri: string;
+  namaWali: string;
+  noWaWali?: string;
+  password: string;
+  hubunganWali?: 'Ayah' | 'Ibu' | 'Wali';
+}) {
+  const res = await apiRequest<{ token: string; user: UserAccount }>('/api/auth/register-wali', {
+    method: 'POST',
+    body: payload,
   });
   setAuthToken(res.token);
   return res.user;
@@ -108,6 +193,58 @@ export async function activateAccount(
     method: 'POST',
     body: payload,
   });
+  setAuthToken(res.token);
+  return res.user;
+}
+
+export interface StaffOnboardingOptionItem {
+  id: string;
+  nip: string;
+  nama: string;
+  ranah: 'dewan_pengasuh' | 'pengurus' | 'asatidz';
+  jabatan: string;
+  bidang: string;
+  bidangPengurus: string;
+}
+
+export interface StaffOnboardingOptionsResponse {
+  staf: StaffOnboardingOptionItem[];
+  bidangOptions: string[];
+}
+
+export interface StaffOnboardingPreviewResponse {
+  ok: boolean;
+  staff: StaffOnboardingOptionItem;
+  suggestedUsername: string;
+}
+
+export async function fetchStaffOnboardingOptions() {
+  return apiRequest<StaffOnboardingOptionsResponse>('/api/auth/staff-onboarding/options');
+}
+
+export async function previewStaffOnboarding(
+  staffId: string,
+  ranah: 'dewan_pengasuh' | 'pengurus' | 'asatidz'
+) {
+  return apiRequest<StaffOnboardingPreviewResponse>('/api/auth/staff-onboarding/preview', {
+    method: 'POST',
+    body: { staffId, ranah },
+  });
+}
+
+export async function completeStaffOnboarding(payload: {
+  staffId: string;
+  ranah: 'dewan_pengasuh' | 'pengurus' | 'asatidz';
+  bidangPengurus?: string;
+  passwordBaru: string;
+}) {
+  const res = await apiRequest<{ token: string; user: UserAccount }>(
+    '/api/auth/staff-onboarding/complete',
+    {
+      method: 'POST',
+      body: payload,
+    }
+  );
   setAuthToken(res.token);
   return res.user;
 }

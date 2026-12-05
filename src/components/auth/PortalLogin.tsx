@@ -1,27 +1,100 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
+  BadgeCheck,
+  Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
+  Eye,
+  EyeOff,
+  GraduationCap,
+  Hash,
   KeyRound,
   Lock,
+  Phone,
+  RefreshCw,
   ShieldCheck,
+  User,
   UserCheck,
   UserCog,
-  Users,
+  UserPlus,
 } from 'lucide-react';
 import type { UserAccount } from '../../shared/types';
+import { PENGURUS_BIDANG_OPTIONS } from '../../shared/types';
 import {
   activateAccount,
+  apiRegisterWali,
   apiRequest,
+  completeSantriOnboarding,
+  completeStaffOnboarding,
+  fetchSantriOnboardingOptions,
+  fetchStaffOnboardingOptions,
   loginSantri,
   loginStaf,
   loginWali,
+  previewStaffOnboarding,
+  verifySantriOnboarding,
+  type SantriOnboardingOptionsResponse,
+  type SantriOnboardingVerifyResponse,
+  type StaffOnboardingOptionsResponse,
+  type StaffOnboardingPreviewResponse,
 } from '../../lib/api';
-import { GeometricDivider } from '../ornaments/IslamicPattern';
 
 const COURTYARD_IMG = '/src/assets/images/pesantren_courtyard_1796092530087.jpg';
 
-type LoginTab = 'staf' | 'santri' | 'wali' | 'aktivasi';
+type LoginTab = 'santri' | 'wali' | 'staf' | 'aktivasi';
+type SantriAuthMode = 'masuk' | 'buat_akun';
+type WaliAuthMode = 'masuk' | 'buat_akun';
+type StafAuthMode = 'masuk' | 'aktivasi_staf';
+
+function computeWaliUsernamePreview(fullName: string, nisAnak: string): string {
+  const honorifics = new Set([
+    'kh',
+    'ust',
+    'ustadz',
+    'ustadzah',
+    'nyai',
+    'hj',
+    'h',
+    'sdr',
+    'sdri',
+    'dr',
+    'drs',
+    'dra',
+    'ir',
+    'bpk',
+    'bapak',
+    'ibu',
+    'lc',
+    'mag',
+    'mpd',
+    'mpdi',
+    'spdi',
+    'spd',
+    'se',
+    'sh',
+    'sag',
+    'ssi',
+    'ma',
+    'msi',
+    'mm',
+    'mt',
+    'st',
+    'skom',
+  ]);
+  const tokens = fullName
+    .trim()
+    .split(/\s+/)
+    .map((t) => t.replace(/[^a-zA-Z0-9]/g, '').toLowerCase())
+    .filter((t) => Boolean(t) && !honorifics.has(t));
+  const cleanNis = nisAnak.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+  const nisTail = cleanNis.slice(-3) || '001';
+  if (tokens.length >= 2) return `${tokens[0]}.${tokens[1]}`;
+  if (tokens.length === 1) return `${tokens[0]}.${nisTail}`;
+  return '';
+}
 
 const DEMO_REFERENCE_STAFF = [
   { role: 'Dewan Pengasuh', id: 'DP-001', username: 'pengasuh.utama', nama: 'KH. Ahmad Fauzan, M.Ag.' },
@@ -38,7 +111,10 @@ export function PortalLogin({
   externalNotice?: string | null;
   onClearNotice?: () => void;
 }) {
-  const [activeTab, setActiveTab] = useState<LoginTab>('staf');
+  const [activeTab, setActiveTab] = useState<LoginTab>('santri');
+  const [santriMode, setSantriMode] = useState<SantriAuthMode>('masuk');
+  const [waliMode, setWaliMode] = useState<WaliAuthMode>('masuk');
+  const [stafMode, setStafMode] = useState<StafAuthMode>('masuk');
   const [passcodeConfigured, setPasscodeConfigured] = useState<boolean | null>(null);
   const [newPasscode, setNewPasscode] = useState('');
 
@@ -47,18 +123,60 @@ export function PortalLogin({
   const [username, setUsername] = useState('');
   const [stafPassword, setStafPassword] = useState('');
 
-  // Santri fields
-  const [namaSantri, setNamaSantri] = useState('');
-  const [nisSantri, setNisSantri] = useState('');
+  // Staf self-activation fields
+  const [staffOptions, setStaffOptions] = useState<StaffOnboardingOptionsResponse | null>(null);
+  const [loadingStaffOptions, setLoadingStaffOptions] = useState(false);
+  const [staffRanah, setStaffRanah] = useState<'dewan_pengasuh' | 'pengurus' | 'asatidz'>(
+    'pengurus'
+  );
+  const [selectedStaffId, setSelectedStaffId] = useState('');
+  const [staffPreview, setStaffPreview] = useState<StaffOnboardingPreviewResponse | null>(null);
+  const [loadingStaffPreview, setLoadingStaffPreview] = useState(false);
+  const [staffBidangChoice, setStaffBidangChoice] = useState<string>(PENGURUS_BIDANG_OPTIONS[0]);
+  const [staffBidangManual, setStaffBidangManual] = useState('');
+  const [staffNewPass, setStaffNewPass] = useState('');
+  const [staffConfirmPass, setStaffConfirmPass] = useState('');
+  const [showStaffPass1, setShowStaffPass1] = useState(false);
+  const [showStaffPass2, setShowStaffPass2] = useState(false);
+  const [copiedStaffUser, setCopiedStaffUser] = useState(false);
+
+  // Santri login fields
+  const [santriIdentifier, setSantriIdentifier] = useState('');
   const [santriPassword, setSantriPassword] = useState('');
+  const [showSantriLoginPass, setShowSantriLoginPass] = useState(false);
 
-  // Wali Santri fields
-  const [namaWali, setNamaWali] = useState('');
-  const [namaAnak, setNamaAnak] = useState('');
-  const [nisAnak, setNisAnak] = useState('');
+  // Santri self-onboarding fields
+  const [onboardingOptions, setOnboardingOptions] =
+    useState<SantriOnboardingOptionsResponse | null>(null);
+  const [loadingOptions, setLoadingOptions] = useState(false);
+  const [selectedDaerahId, setSelectedDaerahId] = useState('');
+  const [selectedKamarId, setSelectedKamarId] = useState('');
+  const [selectedSantriId, setSelectedSantriId] = useState('');
+  const [onboardingNis, setOnboardingNis] = useState('');
+  const [verifiedSantri, setVerifiedSantri] =
+    useState<SantriOnboardingVerifyResponse | null>(null);
+  const [copiedUsername, setCopiedUsername] = useState(false);
+  const [onboardingPass, setOnboardingPass] = useState('');
+  const [onboardingConfirmPass, setOnboardingConfirmPass] = useState('');
+  const [showOnboardingPass1, setShowOnboardingPass1] = useState(false);
+  const [showOnboardingPass2, setShowOnboardingPass2] = useState(false);
+
+  // Wali Santri fields (Masuk 2 field & Buat Akun Wali)
+  const [waliIdentifier, setWaliIdentifier] = useState('');
   const [waliPassword, setWaliPassword] = useState('');
+  const [showWaliLoginPass, setShowWaliLoginPass] = useState(false);
 
-  // Aktivasi Akun Pertama (Santri / Wali Santri)
+  const [regWaliNisAnak, setRegWaliNisAnak] = useState('');
+  const [regWaliNamaAnak, setRegWaliNamaAnak] = useState('');
+  const [regWaliNama, setRegWaliNama] = useState('');
+  const [regWaliNoWa, setRegWaliNoWa] = useState('');
+  const [regWaliPass, setRegWaliPass] = useState('');
+  const [regWaliConfirmPass, setRegWaliConfirmPass] = useState('');
+  const [showRegWaliPass1, setShowRegWaliPass1] = useState(false);
+  const [showRegWaliPass2, setShowRegWaliPass2] = useState(false);
+  const [copiedWaliUser, setCopiedWaliUser] = useState(false);
+
+  // Aktivasi Akun Pertama (Cadangan dengan Kode Pengurus)
   const [aktivasiJenis, setAktivasiJenis] = useState<'santri' | 'wali_santri'>('santri');
   const [aktNamaSantri, setAktNamaSantri] = useState('');
   const [aktNisSantri, setAktNisSantri] = useState('');
@@ -69,7 +187,7 @@ export function PortalLogin({
   const [passwordBaru, setPasswordBaru] = useState('');
   const [konfirmasiPassword, setKonfirmasiPassword] = useState('');
 
-  const [showDemoGuide, setShowDemoGuide] = useState(true);
+  const [showDemoGuide, setShowDemoGuide] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -81,8 +199,140 @@ export function PortalLogin({
       .catch(() => setPasscodeConfigured(false));
   }, []);
 
+  const loadOnboardingOptions = async () => {
+    setLoadingOptions(true);
+    setError(null);
+    try {
+      const data = await fetchSantriOnboardingOptions();
+      setOnboardingOptions(data);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal memuat daftar asrama dan kamar santri.'
+      );
+    } finally {
+      setLoadingOptions(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'santri' && santriMode === 'buat_akun' && !onboardingOptions && !loadingOptions) {
+      void loadOnboardingOptions();
+    }
+  }, [activeTab, santriMode, onboardingOptions, loadingOptions]);
+
+  const loadStaffOptions = async () => {
+    setLoadingStaffOptions(true);
+    setError(null);
+    try {
+      const data = await fetchStaffOnboardingOptions();
+      setStaffOptions(data);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal memuat daftar SDM pesantren yang belum memiliki akun.'
+      );
+    } finally {
+      setLoadingStaffOptions(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'staf' && stafMode === 'aktivasi_staf' && !staffOptions && !loadingStaffOptions) {
+      void loadStaffOptions();
+    }
+  }, [activeTab, stafMode, staffOptions, loadingStaffOptions]);
+
+  const filteredStaffOptions = useMemo(() => {
+    if (!staffOptions) return [];
+    return staffOptions.staf.filter((st) => st.ranah === staffRanah);
+  }, [staffOptions, staffRanah]);
+
+  const handleSelectStaffOption = async (staffId: string) => {
+    setSelectedStaffId(staffId);
+    setStaffPreview(null);
+    setCopiedStaffUser(false);
+    setError(null);
+    if (!staffId) return;
+
+    setLoadingStaffPreview(true);
+    try {
+      const res = await previewStaffOnboarding(staffId, staffRanah);
+      setStaffPreview(res);
+      if (staffRanah === 'pengurus') {
+        const defaultBidang = res.staff.bidangPengurus || '';
+        const matchedStandard = (PENGURUS_BIDANG_OPTIONS as readonly string[]).find(
+          (opt) => opt.toLowerCase() === defaultBidang.toLowerCase()
+        );
+        if (matchedStandard) {
+          setStaffBidangChoice(matchedStandard);
+          setStaffBidangManual('');
+        } else if (defaultBidang) {
+          setStaffBidangChoice('LAINNYA');
+          setStaffBidangManual(defaultBidang);
+        } else {
+          setStaffBidangChoice(PENGURUS_BIDANG_OPTIONS[0]);
+          setStaffBidangManual('');
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memuat profil SDM terpilih.');
+    } finally {
+      setLoadingStaffPreview(false);
+    }
+  };
+
+  const filteredKamarList = useMemo(() => {
+    if (!onboardingOptions || !selectedDaerahId) return [];
+    return onboardingOptions.kamar.filter((k) => k.daerahId === selectedDaerahId);
+  }, [onboardingOptions, selectedDaerahId]);
+
+  const filteredSantriList = useMemo(() => {
+    if (!onboardingOptions || !selectedKamarId) return [];
+    const selectedDaerah = onboardingOptions.daerah.find((d) => d.id === selectedDaerahId);
+    const selectedKamar = onboardingOptions.kamar.find((k) => k.id === selectedKamarId);
+    return onboardingOptions.santri.filter((s) => {
+      if (s.kamarId && s.kamarId === selectedKamarId) return true;
+      if (
+        selectedDaerah &&
+        selectedKamar &&
+        s.asrama.trim().toLowerCase() === selectedDaerah.namaDaerah.trim().toLowerCase() &&
+        s.kamar.trim().toLowerCase() === selectedKamar.namaKamar.trim().toLowerCase()
+      ) {
+        return true;
+      }
+      return false;
+    });
+  }, [onboardingOptions, selectedDaerahId, selectedKamarId]);
+
   const switchTab = (tab: LoginTab) => {
     setActiveTab(tab);
+    setError(null);
+    setInfo(null);
+    onClearNotice?.();
+  };
+
+  const switchSantriMode = (mode: SantriAuthMode) => {
+    setSantriMode(mode);
+    setError(null);
+    setInfo(null);
+    onClearNotice?.();
+  };
+
+  const switchStafMode = (mode: StafAuthMode) => {
+    setStafMode(mode);
+    setError(null);
+    setInfo(null);
+    onClearNotice?.();
+  };
+
+  const switchWaliMode = (mode: WaliAuthMode) => {
+    if (mode === 'buat_akun' && /^\d{4,}$/.test(waliIdentifier.trim()) && !regWaliNisAnak.trim()) {
+      setRegWaliNisAnak(waliIdentifier.trim());
+    }
+    setWaliMode(mode);
     setError(null);
     setInfo(null);
     onClearNotice?.();
@@ -125,18 +375,127 @@ export function PortalLogin({
     }
   };
 
+  const handleCompleteStaffActivation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setInfo(null);
+    if (!selectedStaffId || !staffPreview) {
+      setError('Pilih ranah dan nama staf yang terdaftar terlebih dahulu.');
+      return;
+    }
+    const resolvedBidang =
+      staffRanah === 'pengurus'
+        ? staffBidangChoice === 'LAINNYA'
+          ? staffBidangManual.trim()
+          : staffBidangChoice
+        : undefined;
+
+    if (staffRanah === 'pengurus' && (!resolvedBidang || resolvedBidang.length < 2)) {
+      setError('Mohon pilih atau tulis Bidang Kepengurusan terlebih dahulu.');
+      return;
+    }
+    if (staffNewPass.length < 8) {
+      setError('Kata sandi baru minimal 8 karakter.');
+      return;
+    }
+    if (staffNewPass !== staffConfirmPass) {
+      setError('Konfirmasi kata sandi belum cocok.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const user = await completeStaffOnboarding({
+        staffId: selectedStaffId,
+        ranah: staffRanah,
+        bidangPengurus: resolvedBidang,
+        passwordBaru: staffNewPass,
+      });
+      onAuthenticated(user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengaktifkan akun staf.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleSantriLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setInfo(null);
     setSubmitting(true);
     try {
-      const user = await loginSantri(namaSantri, nisSantri, santriPassword);
+      const user = await loginSantri(santriIdentifier, santriPassword);
       onAuthenticated(user);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Autentikasi santri gagal.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleVerifyOnboarding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setInfo(null);
+    if (!selectedSantriId || !onboardingNis.trim()) {
+      setError('Pilih asrama, kamar, nama santri, dan ketik NIS untuk verifikasi.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await verifySantriOnboarding(selectedSantriId, onboardingNis.trim());
+      setVerifiedSantri(res);
+      setCopiedUsername(false);
+      setOnboardingPass('');
+      setOnboardingConfirmPass('');
+      setInfo(
+        `Identitas santri atas nama ${res.santri.nama} terverifikasi. Silakan buat kata sandi pribadi Anda.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Verifikasi identitas santri gagal.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCompleteOnboarding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verifiedSantri) return;
+    setError(null);
+    setInfo(null);
+
+    if (onboardingPass.length < 8) {
+      setError('Kata sandi baru minimal 8 karakter.');
+      return;
+    }
+    if (onboardingPass !== onboardingConfirmPass) {
+      setError('Konfirmasi kata sandi belum cocok.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const user = await completeSantriOnboarding(
+        verifiedSantri.santri.id,
+        onboardingNis.trim(),
+        onboardingPass
+      );
+      onAuthenticated(user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal membuat akun santri.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCopyUsername = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedUsername(true);
+      window.setTimeout(() => setCopiedUsername(false), 2000);
+    } catch {
+      setCopiedUsername(false);
     }
   };
 
@@ -146,10 +505,45 @@ export function PortalLogin({
     setInfo(null);
     setSubmitting(true);
     try {
-      const user = await loginWali(namaWali, namaAnak, nisAnak, waliPassword);
+      const user = await loginWali(waliIdentifier, waliPassword);
       onAuthenticated(user);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Autentikasi wali santri gagal.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRegisterWali = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setInfo(null);
+
+    if (!regWaliNisAnak.trim() || !regWaliNamaAnak.trim() || !regWaliNama.trim()) {
+      setError('NIS anak, nama lengkap anak, dan nama lengkap wali wajib diisi.');
+      return;
+    }
+    if (regWaliPass.length < 8) {
+      setError('Kata sandi baru minimal 8 karakter.');
+      return;
+    }
+    if (regWaliPass !== regWaliConfirmPass) {
+      setError('Konfirmasi kata sandi belum cocok.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const user = await apiRegisterWali({
+        nis: regWaliNisAnak.trim(),
+        namaSantri: regWaliNamaAnak.trim(),
+        namaWali: regWaliNama.trim(),
+        noWaWali: regWaliNoWa.trim() || undefined,
+        password: regWaliPass,
+      });
+      onAuthenticated(user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Aktivasi akun wali gagal.');
     } finally {
       setSubmitting(false);
     }
@@ -190,119 +584,156 @@ export function PortalLogin({
     }
   };
 
+  const passwordsEntered = onboardingPass.length > 0 || onboardingConfirmPass.length > 0;
+  const passwordsMatch =
+    onboardingPass.length >= 8 && onboardingPass === onboardingConfirmPass;
+
+  const inputClass =
+    'w-full min-h-[46px] px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 bg-[#F8FAF9] text-[#14241E] focus:bg-white focus:outline-none focus:border-[#0B3D2E] focus:ring-2 focus:ring-[#0B3D2E]/15 transition-colors';
+  const inputIconClass =
+    'w-full min-h-[46px] pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-slate-200 bg-[#F8FAF9] text-[#14241E] focus:bg-white focus:outline-none focus:border-[#0B3D2E] focus:ring-2 focus:ring-[#0B3D2E]/15 transition-colors';
+  const primaryButtonClass =
+    'w-full min-h-[46px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#0B3D2E] to-[#14533E] hover:from-[#0E4A38] hover:to-[#18634B] text-white text-sm font-semibold shadow-lg shadow-emerald-950/20 transition-all cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2';
+
+  const staffPasswordsMatch =
+    staffNewPass.length >= 8 && staffNewPass === staffConfirmPass;
+
+  const waliUsernamePreview = useMemo(
+    () => computeWaliUsernamePreview(regWaliNama, regWaliNisAnak),
+    [regWaliNama, regWaliNisAnak]
+  );
+  const waliPasswordsMatch =
+    regWaliPass.length >= 8 && regWaliPass === regWaliConfirmPass;
+
   return (
-    <div className="min-h-screen bg-[#F7F9F8] flex flex-col md:flex-row">
-      {/* Left Institutional Architectural Panel */}
-      <div className="relative md:w-[37%] lg:w-[45%] xl:w-[47%] bg-[#0C3B2E] text-white flex flex-col justify-between overflow-hidden min-h-[250px] md:min-h-screen shrink-0">
-        {!imgFailed && (
-          <img
-            src={COURTYARD_IMG}
-            alt="Halaman kompleks Pondok Pesantren Al-Hikam Kemayoran"
-            referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
-            className="absolute inset-0 w-full h-full object-cover opacity-35"
-          />
-        )}
+    <div className="relative min-h-dvh bg-[#EEF3F0] flex flex-col md:items-center md:justify-center md:p-6 lg:p-10 overflow-y-auto overflow-x-hidden">
+      <div
+        className="hidden md:block islamic-geo-light fixed inset-0 pointer-events-none opacity-80"
+        aria-hidden="true"
+      />
+
+      {/* Mobile Curved Header (< 768px) */}
+      <div className="md:hidden shrink-0 relative overflow-hidden bg-gradient-to-br from-[#07291E] via-[#0B3D2E] to-[#155742] text-white pt-8 pb-14 px-5 rounded-b-[2.25rem] border-b-2 border-[#D4AF37]/60 shadow-lg">
+        <div className="islamic-geo-dark absolute inset-0 opacity-65" aria-hidden="true" />
         <div
-          className="absolute inset-0 bg-gradient-to-b from-[#06211A]/85 via-[#0C3B2E]/78 to-[#06211A]/95"
+          className="absolute -bottom-12 inset-x-8 h-24 rounded-full bg-white/10 blur-2xl pointer-events-none"
           aria-hidden="true"
         />
-        <div className="absolute inset-0 islamic-geo-dark opacity-70" aria-hidden="true" />
-
-        {/* Top Emblem & Exact Institutional Identity */}
-        <div className="relative z-10 p-6 md:p-6 lg:p-10 flex items-center gap-3">
-          <img
-            src="/LOGO AL HIKAM.png"
-            alt="Logo Pondok Pesantren Al-Hikam Kemayoran"
-            className="w-[46px] h-[46px] lg:w-[52px] lg:h-[52px] object-contain shrink-0"
-          />
-          <div className="min-w-0">
-            <div className="font-display brand-title text-sm lg:text-base font-bold text-white">
-              PORTAL AL-HIKAM
-            </div>
-            <div className="text-[11px] lg:text-xs text-[#E3BA54] font-medium leading-snug">
-              Pondok Pesantren Al-Hikam Kemayoran
-            </div>
+        <div
+          className="absolute top-6 left-1/2 -translate-x-1/2 w-44 h-44 rounded-full bg-[#D4AF37]/20 blur-3xl pointer-events-none"
+          aria-hidden="true"
+        />
+        <div className="relative z-10 flex flex-col items-center text-center">
+          <div className="w-20 h-20 rounded-full bg-white/15 backdrop-blur-md ring-2 ring-[#D4AF37]/80 shadow-lg flex items-center justify-center p-2.5">
+            <img
+              src="/LOGO AL HIKAM.png"
+              alt="Logo Pondok Pesantren Al-Hikam Kemayoran"
+              className="w-full h-full object-contain drop-shadow-sm"
+            />
           </div>
-        </div>
-
-        {/* Center Institutional Identity Block (Strictly Exact Hierarchy) */}
-        <div className="relative z-10 px-6 md:px-6 lg:px-10 py-6 md:py-0 max-w-xl">
-          <h1 className="font-display brand-title text-xl md:text-[19px] lg:text-4xl font-bold leading-tight text-white whitespace-nowrap">
+          <h1 className="mt-3.5 font-sans font-extrabold tracking-wide text-white text-2xl sm:text-3xl leading-tight">
             PORTAL AL-HIKAM
           </h1>
-          <div className="mt-2 font-display text-sm md:text-base lg:text-xl font-semibold text-[#E3BA54]">
+          <p className="mt-1 text-xs font-medium text-[#E8C55A]">
             Pondok Pesantren Al-Hikam Kemayoran
-          </div>
-          <p className="mt-2 text-xs lg:text-base text-[#D4EAE0] leading-relaxed">
-            Sistem Informasi dan Manajemen Pesantren Terpadu
           </p>
-
-          <div className="mt-6 pt-5 border-t border-white/15 grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs text-[#CFE5DB]">
-            <div className="flex items-start gap-2">
-              <Lock className="w-4 h-4 text-[#E3BA54] shrink-0 mt-0.5" />
-              <span>Hak akses ditentukan oleh administrator sesuai peran resmi pengguna.</span>
-            </div>
-            <div className="flex items-start gap-2">
-              <UserCheck className="w-4 h-4 text-[#E3BA54] shrink-0 mt-0.5" />
-              <span>Aktivasi akun santri dan wali memerlukan Kode Aktivasi dari pengurus.</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom Governance & Privacy Assurance */}
-        <div className="relative z-10 p-6 md:p-6 lg:p-10 border-t border-white/10 bg-[#06211A]/55">
-          <div className="flex items-start gap-2.5 text-[11px] lg:text-xs text-[#CBE3D7] leading-relaxed">
-            <ShieldCheck className="w-4 h-4 text-[#E3BA54] shrink-0 mt-0.5" />
-            <div>
-              <span className="font-semibold text-white">Lingkungan Simulasi Terproteksi:</span>{' '}
-              Seluruh data santri adalah data simulasi fiktif. Verifikasi biometrik wajah
-              sungguhan dinonaktifkan hingga persetujuan wali dan audit keamanan tersedia.
-            </div>
-          </div>
         </div>
       </div>
 
-      {/* Right Authenticated Login & Activation Panel */}
-      <div className="flex-1 min-w-0 flex flex-col justify-center px-5 py-8 sm:px-6 md:px-7 lg:px-12 bg-white">
-        <div className="w-full max-w-xl mx-auto">
-          <div>
-            <h2 className="font-display text-xl lg:text-2xl font-bold text-[#0C3B2E]">
-              Masuk ke <span className="brand-title">PORTAL AL-HIKAM</span>
-            </h2>
-            <p className="text-xs lg:text-sm text-[#526B61] mt-1">
-              Masuk menggunakan kredensial resmi Anda. Sistem akan mengarahkan otomatis ke portal
-              sesuai peran yang ditetapkan administrator.
+      {/* Centered Split Card on Desktop/Tablet (>= 768px) & Floating Card Container on Mobile (< 768px) */}
+      <div className="relative z-10 w-full md:max-w-4xl md:grid md:grid-cols-12 md:rounded-3xl md:overflow-hidden md:shadow-2xl md:bg-white md:border md:border-emerald-950/10">
+        {/* Desktop/Tablet Identity Panel (>= 768px) */}
+        <div className="hidden md:flex md:col-span-5 relative bg-gradient-to-br from-[#07291E] via-[#0B3D2E] to-[#155742] text-white flex-col justify-between p-8 overflow-hidden">
+          {!imgFailed && (
+            <img
+              src={COURTYARD_IMG}
+              alt="Halaman kompleks Pondok Pesantren Al-Hikam Kemayoran"
+              referrerPolicy="no-referrer"
+              onError={() => setImgFailed(true)}
+              className="absolute inset-0 w-full h-full object-cover opacity-20"
+            />
+          )}
+          <div
+            className="absolute inset-0 bg-gradient-to-b from-[#07291E]/85 via-[#0B3D2E]/88 to-[#07291E]/95"
+            aria-hidden="true"
+          />
+          <div className="islamic-geo-dark absolute inset-0 opacity-65" aria-hidden="true" />
+          <div
+            className="absolute top-12 left-1/2 -translate-x-1/2 w-56 h-56 rounded-full bg-[#D4AF37]/15 blur-3xl pointer-events-none"
+            aria-hidden="true"
+          />
+
+          <div className="relative z-10 flex flex-col items-start">
+            <div className="w-20 h-20 rounded-full bg-white/15 backdrop-blur-md ring-2 ring-[#D4AF37]/80 shadow-lg flex items-center justify-center p-2.5">
+              <img
+                src="/LOGO AL HIKAM.png"
+                alt="Logo Pondok Pesantren Al-Hikam Kemayoran"
+                className="w-full h-full object-contain drop-shadow-sm"
+              />
+            </div>
+
+            <h1 className="mt-5 font-sans font-extrabold tracking-wide text-white text-2xl sm:text-3xl leading-tight">
+              PORTAL AL-HIKAM
+            </h1>
+            <p className="mt-1.5 text-sm font-medium text-[#E8C55A] leading-snug">
+              Pondok Pesantren Al-Hikam Kemayoran
             </p>
           </div>
 
-          <GeometricDivider className="my-5" />
+          <div className="relative z-10 space-y-3 pt-6 border-t border-white/15">
+            <div className="flex items-center gap-3 text-xs text-emerald-50/95">
+              <div className="w-8 h-8 rounded-lg bg-white/10 ring-1 ring-[#D4AF37]/35 flex items-center justify-center shrink-0">
+                <GraduationCap className="w-4 h-4 text-[#E8C55A]" />
+              </div>
+              <span className="leading-snug font-medium">
+                Akademik, Tahfidz &amp; Absensi Terpadu
+              </span>
+            </div>
+            <div className="flex items-center gap-3 text-xs text-emerald-50/95">
+              <div className="w-8 h-8 rounded-lg bg-white/10 ring-1 ring-[#D4AF37]/35 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4 text-[#E8C55A]" />
+              </div>
+              <span className="leading-snug font-medium">
+                Perizinan Gerbang &amp; Layanan Wali Real-Time
+              </span>
+            </div>
+          </div>
+        </div>
 
-          {/* Category Tabs (2x2 on Mobile & Tablet, 4-col on Desktop) */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 p-1 bg-[#EFF5F2] rounded-lg mb-5">
+        {/* Floating White Card (Mobile) / Clean Right Form Panel (Desktop) */}
+        <div className="md:col-span-7 bg-white rounded-3xl shadow-xl -mt-8 mx-4 mb-8 p-5 sm:p-6 md:mt-0 md:mx-0 md:mb-0 md:rounded-none md:shadow-none md:p-8 lg:p-9 relative z-10 border border-emerald-950/10 md:border-none">
+          {/* 1. Segmented Control 3 Ranah dalam 1 Baris */}
+          <div
+            className="grid grid-cols-3 gap-1.5 p-1.5 bg-[#F1F5F3] rounded-2xl mb-5"
+            role="tablist"
+            aria-label="Pilih Ranah Masuk Portal"
+          >
             {(
               [
-                { id: 'staf', label: 'Staf / Pengasuh', icon: UserCog },
-                { id: 'santri', label: 'Santri', icon: Users },
-                { id: 'wali', label: 'Wali Santri', icon: ShieldCheck },
-                { id: 'aktivasi', label: 'Aktivasi Akun', icon: KeyRound },
+                { id: 'santri', label: 'Santri', icon: GraduationCap },
+                { id: 'wali', label: 'Wali', icon: ShieldCheck },
+                { id: 'staf', label: 'Staf', icon: UserCog },
               ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.id;
+            ).map((ranah) => {
+              const Icon = ranah.icon;
+              const active = activeTab === ranah.id;
               return (
                 <button
-                  key={tab.id}
+                  key={ranah.id}
                   type="button"
-                  onClick={() => switchTab(tab.id)}
-                  className={`flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => switchTab(ranah.id)}
+                  className={`min-h-[44px] px-2 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                     active
-                      ? 'bg-white text-[#0C3B2E] shadow-xs'
-                      : 'text-[#526B61] hover:text-[#0C3B2E]'
+                      ? 'bg-[#0B3D2E] text-white shadow-sm'
+                      : 'text-[#4F685E] hover:text-[#0B3D2E]'
                   }`}
                 >
-                  <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#9A721A]' : ''}`} />
-                  <span>{tab.label}</span>
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${active ? 'text-[#E8C55A]' : 'text-[#526B61]'}`}
+                  />
+                  <span>{ranah.label}</span>
                 </button>
               );
             })}
@@ -311,7 +742,7 @@ export function PortalLogin({
           {externalNotice && (
             <div
               role="alert"
-              className="mb-4 p-3.5 rounded-lg bg-[#FEF3C7] border border-[#F59E0B]/40 text-xs text-[#92400E]"
+              className="mb-4 p-3.5 rounded-xl bg-[#FEF3C7] border border-[#F59E0B]/40 text-xs text-[#92400E]"
             >
               {externalNotice}
             </div>
@@ -320,331 +751,1331 @@ export function PortalLogin({
           {error && (
             <div
               role="alert"
-              className="mb-4 p-3.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]"
+              className="mb-4 p-3.5 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]"
             >
               {error}
             </div>
           )}
 
           {info && (
-            <div className="mb-4 p-3.5 rounded-lg bg-[#E5F3EC] border border-[#BBDCC9] text-xs text-[#0C3B2E]">
+            <div className="mb-4 p-3.5 rounded-xl bg-[#E5F3EC] border border-[#BBDCC9] text-xs text-[#0C3B2E]">
               {info}
             </div>
           )}
 
-          {/* First-Run Passcode Initialization for Activated Demo Accounts */}
-          {passcodeConfigured === false && activeTab !== 'aktivasi' && (
-            <form
-              onSubmit={handleSetupPasscode}
-              className="mb-5 p-4 rounded-lg bg-[#F3FAF6] border border-[#BBDCC9] space-y-3"
-            >
-              <div className="text-xs text-[#1F352D] leading-relaxed">
-                <span className="font-semibold text-[#0C3B2E]">Inisialisasi Lingkungan Simulasi:</span>{' '}
-                Kata sandi awal akun aktif belum dikonfigurasi. Tentukan kata sandi awal (minimal 8
-                karakter) agar akun aktif simulasi dapat diuji secara aman tanpa sandi bawaan.
-              </div>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="password"
-                  minLength={8}
-                  maxLength={72}
-                  required
-                  value={newPasscode}
-                  onChange={(e) => setNewPasscode(e.target.value)}
-                  placeholder="Tentukan kata sandi awal (min. 8 karakter)"
-                  className="flex-1 px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white text-[#14241E] focus:outline-none focus:ring-2 focus:ring-[#0C3B2E]/25"
-                />
+          {/* A. Ranah Santri: Masuk & Buat Akun Mandiri */}
+          {activeTab === 'santri' && (
+            <div className="space-y-4">
+              {santriMode === 'masuk' && (
+                <form onSubmit={handleSantriLogin} className="space-y-3.5">
+                  <div>
+                    <label
+                      htmlFor="santri-identifier"
+                      className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                    >
+                      Username atau NIS
+                    </label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#597067] pointer-events-none">
+                        <User className="w-4 h-4" />
+                      </span>
+                      <input
+                        id="santri-identifier"
+                        type="text"
+                        required
+                        value={santriIdentifier}
+                        onChange={(e) => setSantriIdentifier(e.target.value)}
+                        placeholder="Contoh: farhan.alayyubi / 202401018"
+                        className={`${inputIconClass} font-mono`}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="santri-password"
+                      className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                    >
+                      Kata Sandi
+                    </label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#597067] pointer-events-none">
+                        <Lock className="w-4 h-4" />
+                      </span>
+                      <input
+                        id="santri-password"
+                        type={showSantriLoginPass ? 'text' : 'password'}
+                        required
+                        value={santriPassword}
+                        onChange={(e) => setSantriPassword(e.target.value)}
+                        placeholder="Masukkan kata sandi"
+                        className="w-full min-h-[46px] pl-10 pr-11 py-2.5 text-sm rounded-xl border border-slate-200 bg-[#F8FAF9] text-[#14241E] focus:bg-white focus:outline-none focus:border-[#0B3D2E] focus:ring-2 focus:ring-[#0B3D2E]/15 transition-colors"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowSantriLoginPass((v) => !v)}
+                        aria-label={
+                          showSantriLoginPass ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'
+                        }
+                        className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-[#526B61] hover:text-[#0B3D2E] cursor-pointer"
+                      >
+                        {showSantriLoginPass ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className={primaryButtonClass}
+                  >
+                    <KeyRound className="w-4 h-4 text-[#E8C55A]" />
+                    <span>{submitting ? 'Memverifikasi...' : 'Masuk Portal'}</span>
+                  </button>
+
+                  <div className="pt-1 text-center text-xs text-slate-600">
+                    Santri baru belum punya akun?{' '}
+                    <button
+                      type="button"
+                      onClick={() => switchSantriMode('buat_akun')}
+                      className="font-bold text-[#0B3D2E] hover:text-[#155742] hover:underline cursor-pointer"
+                    >
+                      Buat Akun Mandiri →
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {santriMode === 'buat_akun' && (
+                <div className="space-y-3.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => switchSantriMode('masuk')}
+                      className="inline-flex items-center gap-1.5 font-semibold text-[#0B3D2E] hover:underline cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Sudah punya akun? Masuk di sini</span>
+                    </button>
+                  </div>
+
+                  {/* Compact Stepper 1 · 2 */}
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F8FAF9] border border-slate-200">
+                    <div className="flex items-center gap-2 text-xs">
+                      <span
+                        className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs ${
+                          !verifiedSantri
+                            ? 'bg-[#0B3D2E] text-white'
+                            : 'bg-[#E5F3EC] text-[#0B3D2E]'
+                        }`}
+                      >
+                        1
+                      </span>
+                      <span
+                        className={`font-semibold ${
+                          !verifiedSantri ? 'text-[#0B3D2E]' : 'text-[#526B61]'
+                        }`}
+                      >
+                        Verifikasi
+                      </span>
+                      <span className="text-[#9BB0A7] font-bold">·</span>
+                      <span
+                        className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs ${
+                          verifiedSantri
+                            ? 'bg-[#0B3D2E] text-white'
+                            : 'bg-[#E6ECE9] text-[#526B61]'
+                        }`}
+                      >
+                        2
+                      </span>
+                      <span
+                        className={`font-semibold ${
+                          verifiedSantri ? 'text-[#0B3D2E]' : 'text-[#526B61]'
+                        }`}
+                      >
+                        Buat Sandi
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void loadOnboardingOptions()}
+                      disabled={loadingOptions}
+                      title="Muat ulang daftar asrama & santri"
+                      className="shrink-0 min-w-[36px] min-h-[36px] p-1.5 rounded-xl border border-slate-200 bg-white text-[#0B3D2E] hover:bg-[#EFF5F2] cursor-pointer disabled:opacity-50 flex items-center justify-center"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loadingOptions ? 'animate-spin' : ''}`} />
+                    </button>
+                  </div>
+
+                  {/* Step 1: Pilih Daerah -> Kamar -> Nama Santri -> Verifikasi NIS */}
+                  {!verifiedSantri ? (
+                    <form onSubmit={handleVerifyOnboarding} className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label
+                            htmlFor="onb-daerah"
+                            className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                          >
+                            Daerah / Asrama
+                          </label>
+                          <select
+                            id="onb-daerah"
+                            required
+                            disabled={loadingOptions}
+                            value={selectedDaerahId}
+                            onChange={(e) => {
+                              setSelectedDaerahId(e.target.value);
+                              setSelectedKamarId('');
+                              setSelectedSantriId('');
+                              setVerifiedSantri(null);
+                              setError(null);
+                            }}
+                            className={inputClass}
+                          >
+                            <option value="">
+                              {loadingOptions ? 'Memuat asrama...' : '-- Pilih Asrama --'}
+                            </option>
+                            {(onboardingOptions?.daerah ?? []).map((d) => (
+                              <option key={d.id} value={d.id}>
+                                {d.namaDaerah} ({d.komplek})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="onb-kamar"
+                            className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                          >
+                            Kamar
+                          </label>
+                          <select
+                            id="onb-kamar"
+                            required
+                            disabled={!selectedDaerahId || loadingOptions}
+                            value={selectedKamarId}
+                            onChange={(e) => {
+                              setSelectedKamarId(e.target.value);
+                              setSelectedSantriId('');
+                              setVerifiedSantri(null);
+                              setError(null);
+                            }}
+                            className={`${inputClass} disabled:bg-slate-100 disabled:text-slate-400`}
+                          >
+                            <option value="">
+                              {selectedDaerahId ? '-- Pilih Kamar --' : '-- Pilih Asrama --'}
+                            </option>
+                            {filteredKamarList.map((k) => (
+                              <option key={k.id} value={k.id}>
+                                Kamar {k.namaKamar}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label
+                            htmlFor="onb-santri"
+                            className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                          >
+                            Nama Santri
+                          </label>
+                          <select
+                            id="onb-santri"
+                            required
+                            disabled={!selectedKamarId}
+                            value={selectedSantriId}
+                            onChange={(e) => {
+                              setSelectedSantriId(e.target.value);
+                              setVerifiedSantri(null);
+                              setError(null);
+                            }}
+                            className={`${inputClass} disabled:bg-slate-100 disabled:text-slate-400`}
+                          >
+                            <option value="">
+                              {!selectedKamarId
+                                ? '-- Pilih Kamar --'
+                                : filteredSantriList.length === 0
+                                  ? 'Tidak ada santri baru'
+                                  : '-- Pilih Nama --'}
+                            </option>
+                            {filteredSantriList.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.nama} ({s.jenjang})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="onb-nis"
+                            className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                          >
+                            NIS Santri
+                          </label>
+                          <div className="relative">
+                            <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#597067] pointer-events-none">
+                              <Hash className="w-4 h-4" />
+                            </span>
+                            <input
+                              id="onb-nis"
+                              type="text"
+                              required
+                              value={onboardingNis}
+                              onChange={(e) => setOnboardingNis(e.target.value)}
+                              placeholder="Contoh: 202401024"
+                              className={`${inputIconClass} font-mono`}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={submitting || !selectedSantriId || !onboardingNis.trim()}
+                        className={primaryButtonClass}
+                      >
+                        <UserCheck className="w-4 h-4 text-[#E8C55A]" />
+                        <span>{submitting ? 'Memverifikasi NIS...' : 'Lanjut Verifikasi'}</span>
+                      </button>
+                    </form>
+                  ) : (
+                    /* Step 2: Username Otomatis 2 Kata & Buat Sandi */
+                    <form onSubmit={handleCompleteOnboarding} className="space-y-3.5">
+                      <div className="p-3.5 rounded-xl bg-[#F3FAF6] border border-[#BBDCC9] space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#0B3D2E]">
+                              Terverifikasi · {verifiedSantri.santri.asrama} Kamar{' '}
+                              {verifiedSantri.santri.kamar}
+                            </div>
+                            <div className="font-display text-base font-bold text-[#0B3D2E] mt-0.5 truncate">
+                              {verifiedSantri.santri.nama}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVerifiedSantri(null);
+                              setOnboardingPass('');
+                              setOnboardingConfirmPass('');
+                              setError(null);
+                              setInfo(null);
+                            }}
+                            className="text-xs font-semibold text-[#526B61] hover:text-[#0B3D2E] underline cursor-pointer shrink-0 min-h-[32px]"
+                          >
+                            Ganti
+                          </button>
+                        </div>
+
+                        <div className="p-2.5 rounded-xl bg-white border border-[#BBDCC9] flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-medium text-[#597067]">
+                              Username 2 Kata Anda:
+                            </div>
+                            <div className="font-mono text-sm font-bold text-[#0B3D2E] truncate">
+                              {verifiedSantri.suggestedUsername}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyUsername(verifiedSantri.suggestedUsername)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl border border-slate-200 bg-[#F8FAF9] hover:bg-[#EFF5F2] text-xs font-semibold text-[#0B3D2E] cursor-pointer shrink-0"
+                          >
+                            {copiedUsername ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 text-[#15803D]" />
+                                <span>Tersalin</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>Salin</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label
+                            htmlFor="onb-pass1"
+                            className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                          >
+                            Buat Kata Sandi (Min. 8)
+                          </label>
+                          <div className="relative">
+                            <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#597067] pointer-events-none">
+                              <Lock className="w-4 h-4" />
+                            </span>
+                            <input
+                              id="onb-pass1"
+                              type={showOnboardingPass1 ? 'text' : 'password'}
+                              minLength={8}
+                              maxLength={72}
+                              required
+                              value={onboardingPass}
+                              onChange={(e) => setOnboardingPass(e.target.value)}
+                              placeholder="Minimal 8 karakter"
+                              className="w-full min-h-[46px] pl-10 pr-11 py-2 text-sm rounded-xl border border-slate-200 bg-[#F8FAF9] text-[#14241E] focus:bg-white focus:outline-none focus:border-[#0B3D2E] focus:ring-2 focus:ring-[#0B3D2E]/15 transition-colors"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowOnboardingPass1((v) => !v)}
+                              aria-label={
+                                showOnboardingPass1 ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'
+                              }
+                              className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-[#526B61] hover:text-[#0B3D2E] cursor-pointer"
+                            >
+                              {showOnboardingPass1 ? (
+                                <EyeOff className="w-4 h-4" />
+                              ) : (
+                                <Eye className="w-4 h-4" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="onb-pass2"
+                            className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                          >
+                            Ulangi Kata Sandi
+                          </label>
+                          <div className="relative">
+                            <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#597067] pointer-events-none">
+                              <Lock className="w-4 h-4" />
+                            </span>
+                            <input
+                              id="onb-pass2"
+                              type={showOnboardingPass2 ? 'text' : 'password'}
+                              minLength={8}
+                              maxLength={72}
+                              required
+                              value={onboardingConfirmPass}
+                              onChange={(e) => setOnboardingConfirmPass(e.target.value)}
+                              placeholder="Ulangi kata sandi"
+                              className="w-full min-h-[46px] pl-10 pr-11 py-2 text-sm rounded-xl border border-slate-200 bg-[#F8FAF9] text-[#14241E] focus:bg-white focus:outline-none focus:border-[#0B3D2E] focus:ring-2 focus:ring-[#0B3D2E]/15 transition-colors"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowOnboardingPass2((v) => !v)}
+                              aria-label={
+                                showOnboardingPass2
+                                  ? 'Sembunyikan konfirmasi kata sandi'
+                                  : 'Lihat konfirmasi kata sandi'
+                              }
+                              className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-[#526B61] hover:text-[#0B3D2E] cursor-pointer"
+                            >
+                              {showOnboardingPass2 ? (
+                                <EyeOff className="w-4 h-4" />
+                              ) : (
+                                <Eye className="w-4 h-4" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {passwordsEntered && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs px-3 py-2 rounded-xl bg-[#F8FAF9] border border-slate-200">
+                          <span
+                            className={
+                              onboardingPass.length >= 8
+                                ? 'text-[#15803D] font-medium'
+                                : 'text-[#92400E]'
+                            }
+                          >
+                            {onboardingPass.length >= 8
+                              ? 'Minimal 8 karakter terpenuhi'
+                              : `Panjang ${onboardingPass.length}/8 karakter`}
+                          </span>
+                          {onboardingConfirmPass.length > 0 && (
+                            <span
+                              className={`inline-flex items-center gap-1 font-semibold ${
+                                passwordsMatch ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                              }`}
+                            >
+                              {passwordsMatch && <CheckCircle2 className="w-3.5 h-3.5" />}
+                              <span>
+                                {onboardingPass === onboardingConfirmPass
+                                  ? 'Sandi cocok'
+                                  : 'Belum cocok'}
+                              </span>
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={submitting || !passwordsMatch}
+                        className={primaryButtonClass}
+                      >
+                        <UserPlus className="w-4 h-4 text-[#E8C55A]" />
+                        <span>
+                          {submitting ? 'Membuat Akun...' : 'Buat Akun & Masuk Portal'}
+                        </span>
+                      </button>
+                    </form>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* B. Login Staf & Aktivasi Mandiri Staf (Dewan Pengasuh, Pengurus, Asatidz) */}
+          {activeTab === 'staf' && stafMode === 'masuk' && (
+            <div className="space-y-4">
+              <form onSubmit={handleStafLogin} className="space-y-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="staf-id"
+                      className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                    >
+                      ID Pengguna
+                    </label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#597067] pointer-events-none">
+                        <BadgeCheck className="w-4 h-4" />
+                      </span>
+                      <input
+                        id="staf-id"
+                        type="text"
+                        required
+                        value={kodeIdentitas}
+                        onChange={(e) => setKodeIdentitas(e.target.value)}
+                        placeholder="Contoh: PG-014"
+                        className={`${inputIconClass} font-mono`}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="staf-username"
+                      className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                    >
+                      Username
+                    </label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#597067] pointer-events-none">
+                        <User className="w-4 h-4" />
+                      </span>
+                      <input
+                        id="staf-username"
+                        type="text"
+                        required
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        placeholder="Contoh: pengurus.keamanan"
+                        className={inputIconClass}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="staf-password"
+                    className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                  >
+                    Kata Sandi
+                  </label>
+                  <div className="relative">
+                    <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#597067] pointer-events-none">
+                      <Lock className="w-4 h-4" />
+                    </span>
+                    <input
+                      id="staf-password"
+                      type="password"
+                      required
+                      value={stafPassword}
+                      onChange={(e) => setStafPassword(e.target.value)}
+                      placeholder="Masukkan kata sandi"
+                      className={inputIconClass}
+                    />
+                  </div>
+                </div>
+
+                {passcodeConfigured === false && (
+                  <button
+                    type="button"
+                    onClick={() => setShowDemoGuide(true)}
+                    className="w-full text-left text-xs text-[#9A721A] hover:underline font-medium cursor-pointer"
+                  >
+                    Sandi awal belum diatur — klik di sini untuk mengatur di Bantuan / Info Simulasi.
+                  </button>
+                )}
+
                 <button
                   type="submit"
-                  disabled={submitting}
-                  className="px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
+                  disabled={submitting || passcodeConfigured !== true}
+                  className={primaryButtonClass}
                 >
-                  {submitting ? 'Menyimpan...' : 'Aktifkan Sandi'}
+                  <KeyRound className="w-4 h-4 text-[#E8C55A]" />
+                  <span>{submitting ? 'Memverifikasi...' : 'Masuk Portal Staf'}</span>
+                </button>
+              </form>
+
+              <div className="pt-1 text-center">
+                <button
+                  type="button"
+                  onClick={() => switchStafMode('aktivasi_staf')}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[36px] text-xs font-semibold text-[#0B3D2E] hover:text-[#9A721A] transition-colors cursor-pointer"
+                >
+                  <span>
+                    Staf / Pengurus / Asatidz belum punya akun?{' '}
+                    <span className="underline">Aktivasi Akun Mandiri →</span>
+                  </span>
                 </button>
               </div>
-            </form>
+            </div>
           )}
 
-          {/* A. Login Staf (Dewan Pengasuh, Pengurus, Asatidz) */}
-          {activeTab === 'staf' && (
-            <form onSubmit={handleStafLogin} className="space-y-4">
-              <div className="p-3 rounded-lg bg-[#F7FAF8] border border-[#E2ECE7] text-xs text-[#4C635A]">
-                Khusus <span className="font-semibold text-[#0C3B2E]">Dewan Pengasuh, Pengurus, dan Asatidz</span>.
-                Peran portal ditentukan otomatis oleh administrator berdasarkan ID Pengguna dan Username.
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {activeTab === 'staf' && stafMode === 'aktivasi_staf' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
                 <div>
-                  <label
-                    htmlFor="staf-id"
-                    className="block text-xs font-semibold text-[#1F352D] mb-1.5"
-                  >
-                    ID Pengguna
-                  </label>
-                  <input
-                    id="staf-id"
-                    type="text"
-                    required
-                    value={kodeIdentitas}
-                    onChange={(e) => setKodeIdentitas(e.target.value)}
-                    placeholder="Contoh: PG-014"
-                    className="w-full px-3.5 py-2.5 text-sm font-mono rounded-lg border border-[#CBD7D1] bg-white text-[#14241E] focus:outline-none focus:ring-2 focus:ring-[#0C3B2E]/25 focus:border-[#0C3B2E]"
-                  />
+                  <h2 className="text-sm font-bold text-[#0B3D2E]">
+                    Aktivasi Akun Mandiri Staf Pesantren
+                  </h2>
+                  <p className="text-[11px] text-[#597067] mt-0.5">
+                    Pilih ranah dan nama Anda dari Master SDM untuk memperoleh username &amp; sandi pribadi.
+                  </p>
                 </div>
-                <div>
-                  <label
-                    htmlFor="staf-username"
-                    className="block text-xs font-semibold text-[#1F352D] mb-1.5"
-                  >
-                    Username
-                  </label>
-                  <input
-                    id="staf-username"
-                    type="text"
-                    required
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="Contoh: pengurus.keamanan"
-                    className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-[#CBD7D1] bg-white text-[#14241E] focus:outline-none focus:ring-2 focus:ring-[#0C3B2E]/25 focus:border-[#0C3B2E]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="staf-password"
-                  className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                <button
+                  type="button"
+                  onClick={() => switchStafMode('masuk')}
+                  className="inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 rounded-lg bg-[#F1F5F3] hover:bg-[#E4ECE8] text-xs font-semibold text-[#0B3D2E] cursor-pointer"
                 >
-                  Password
-                </label>
-                <input
-                  id="staf-password"
-                  type="password"
-                  required
-                  value={stafPassword}
-                  onChange={(e) => setStafPassword(e.target.value)}
-                  placeholder="Masukkan password akun Anda"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-[#CBD7D1] bg-white text-[#14241E] focus:outline-none focus:ring-2 focus:ring-[#0C3B2E]/25 focus:border-[#0C3B2E]"
-                />
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Masuk Akun</span>
+                </button>
               </div>
 
-              <button
-                type="submit"
-                disabled={submitting || passcodeConfigured !== true}
-                className="w-full py-2.5 px-4 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
-              >
-                <KeyRound className="w-4 h-4 text-[#E3BA54]" />
-                <span>{submitting ? 'Memverifikasi...' : 'Masuk Portal Staf'}</span>
-              </button>
-            </form>
-          )}
-
-          {/* B. Login Santri */}
-          {activeTab === 'santri' && (
-            <form onSubmit={handleSantriLogin} className="space-y-4">
-              <div className="p-3 rounded-lg bg-[#F7FAF8] border border-[#E2ECE7] text-xs text-[#4C635A]">
-                Login <span className="font-semibold text-[#0C3B2E]">Portal Santri</span> menggunakan
-                Nama Lengkap Santri, Nomor Induk Santri (NIS), dan Password Pribadi yang telah
-                diaktivasi.
-              </div>
-
+              {/* 1. Pilih Ranah Staf */}
               <div>
-                <label
-                  htmlFor="santri-nama"
-                  className="block text-xs font-semibold text-[#1F352D] mb-1.5"
-                >
-                  Nama Lengkap Santri
+                <label className="block text-xs font-semibold text-[#1F352D] mb-1.5">
+                  1. Pilih Ranah Kepengurusan / Tugas
                 </label>
-                <input
-                  id="santri-nama"
-                  type="text"
-                  required
-                  value={namaSantri}
-                  onChange={(e) => setNamaSantri(e.target.value)}
-                  placeholder="Sesuai data resmi pesantren"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-[#CBD7D1] bg-white text-[#14241E] focus:outline-none focus:ring-2 focus:ring-[#0C3B2E]/25 focus:border-[#0C3B2E]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label
-                    htmlFor="santri-nis"
-                    className="block text-xs font-semibold text-[#1F352D] mb-1.5"
-                  >
-                    NIS (Nomor Induk Santri)
-                  </label>
-                  <input
-                    id="santri-nis"
-                    type="text"
-                    required
-                    value={nisSantri}
-                    onChange={(e) => setNisSantri(e.target.value)}
-                    placeholder="Contoh: 202401018"
-                    className="w-full px-3.5 py-2.5 text-sm font-mono rounded-lg border border-[#CBD7D1] bg-white text-[#14241E] focus:outline-none focus:ring-2 focus:ring-[#0C3B2E]/25 focus:border-[#0C3B2E]"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="santri-password"
-                    className="block text-xs font-semibold text-[#1F352D] mb-1.5"
-                  >
-                    Password Pribadi
-                  </label>
-                  <input
-                    id="santri-password"
-                    type="password"
-                    required
-                    value={santriPassword}
-                    onChange={(e) => setSantriPassword(e.target.value)}
-                    placeholder="Masukkan password pribadi"
-                    className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-[#CBD7D1] bg-white text-[#14241E] focus:outline-none focus:ring-2 focus:ring-[#0C3B2E]/25 focus:border-[#0C3B2E]"
-                  />
+                <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#F1F5F3] rounded-xl">
+                  {(
+                    [
+                      { id: 'dewan_pengasuh', label: 'Dewan Pengasuh' },
+                      { id: 'pengurus', label: 'Pengurus' },
+                      { id: 'asatidz', label: 'Asatidz' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setStaffRanah(item.id);
+                        setSelectedStaffId('');
+                        setStaffPreview(null);
+                        setError(null);
+                      }}
+                      className={`min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                        staffRanah === item.id
+                          ? 'bg-[#0B3D2E] text-white shadow-xs'
+                          : 'text-[#4F685E] hover:text-[#0B3D2E]'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full py-2.5 px-4 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
-              >
-                <KeyRound className="w-4 h-4 text-[#E3BA54]" />
-                <span>{submitting ? 'Memverifikasi...' : 'Masuk Portal Santri'}</span>
-              </button>
-            </form>
+              {/* 2. Pilih Nama dari Master SDM */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="staff-select-sdm"
+                    className="block text-xs font-semibold text-[#1F352D]"
+                  >
+                    2. Pilih Nama Anda (Terdaftar di Master SDM)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void loadStaffOptions()}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B3D2E] hover:text-[#9A721A] cursor-pointer"
+                  >
+                    <RefreshCw
+                      className={`w-3 h-3 ${loadingStaffOptions ? 'animate-spin' : ''}`}
+                    />
+                    <span>Muat Ulang</span>
+                  </button>
+                </div>
+                <select
+                  id="staff-select-sdm"
+                  value={selectedStaffId}
+                  onChange={(e) => void handleSelectStaffOption(e.target.value)}
+                  disabled={loadingStaffOptions}
+                  className={inputClass}
+                >
+                  <option value="">
+                    {loadingStaffOptions
+                      ? 'Memuat daftar SDM...'
+                      : filteredStaffOptions.length === 0
+                      ? 'Semua SDM ranah ini sudah aktif / belum ada data'
+                      : '-- Pilih Nama Anda --'}
+                  </option>
+                  {filteredStaffOptions.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.nama} — {st.nip} ({st.jabatan})
+                    </option>
+                  ))}
+                </select>
+                {!loadingStaffOptions && filteredStaffOptions.length === 0 && (
+                  <p className="text-[11px] text-[#9A721A] mt-1.5">
+                    Belum ada SDM berstatus menunggu aktivasi pada ranah ini. Hubungi Superadmin jika nama Anda belum terdaftar di Master SDM.
+                  </p>
+                )}
+              </div>
+
+              {loadingStaffPreview && (
+                <div className="p-3 rounded-xl bg-[#F8FAF9] border border-slate-200 text-xs text-[#597067]">
+                  Mempersiapkan profil &amp; username 2 kata otomatis...
+                </div>
+              )}
+
+              {staffPreview && (
+                <form onSubmit={handleCompleteStaffActivation} className="space-y-3.5">
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#F3FAF6] to-[#FEFCE8]/70 border border-[#BBDCC9] space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-[#0B3D2E]">
+                          Identitas Terverifikasi
+                        </div>
+                        <div className="text-sm font-bold text-[#0B3D2E] truncate">
+                          {staffPreview.staff.nama}
+                        </div>
+                        <div className="text-[11px] text-[#4F685E]">
+                          ID {staffPreview.staff.nip} · {staffPreview.staff.jabatan}
+                        </div>
+                      </div>
+                      <UserCheck className="w-5 h-5 text-[#15803D] shrink-0" />
+                    </div>
+
+                    <div className="pt-2 border-t border-[#D3E8DC] flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] font-semibold text-[#597067] uppercase">
+                          Username Akun Otomatis (2 Kata)
+                        </div>
+                        <div className="font-mono text-sm font-bold text-[#0B3D2E]">
+                          {staffPreview.suggestedUsername}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(staffPreview.suggestedUsername);
+                            setCopiedStaffUser(true);
+                            window.setTimeout(() => setCopiedStaffUser(false), 2000);
+                          } catch {
+                            setCopiedStaffUser(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#BBDCC9] text-[11px] font-semibold text-[#0B3D2E] hover:bg-[#E7F3EC] cursor-pointer"
+                      >
+                        {copiedStaffUser ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-[#15803D]" />
+                            <span>Disalin</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Salin</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 3. Khusus Pengurus: Wajib Pilih Bidang Kepengurusan */}
+                  {staffRanah === 'pengurus' && (
+                    <div className="space-y-2.5">
+                      <div>
+                        <label
+                          htmlFor="staff-bidang-select"
+                          className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                        >
+                          3. Pilih Bidang Kepengurusan (Menentukan Hak Akses Menu)
+                        </label>
+                        <select
+                          id="staff-bidang-select"
+                          value={staffBidangChoice}
+                          onChange={(e) => setStaffBidangChoice(e.target.value)}
+                          className={inputClass}
+                        >
+                          {PENGURUS_BIDANG_OPTIONS.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                          <option value="LAINNYA">Lainnya (Tulis Bidang Manual)</option>
+                        </select>
+                      </div>
+
+                      {staffBidangChoice === 'LAINNYA' && (
+                        <div>
+                          <label
+                            htmlFor="staff-bidang-manual"
+                            className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                          >
+                            Nama Bidang Kepengurusan Manual
+                          </label>
+                          <input
+                            id="staff-bidang-manual"
+                            type="text"
+                            required
+                            minLength={2}
+                            maxLength={100}
+                            value={staffBidangManual}
+                            onChange={(e) => setStaffBidangManual(e.target.value)}
+                            placeholder="Contoh: Sarana Prasarana & Kebersihan"
+                            className={inputClass}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* 4. Buat Kata Sandi Pribadi */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1F352D] mb-1.5">
+                        Buat Kata Sandi (Min. 8)
+                      </label>
+                      <div className="relative">
+                        <input
+                          type={showStaffPass1 ? 'text' : 'password'}
+                          minLength={8}
+                          maxLength={72}
+                          required
+                          value={staffNewPass}
+                          onChange={(e) => setStaffNewPass(e.target.value)}
+                          placeholder="Minimal 8 karakter"
+                          className={`${inputClass} pr-10`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowStaffPass1((v) => !v)}
+                          aria-label="Tampilkan sandi"
+                          className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#597067] cursor-pointer"
+                        >
+                          {showStaffPass1 ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1F352D] mb-1.5">
+                        Konfirmasi Kata Sandi
+                      </label>
+                      <div className="relative">
+                        <input
+                          type={showStaffPass2 ? 'text' : 'password'}
+                          minLength={8}
+                          maxLength={72}
+                          required
+                          value={staffConfirmPass}
+                          onChange={(e) => setStaffConfirmPass(e.target.value)}
+                          placeholder="Ulangi sandi baru"
+                          className={`${inputClass} pr-10`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowStaffPass2((v) => !v)}
+                          aria-label="Tampilkan konfirmasi sandi"
+                          className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#597067] cursor-pointer"
+                        >
+                          {showStaffPass2 ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {(staffNewPass.length > 0 || staffConfirmPass.length > 0) && (
+                    <div className="flex items-center justify-between text-[11px] px-1">
+                      <span
+                        className={
+                          staffNewPass.length >= 8 ? 'text-[#15803D] font-medium' : 'text-[#597067]'
+                        }
+                      >
+                        {staffNewPass.length >= 8
+                          ? '✓ Panjang sandi memenuhi syarat'
+                          : 'Minimal 8 karakter'}
+                      </span>
+                      {staffConfirmPass.length > 0 && (
+                        <span
+                          className={`inline-flex items-center gap-1 font-semibold ${
+                            staffPasswordsMatch ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                          }`}
+                        >
+                          {staffPasswordsMatch && <CheckCircle2 className="w-3.5 h-3.5" />}
+                          <span>
+                            {staffNewPass === staffConfirmPass ? 'Sandi cocok' : 'Belum cocok'}
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting || !staffPasswordsMatch}
+                    className={primaryButtonClass}
+                  >
+                    <UserPlus className="w-4 h-4 text-[#E8C55A]" />
+                    <span>
+                      {submitting ? 'Mengaktifkan Akun...' : 'Aktifkan Akun & Masuk Portal'}
+                    </span>
+                  </button>
+                </form>
+              )}
+            </div>
           )}
 
-          {/* C. Login Wali Santri */}
+          {/* C. Login & Buat Akun Mandiri Wali Santri */}
           {activeTab === 'wali' && (
-            <form onSubmit={handleWaliLogin} className="space-y-4">
-              <div className="p-3 rounded-lg bg-[#F7FAF8] border border-[#E2ECE7] text-xs text-[#4C635A]">
-                Login <span className="font-semibold text-[#0C3B2E]">Portal Wali Santri</span>{' '}
-                memverifikasi tautan resmi wali dengan anak yang tercatat di administrasi pesantren.
-                Ayah dan Ibu dapat memiliki akun terpisah untuk anak yang sama.
-              </div>
+            <div className="space-y-4">
+              {waliMode === 'masuk' && (
+                <form onSubmit={handleWaliLogin} className="space-y-3.5">
+                  <div>
+                    <label
+                      htmlFor="wali-identifier"
+                      className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                    >
+                      Username Wali atau NIS Anak
+                    </label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#597067] pointer-events-none">
+                        <User className="w-4 h-4" />
+                      </span>
+                      <input
+                        id="wali-identifier"
+                        type="text"
+                        required
+                        value={waliIdentifier}
+                        onChange={(e) => setWaliIdentifier(e.target.value)}
+                        placeholder="Masukkan username wali atau NIS anak"
+                        className={inputIconClass}
+                      />
+                    </div>
+                  </div>
 
-              <div>
-                <label
-                  htmlFor="wali-nama"
-                  className="block text-xs font-semibold text-[#1F352D] mb-1.5"
-                >
-                  Nama Lengkap Wali
-                </label>
-                <input
-                  id="wali-nama"
-                  type="text"
-                  required
-                  value={namaWali}
-                  onChange={(e) => setNamaWali(e.target.value)}
-                  placeholder="Nama lengkap wali terdaftar"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-[#CBD7D1] bg-white text-[#14241E] focus:outline-none focus:ring-2 focus:ring-[#0C3B2E]/25 focus:border-[#0C3B2E]"
-                />
-              </div>
+                  <div>
+                    <label
+                      htmlFor="wali-password"
+                      className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                    >
+                      Kata Sandi
+                    </label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#597067] pointer-events-none">
+                        <Lock className="w-4 h-4" />
+                      </span>
+                      <input
+                        id="wali-password"
+                        type={showWaliLoginPass ? 'text' : 'password'}
+                        required
+                        value={waliPassword}
+                        onChange={(e) => setWaliPassword(e.target.value)}
+                        placeholder="Masukkan kata sandi"
+                        className="w-full min-h-[46px] pl-10 pr-11 py-2.5 text-sm rounded-xl border border-slate-200 bg-[#F8FAF9] text-[#14241E] focus:bg-white focus:outline-none focus:border-[#0B3D2E] focus:ring-2 focus:ring-[#0B3D2E]/15 transition-colors"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowWaliLoginPass((v) => !v)}
+                        aria-label={
+                          showWaliLoginPass ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'
+                        }
+                        className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-[#526B61] hover:text-[#0B3D2E] cursor-pointer"
+                      >
+                        {showWaliLoginPass ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label
-                    htmlFor="wali-nama-anak"
-                    className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className={primaryButtonClass}
                   >
-                    Nama Lengkap Anak
-                  </label>
-                  <input
-                    id="wali-nama-anak"
-                    type="text"
-                    required
-                    value={namaAnak}
-                    onChange={(e) => setNamaAnak(e.target.value)}
-                    placeholder="Nama lengkap santri"
-                    className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-[#CBD7D1] bg-white text-[#14241E] focus:outline-none focus:ring-2 focus:ring-[#0C3B2E]/25 focus:border-[#0C3B2E]"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="wali-nis-anak"
-                    className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                    <KeyRound className="w-4 h-4 text-[#E8C55A]" />
+                    <span>{submitting ? 'Memverifikasi...' : 'Masuk Portal Wali'}</span>
+                  </button>
+
+                  <div className="pt-1 text-center text-xs text-slate-600">
+                    Wali santri belum punya akun?{' '}
+                    <button
+                      type="button"
+                      onClick={() => switchWaliMode('buat_akun')}
+                      className="font-bold text-[#0B3D2E] hover:text-[#155742] hover:underline cursor-pointer"
+                    >
+                      Buat Akun Wali →
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {waliMode === 'buat_akun' && (
+                <form onSubmit={handleRegisterWali} className="space-y-3.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => switchWaliMode('masuk')}
+                      className="inline-flex items-center gap-1.5 font-semibold text-[#0B3D2E] hover:underline cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Sudah punya akun wali? Masuk di sini</span>
+                    </button>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-[#F3FAF6] border border-[#BBDCC9] text-[11px] text-[#0B3D2E] leading-relaxed">
+                    Masukkan <span className="font-semibold">NIS</span> dan{' '}
+                    <span className="font-semibold">Nama Lengkap Anak</span> sesuai Data Master
+                    pondok untuk menautkan akun wali secara aman.
+                  </div>
+
+                  {/* 1. Verifikasi Data Anak */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="reg-wali-nis"
+                        className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                      >
+                        NIS Anak
+                      </label>
+                      <div className="relative">
+                        <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#597067] pointer-events-none">
+                          <Hash className="w-4 h-4" />
+                        </span>
+                        <input
+                          id="reg-wali-nis"
+                          type="text"
+                          required
+                          value={regWaliNisAnak}
+                          onChange={(e) => setRegWaliNisAnak(e.target.value)}
+                          placeholder="Contoh: 202401024"
+                          className={inputIconClass}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="reg-wali-nama-anak"
+                        className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                      >
+                        Nama Lengkap Anak
+                      </label>
+                      <div className="relative">
+                        <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#597067] pointer-events-none">
+                          <GraduationCap className="w-4 h-4" />
+                        </span>
+                        <input
+                          id="reg-wali-nama-anak"
+                          type="text"
+                          required
+                          value={regWaliNamaAnak}
+                          onChange={(e) => setRegWaliNamaAnak(e.target.value)}
+                          placeholder="Nama lengkap santri"
+                          className={inputIconClass}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 2. Identitas Wali */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="reg-wali-nama"
+                        className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                      >
+                        Nama Lengkap Wali
+                      </label>
+                      <div className="relative">
+                        <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#597067] pointer-events-none">
+                          <User className="w-4 h-4" />
+                        </span>
+                        <input
+                          id="reg-wali-nama"
+                          type="text"
+                          required
+                          value={regWaliNama}
+                          onChange={(e) => setRegWaliNama(e.target.value)}
+                          placeholder="Contoh: Ahmad Sulaiman"
+                          className={inputIconClass}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="reg-wali-wa"
+                        className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                      >
+                        No. WhatsApp Wali <span className="font-normal text-[#597067]">(Opsional)</span>
+                      </label>
+                      <div className="relative">
+                        <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#597067] pointer-events-none">
+                          <Phone className="w-4 h-4" />
+                        </span>
+                        <input
+                          id="reg-wali-wa"
+                          type="tel"
+                          value={regWaliNoWa}
+                          onChange={(e) => setRegWaliNoWa(e.target.value)}
+                          placeholder="Contoh: 081234567890"
+                          className={inputIconClass}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 3. Preview Otomatis Username Pribadi 2 Kata */}
+                  <div className="p-3 rounded-2xl bg-gradient-to-br from-[#F3FAF6] to-[#FEFCE8]/70 border border-[#BBDCC9] flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-semibold text-[#597067]">
+                        Preview Username Pribadi 2 Kata:
+                      </div>
+                      <div className="font-mono text-sm font-bold text-[#0B3D2E] truncate mt-0.5">
+                        {waliUsernamePreview || 'Ketik nama lengkap wali di atas...'}
+                      </div>
+                    </div>
+                    {waliUsernamePreview && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(waliUsernamePreview);
+                            setCopiedWaliUser(true);
+                            window.setTimeout(() => setCopiedWaliUser(false), 2000);
+                          } catch {
+                            setCopiedWaliUser(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#BBDCC9] text-[11px] font-semibold text-[#0B3D2E] hover:bg-[#E7F3EC] cursor-pointer shrink-0"
+                      >
+                        {copiedWaliUser ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-[#15803D]" />
+                            <span>Disalin</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Salin</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* 4. Buat Kata Sandi & Konfirmasi */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="reg-wali-pass1"
+                        className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                      >
+                        Buat Kata Sandi (Min. 8)
+                      </label>
+                      <div className="relative">
+                        <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#597067] pointer-events-none">
+                          <Lock className="w-4 h-4" />
+                        </span>
+                        <input
+                          id="reg-wali-pass1"
+                          type={showRegWaliPass1 ? 'text' : 'password'}
+                          minLength={8}
+                          maxLength={72}
+                          required
+                          value={regWaliPass}
+                          onChange={(e) => setRegWaliPass(e.target.value)}
+                          placeholder="Minimal 8 karakter"
+                          className="w-full min-h-[46px] pl-10 pr-11 py-2 text-sm rounded-xl border border-slate-200 bg-[#F8FAF9] text-[#14241E] focus:bg-white focus:outline-none focus:border-[#0B3D2E] focus:ring-2 focus:ring-[#0B3D2E]/15 transition-colors"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowRegWaliPass1((v) => !v)}
+                          aria-label={
+                            showRegWaliPass1 ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'
+                          }
+                          className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-[#526B61] hover:text-[#0B3D2E] cursor-pointer"
+                        >
+                          {showRegWaliPass1 ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="reg-wali-pass2"
+                        className="block text-xs font-semibold text-[#1F352D] mb-1.5"
+                      >
+                        Konfirmasi Kata Sandi
+                      </label>
+                      <div className="relative">
+                        <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#597067] pointer-events-none">
+                          <Lock className="w-4 h-4" />
+                        </span>
+                        <input
+                          id="reg-wali-pass2"
+                          type={showRegWaliPass2 ? 'text' : 'password'}
+                          minLength={8}
+                          maxLength={72}
+                          required
+                          value={regWaliConfirmPass}
+                          onChange={(e) => setRegWaliConfirmPass(e.target.value)}
+                          placeholder="Ulangi kata sandi"
+                          className="w-full min-h-[46px] pl-10 pr-11 py-2 text-sm rounded-xl border border-slate-200 bg-[#F8FAF9] text-[#14241E] focus:bg-white focus:outline-none focus:border-[#0B3D2E] focus:ring-2 focus:ring-[#0B3D2E]/15 transition-colors"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowRegWaliPass2((v) => !v)}
+                          aria-label={
+                            showRegWaliPass2
+                              ? 'Sembunyikan konfirmasi kata sandi'
+                              : 'Lihat konfirmasi kata sandi'
+                          }
+                          className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-[#526B61] hover:text-[#0B3D2E] cursor-pointer"
+                        >
+                          {showRegWaliPass2 ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {(regWaliPass.length > 0 || regWaliConfirmPass.length > 0) && (
+                    <div className="flex items-center justify-between text-[11px] px-1">
+                      <span
+                        className={
+                          regWaliPass.length >= 8 ? 'text-[#15803D] font-medium' : 'text-[#597067]'
+                        }
+                      >
+                        {regWaliPass.length >= 8
+                          ? '✓ Panjang sandi memenuhi syarat'
+                          : 'Minimal 8 karakter'}
+                      </span>
+                      {regWaliConfirmPass.length > 0 && (
+                        <span
+                          className={`inline-flex items-center gap-1 font-semibold ${
+                            waliPasswordsMatch ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                          }`}
+                        >
+                          {waliPasswordsMatch && <CheckCircle2 className="w-3.5 h-3.5" />}
+                          <span>
+                            {regWaliPass === regWaliConfirmPass ? 'Sandi cocok' : 'Belum cocok'}
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting || !waliPasswordsMatch}
+                    className={primaryButtonClass}
                   >
-                    NIS Anak
-                  </label>
-                  <input
-                    id="wali-nis-anak"
-                    type="text"
-                    required
-                    value={nisAnak}
-                    onChange={(e) => setNisAnak(e.target.value)}
-                    placeholder="Contoh: 202401018"
-                    className="w-full px-3.5 py-2.5 text-sm font-mono rounded-lg border border-[#CBD7D1] bg-white text-[#14241E] focus:outline-none focus:ring-2 focus:ring-[#0C3B2E]/25 focus:border-[#0C3B2E]"
-                  />
-                </div>
-              </div>
+                    <UserPlus className="w-4 h-4 text-[#E8C55A]" />
+                    <span>
+                      {submitting
+                        ? 'Mengaktifkan Akun Wali...'
+                        : 'Aktifkan Akun & Masuk Portal Wali'}
+                    </span>
+                  </button>
 
-              <div>
-                <label
-                  htmlFor="wali-password"
-                  className="block text-xs font-semibold text-[#1F352D] mb-1.5"
-                >
-                  Password Pribadi
-                </label>
-                <input
-                  id="wali-password"
-                  type="password"
-                  required
-                  value={waliPassword}
-                  onChange={(e) => setWaliPassword(e.target.value)}
-                  placeholder="Masukkan password pribadi wali"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-[#CBD7D1] bg-white text-[#14241E] focus:outline-none focus:ring-2 focus:ring-[#0C3B2E]/25 focus:border-[#0C3B2E]"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full py-2.5 px-4 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
-              >
-                <KeyRound className="w-4 h-4 text-[#E3BA54]" />
-                <span>{submitting ? 'Memverifikasi...' : 'Masuk Portal Wali Santri'}</span>
-              </button>
-            </form>
+                  <div className="pt-0.5 text-center text-xs text-slate-600">
+                    Sudah punya akun wali?{' '}
+                    <button
+                      type="button"
+                      onClick={() => switchWaliMode('masuk')}
+                      className="font-bold text-[#0B3D2E] hover:text-[#155742] hover:underline cursor-pointer"
+                    >
+                      Masuk di sini
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           )}
 
-          {/* D. Aktivasi Pertama Akun Santri / Wali Santri */}
+          {/* D. Aktivasi Pertama Akun (Opsi Cadangan Kode Pengurus) */}
           {activeTab === 'aktivasi' && (
-            <form onSubmit={handleActivate} className="space-y-4">
-              <div className="p-3 rounded-lg bg-[#FFFBEB] border border-[#F59E0B]/30 text-xs text-[#78350F] leading-relaxed">
-                <span className="font-semibold">Aktivasi Akun Resmi:</span> Santri dan Wali Santri
-                tidak dapat membuat akun hanya dengan nama atau NIS. Masukkan{' '}
-                <span className="font-semibold">Kode Aktivasi</span> dari pengurus pesantren untuk
-                mengaktifkan akun dan menetapkan password pribadi Anda. Sistem tidak pernah
-                menggunakan tanggal lahir sebagai alat login.
-              </div>
-
-              <div className="inline-flex p-1 bg-[#EFF5F2] rounded-lg">
+            <form onSubmit={handleActivate} className="space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex p-1 bg-[#F1F5F3] rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setAktivasiJenis('santri')}
+                    className={`min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg cursor-pointer ${
+                      aktivasiJenis === 'santri'
+                        ? 'bg-[#0B3D2E] text-white shadow-xs'
+                        : 'text-[#526B61]'
+                    }`}
+                  >
+                    Santri
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAktivasiJenis('wali_santri')}
+                    className={`min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg cursor-pointer ${
+                      aktivasiJenis === 'wali_santri'
+                        ? 'bg-[#0B3D2E] text-white shadow-xs'
+                        : 'text-[#526B61]'
+                    }`}
+                  >
+                    Wali Santri
+                  </button>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setAktivasiJenis('santri')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
-                    aktivasiJenis === 'santri'
-                      ? 'bg-white text-[#0C3B2E] shadow-xs'
-                      : 'text-[#526B61]'
-                  }`}
+                  onClick={() => switchTab('santri')}
+                  className="text-xs font-semibold text-[#526B61] hover:text-[#0B3D2E] underline cursor-pointer"
                 >
-                  Aktivasi Santri
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAktivasiJenis('wali_santri')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
-                    aktivasiJenis === 'wali_santri'
-                      ? 'bg-white text-[#0C3B2E] shadow-xs'
-                      : 'text-[#526B61]'
-                  }`}
-                >
-                  Aktivasi Wali Santri
+                  Kembali ke Masuk
                 </button>
               </div>
 
               {aktivasiJenis === 'santri' ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-[#1F352D] mb-1.5">
                       Nama Lengkap Santri
@@ -654,8 +2085,8 @@ export function PortalLogin({
                       required
                       value={aktNamaSantri}
                       onChange={(e) => setAktNamaSantri(e.target.value)}
-                      placeholder="Nama sesuai catatan pesantren"
-                      className="w-full px-3.5 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                      placeholder="Nama sesuai catatan"
+                      className={inputClass}
                     />
                   </div>
                   <div>
@@ -668,7 +2099,7 @@ export function PortalLogin({
                       value={aktNisSantri}
                       onChange={(e) => setAktNisSantri(e.target.value)}
                       placeholder="Contoh: 202401024"
-                      className="w-full px-3.5 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] bg-white"
+                      className={`${inputClass} font-mono`}
                     />
                   </div>
                 </div>
@@ -683,11 +2114,11 @@ export function PortalLogin({
                       required
                       value={aktNamaWali}
                       onChange={(e) => setAktNamaWali(e.target.value)}
-                      placeholder="Nama wali terdaftar di pesantren"
-                      className="w-full px-3.5 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                      placeholder="Nama wali terdaftar"
+                      className={inputClass}
                     />
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-[#1F352D] mb-1.5">
                         Nama Lengkap Anak
@@ -698,7 +2129,7 @@ export function PortalLogin({
                         value={aktNamaAnak}
                         onChange={(e) => setAktNamaAnak(e.target.value)}
                         placeholder="Nama lengkap santri"
-                        className="w-full px-3.5 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                        className={inputClass}
                       />
                     </div>
                     <div>
@@ -711,7 +2142,7 @@ export function PortalLogin({
                         value={aktNisAnak}
                         onChange={(e) => setAktNisAnak(e.target.value)}
                         placeholder="Contoh: 202401018"
-                        className="w-full px-3.5 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] bg-white"
+                        className={`${inputClass} font-mono`}
                       />
                     </div>
                   </div>
@@ -722,20 +2153,25 @@ export function PortalLogin({
                 <label className="block text-xs font-semibold text-[#1F352D] mb-1.5">
                   Kode Aktivasi dari Pengurus
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={kodeAktivasi}
-                  onChange={(e) => setKodeAktivasi(e.target.value.toUpperCase())}
-                  placeholder="Contoh: AKT-SNT-7421"
-                  className="w-full px-3.5 py-2 text-sm font-mono uppercase rounded-lg border border-[#CBD7D1] bg-white"
-                />
+                <div className="relative">
+                  <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#597067] pointer-events-none">
+                    <KeyRound className="w-4 h-4" />
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={kodeAktivasi}
+                    onChange={(e) => setKodeAktivasi(e.target.value.toUpperCase())}
+                    placeholder="Contoh: AKT-SNT-7421"
+                    className={`${inputIconClass} font-mono uppercase`}
+                  />
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#1F352D] mb-1.5">
-                    Buat Password Pribadi (Min. 8 Karakter)
+                    Buat Password (Min. 8)
                   </label>
                   <input
                     type="password"
@@ -745,12 +2181,12 @@ export function PortalLogin({
                     value={passwordBaru}
                     onChange={(e) => setPasswordBaru(e.target.value)}
                     placeholder="Minimal 8 karakter"
-                    className="w-full px-3.5 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                    className={inputClass}
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#1F352D] mb-1.5">
-                    Konfirmasi Password Pribadi
+                    Konfirmasi Password
                   </label>
                   <input
                     type="password"
@@ -759,8 +2195,8 @@ export function PortalLogin({
                     required
                     value={konfirmasiPassword}
                     onChange={(e) => setKonfirmasiPassword(e.target.value)}
-                    placeholder="Ulangi password pribadi"
-                    className="w-full px-3.5 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                    placeholder="Ulangi password"
+                    className={inputClass}
                   />
                 </div>
               </div>
@@ -768,33 +2204,89 @@ export function PortalLogin({
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-2.5 px-4 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                className={primaryButtonClass}
               >
-                {submitting ? 'Mengaktifkan Akun...' : 'Aktivasi Akun & Masuk Portal'}
+                <KeyRound className="w-4 h-4 text-[#E8C55A]" />
+                <span>
+                  {submitting ? 'Mengaktifkan Akun...' : 'Aktivasi Akun & Masuk Portal'}
+                </span>
               </button>
             </form>
           )}
 
-          {/* Collapsible Simulation Reference Guide (Identifier Autofill Only — Never Passwords) */}
-          <div className="mt-6 pt-4 border-t border-[#E6EEEA]">
-            <button
-              type="button"
-              onClick={() => setShowDemoGuide((v) => !v)}
-              className="w-full flex items-center justify-between text-xs font-semibold text-[#0C3B2E] hover:text-[#175B47] cursor-pointer"
-            >
-              <span>Panduan Identitas Akun Simulasi Pengujian (Tanpa Pilih Peran Bebas)</span>
-              {showDemoGuide ? (
-                <ChevronUp className="w-4 h-4" />
-              ) : (
-                <ChevronDown className="w-4 h-4" />
-              )}
-            </button>
+          {/* Footer Tautan Ringkas + Accordion Tertutup Rapi */}
+          <div className="mt-6 pt-4 border-t border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => switchTab(activeTab === 'aktivasi' ? 'santri' : 'aktivasi')}
+                className={`inline-flex items-center gap-1.5 min-h-[36px] font-semibold cursor-pointer transition-colors ${
+                  activeTab === 'aktivasi'
+                    ? 'text-[#9A721A]'
+                    : 'text-[#4F685E] hover:text-[#0B3D2E]'
+                }`}
+              >
+                <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {activeTab === 'aktivasi' ? 'Kembali ke Masuk Portal' : 'Aktivasi Kode Pengurus'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowDemoGuide((v) => !v)}
+                className="inline-flex items-center gap-1 min-h-[44px] font-semibold text-[#4F685E] hover:text-[#0B3D2E] cursor-pointer"
+              >
+                <span>Panduan Identitas Simulasi</span>
+                {passcodeConfigured === false && (
+                  <span className="text-[11px] font-semibold text-[#9A721A]">· Atur Sandi</span>
+                )}
+                {showDemoGuide ? (
+                  <ChevronUp className="w-4 h-4 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 shrink-0" />
+                )}
+              </button>
+            </div>
 
             {showDemoGuide && (
-              <div className="mt-3 p-3.5 rounded-lg bg-[#F7FAF8] border border-[#DCE5E0] text-[11px] text-[#4C635A] space-y-2.5">
+              <div className="mt-3 p-3.5 rounded-2xl bg-[#F7FAF8] border border-[#DCE5E0] text-xs text-[#4C635A] space-y-3">
+                {passcodeConfigured === false && (
+                  <form
+                    onSubmit={handleSetupPasscode}
+                    className="p-3 rounded-xl bg-white border border-[#BBDCC9] space-y-2.5"
+                  >
+                    <div className="text-xs text-[#1F352D] leading-relaxed">
+                      <span className="font-semibold text-[#0B3D2E]">
+                        Atur Kata Sandi Awal Simulasi:
+                      </span>{' '}
+                      Tentukan sandi awal (min. 8 karakter) untuk akun staf, santri, dan wali aktif.
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="password"
+                        minLength={8}
+                        maxLength={72}
+                        required
+                        value={newPasscode}
+                        onChange={(e) => setNewPasscode(e.target.value)}
+                        placeholder="Kata sandi awal (min. 8 karakter)"
+                        className="flex-1 min-h-[40px] px-3 py-2 text-xs rounded-xl border border-[#CBD7D1] bg-white text-[#14241E] focus:outline-none focus:ring-2 focus:ring-[#0B3D2E]/25"
+                      />
+                      <button
+                        type="submit"
+                        disabled={submitting}
+                        className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0B3D2E] hover:bg-[#14533E] text-white text-xs font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
+                      >
+                        {submitting ? 'Menyimpan...' : 'Aktifkan Sandi'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
                 <div>
-                  <div className="font-semibold text-[#0C3B2E] mb-1">
-                    Staf (Dewan Pengasuh / Pengurus / Asatidz) — klik untuk isi ID & Username:
+                  <div className="font-semibold text-[#0B3D2E] mb-1">
+                    Staf — klik untuk isi ID &amp; Username:
                   </div>
                   <div className="space-y-1">
                     {DEMO_REFERENCE_STAFF.map((item) => (
@@ -807,13 +2299,13 @@ export function PortalLogin({
                           setUsername(item.username);
                           setError(null);
                         }}
-                        className="w-full text-left px-2 py-1 rounded hover:bg-[#E7F3EC] flex items-center justify-between gap-2 cursor-pointer"
+                        className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-[#E7F3EC] flex items-center justify-between gap-2 cursor-pointer text-[11px]"
                       >
-                        <span>
+                        <span className="truncate">
                           <span className="font-semibold text-[#14241E]">{item.role}</span> ·{' '}
                           {item.nama}
                         </span>
-                        <span className="font-mono text-[#0C3B2E] shrink-0">
+                        <span className="font-mono text-[#0B3D2E] shrink-0">
                           {item.id} / {item.username}
                         </span>
                       </button>
@@ -822,43 +2314,42 @@ export function PortalLogin({
                 </div>
 
                 <div className="pt-2 border-t border-[#E3ECE7]">
-                  <div className="font-semibold text-[#0C3B2E] mb-1">
-                    Akun Santri & Wali Aktif (menggunakan sandi awal portal):
+                  <div className="font-semibold text-[#0B3D2E] mb-1">
+                    Akun Santri &amp; Wali Aktif:
                   </div>
                   <div className="space-y-1">
                     <button
                       type="button"
                       onClick={() => {
                         setActiveTab('santri');
-                        setNamaSantri('Muhammad Farhan Al-Ayyubi');
-                        setNisSantri('202401018');
+                        setSantriMode('masuk');
+                        setSantriIdentifier('202401018');
                         setError(null);
                       }}
-                      className="w-full text-left px-2 py-1 rounded hover:bg-[#E7F3EC] flex items-center justify-between gap-2 cursor-pointer"
+                      className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-[#E7F3EC] flex items-center justify-between gap-2 cursor-pointer text-[11px]"
                     >
-                      <span>Santri: Muhammad Farhan Al-Ayyubi</span>
-                      <span className="font-mono text-[#0C3B2E]">NIS 202401018</span>
+                      <span className="truncate">Santri: Muhammad Farhan Al-Ayyubi</span>
+                      <span className="font-mono text-[#0B3D2E] shrink-0">NIS 202401018</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => {
                         setActiveTab('wali');
-                        setNamaWali('Bapak Ir. H. Bambang Hidayat');
-                        setNamaAnak('Muhammad Farhan Al-Ayyubi');
-                        setNisAnak('202401018');
+                        setWaliMode('masuk');
+                        setWaliIdentifier('wali.bambang');
                         setError(null);
                       }}
-                      className="w-full text-left px-2 py-1 rounded hover:bg-[#E7F3EC] flex items-center justify-between gap-2 cursor-pointer"
+                      className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-[#E7F3EC] flex items-center justify-between gap-2 cursor-pointer text-[11px]"
                     >
-                      <span>Wali (Ayah): Bapak Ir. H. Bambang Hidayat</span>
-                      <span className="font-mono text-[#0C3B2E]">Anak NIS 202401018</span>
+                      <span className="truncate">Wali: Bapak Ir. H. Bambang Hidayat</span>
+                      <span className="font-mono text-[#0B3D2E] shrink-0">wali.bambang / 202401018</span>
                     </button>
                   </div>
                 </div>
 
                 <div className="pt-2 border-t border-[#E3ECE7]">
                   <div className="font-semibold text-[#9A721A] mb-1">
-                    Uji Alur Aktivasi Pertama (Kode Aktivasi Pengurus):
+                    Uji Aktivasi Kode Pengurus:
                   </div>
                   <div className="space-y-1">
                     <button
@@ -871,10 +2362,10 @@ export function PortalLogin({
                         setKodeAktivasi('AKT-SNT-7421');
                         setError(null);
                       }}
-                      className="w-full text-left px-2 py-1 rounded hover:bg-[#FEF3C7]/60 flex items-center justify-between gap-2 cursor-pointer"
+                      className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-[#FEF3C7]/60 flex items-center justify-between gap-2 cursor-pointer text-[11px]"
                     >
-                      <span>Santri Baru: Ahmad Zaki Pratama (202401024)</span>
-                      <span className="font-mono text-[#9A721A]">AKT-SNT-7421</span>
+                      <span className="truncate">Santri Baru: Ahmad Zaki Pratama</span>
+                      <span className="font-mono text-[#9A721A] shrink-0">AKT-SNT-7421</span>
                     </button>
                     <button
                       type="button"
@@ -887,10 +2378,10 @@ export function PortalLogin({
                         setKodeAktivasi('AKT-WLI-8932');
                         setError(null);
                       }}
-                      className="w-full text-left px-2 py-1 rounded hover:bg-[#FEF3C7]/60 flex items-center justify-between gap-2 cursor-pointer"
+                      className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-[#FEF3C7]/60 flex items-center justify-between gap-2 cursor-pointer text-[11px]"
                     >
-                      <span>Wali (Ibu): Ibu Dra. Hj. Rahmawati Hidayat</span>
-                      <span className="font-mono text-[#9A721A]">AKT-WLI-8932</span>
+                      <span className="truncate">Wali: Ibu Dra. Hj. Rahmawati Hidayat</span>
+                      <span className="font-mono text-[#9A721A] shrink-0">AKT-WLI-8932</span>
                     </button>
                   </div>
                 </div>
