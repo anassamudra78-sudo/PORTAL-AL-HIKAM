@@ -69,7 +69,7 @@ export function PortalShell({
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
-            className="lg:hidden p-2 rounded-lg text-[#CBE4D8] hover:bg-[#134E3D] cursor-pointer"
+            className="md:hidden p-2 rounded-lg text-[#CBE4D8] hover:bg-[#134E3D] cursor-pointer"
             aria-label="Tutup menu navigasi"
           >
             <X className="w-5 h-5" />
@@ -143,14 +143,14 @@ export function PortalShell({
 
   return (
     <div className="min-h-screen flex bg-[#F7F9F8] text-[#14241E]">
-      {/* Desktop Fixed Sidebar */}
-      <aside className="hidden lg:block lg:w-[274px] lg:shrink-0 sticky top-0 h-screen">
+      {/* Desktop & Tablet Fixed Sidebar */}
+      <aside className="hidden md:block md:w-[244px] lg:w-[274px] md:shrink-0 sticky top-0 h-screen">
         {sidebarContent}
       </aside>
 
-      {/* Mobile / Tablet Drawer */}
+      {/* Mobile Drawer (< 768px) */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden flex">
+        <div className="fixed inset-0 z-40 md:hidden flex">
           <div
             className="fixed inset-0 bg-[#06211A]/55"
             onClick={() => setMobileMenuOpen(false)}
@@ -170,7 +170,7 @@ export function PortalShell({
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 -ml-2 rounded-lg text-[#0C3B2E] hover:bg-[#EDF4F0] cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center"
+              className="md:hidden p-2 -ml-2 rounded-lg text-[#0C3B2E] hover:bg-[#EDF4F0] cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center"
               aria-label="Buka menu navigasi"
             >
               <Menu className="w-5 h-5" />
@@ -192,7 +192,7 @@ export function PortalShell({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            <span className="hidden md:inline text-xs text-[#597067] whitespace-nowrap">
+            <span className="hidden lg:inline text-xs text-[#597067] whitespace-nowrap">
               Pondok Pesantren Al-Hikam Kemayoran · {user.unit}
             </span>
             <button

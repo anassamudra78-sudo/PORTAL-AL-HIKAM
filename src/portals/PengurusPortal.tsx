@@ -20,10 +20,13 @@ import type {
   AuditLogRecord,
   DaerahAsramaRecord,
   JadwalHarianItem,
+  JadwalPelajaranItem,
+  JenjangRecord,
   KamarAsramaRecord,
   KasRecord,
   KedisiplinanRecord,
   KelasRecord,
+  MataPelajaranRecord,
   MonitoringLiburanResponse,
   NilaiRecord,
   PemantauanPulangSummary,
@@ -43,7 +46,10 @@ import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburan
 import { ManajemenAkunModule } from '../components/admin/ManajemenAkunModule';
 import { LaporanJadwalTerpaduModule } from '../components/reports/LaporanJadwalTerpaduModule';
 import { PsbRegistrationModule } from '../components/psb/PsbRegistrationModule';
-import { KelasAsramaManager } from '../components/master/KelasAsramaManager';
+import {
+  KelasAsramaManager,
+  type MasterManagerTab,
+} from '../components/master/KelasAsramaManager';
 import {
   SantriCountDrilldownCard,
   resolveUserKomplek,
@@ -82,6 +88,9 @@ export function PengurusPortal({
   const [kelas, setKelas] = useState<KelasRecord[]>([]);
   const [daerahAsrama, setDaerahAsrama] = useState<DaerahAsramaRecord[]>([]);
   const [kamarAsrama, setKamarAsrama] = useState<KamarAsramaRecord[]>([]);
+  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>([]);
+  const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>([]);
+  const [jadwalPelajaranList, setJadwalPelajaranList] = useState<JadwalPelajaranItem[]>([]);
   const [perizinan, setPerizinan] = useState<PerizinanRecord[]>([]);
   const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>([]);
   const [tagihan, setTagihan] = useState<TagihanRecord[]>([]);
@@ -103,7 +112,7 @@ export function PengurusPortal({
   // Search & filters
   const [santriSearch, setSantriSearch] = useState('');
   const [adminTab, setAdminTab] = useState<'santri' | 'staf' | 'wali' | 'kelas_kamar'>('santri');
-  const [masterInitialTab, setMasterInitialTab] = useState<'kelas' | 'asrama'>('kelas');
+  const [masterInitialTab, setMasterInitialTab] = useState<MasterManagerTab>('kelas');
 
   // Kedisiplinan Modal
   const [disiplinModal, setDisiplinModal] = useState(false);
@@ -166,6 +175,9 @@ export function PengurusPortal({
         jhr,
         abs,
         nil,
+        jnj,
+        mpl,
+        jpl,
       ] = await Promise.all([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
         apiRequest<{ data: StaffRecord[] }>('/api/staff'),
@@ -185,12 +197,18 @@ export function PengurusPortal({
         apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian'),
         apiRequest<{ data: AbsensiRecord[] }>('/api/absensi'),
         apiRequest<{ data: NilaiRecord[] }>('/api/nilai'),
+        apiRequest<{ data: JenjangRecord[] }>('/api/jenjang'),
+        apiRequest<{ data: MataPelajaranRecord[] }>('/api/mata-pelajaran'),
+        apiRequest<{ data: JadwalPelajaranItem[] }>('/api/jadwal-pelajaran'),
       ]);
       setSantri(snt.data);
       setStaff(stf.data);
       setKelas(kls.data);
       setDaerahAsrama(asramaRes.daerah ?? []);
       setKamarAsrama(asramaRes.kamar ?? []);
+      setJenjangList(jnj.data ?? []);
+      setMataPelajaranList(mpl.data ?? []);
+      setJadwalPelajaranList(jpl.data ?? []);
       setPerizinan(izn.data);
       setKedisiplinan(dsp.data);
       setTagihan(keu.tagihan);
@@ -413,6 +431,109 @@ export function PengurusPortal({
     await apiRequest(`/api/kamar-asrama/${id}`, { method: 'DELETE' });
     await loadData();
     setNotice('Data Nama Kamar berhasil dihapus.');
+  };
+
+  const handleCreateJenjang = async (payload: {
+    namaJenjang: string;
+    kode: string;
+    urutan: number;
+    aktif: boolean;
+  }) => {
+    await apiRequest('/api/jenjang', { method: 'POST', body: payload });
+    await loadData();
+    setNotice(`Jenjang Pendidikan "${payload.namaJenjang}" berhasil ditambahkan.`);
+  };
+
+  const handleUpdateJenjang = async (
+    id: string,
+    payload: {
+      namaJenjang: string;
+      kode: string;
+      urutan: number;
+      aktif: boolean;
+    }
+  ) => {
+    await apiRequest(`/api/jenjang/${id}`, { method: 'PUT', body: payload });
+    await loadData();
+    setNotice('Data Jenjang Pendidikan berhasil diperbarui.');
+  };
+
+  const handleDeleteJenjang = async (id: string) => {
+    await apiRequest(`/api/jenjang/${id}`, { method: 'DELETE' });
+    await loadData();
+    setNotice('Data Jenjang Pendidikan berhasil dihapus.');
+  };
+
+  const handleCreateMapel = async (payload: {
+    namaPelajaran: string;
+    kitab: string;
+    kategori: MataPelajaranRecord['kategori'];
+    jenjangNama?: string;
+    aktif: boolean;
+  }) => {
+    await apiRequest('/api/mata-pelajaran', { method: 'POST', body: payload });
+    await loadData();
+    setNotice(`Kitab & Materi "${payload.namaPelajaran}" berhasil ditambahkan.`);
+  };
+
+  const handleUpdateMapel = async (
+    id: string,
+    payload: {
+      namaPelajaran: string;
+      kitab: string;
+      kategori: MataPelajaranRecord['kategori'];
+      jenjangNama?: string;
+      aktif: boolean;
+    }
+  ) => {
+    await apiRequest(`/api/mata-pelajaran/${id}`, { method: 'PUT', body: payload });
+    await loadData();
+    setNotice('Data Kitab & Materi berhasil diperbarui.');
+  };
+
+  const handleDeleteMapel = async (id: string) => {
+    await apiRequest(`/api/mata-pelajaran/${id}`, { method: 'DELETE' });
+    await loadData();
+    setNotice('Data Kitab & Materi berhasil dihapus.');
+  };
+
+  const handleCreateJadwal = async (payload: {
+    hari: JadwalPelajaranItem['hari'];
+    waktu: string;
+    kelasId: string;
+    mataPelajaran: string;
+    kitab: string;
+    ustadzNama: string;
+    ruang: string;
+    kategori: JadwalPelajaranItem['kategori'];
+  }) => {
+    await apiRequest('/api/jadwal-pelajaran', { method: 'POST', body: payload });
+    await loadData();
+    setNotice(`Jadwal Pelajaran "${payload.mataPelajaran}" berhasil ditambahkan.`);
+  };
+
+  const handleUpdateJadwal = async (
+    id: string,
+    payload: {
+      hari: JadwalPelajaranItem['hari'];
+      waktu: string;
+      kelasId: string;
+      mataPelajaran: string;
+      kitab: string;
+      ustadzNama: string;
+      ruang: string;
+      kategori: JadwalPelajaranItem['kategori'];
+    }
+  ) => {
+    await apiRequest(`/api/jadwal-pelajaran/${id}`, { method: 'PUT', body: payload });
+    await loadData();
+    setNotice('Data Jadwal Pelajaran berhasil diperbarui.');
+  };
+
+  const handleDeleteJadwal = async (id: string) => {
+    await apiRequest(`/api/jadwal-pelajaran/${id}`, { method: 'DELETE' });
+    await loadData();
+    setNotice('Data Jadwal Pelajaran berhasil dihapus.');
   };
 
   const handleCreateDisiplin = async (e: React.FormEvent) => {
@@ -872,7 +993,7 @@ export function PengurusPortal({
                       },
                       {
                         id: 'kelas_kamar',
-                        label: `Kelas & Asrama/Kamar (${kelas.length} / ${daerahAsrama.length})`,
+                        label: `Master Akademik & Asrama (${kelas.length} / ${daerahAsrama.length})`,
                       },
                     ] as const
                   ).map((t) => (
@@ -1109,6 +1230,9 @@ export function PengurusPortal({
                   daerahList={daerahAsrama}
                   kamarList={kamarAsrama}
                   santriList={santri}
+                  jenjangList={jenjangList}
+                  mataPelajaranList={mataPelajaranList}
+                  jadwalPelajaranList={jadwalPelajaranList}
                   canManage={true}
                   onCreateKelas={handleCreateKelas}
                   onUpdateKelas={handleUpdateKelas}
@@ -1119,6 +1243,15 @@ export function PengurusPortal({
                   onCreateKamar={handleCreateKamar}
                   onUpdateKamar={handleUpdateKamar}
                   onDeleteKamar={handleDeleteKamar}
+                  onCreateJenjang={handleCreateJenjang}
+                  onUpdateJenjang={handleUpdateJenjang}
+                  onDeleteJenjang={handleDeleteJenjang}
+                  onCreateMapel={handleCreateMapel}
+                  onUpdateMapel={handleUpdateMapel}
+                  onDeleteMapel={handleDeleteMapel}
+                  onCreateJadwal={handleCreateJadwal}
+                  onUpdateJadwal={handleUpdateJadwal}
+                  onDeleteJadwal={handleDeleteJadwal}
                 />
               )}
             </div>
@@ -1137,6 +1270,7 @@ export function PengurusPortal({
                 kelasList={kelas}
                 daerahList={daerahAsrama}
                 kamarList={kamarAsrama}
+                jenjangList={jenjangList}
                 canManage={true}
                 onCreateSantri={handleCreateSantriPsb}
                 onUpdateSantriStatus={handleActivateSantri}

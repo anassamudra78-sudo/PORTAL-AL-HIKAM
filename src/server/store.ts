@@ -7,6 +7,7 @@ import type {
   HafalanRecord,
   JadwalHarianItem,
   JadwalPelajaranItem,
+  JenjangRecord,
   KamarAsramaRecord,
   KasRecord,
   KebijakanRecord,
@@ -15,6 +16,7 @@ import type {
   KelasRecord,
   LaporanKegiatanRumahRecord,
   LaporanPembelajaranRecord,
+  MataPelajaranRecord,
   ModeLiburanConfig,
   NilaiRecord,
   PengumumanRecord,
@@ -50,6 +52,8 @@ const COLLECTION_KEYS = [
   'kelas',
   'daerahAsrama',
   'kamarAsrama',
+  'jenjang',
+  'mataPelajaran',
   'laporanPembelajaran',
   'kedisiplinan',
   'jadwalHarian',
@@ -121,6 +125,8 @@ export class PesantrenStore {
   public kelas: KelasRecord[];
   public daerahAsrama: DaerahAsramaRecord[];
   public kamarAsrama: KamarAsramaRecord[];
+  public jenjang: JenjangRecord[];
+  public mataPelajaran: MataPelajaranRecord[];
   public laporanPembelajaran: LaporanPembelajaranRecord[];
   public kedisiplinan: KedisiplinanRecord[];
   public jadwalHarian: JadwalHarianItem[];
@@ -352,6 +358,76 @@ export class PesantrenStore {
       { id: 'kmr-05', daerahId: 'drh-02', namaDaerah: 'Asrama Al-Ghazali', namaKamar: '112', kapasitas: 14 },
       { id: 'kmr-06', daerahId: 'drh-03', namaDaerah: 'Asrama Khadijah', namaKamar: '302', kapasitas: 12 },
       { id: 'kmr-07', daerahId: 'drh-03', namaDaerah: 'Asrama Khadijah', namaKamar: '305', kapasitas: 12 },
+    ];
+
+    this.jenjang = [
+      { id: 'jnj-01', namaJenjang: 'Ula / Ibtidaiyah', kode: 'ULA', urutan: 1, aktif: true },
+      { id: 'jnj-02', namaJenjang: 'Tsanawiyah / VII', kode: 'MTS-7', urutan: 2, aktif: true },
+      { id: 'jnj-03', namaJenjang: 'Tsanawiyah / VIII', kode: 'MTS-8', urutan: 3, aktif: true },
+      { id: 'jnj-04', namaJenjang: 'Tsanawiyah / IX', kode: 'MTS-9', urutan: 4, aktif: true },
+      { id: 'jnj-05', namaJenjang: 'Aliyah / X', kode: 'MA-10', urutan: 5, aktif: true },
+      { id: 'jnj-06', namaJenjang: 'Aliyah / XI', kode: 'MA-11', urutan: 6, aktif: true },
+      { id: 'jnj-07', namaJenjang: 'Aliyah / XII', kode: 'MA-12', urutan: 7, aktif: true },
+      { id: 'jnj-08', namaJenjang: 'Takhasus Kitab & Tahfidz', kode: 'TKH', urutan: 8, aktif: true },
+    ];
+
+    this.mataPelajaran = [
+      {
+        id: 'mpl-01',
+        namaPelajaran: 'Tahfidz & Ziyadah Al-Qur’an',
+        kitab: 'Mushaf Al-Qur’an Utsmani',
+        kategori: 'Tahfidz',
+        jenjangNama: 'Semua Jenjang',
+        aktif: true,
+      },
+      {
+        id: 'mpl-02',
+        namaPelajaran: 'Nahwu & Shorof Lanjutan',
+        kitab: 'Alfiyah Ibnu Malik / Jurumiyah',
+        kategori: 'Diniyah',
+        jenjangNama: 'Tsanawiyah / VIII',
+        aktif: true,
+      },
+      {
+        id: 'mpl-03',
+        namaPelajaran: 'Fiqih Ibadah & Muamalah',
+        kitab: 'Fathul Qarib Al-Mujib',
+        kategori: 'Kitab Kuning',
+        jenjangNama: 'Aliyah / XI',
+        aktif: true,
+      },
+      {
+        id: 'mpl-04',
+        namaPelajaran: 'Murajaah & Tahsin Tajwid',
+        kitab: 'Tuhfatul Athfal & Jazariyah',
+        kategori: 'Tahfidz',
+        jenjangNama: 'Tsanawiyah / VII',
+        aktif: true,
+      },
+      {
+        id: 'mpl-05',
+        namaPelajaran: 'Akhlak & Adab Penuntut Ilmu',
+        kitab: 'Ta’limul Muta’allim',
+        kategori: 'Kitab Kuning',
+        jenjangNama: 'Ula / Ibtidaiyah',
+        aktif: true,
+      },
+      {
+        id: 'mpl-06',
+        namaPelajaran: 'Kajian Hadits Arba’in & Fathul Qarib',
+        kitab: 'Al-Arba’in An-Nawawiyah',
+        kategori: 'Kitab Kuning',
+        jenjangNama: 'Takhasus Kitab & Tahfidz',
+        aktif: true,
+      },
+      {
+        id: 'mpl-07',
+        namaPelajaran: 'Bahasa Arab & Muhadatsah',
+        kitab: 'Al-Arabiyyah Baina Yadaik',
+        kategori: 'Umum',
+        jenjangNama: 'Tsanawiyah / IX',
+        aktif: true,
+      },
     ];
 
     this.santri = [
@@ -1998,6 +2074,8 @@ export class PesantrenStore {
     this.kelas = [];
     this.daerahAsrama = [];
     this.kamarAsrama = [];
+    this.jenjang = [];
+    this.mataPelajaran = [];
     this.laporanPembelajaran = [];
     this.kedisiplinan = [];
     this.laporanKegiatanRumah = [];
@@ -2049,6 +2127,8 @@ export class PesantrenStore {
     this.kelas = fresh.kelas;
     this.daerahAsrama = fresh.daerahAsrama;
     this.kamarAsrama = fresh.kamarAsrama;
+    this.jenjang = fresh.jenjang;
+    this.mataPelajaran = fresh.mataPelajaran;
     this.laporanPembelajaran = fresh.laporanPembelajaran;
     this.kedisiplinan = fresh.kedisiplinan;
     this.jadwalHarian = fresh.jadwalHarian;

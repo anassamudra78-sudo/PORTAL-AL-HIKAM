@@ -191,9 +191,9 @@ export function PortalLogin({
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F9F8] flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[#F7F9F8] flex flex-col md:flex-row">
       {/* Left Institutional Architectural Panel */}
-      <div className="relative lg:w-[45%] xl:w-[47%] bg-[#0C3B2E] text-white flex flex-col justify-between overflow-hidden min-h-[250px] lg:min-h-screen">
+      <div className="relative md:w-[37%] lg:w-[45%] xl:w-[47%] bg-[#0C3B2E] text-white flex flex-col justify-between overflow-hidden min-h-[250px] md:min-h-screen shrink-0">
         {!imgFailed && (
           <img
             src={COURTYARD_IMG}
@@ -210,35 +210,35 @@ export function PortalLogin({
         <div className="absolute inset-0 islamic-geo-dark opacity-70" aria-hidden="true" />
 
         {/* Top Emblem & Exact Institutional Identity */}
-        <div className="relative z-10 p-6 sm:p-10 flex items-center gap-3.5">
+        <div className="relative z-10 p-6 md:p-6 lg:p-10 flex items-center gap-3">
           <img
             src="/LOGO AL HIKAM.png"
             alt="Logo Pondok Pesantren Al-Hikam Kemayoran"
-            className="w-[52px] h-[52px] object-contain shrink-0"
+            className="w-[46px] h-[46px] lg:w-[52px] lg:h-[52px] object-contain shrink-0"
           />
-          <div>
-            <div className="font-display brand-title text-base font-bold text-white">
+          <div className="min-w-0">
+            <div className="font-display brand-title text-sm lg:text-base font-bold text-white">
               PORTAL AL-HIKAM
             </div>
-            <div className="text-xs text-[#E3BA54] font-medium">
+            <div className="text-[11px] lg:text-xs text-[#E3BA54] font-medium leading-snug">
               Pondok Pesantren Al-Hikam Kemayoran
             </div>
           </div>
         </div>
 
         {/* Center Institutional Identity Block (Strictly Exact Hierarchy) */}
-        <div className="relative z-10 px-6 sm:px-10 py-6 lg:py-0 max-w-xl">
-          <h1 className="font-display brand-title text-3xl sm:text-4xl font-bold leading-tight text-white">
+        <div className="relative z-10 px-6 md:px-6 lg:px-10 py-6 md:py-0 max-w-xl">
+          <h1 className="font-display brand-title text-xl md:text-[19px] lg:text-4xl font-bold leading-tight text-white whitespace-nowrap">
             PORTAL AL-HIKAM
           </h1>
-          <div className="mt-2 font-display text-lg sm:text-xl font-semibold text-[#E3BA54]">
+          <div className="mt-2 font-display text-sm md:text-base lg:text-xl font-semibold text-[#E3BA54]">
             Pondok Pesantren Al-Hikam Kemayoran
           </div>
-          <p className="mt-2 text-sm sm:text-base text-[#D4EAE0] leading-relaxed">
+          <p className="mt-2 text-xs lg:text-base text-[#D4EAE0] leading-relaxed">
             Sistem Informasi dan Manajemen Pesantren Terpadu
           </p>
 
-          <div className="mt-6 pt-5 border-t border-white/15 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-[#CFE5DB]">
+          <div className="mt-6 pt-5 border-t border-white/15 grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs text-[#CFE5DB]">
             <div className="flex items-start gap-2">
               <Lock className="w-4 h-4 text-[#E3BA54] shrink-0 mt-0.5" />
               <span>Hak akses ditentukan oleh administrator sesuai peran resmi pengguna.</span>
@@ -251,8 +251,8 @@ export function PortalLogin({
         </div>
 
         {/* Bottom Governance & Privacy Assurance */}
-        <div className="relative z-10 p-6 sm:p-10 border-t border-white/10 bg-[#06211A]/55">
-          <div className="flex items-start gap-3 text-xs text-[#CBE3D7] leading-relaxed">
+        <div className="relative z-10 p-6 md:p-6 lg:p-10 border-t border-white/10 bg-[#06211A]/55">
+          <div className="flex items-start gap-2.5 text-[11px] lg:text-xs text-[#CBE3D7] leading-relaxed">
             <ShieldCheck className="w-4 h-4 text-[#E3BA54] shrink-0 mt-0.5" />
             <div>
               <span className="font-semibold text-white">Lingkungan Simulasi Terproteksi:</span>{' '}
@@ -264,13 +264,13 @@ export function PortalLogin({
       </div>
 
       {/* Right Authenticated Login & Activation Panel */}
-      <div className="flex-1 flex flex-col justify-center px-5 py-8 sm:px-10 lg:px-12 bg-white">
+      <div className="flex-1 min-w-0 flex flex-col justify-center px-5 py-8 sm:px-6 md:px-7 lg:px-12 bg-white">
         <div className="w-full max-w-xl mx-auto">
           <div>
-            <h2 className="font-display text-2xl font-bold text-[#0C3B2E]">
+            <h2 className="font-display text-xl lg:text-2xl font-bold text-[#0C3B2E]">
               Masuk ke <span className="brand-title">PORTAL AL-HIKAM</span>
             </h2>
-            <p className="text-sm text-[#526B61] mt-1">
+            <p className="text-xs lg:text-sm text-[#526B61] mt-1">
               Masuk menggunakan kredensial resmi Anda. Sistem akan mengarahkan otomatis ke portal
               sesuai peran yang ditetapkan administrator.
             </p>
@@ -278,8 +278,8 @@ export function PortalLogin({
 
           <GeometricDivider className="my-5" />
 
-          {/* Category Tabs (No Free Role Selection) */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-[#EFF5F2] rounded-lg mb-5">
+          {/* Category Tabs (2x2 on Mobile & Tablet, 4-col on Desktop) */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 p-1 bg-[#EFF5F2] rounded-lg mb-5">
             {(
               [
                 { id: 'staf', label: 'Staf / Pengasuh', icon: UserCog },

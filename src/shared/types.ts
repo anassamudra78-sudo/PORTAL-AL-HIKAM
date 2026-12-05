@@ -262,6 +262,23 @@ export interface KamarAsramaRecord {
   namaKamar: string;
   kapasitas: number;
 }
+
+export interface JenjangRecord {
+  id: string;
+  namaJenjang: string;
+  kode: string;
+  urutan: number;
+  aktif: boolean;
+}
+
+export interface MataPelajaranRecord {
+  id: string;
+  namaPelajaran: string;
+  kitab: string;
+  kategori: 'Diniyah' | 'Tahfidz' | 'Kitab Kuning' | 'Umum';
+  jenjangNama?: string;
+  aktif: boolean;
+}
 export interface LaporanPembelajaranRecord {
   id: string;
   kelasId: string;

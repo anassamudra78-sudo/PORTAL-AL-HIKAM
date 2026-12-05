@@ -130,6 +130,37 @@ export function SantriPortal({
     void loadData();
   }, [loadData]);
 
+  // Auto-reset otomatis tepat saat pergantian tanggal pukul 00:00 atau saat layar HP/tab kembali dibuka
+  useEffect(() => {
+    if (!liburanData?.hariIni) return;
+
+    const checkDayRollover = () => {
+      const now = new Date();
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const dd = String(now.getDate()).padStart(2, '0');
+      const localToday = `${yyyy}-${mm}-${dd}`;
+
+      if (localToday !== liburanData.hariIni) {
+        setLiburanError(null);
+        void loadLiburan();
+      }
+    };
+
+    const intervalId = window.setInterval(checkDayRollover, 30_000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkDayRollover();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [liburanData?.hariIni, loadLiburan]);
+
   const myLiburanReport = liburanData?.santriReports[0] ?? null;
   const config = liburanData?.config ?? null;
   const isPesertaLiburan = Boolean(
@@ -138,13 +169,17 @@ export function SantriPortal({
   const isModeLiburanAktif = Boolean(
     config && config.aktif && config.statusEfektif === 'aktif' && isPesertaLiburan
   );
+  const isTodaySelected = Boolean(
+    liburanData && selectedDate && selectedDate === liburanData.hariIni
+  );
+  // Hanya tanggal hari ini (today) yang boleh dicentang; tanggal kemarin atau besok otomatis terkunci
   const canFillSelectedDate = Boolean(
     isModeLiburanAktif &&
       config &&
       liburanData &&
+      isTodaySelected &&
       selectedDate >= config.tanggalMulai &&
-      selectedDate <= config.tanggalBerakhir &&
-      selectedDate <= liburanData.hariIni
+      selectedDate <= config.tanggalBerakhir
   );
 
   // Clean 5-menu structure dedicated strictly to Santri (zero admin/finance/other-santri menus)
@@ -178,6 +213,12 @@ export function SantriPortal({
     kegiatanId: string,
     currentStatus: 'sudah' | 'belum'
   ) => {
+    if (!canFillSelectedDate) {
+      setLiburanError(
+        'Pengisian hanya berlaku untuk tanggal hari ini. Catatan hari sebelumnya sudah terkunci otomatis.'
+      );
+      return;
+    }
     setLiburanError(null);
     setTogglingId(kegiatanId);
     try {
@@ -186,11 +227,11 @@ export function SantriPortal({
         method: 'POST',
         body: {
           kegiatanId,
-          tanggal: selectedDate,
+          tanggal: liburanData?.hariIni ?? selectedDate,
           status: nextStatus,
         },
       });
-      await loadLiburan(selectedDate);
+      await loadLiburan();
     } catch (err) {
       setLiburanError(
         err instanceof Error ? err.message : 'Gagal memperbarui status kegiatan.'
@@ -240,6 +281,9 @@ export function SantriPortal({
       onSelectSection={(id) => {
         setLiburanError(null);
         setNotice(null);
+        if (id === 'kegiatan_rumah') {
+          void loadLiburan();
+        }
         setSection(id);
       }}
       onLogout={onLogout}
@@ -260,7 +304,10 @@ export function SantriPortal({
                   isModeLiburanAktif ? (
                     <button
                       type="button"
-                      onClick={() => setSection('kegiatan_rumah')}
+                      onClick={() => {
+                        void loadLiburan();
+                        setSection('kegiatan_rumah');
+                      }}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                     >
                       <ClipboardCheck className="w-3.5 h-3.5 text-[#E3BA54]" />
@@ -302,7 +349,10 @@ export function SantriPortal({
                   </div>
                   <button
                     type="button"
-                    onClick={() => setSection('kegiatan_rumah')}
+                    onClick={() => {
+                      void loadLiburan();
+                      setSection('kegiatan_rumah');
+                    }}
                     className="px-4 py-2 rounded-lg bg-[#C99A2E] hover:bg-[#B28620] text-[#06211A] text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
                   >
                     Buka Checklist Harian →
@@ -353,7 +403,10 @@ export function SantriPortal({
                       action={
                         <button
                           type="button"
-                          onClick={() => setSection('kegiatan_rumah')}
+                          onClick={() => {
+                            void loadLiburan();
+                            setSection('kegiatan_rumah');
+                          }}
                           className="text-xs font-semibold text-[#0C3B2E] hover:text-[#9A721A] cursor-pointer"
                         >
                           Lanjutkan Mengisi →
@@ -605,19 +658,25 @@ export function SantriPortal({
                     ? 'Kegiatan Selama Liburan'
                     : 'Laporan Kegiatan Rumah'
                 }
-                subtitle="Centang kegiatan ibadah dan belajar yang sudah dilaksanakan selama masa liburan/pulangan resmi ponpes. Tanggal dan waktu tercatat otomatis."
+                subtitle="Centang kegiatan ibadah dan belajar hari ini sebelum pukul 00:00 WIB. Saat tanggal berganti, daftar otomatis ter-reset dan hari sebelumnya terkunci permanen."
                 action={
-                  <div className="relative flex items-center">
-                    <Calendar className="w-3.5 h-3.5 text-[#647D73] absolute left-3 pointer-events-none" />
-                    <input
-                      type="date"
-                      aria-label="Pilih tanggal laporan kegiatan"
-                      value={selectedDate}
-                      min={config.tanggalMulai}
-                      max={config.tanggalBerakhir}
-                      onChange={(e) => void handleChangeTanggal(e.target.value)}
-                      className="pl-8 pr-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1] bg-white"
-                    />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-[#CBD7D1] bg-[#F7FAF8] text-xs font-mono font-semibold text-[#0C3B2E]">
+                      <Calendar className="w-3.5 h-3.5 text-[#0C3B2E]" />
+                      <span>
+                        {isTodaySelected ? 'Hari Ini · ' : 'Arsip · '}
+                        {formatDateId(selectedDate)}
+                      </span>
+                    </div>
+                    {!isTodaySelected && (
+                      <button
+                        type="button"
+                        onClick={() => void loadLiburan()}
+                        className="px-3 py-2 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold hover:bg-[#134E3D] cursor-pointer"
+                      >
+                        Kembali ke Hari Ini
+                      </button>
+                    )}
                   </div>
                 }
               />
@@ -637,7 +696,7 @@ export function SantriPortal({
                     Pengisian laporan kegiatan di rumah hanya terbuka selama masa liburan atau
                     pulangan resmi pesantren yang sedang berlangsung (tidak berlaku untuk izin
                     keluar biasa, izin berobat, atau izin pulang singkat). Riwayat laporan Anda
-                    sebelumnya tetap tersimpan di bawah ini.
+                    sebelumnya tetap tersimpan di menu Riwayat Kegiatan.
                   </div>
                 </div>
               ) : (
@@ -653,14 +712,19 @@ export function SantriPortal({
                       </div>
                     </div>
                     <StatusIndicator
-                      label={canFillSelectedDate ? 'Dapat Diisi' : 'Terkunci'}
+                      label={
+                        canFillSelectedDate
+                          ? 'Aktif Hari Ini (Reset 00:00)'
+                          : 'Terkunci Permanen (Read-Only)'
+                      }
                       tone={canFillSelectedDate ? 'success' : 'warning'}
                     />
                   </div>
                   <div className="text-[11px] text-[#785914] bg-[#FFFBEB] border border-[#F59E0B]/30 rounded px-3 py-1.5">
-                    Keterangan: Pengisian daftar kegiatan ini bersifat{' '}
-                    <span className="font-semibold">laporan mandiri santri</span> sebagai sarana
-                    pembinaan ibadah selama liburan resmi, bukan bukti verifikasi lapangan.
+                    Ketentuan Kedisiplinan: Daftar centang hanya aktif untuk tanggal{' '}
+                    <span className="font-semibold">hari ini ({formatDateId(liburanData.hariIni)})</span>.
+                    Setelah pukul 00:00 WIB, daftar otomatis ter-reset untuk hari baru dan catatan
+                    kemarin tidak dapat diubah maupun diisi susulan.
                   </div>
                 </div>
               )}
@@ -704,7 +768,11 @@ export function SantriPortal({
                   {/* Interactive Checklist */}
                   <DataPanel
                     title={`Daftar Kegiatan Harian — ${formatDateId(selectedDate)}`}
-                    subtitle="Ketuk setiap kegiatan untuk menandai Sudah dilaksanakan atau Belum dilaksanakan."
+                    subtitle={
+                      canFillSelectedDate
+                        ? 'Ketuk setiap kegiatan hari ini untuk menandai Sudah dilaksanakan atau Belum dilaksanakan.'
+                        : 'Arsip tampilan baca saja (read-only). Tanggal sudah lewat dan tidak dapat diubah.'
+                    }
                     noPadding
                   >
                     <div className="divide-y divide-[#EBF1EE]">
@@ -929,7 +997,7 @@ export function SantriPortal({
                                   }}
                                   className="text-xs font-semibold text-[#0C3B2E] hover:text-[#9A721A] cursor-pointer"
                                 >
-                                  Buka Rincian →
+                                  Buka Rincian (Read-Only) →
                                 </button>
                               </td>
                             </tr>

@@ -6,6 +6,7 @@ import {
   DoorOpen,
   GraduationCap,
   KeyRound,
+  Layers,
   MapPin,
   Plus,
   Search,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import type {
   DaerahAsramaRecord,
+  JenjangRecord,
   KamarAsramaRecord,
   KelasRecord,
   SantriRecord,
@@ -31,14 +33,26 @@ interface PsbRegistrationModuleProps {
   kelasList: KelasRecord[];
   daerahList: DaerahAsramaRecord[];
   kamarList: KamarAsramaRecord[];
+  jenjangList?: JenjangRecord[];
   canManage: boolean;
   onCreateSantri: (payload: Record<string, unknown>) => Promise<{
     data: SantriRecord;
     activationCode: string;
   }>;
   onUpdateSantriStatus: (id: string, status: SantriRecord['status']) => Promise<void>;
-  onOpenMasterSetup?: (tab: 'kelas' | 'asrama') => void;
+  onOpenMasterSetup?: (tab: 'kelas' | 'asrama' | 'jenjang' | 'mapel' | 'jadwal') => void;
 }
+
+const FALLBACK_JENJANG: JenjangRecord[] = [
+  { id: 'fb-1', namaJenjang: 'Ula / Ibtidaiyah', kode: 'ULA', urutan: 1, aktif: true },
+  { id: 'fb-2', namaJenjang: 'Tsanawiyah / VII', kode: 'MTS-7', urutan: 2, aktif: true },
+  { id: 'fb-3', namaJenjang: 'Tsanawiyah / VIII', kode: 'MTS-8', urutan: 3, aktif: true },
+  { id: 'fb-4', namaJenjang: 'Tsanawiyah / IX', kode: 'MTS-9', urutan: 4, aktif: true },
+  { id: 'fb-5', namaJenjang: 'Aliyah / X', kode: 'MA-10', urutan: 5, aktif: true },
+  { id: 'fb-6', namaJenjang: 'Aliyah / XI', kode: 'MA-11', urutan: 6, aktif: true },
+  { id: 'fb-7', namaJenjang: 'Aliyah / XII', kode: 'MA-12', urutan: 7, aktif: true },
+  { id: 'fb-8', namaJenjang: 'Takhasus Kitab & Tahfidz', kode: 'TKH', urutan: 8, aktif: true },
+];
 
 const FALLBACK_PROVINSI: WilayahItem[] = [
   { id: '35', name: 'JAWA TIMUR' },
@@ -54,6 +68,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
   kelasList,
   daerahList,
   kamarList,
+  jenjangList = [],
   canManage,
   onCreateSantri,
   onUpdateSantriStatus,
@@ -107,6 +122,23 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
     activationCode: string;
   } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Opsi Jenjang Pendidikan dinamis dari master (dengan fallback aman jika master kosong/belum dimuat)
+  const activeJenjangOptions = useMemo(() => {
+    const active = [...jenjangList]
+      .filter((j) => j.aktif)
+      .sort((a, b) => a.urutan - b.urutan);
+    return active.length > 0 ? active : FALLBACK_JENJANG;
+  }, [jenjangList]);
+
+  useEffect(() => {
+    if (
+      activeJenjangOptions.length > 0 &&
+      !activeJenjangOptions.some((j) => j.namaJenjang === jenjang)
+    ) {
+      setJenjang(activeJenjangOptions[0].namaJenjang);
+    }
+  }, [activeJenjangOptions, jenjang]);
 
   // Filter kamar berdasarkan Daerah/Asrama terpilih
   const filteredKamar = useMemo(
@@ -320,41 +352,52 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
   return (
     <div className="space-y-6">
       {/* Banner Informasi Master Data Kosong */}
-      {canManage && (kelasList.length === 0 || daerahList.length === 0) && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <p className="font-semibold">
-            Lengkapi Master Kelas / Halaqah & Daerah / Asrama Terlebih Dahulu
-          </p>
-          <p className="mt-1 text-xs text-amber-800">
-            Saat ini daftar Kelas atau Daerah/Asrama masih kosong. Buat terlebih dahulu di menu
-            Manajemen Kelas & Asrama agar dapat dipilih pada formulir pendaftaran santri.
-          </p>
-          {onOpenMasterSetup && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {kelasList.length === 0 && (
-                <button
-                  type="button"
-                  onClick={() => onOpenMasterSetup('kelas')}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B3D2E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#082c21]"
-                >
-                  <GraduationCap className="h-3.5 w-3.5" />
-                  Buat Kelas / Halaqah
-                </button>
-              )}
-              {daerahList.length === 0 && (
-                <button
-                  type="button"
-                  onClick={() => onOpenMasterSetup('asrama')}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B3D2E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#082c21]"
-                >
-                  <Building2 className="h-3.5 w-3.5" />
-                  Buat Daerah / Asrama & Kamar
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      {canManage &&
+        (kelasList.length === 0 || daerahList.length === 0 || jenjangList.length === 0) && (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <p className="font-semibold">
+              Lengkapi Master Kelas / Halaqah, Jenjang Pendidikan & Daerah / Asrama
+            </p>
+            <p className="mt-1 text-xs text-amber-800">
+              Sebagian data master akademik atau asrama masih kosong. Lengkapi di menu Manajemen
+              Master agar pilihan pada formulir pendaftaran santri sesuai struktur pesantren.
+            </p>
+            {onOpenMasterSetup && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {kelasList.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenMasterSetup('kelas')}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B3D2E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#082c21]"
+                  >
+                    <GraduationCap className="h-3.5 w-3.5" />
+                    Buat Kelas / Halaqah
+                  </button>
+                )}
+                {jenjangList.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenMasterSetup('jenjang')}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B3D2E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#082c21]"
+                  >
+                    <Layers className="h-3.5 w-3.5" />
+                    Atur Jenjang Pendidikan
+                  </button>
+                )}
+                {daerahList.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenMasterSetup('asrama')}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B3D2E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#082c21]"
+                  >
+                    <Building2 className="h-3.5 w-3.5" />
+                    Buat Daerah / Asrama & Kamar
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
       {/* Notifikasi Berhasil & Kode Aktivasi Akun Santri */}
       {lastCreated && (
@@ -458,23 +501,39 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
 
               {/* Jenjang Pendidikan */}
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Jenjang Pendidikan
-                </label>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Jenjang Pendidikan
+                  </label>
+                  {canManage && onOpenMasterSetup && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenMasterSetup('jenjang')}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B3D2E] hover:underline"
+                    >
+                      <Layers className="h-3 w-3" />
+                      Kelola Jenjang
+                    </button>
+                  )}
+                </div>
                 <select
                   value={jenjang}
                   onChange={(e) => setJenjang(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
                 >
-                  <option value="Ula / Ibtidaiyah">Ula / Ibtidaiyah</option>
-                  <option value="Tsanawiyah / VII">Tsanawiyah / Kelas VII</option>
-                  <option value="Tsanawiyah / VIII">Tsanawiyah / Kelas VIII</option>
-                  <option value="Tsanawiyah / IX">Tsanawiyah / Kelas IX</option>
-                  <option value="Aliyah / X">Aliyah / Kelas X</option>
-                  <option value="Aliyah / XI">Aliyah / Kelas XI</option>
-                  <option value="Aliyah / XII">Aliyah / Kelas XII</option>
-                  <option value="Takhasus Kitab & Tahfidz">Takhasus Kitab & Tahfidz</option>
+                  {activeJenjangOptions.map((j) => (
+                    <option key={j.id} value={j.namaJenjang}>
+                      {j.namaJenjang}
+                      {j.kode ? ` (${j.kode})` : ''}
+                    </option>
+                  ))}
                 </select>
+                {jenjangList.length === 0 && (
+                  <p className="mt-1 text-[11px] text-amber-700">
+                    Menggunakan daftar bawaan. Klik <strong>Kelola Jenjang</strong> untuk
+                    menyesuaikan jenjang pondok.
+                  </p>
+                )}
               </div>
 
               {/* Angkatan & Status Masuk */}

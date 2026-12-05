@@ -3,12 +3,15 @@ import { Router } from 'express';
 import type {
   AbsensiRecord,
   HafalanRecord,
+  JadwalPelajaranItem,
+  JenjangRecord,
   KasRecord,
   KebijakanRecord,
   KedisiplinanRecord,
   KegiatanRumahItem,
   KelompokLiburanTipe,
   LaporanPembelajaranRecord,
+  MataPelajaranRecord,
   MonitoringLiburanResponse,
   NilaiRecord,
   PemantauanPulangSummary,
@@ -1716,6 +1719,16 @@ export function createApiRouter(): Router {
         kapasitas,
       };
       store.kelas.push(created);
+      store.addAuditLog({
+        aksi: 'TAMBAH_KELAS',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${created.namaKelas} (${created.program})`,
+        detail: `Menambahkan master kelas/halaqah kapasitas ${created.kapasitas} santri.`,
+        status: 'berhasil',
+      });
       res.status(201).json({ data: created });
     }
   );
@@ -1754,6 +1767,16 @@ export function createApiRouter(): Router {
           s.namaKelas = target.namaKelas;
         }
       }
+      store.addAuditLog({
+        aksi: 'UBAH_KELAS',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${target.namaKelas} (${target.program})`,
+        detail: 'Memperbarui data master kelas/halaqah.',
+        status: 'berhasil',
+      });
       res.json({ data: target });
     }
   );
@@ -1769,6 +1792,16 @@ export function createApiRouter(): Router {
         return;
       }
       const [removed] = store.kelas.splice(idx, 1);
+      store.addAuditLog({
+        aksi: 'HAPUS_KELAS',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${removed.namaKelas} (${removed.program})`,
+        detail: 'Menghapus data master kelas/halaqah.',
+        status: 'peringatan',
+      });
       res.json({ deleted: removed });
     }
   );
@@ -1805,6 +1838,16 @@ export function createApiRouter(): Router {
         pembinaDaerah,
       };
       store.daerahAsrama.push(created);
+      store.addAuditLog({
+        aksi: 'TAMBAH_DAERAH_ASRAMA',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${created.namaDaerah} (${created.komplek})`,
+        detail: `Menambahkan master daerah/asrama dengan pembina ${created.pembinaDaerah}.`,
+        status: 'berhasil',
+      });
       res.status(201).json({ data: created });
     }
   );
@@ -1837,6 +1880,16 @@ export function createApiRouter(): Router {
           s.asrama = target.namaDaerah;
         }
       }
+      store.addAuditLog({
+        aksi: 'UBAH_DAERAH_ASRAMA',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${target.namaDaerah} (${target.komplek})`,
+        detail: 'Memperbarui master daerah/asrama.',
+        status: 'berhasil',
+      });
       res.json({ data: target });
     }
   );
@@ -1853,6 +1906,16 @@ export function createApiRouter(): Router {
       }
       const [removed] = store.daerahAsrama.splice(idx, 1);
       store.kamarAsrama = store.kamarAsrama.filter((k) => k.daerahId !== removed.id);
+      store.addAuditLog({
+        aksi: 'HAPUS_DAERAH_ASRAMA',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${removed.namaDaerah} (${removed.komplek})`,
+        detail: 'Menghapus master daerah/asrama beserta daftar kamarnya.',
+        status: 'peringatan',
+      });
       res.json({ deleted: removed });
     }
   );
@@ -1880,6 +1943,16 @@ export function createApiRouter(): Router {
         kapasitas,
       };
       store.kamarAsrama.push(created);
+      store.addAuditLog({
+        aksi: 'TAMBAH_KAMAR_ASRAMA',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${created.namaDaerah} · Kamar ${created.namaKamar}`,
+        detail: `Menambahkan master kamar asrama kapasitas ${created.kapasitas} santri.`,
+        status: 'berhasil',
+      });
       res.status(201).json({ data: created });
     }
   );
@@ -1910,6 +1983,16 @@ export function createApiRouter(): Router {
           s.kamar = target.namaKamar;
         }
       }
+      store.addAuditLog({
+        aksi: 'UBAH_KAMAR_ASRAMA',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${target.namaDaerah} · Kamar ${target.namaKamar}`,
+        detail: 'Memperbarui master nama/kapasitas kamar asrama.',
+        status: 'berhasil',
+      });
       res.json({ data: target });
     }
   );
@@ -1925,6 +2008,16 @@ export function createApiRouter(): Router {
         return;
       }
       const [removed] = store.kamarAsrama.splice(idx, 1);
+      store.addAuditLog({
+        aksi: 'HAPUS_KAMAR_ASRAMA',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${removed.namaDaerah} · Kamar ${removed.namaKamar}`,
+        detail: 'Menghapus kamar dari master asrama.',
+        status: 'peringatan',
+      });
       res.json({ deleted: removed });
     }
   );
@@ -2079,9 +2172,419 @@ export function createApiRouter(): Router {
     }
   );
 
+  // =========================================================================
+  // MASTER JENJANG PENDIDIKAN, KITAB / MATA PELAJARAN & JADWAL PELAJARAN
+  // =========================================================================
+
+  router.get('/jenjang', requireAuth, (_req, res) => {
+    const sorted = [...store.jenjang].sort((a, b) => a.urutan - b.urutan);
+    res.json({ data: sorted });
+  });
+
+  router.post(
+    '/jenjang',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const namaJenjang = cleanStr(req.body?.namaJenjang, 100);
+      if (!namaJenjang) {
+        res.status(400).json({ error: 'Nama jenjang pendidikan wajib diisi.' });
+        return;
+      }
+      const rawKode = cleanStr(req.body?.kode, 30);
+      const kode =
+        rawKode ||
+        namaJenjang
+          .replace(/[^A-Za-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')
+          .toUpperCase()
+          .slice(0, 12);
+      const parsedUrutan = Number(req.body?.urutan);
+      const urutan =
+        !Number.isNaN(parsedUrutan) && parsedUrutan > 0
+          ? Math.round(parsedUrutan)
+          : store.jenjang.length + 1;
+      const aktif = req.body?.aktif === false ? false : true;
+
+      const created: JenjangRecord = {
+        id: genId('jnj'),
+        namaJenjang,
+        kode,
+        urutan,
+        aktif,
+      };
+      store.jenjang.push(created);
+      store.jenjang.sort((a, b) => a.urutan - b.urutan);
+      store.addAuditLog({
+        aksi: 'TAMBAH_JENJANG',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${created.namaJenjang} (${created.kode})`,
+        detail: `Menambahkan master jenjang pendidikan urutan #${created.urutan}.`,
+        status: 'berhasil',
+      });
+      res.status(201).json({ data: created });
+    }
+  );
+
+  router.put(
+    '/jenjang/:id',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const target = store.jenjang.find((j) => j.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Data jenjang pendidikan tidak ditemukan.' });
+        return;
+      }
+      const namaJenjang = cleanStr(req.body?.namaJenjang, 100);
+      if (namaJenjang) target.namaJenjang = namaJenjang;
+      if (typeof req.body?.kode === 'string' && req.body.kode.trim()) {
+        target.kode = cleanStr(req.body.kode, 30).toUpperCase();
+      }
+      if (req.body?.urutan !== undefined) {
+        const urutan = Number(req.body.urutan);
+        if (!Number.isNaN(urutan) && urutan > 0) {
+          target.urutan = Math.round(urutan);
+        }
+      }
+      if (typeof req.body?.aktif === 'boolean') {
+        target.aktif = req.body.aktif;
+      }
+      store.jenjang.sort((a, b) => a.urutan - b.urutan);
+      store.addAuditLog({
+        aksi: 'UBAH_JENJANG',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${target.namaJenjang} (${target.kode})`,
+        detail: `Memperbarui master jenjang pendidikan (urutan #${target.urutan}, aktif: ${target.aktif}).`,
+        status: 'berhasil',
+      });
+      res.json({ data: target });
+    }
+  );
+
+  router.delete(
+    '/jenjang/:id',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const idx = store.jenjang.findIndex((j) => j.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Data jenjang pendidikan tidak ditemukan.' });
+        return;
+      }
+      const [removed] = store.jenjang.splice(idx, 1);
+      store.addAuditLog({
+        aksi: 'HAPUS_JENJANG',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${removed.namaJenjang} (${removed.kode})`,
+        detail: 'Menghapus data jenjang pendidikan dari master akademik.',
+        status: 'peringatan',
+      });
+      res.json({ deleted: removed });
+    }
+  );
+
+  router.get('/mata-pelajaran', requireAuth, (_req, res) => {
+    res.json({ data: store.mataPelajaran });
+  });
+
+  router.post(
+    '/mata-pelajaran',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh', 'asatidz']),
+    (req: AuthenticatedRequest, res) => {
+      const namaPelajaran = cleanStr(req.body?.namaPelajaran, 120);
+      const kitab = cleanStr(req.body?.kitab, 140) || 'Kitab Rujukan Pesantren';
+      const kategoriRaw = cleanStr(req.body?.kategori, 30);
+      const jenjangNama = cleanStr(req.body?.jenjangNama, 100);
+      const aktif = req.body?.aktif === false ? false : true;
+
+      if (!namaPelajaran) {
+        res.status(400).json({ error: 'Nama mata pelajaran / materi wajib diisi.' });
+        return;
+      }
+
+      const validKategori: MataPelajaranRecord['kategori'][] = [
+        'Diniyah',
+        'Tahfidz',
+        'Kitab Kuning',
+        'Umum',
+      ];
+      const kategori = validKategori.includes(kategoriRaw as MataPelajaranRecord['kategori'])
+        ? (kategoriRaw as MataPelajaranRecord['kategori'])
+        : 'Diniyah';
+
+      const created: MataPelajaranRecord = {
+        id: genId('mpl'),
+        namaPelajaran,
+        kitab,
+        kategori,
+        jenjangNama: jenjangNama || undefined,
+        aktif,
+      };
+      store.mataPelajaran.push(created);
+      store.addAuditLog({
+        aksi: 'TAMBAH_MATA_PELAJARAN',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${created.namaPelajaran} (${created.kitab})`,
+        detail: `Menambahkan master mata pelajaran/kitab kategori ${created.kategori}.`,
+        status: 'berhasil',
+      });
+      res.status(201).json({ data: created });
+    }
+  );
+
+  router.put(
+    '/mata-pelajaran/:id',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh', 'asatidz']),
+    (req: AuthenticatedRequest, res) => {
+      const target = store.mataPelajaran.find((m) => m.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Data mata pelajaran / kitab tidak ditemukan.' });
+        return;
+      }
+      const namaPelajaran = cleanStr(req.body?.namaPelajaran, 120);
+      if (namaPelajaran) target.namaPelajaran = namaPelajaran;
+      if (typeof req.body?.kitab === 'string' && req.body.kitab.trim()) {
+        target.kitab = cleanStr(req.body.kitab, 140);
+      }
+      const kategoriRaw = cleanStr(req.body?.kategori, 30);
+      const validKategori: MataPelajaranRecord['kategori'][] = [
+        'Diniyah',
+        'Tahfidz',
+        'Kitab Kuning',
+        'Umum',
+      ];
+      if (validKategori.includes(kategoriRaw as MataPelajaranRecord['kategori'])) {
+        target.kategori = kategoriRaw as MataPelajaranRecord['kategori'];
+      }
+      if (req.body?.jenjangNama !== undefined) {
+        const jn = cleanStr(req.body.jenjangNama, 100);
+        target.jenjangNama = jn || undefined;
+      }
+      if (typeof req.body?.aktif === 'boolean') {
+        target.aktif = req.body.aktif;
+      }
+      store.addAuditLog({
+        aksi: 'UBAH_MATA_PELAJARAN',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${target.namaPelajaran} (${target.kitab})`,
+        detail: `Memperbarui master mata pelajaran/kitab kategori ${target.kategori}.`,
+        status: 'berhasil',
+      });
+      res.json({ data: target });
+    }
+  );
+
+  router.delete(
+    '/mata-pelajaran/:id',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh', 'asatidz']),
+    (req: AuthenticatedRequest, res) => {
+      const idx = store.mataPelajaran.findIndex((m) => m.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Data mata pelajaran / kitab tidak ditemukan.' });
+        return;
+      }
+      const [removed] = store.mataPelajaran.splice(idx, 1);
+      store.addAuditLog({
+        aksi: 'HAPUS_MATA_PELAJARAN',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${removed.namaPelajaran} (${removed.kitab})`,
+        detail: 'Menghapus mata pelajaran / kitab dari master akademik.',
+        status: 'peringatan',
+      });
+      res.json({ deleted: removed });
+    }
+  );
+
   router.get('/jadwal-pelajaran', requireAuth, (_req, res) => {
     res.json({ data: store.jadwalPelajaran });
   });
+
+  router.post(
+    '/jadwal-pelajaran',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh', 'asatidz']),
+    (req: AuthenticatedRequest, res) => {
+      const validHari: JadwalPelajaranItem['hari'][] = [
+        'Senin',
+        'Selasa',
+        'Rabu',
+        'Kamis',
+        'Jumat',
+        'Sabtu',
+      ];
+      const hariRaw = cleanStr(req.body?.hari, 20);
+      const hari = validHari.includes(hariRaw as JadwalPelajaranItem['hari'])
+        ? (hariRaw as JadwalPelajaranItem['hari'])
+        : 'Senin';
+      const waktu = cleanStr(req.body?.waktu, 60);
+      const kelasId = cleanStr(req.body?.kelasId, 60);
+      const mataPelajaran = cleanStr(req.body?.mataPelajaran, 120);
+      const kitab = cleanStr(req.body?.kitab, 140) || '-';
+      const ustadzNama = cleanStr(req.body?.ustadzNama, 100) || req.user!.nama;
+      const ruang = cleanStr(req.body?.ruang, 100) || 'Ruang Kelas Pondok';
+      const kategoriRaw = cleanStr(req.body?.kategori, 30);
+      const validKategori: JadwalPelajaranItem['kategori'][] = [
+        'Diniyah',
+        'Tahfidz',
+        'Kitab Kuning',
+        'Umum',
+      ];
+      const kategori = validKategori.includes(kategoriRaw as JadwalPelajaranItem['kategori'])
+        ? (kategoriRaw as JadwalPelajaranItem['kategori'])
+        : 'Diniyah';
+
+      const kelasRef = store.kelas.find((k) => k.id === kelasId);
+      if (!kelasRef || !waktu || !mataPelajaran) {
+        res
+          .status(400)
+          .json({ error: 'Hari, waktu, kelas/halaqah, dan mata pelajaran wajib diisi.' });
+        return;
+      }
+
+      const created: JadwalPelajaranItem = {
+        id: genId('jpl'),
+        hari,
+        waktu,
+        mataPelajaran,
+        kitab,
+        kelasId: kelasRef.id,
+        namaKelas: kelasRef.namaKelas,
+        ustadzNama,
+        ruang,
+        kategori,
+      };
+      store.jadwalPelajaran.push(created);
+      store.addAuditLog({
+        aksi: 'TAMBAH_JADWAL_PELAJARAN',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${created.hari} ${created.waktu} · ${created.mataPelajaran}`,
+        detail: `Menambahkan jadwal pelajaran untuk ${created.namaKelas} (${created.ustadzNama}).`,
+        status: 'berhasil',
+      });
+      res.status(201).json({ data: created });
+    }
+  );
+
+  router.put(
+    '/jadwal-pelajaran/:id',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh', 'asatidz']),
+    (req: AuthenticatedRequest, res) => {
+      const target = store.jadwalPelajaran.find((j) => j.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Data jadwal pelajaran tidak ditemukan.' });
+        return;
+      }
+      const validHari: JadwalPelajaranItem['hari'][] = [
+        'Senin',
+        'Selasa',
+        'Rabu',
+        'Kamis',
+        'Jumat',
+        'Sabtu',
+      ];
+      const hariRaw = cleanStr(req.body?.hari, 20);
+      if (validHari.includes(hariRaw as JadwalPelajaranItem['hari'])) {
+        target.hari = hariRaw as JadwalPelajaranItem['hari'];
+      }
+      if (typeof req.body?.waktu === 'string' && req.body.waktu.trim()) {
+        target.waktu = cleanStr(req.body.waktu, 60);
+      }
+      if (typeof req.body?.kelasId === 'string' && req.body.kelasId.trim()) {
+        const kelasRef = store.kelas.find((k) => k.id === req.body.kelasId);
+        if (!kelasRef) {
+          res.status(400).json({ error: 'Kelas / Halaqah yang dipilih tidak valid.' });
+          return;
+        }
+        target.kelasId = kelasRef.id;
+        target.namaKelas = kelasRef.namaKelas;
+      }
+      if (typeof req.body?.mataPelajaran === 'string' && req.body.mataPelajaran.trim()) {
+        target.mataPelajaran = cleanStr(req.body.mataPelajaran, 120);
+      }
+      if (typeof req.body?.kitab === 'string' && req.body.kitab.trim()) {
+        target.kitab = cleanStr(req.body.kitab, 140);
+      }
+      if (typeof req.body?.ustadzNama === 'string' && req.body.ustadzNama.trim()) {
+        target.ustadzNama = cleanStr(req.body.ustadzNama, 100);
+      }
+      if (typeof req.body?.ruang === 'string' && req.body.ruang.trim()) {
+        target.ruang = cleanStr(req.body.ruang, 100);
+      }
+      const kategoriRaw = cleanStr(req.body?.kategori, 30);
+      const validKategori: JadwalPelajaranItem['kategori'][] = [
+        'Diniyah',
+        'Tahfidz',
+        'Kitab Kuning',
+        'Umum',
+      ];
+      if (validKategori.includes(kategoriRaw as JadwalPelajaranItem['kategori'])) {
+        target.kategori = kategoriRaw as JadwalPelajaranItem['kategori'];
+      }
+
+      store.addAuditLog({
+        aksi: 'UBAH_JADWAL_PELAJARAN',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${target.hari} ${target.waktu} · ${target.mataPelajaran}`,
+        detail: `Memperbarui jadwal pelajaran untuk ${target.namaKelas}.`,
+        status: 'berhasil',
+      });
+      res.json({ data: target });
+    }
+  );
+
+  router.delete(
+    '/jadwal-pelajaran/:id',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh', 'asatidz']),
+    (req: AuthenticatedRequest, res) => {
+      const idx = store.jadwalPelajaran.findIndex((j) => j.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Data jadwal pelajaran tidak ditemukan.' });
+        return;
+      }
+      const [removed] = store.jadwalPelajaran.splice(idx, 1);
+      store.addAuditLog({
+        aksi: 'HAPUS_JADWAL_PELAJARAN',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${removed.hari} ${removed.waktu} · ${removed.mataPelajaran}`,
+        detail: `Menghapus jadwal pelajaran kelas ${removed.namaKelas}.`,
+        status: 'peringatan',
+      });
+      res.json({ deleted: removed });
+    }
+  );
 
   // =========================================================================
   // PEMANTAUAN SANTRI PULANG (PENGURUS, ASATIDZ, DEWAN PENGASUH)
@@ -2540,9 +3043,12 @@ export function createApiRouter(): Router {
         return;
       }
 
-      if (tanggal > today) {
-        res.status(400).json({
-          error: 'Laporan tidak dapat diisi untuk tanggal yang belum berlangsung.',
+      if (tanggal !== today) {
+        res.status(403).json({
+          error:
+            tanggal < today
+              ? 'Pengisian untuk tanggal kemarin sudah terkunci otomatis setelah pukul 00:00 WIB.'
+              : 'Laporan tidak dapat diisi untuk tanggal yang belum berlangsung.',
         });
         return;
       }
