@@ -1,12 +1,13 @@
-const CACHE_NAME = 'alhikam-shell-v1';
+const CACHE_NAME = 'alhikam-shell-v2';
 const APP_SHELL_URLS = [
   './',
   './index.html',
   './manifest.json',
   './logo-alhikam.png',
-  './icon.svg',
   './pwa-192x192.png',
   './pwa-512x512.png',
+  './pwa-maskable-192x192.png',
+  './pwa-maskable-512x512.png',
   './apple-touch-icon.png',
 ];
 
