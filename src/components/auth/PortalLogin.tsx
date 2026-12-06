@@ -621,14 +621,14 @@ export function PortalLogin({
   const highlightedTab: LoginTab = activeTab === 'aktivasi' ? 'staf' : activeTab;
 
   return (
-    <div className="relative min-h-dvh w-full bg-gradient-to-br from-[#051F17] via-[#0B3D2E] to-[#13523F] dark:from-[#03120D] dark:via-[#071E16] dark:to-[#0C2F24] flex flex-col justify-center items-center px-4 py-8 overflow-y-auto overflow-x-hidden transition-colors duration-200">
+    <div className="relative min-h-screen min-h-dvh w-full bg-gradient-to-br from-[#051F17] via-[#0B3D2E] to-[#13523F] dark:from-[#03120D] dark:via-[#071E16] dark:to-[#0C2F24] flex items-center justify-center pt-14 pb-6 md:py-8 overflow-y-auto overflow-x-hidden transition-colors duration-200">
       {/* Tombol Mode Gelap / Terang di Pojok Kanan Atas */}
       <button
         type="button"
         onClick={() => setTheme(isDark ? 'light' : 'dark')}
         aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
         title={isDark ? 'Mode Terang' : 'Mode Gelap'}
-        className="fixed top-4 right-4 z-30 inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/20 dark:bg-[#0D201A]/90 dark:hover:bg-[#132B23] text-white dark:text-[#E8C55A] border border-white/20 dark:border-[#D4AF37]/40 backdrop-blur-md text-xs font-semibold shadow-md transition-all cursor-pointer"
+        className="fixed top-3 right-3 sm:top-4 sm:right-4 z-30 inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/20 dark:bg-[#0D201A]/90 dark:hover:bg-[#132B23] text-white dark:text-[#E8C55A] border border-white/20 dark:border-[#D4AF37]/40 backdrop-blur-md text-xs font-semibold shadow-md transition-all cursor-pointer"
       >
         {isDark ? <Sun className="w-4 h-4 shrink-0" /> : <Moon className="w-4 h-4 shrink-0" />}
         <span className="hidden sm:inline">{isDark ? 'Terang' : 'Gelap'}</span>
@@ -650,31 +650,35 @@ export function PortalLogin({
         aria-hidden="true"
       />
 
-      {/* Header Identitas Berkelas di Atas Kartu */}
-      <header className="relative z-10 flex flex-col items-center text-center mb-6 max-w-md w-full">
-        <div className="relative">
-          <div
-            className="absolute -inset-6 rounded-full bg-[#D4AF37]/15 blur-3xl pointer-events-none"
-            aria-hidden="true"
-          />
-          <div className="relative w-20 h-20 flex items-center justify-center">
-            <img
-              src="/logo-alhikam.png"
-              alt="Logo Pondok Pesantren Al-Hikam Kemayoran"
-              className="w-full h-full object-contain drop-shadow-[0_0_16px_rgba(212,175,55,0.45)]"
+      <div className="relative z-10 my-auto grid grid-cols-1 md:grid-cols-2 landscape:grid-cols-2 items-center gap-6 lg:gap-12 max-w-4xl w-full mx-auto px-4 py-4">
+        {/* Kolom Kiri: Identitas Pesantren */}
+        <header className="flex flex-col items-center text-center max-w-md w-full mx-auto">
+          <div className="relative">
+            <div
+              className="absolute -inset-6 rounded-full bg-[#D4AF37]/15 blur-3xl pointer-events-none"
+              aria-hidden="true"
             />
+            <div className="relative w-20 h-20 md:w-28 md:h-28 landscape:w-20 landscape:h-20 lg:w-28 lg:h-28 flex items-center justify-center">
+              <img
+                src="/logo-alhikam.png"
+                alt="Logo Pondok Pesantren Al-Hikam Kemayoran"
+                className="w-full h-full object-contain drop-shadow-[0_0_16px_rgba(212,175,55,0.45)]"
+              />
+            </div>
           </div>
-        </div>
-        <h1 className="mt-4 font-sans font-extrabold text-2xl sm:text-3xl tracking-tight text-white">
-          PORTAL AL-HIKAM
-        </h1>
-        <p className="mt-1 text-xs sm:text-sm font-medium text-[#E8C55A]">
-          Pondok Pesantren Al-Hikam Kemayoran
-        </p>
-      </header>
+          <h1 className="mt-4 font-sans font-extrabold text-2xl sm:text-3xl tracking-tight text-white">
+            PORTAL AL-HIKAM
+          </h1>
+          <p className="mt-1 text-xs sm:text-sm font-medium text-[#E8C55A]">
+            Pondok Pesantren Al-Hikam Kemayoran
+          </p>
+          <p className="hidden md:block landscape:block mt-3 text-xs sm:text-sm text-emerald-100/80 max-w-xs leading-relaxed">
+            Sistem Informasi dan Manajemen Pesantren Terpadu untuk Santri, Wali Santri, Asatidz, dan Pengurus.
+          </p>
+        </header>
 
-      {/* Kartu Login Utama Modern (max-w-md w-full) */}
-      <div className="relative z-10 max-w-md w-full bg-white dark:bg-[#0D201A] rounded-3xl shadow-[0_24px_60px_rgba(0,0,0,0.35)] border border-white/20 dark:border-[#1E3B31] border-t-2 border-t-[#D4AF37]/80 p-5 sm:p-7">
+        {/* Kolom Kanan: Kartu Form Login */}
+        <div className="w-full max-w-md mx-auto bg-white dark:bg-[#0D201A] rounded-3xl shadow-[0_24px_60px_rgba(0,0,0,0.35)] border border-white/20 dark:border-[#1E3B31] border-t-2 border-t-[#D4AF37]/80 p-5 sm:p-7">
         {/* Pemilih 3 Ranah: Santri · Wali · Staf */}
         <div
           className="grid grid-cols-3 gap-1.5 bg-slate-100/90 dark:bg-[#081611] p-1.5 rounded-2xl mb-5 border border-transparent dark:border-[#19332A]"
@@ -2451,6 +2455,7 @@ export function PortalLogin({
             )}
           </div>
         )}
+        </div>
       </div>
     </div>
   );

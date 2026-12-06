@@ -478,15 +478,17 @@ export function SuperadminPortal({
             </div>
 
             {santriList.length > 0 && (
-              <div className="flex items-center gap-2 bg-emerald-50 dark:bg-[#0A1914] border border-emerald-200 dark:border-[#214237] px-3 py-2 rounded-xl">
-                <UserCheck className="w-4 h-4 text-[#0B3D2E] dark:text-[#E8C55A] shrink-0" />
-                <label className="text-xs font-medium text-[#0B3D2E] dark:text-emerald-200 whitespace-nowrap">
-                  Profil Tinjauan Santri/Wali:
-                </label>
+              <div className="w-full sm:w-auto max-w-full min-w-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-emerald-50 dark:bg-[#0A1914] border border-emerald-200 dark:border-[#214237] px-3 py-2 rounded-xl">
+                <div className="flex items-center gap-2 min-w-0">
+                  <UserCheck className="w-4 h-4 text-[#0B3D2E] dark:text-[#E8C55A] shrink-0" />
+                  <label className="text-xs font-medium text-[#0B3D2E] dark:text-emerald-200">
+                    Profil Tinjauan Santri/Wali:
+                  </label>
+                </div>
                 <select
                   value={selectedSantriId}
                   onChange={(e) => onSelectSantriId(e.target.value)}
-                  className="text-xs bg-white dark:bg-[#0D201A] border border-emerald-300 dark:border-[#214237] rounded-lg px-2 py-1 text-slate-800 dark:text-slate-100 font-medium"
+                  className="w-full sm:w-auto max-w-full truncate text-xs bg-white dark:bg-[#0D201A] border border-emerald-300 dark:border-[#214237] rounded-lg px-2 py-1.5 text-slate-800 dark:text-slate-100 font-medium"
                 >
                   {santriList.map((s) => (
                     <option key={s.id} value={s.id}>

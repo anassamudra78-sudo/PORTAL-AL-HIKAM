@@ -250,27 +250,29 @@ export default function App() {
       {isSuperadmin && (
         <div className="shrink-0 z-50 bg-[#082B20] dark:bg-[#051B14] text-white border-b border-[#D4AF37]/40 px-3 py-2 shadow-md">
           <div className="max-w-7xl mx-auto w-full min-w-0 flex flex-wrap items-center justify-between gap-2">
-            <div className="w-full md:w-auto min-w-0 flex items-center gap-1.5 overflow-x-auto md:overflow-visible flex-nowrap py-0.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37] mr-1 whitespace-nowrap shrink-0">
+            <div className="w-full md:w-auto min-w-0 flex items-center gap-2 py-0.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37] whitespace-nowrap shrink-0">
                 Mode Superadmin:
               </span>
-              {REALM_TABS.map((tab) => {
-                const active = effectiveRole === tab.role;
-                return (
-                  <button
-                    key={tab.role}
-                    type="button"
-                    onClick={() => setActiveRealm(tab.role)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
-                      active
-                        ? 'bg-[#D4AF37] text-[#0B3D2E]'
-                        : 'bg-white/10 text-emerald-50 hover:bg-white/20'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden whitespace-nowrap min-w-0 flex-1 md:flex-initial">
+                {REALM_TABS.map((tab) => {
+                  const active = effectiveRole === tab.role;
+                  return (
+                    <button
+                      key={tab.role}
+                      type="button"
+                      onClick={() => setActiveRealm(tab.role)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                        active
+                          ? 'bg-[#D4AF37] text-[#0B3D2E]'
+                          : 'bg-white/10 text-emerald-50 hover:bg-white/20'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {(effectiveRole === 'santri' || effectiveRole === 'wali_santri') &&
