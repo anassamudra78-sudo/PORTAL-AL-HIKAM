@@ -10,22 +10,14 @@ export function AlHikamEmblem({
   const [useFallback, setUseFallback] = useState<boolean>(false);
 
   if (!useFallback) {
-    const frameClass =
-      variant === 'gold-on-dark'
-        ? 'bg-white ring-1 ring-[#E3BA54]/60 shadow-sm'
-        : 'bg-white ring-1 ring-[#DCE5E0] shadow-xs';
     return (
-      <div
+      <img
+        src="/logo-alhikam.png"
+        alt="Logo Resmi Pondok Pesantren Al-Hikam Kemayoran"
+        onError={() => setUseFallback(true)}
         style={{ width: size, height: size }}
-        className={`shrink-0 rounded-xl p-1 flex items-center justify-center overflow-hidden ${frameClass}`}
-      >
-        <img
-          src="/logo-alhikam.png"
-          alt="Logo Resmi Pondok Pesantren Al-Hikam Kemayoran"
-          onError={() => setUseFallback(true)}
-          className="w-full h-full object-contain"
-        />
-      </div>
+        className="shrink-0 object-contain drop-shadow-[0_0_8px_rgba(212,175,55,0.35)]"
+      />
     );
   }
 

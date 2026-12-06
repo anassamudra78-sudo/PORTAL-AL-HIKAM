@@ -657,11 +657,11 @@ export function PortalLogin({
             className="absolute -inset-6 rounded-full bg-[#D4AF37]/15 blur-3xl pointer-events-none"
             aria-hidden="true"
           />
-          <div className="relative w-20 h-20 rounded-full bg-white/12 backdrop-blur-md ring-2 ring-[#D4AF37]/85 shadow-[0_0_30px_rgba(212,175,55,0.25)] p-2.5 flex items-center justify-center">
+          <div className="relative w-20 h-20 flex items-center justify-center">
             <img
               src="/logo-alhikam.png"
               alt="Logo Pondok Pesantren Al-Hikam Kemayoran"
-              className="w-full h-full object-contain drop-shadow-sm"
+              className="w-full h-full object-contain drop-shadow-[0_0_16px_rgba(212,175,55,0.45)]"
             />
           </div>
         </div>
