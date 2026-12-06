@@ -247,7 +247,7 @@ export function PortalLogin({
   }, [activeTab, stafMode, staffOptions, loadingStaffOptions]);
 
   const filteredStaffOptions = useMemo(() => {
-    if (!staffOptions) return [];
+    if (!staffOptions || !Array.isArray(staffOptions.staf)) return [];
     return staffOptions.staf.filter((st) => st.ranah === staffRanah);
   }, [staffOptions, staffRanah]);
 

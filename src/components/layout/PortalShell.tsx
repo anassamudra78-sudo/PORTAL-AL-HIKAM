@@ -222,7 +222,7 @@ export function PortalShell({
                 Portal {getRoleDisplayLabel(user.role)}
               </div>
               <div className="text-[11px] text-[#526B61] truncate leading-tight">
-                {activeNav?.label ?? 'Beranda'} · PORTAL AL-HIKAM
+                {activeNav?.label ?? 'Beranda'}
               </div>
             </div>
           </div>

@@ -447,9 +447,6 @@ export function AsatidzPortal({
                           .join('')}
                       </div>
                       <div className="min-w-0">
-                        <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/15 text-[#F6DF8F] text-[11px] font-semibold tracking-wide mb-1">
-                          Portal Asatidz
-                        </div>
                         <div className="text-xs font-medium text-[#D4AF37]">
                           Assalamu&apos;alaikum,{' '}
                           {user.jabatan.toLowerCase().includes('administrator')

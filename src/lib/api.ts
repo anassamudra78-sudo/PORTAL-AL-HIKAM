@@ -250,8 +250,14 @@ export async function completeStaffOnboarding(payload: {
 }
 
 export async function logoutSession() {
+  if (!authToken) {
+    setAuthToken(null);
+    return;
+  }
   try {
     await apiRequest('/api/auth/logout', { method: 'POST' });
+  } catch {
+    // Sesi mungkin sudah berakhir atau dicabut di server; tetap bersihkan token lokal
   } finally {
     setAuthToken(null);
   }

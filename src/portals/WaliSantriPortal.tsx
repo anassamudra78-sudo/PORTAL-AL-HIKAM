@@ -610,9 +610,6 @@ export function WaliSantriPortal({
                         )}
                       </div>
                       <div className="min-w-0">
-                        <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/15 text-[#F6DF8F] text-[11px] font-semibold tracking-wide mb-1">
-                          Portal Wali Santri
-                        </div>
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium text-[#D4AF37]">
                           <span>Assalamu&apos;alaikum, {user.nama}</span>
                           <span aria-hidden="true" className="text-white/40">

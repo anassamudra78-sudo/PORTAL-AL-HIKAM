@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import type { SantriRecord, UserAccount, UserRole } from './shared/types';
-import { apiRequest, logoutSession } from './lib/api';
+import { apiRequest, getAuthToken, logoutSession } from './lib/api';
 import { getRoleDisplayLabel } from './lib/format';
 import { PortalLogin } from './components/auth/PortalLogin';
 import { DewanPengasuhPortal } from './portals/DewanPengasuhPortal';
@@ -127,6 +127,15 @@ export default function App() {
     if (!user) return;
     let active = true;
     const verifySession = async () => {
+      if (!getAuthToken()) {
+        if (active) {
+          setUser(null);
+          setAccessWarning(
+            'Sesi Anda telah berakhir atau belum terautentikasi. Silakan login kembali.'
+          );
+        }
+        return;
+      }
       try {
         const res = await apiRequest<{ user: UserAccount }>('/api/auth/me');
         if (active && res.user.role !== user.role) {
@@ -134,7 +143,11 @@ export default function App() {
         }
       } catch {
         if (active) {
-          await logoutSession();
+          try {
+            await logoutSession();
+          } catch {
+            // Abaikan kegagalan revoke sesi yang sudah kedaluwarsa
+          }
           setUser(null);
           setAccessWarning(
             'Sesi Anda telah berakhir atau dicabut oleh administrator. Silakan login kembali.'
@@ -159,7 +172,11 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    await logoutSession();
+    try {
+      await logoutSession();
+    } catch {
+      // Tetap lanjutkan keluar di sisi klien
+    }
     setUser(null);
     setActiveRealm('superadmin');
     setAccessWarning(null);
@@ -233,7 +250,7 @@ export default function App() {
       {isSuperadmin && (
         <div className="shrink-0 z-50 bg-[#082B20] text-white border-b border-[#D4AF37]/40 px-3 py-2 shadow-md">
           <div className="max-w-7xl mx-auto w-full min-w-0 flex flex-wrap items-center justify-between gap-2">
-            <div className="w-full md:w-auto min-w-0 flex items-center gap-1.5 overflow-x-auto flex-nowrap py-0.5">
+            <div className="w-full md:w-auto min-w-0 flex items-center gap-1.5 overflow-x-auto md:overflow-visible flex-nowrap py-0.5">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37] mr-1 whitespace-nowrap shrink-0">
                 Mode Superadmin:
               </span>

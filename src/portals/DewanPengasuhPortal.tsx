@@ -85,6 +85,13 @@ function getJakartaPeriodeNow(): string {
   }).format(new Date());
 }
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'AH';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
+}
+
 function downloadCsvFile(filename: string, headers: string[], rows: Array<Array<string | number>>) {
   const escapeCell = (val: string | number) => {
     const str = String(val ?? '');
@@ -615,9 +622,6 @@ export function DewanPengasuhPortal({
                           .join('')}
                       </div>
                       <div className="min-w-0">
-                        <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/15 text-[#F6DF8F] text-[11px] font-semibold tracking-wide mb-1">
-                          Portal Dewan Pengasuh
-                        </div>
                         <div className="text-xs font-medium text-[#D4AF37]">
                           Assalamu&apos;alaikum,{' '}
                           {user.jabatan.toLowerCase().includes('administrator')
@@ -911,27 +915,29 @@ export function DewanPengasuhPortal({
                 title="Monitoring Santri, Pengurus & Asatidz"
                 subtitle="Pemantauan data aktif warga pesantren beserta capaian tahfidz, kedisiplinan, dan status tugas SDM."
                 action={
-                  <div className="inline-flex rounded-lg bg-[#EDF3F0] p-1">
-                    {(['Semua', 'Putra', 'Putri'] as const).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => setSelectedKomplek(mode)}
-                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                          selectedKomplek === mode
-                            ? 'bg-[#0C3B2E] text-white'
-                            : 'text-[#526B61] hover:text-[#0C3B2E]'
-                        }`}
-                      >
-                        {mode === 'Semua' ? 'Semua' : `Santri ${mode}`}
-                      </button>
-                    ))}
-                  </div>
+                  monitorTab === 'santri' ? (
+                    <div className="inline-flex rounded-lg bg-[#EDF3F0] p-1">
+                      {(['Semua', 'Putra', 'Putri'] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setSelectedKomplek(mode)}
+                          className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                            selectedKomplek === mode
+                              ? 'bg-[#0C3B2E] text-white'
+                              : 'text-[#526B61] hover:text-[#0C3B2E]'
+                          }`}
+                        >
+                          {mode === 'Semua' ? 'Semua' : `Santri ${mode}`}
+                        </button>
+                      ))}
+                    </div>
+                  ) : undefined
                 }
               />
 
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg self-start">
+                <div className="inline-flex max-w-full overflow-x-auto md:overflow-visible p-1 bg-[#EDF3F0] rounded-lg self-start">
                   {[
                     { id: 'santri' as const, label: `Santri (${scopedSantri.length})` },
                     {
@@ -947,7 +953,7 @@ export function DewanPengasuhPortal({
                       key={tab.id}
                       type="button"
                       onClick={() => setMonitorTab(tab.id)}
-                      className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         monitorTab === tab.id
                           ? 'bg-white text-[#0C3B2E] shadow-xs'
                           : 'text-[#526B61] hover:text-[#0C3B2E]'
@@ -971,124 +977,248 @@ export function DewanPengasuhPortal({
               </div>
 
               {monitorTab === 'santri' ? (
-                <DataPanel noPadding>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
-                          <th className="py-3 px-4">Santri & NIS</th>
-                          <th className="py-3 px-4">Asrama & Kelas</th>
-                          <th className="py-3 px-4">Wali Santri</th>
-                          <th className="py-3 px-4 text-right">Capaian Tahfidz</th>
-                          <th className="py-3 px-4 text-right">Poin Disiplin</th>
-                          <th className="py-3 px-4">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#EBF1EE] text-xs">
-                        {filteredSantri.map((s) => (
-                          <tr key={s.id} className="hover:bg-[#FAFDFB]">
-                            <td className="py-3.5 px-4">
-                              <div className="font-semibold text-[#0C3B2E]">{s.nama}</div>
-                              <div className="text-[11px] font-mono text-[#647D73] tabular-nums">
-                                NIS {s.nis} · {s.jenisKelamin} · {s.kotaAsal}
+                <>
+                  {/* Tampilan Mobile (< 768px): Kartu Santri */}
+                  <div className="md:hidden space-y-3">
+                    {filteredSantri.map((s) => (
+                      <div
+                        key={`m-santri-${s.id}`}
+                        className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-sm"
+                      >
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex items-start gap-3 min-w-0">
+                            <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200/80 text-[#0B3D2E] font-display text-xs font-bold flex items-center justify-center shrink-0">
+                              {getInitials(s.nama)}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-semibold text-sm text-[#0C3B2E] leading-snug">
+                                {s.nama}
                               </div>
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <div className="text-[#14241E]">
-                                {s.asrama} · Kamar {s.kamar}
+                              <div className="text-[11px] text-[#597067] mt-0.5 leading-snug">
+                                NIS {s.nis} · {s.asrama} · {s.jenjang}
                               </div>
-                              <div className="text-[11px] text-[#597067]">
-                                {s.jenjang} · {s.namaKelas}
-                              </div>
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <div className="text-[#14241E]">{s.namaWali}</div>
-                              <div className="text-[11px] text-[#647D73]">{s.kontakWali}</div>
-                            </td>
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#0C3B2E] font-semibold">
+                            </div>
+                          </div>
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                              s.status === 'aktif'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : s.status === 'pendaftar_baru'
+                                ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                                : 'bg-amber-50 text-amber-800 border border-amber-200'
+                            }`}
+                          >
+                            {s.status === 'aktif'
+                              ? 'Santri Aktif'
+                              : s.status === 'pendaftar_baru'
+                              ? 'Pendaftar Baru'
+                              : 'Cuti'}
+                          </span>
+                        </div>
+
+                        <div className="mt-3 pt-3 border-t border-slate-100 space-y-1 text-xs text-slate-600">
+                          <div className="truncate">
+                            <span className="font-semibold text-slate-700">Wali:</span> {s.namaWali}{' '}
+                            ({s.kontakWali})
+                          </div>
+                          <div>
+                            <span className="font-semibold text-slate-700">Tahfidz:</span>{' '}
+                            <span className="font-mono font-semibold text-[#0C3B2E] tabular-nums">
                               {s.capaianJuz} / {s.targetJuz} Juz
-                            </td>
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold">
+                            </span>
+                          </div>
+                          <div>
+                            <span className="font-semibold text-slate-700">Poin Disiplin:</span>{' '}
+                            <span className="font-mono font-semibold text-slate-900 tabular-nums">
                               {s.poinKedisiplinan}
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <StatusIndicator
-                                label={
-                                  s.status === 'aktif'
-                                    ? 'Santri Aktif'
-                                    : s.status === 'pendaftar_baru'
-                                    ? 'Pendaftar Baru'
-                                    : 'Cuti'
-                                }
-                                tone={
-                                  s.status === 'aktif'
-                                    ? 'success'
-                                    : s.status === 'pendaftar_baru'
-                                    ? 'info'
-                                    : 'warning'
-                                }
-                              />
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                </DataPanel>
+
+                  {/* Tampilan Tablet & Laptop (>= 768px): Tabel Tetap Utuh */}
+                  <div className="hidden md:block">
+                    <DataPanel noPadding>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                              <th className="py-3 px-4">Santri & NIS</th>
+                              <th className="py-3 px-4">Asrama & Kelas</th>
+                              <th className="py-3 px-4">Wali Santri</th>
+                              <th className="py-3 px-4 text-right">Capaian Tahfidz</th>
+                              <th className="py-3 px-4 text-right">Poin Disiplin</th>
+                              <th className="py-3 px-4">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                            {filteredSantri.map((s) => (
+                              <tr key={s.id} className="hover:bg-[#FAFDFB]">
+                                <td className="py-3.5 px-4">
+                                  <div className="font-semibold text-[#0C3B2E]">{s.nama}</div>
+                                  <div className="text-[11px] font-mono text-[#647D73] tabular-nums">
+                                    NIS {s.nis} · {s.jenisKelamin} · {s.kotaAsal}
+                                  </div>
+                                </td>
+                                <td className="py-3.5 px-4">
+                                  <div className="text-[#14241E]">
+                                    {s.asrama} · Kamar {s.kamar}
+                                  </div>
+                                  <div className="text-[11px] text-[#597067]">
+                                    {s.jenjang} · {s.namaKelas}
+                                  </div>
+                                </td>
+                                <td className="py-3.5 px-4">
+                                  <div className="text-[#14241E]">{s.namaWali}</div>
+                                  <div className="text-[11px] text-[#647D73]">{s.kontakWali}</div>
+                                </td>
+                                <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#0C3B2E] font-semibold">
+                                  {s.capaianJuz} / {s.targetJuz} Juz
+                                </td>
+                                <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold">
+                                  {s.poinKedisiplinan}
+                                </td>
+                                <td className="py-3.5 px-4">
+                                  <StatusIndicator
+                                    label={
+                                      s.status === 'aktif'
+                                        ? 'Santri Aktif'
+                                        : s.status === 'pendaftar_baru'
+                                        ? 'Pendaftar Baru'
+                                        : 'Cuti'
+                                    }
+                                    tone={
+                                      s.status === 'aktif'
+                                        ? 'success'
+                                        : s.status === 'pendaftar_baru'
+                                        ? 'info'
+                                        : 'warning'
+                                    }
+                                  />
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </DataPanel>
+                  </div>
+                </>
               ) : (
-                <DataPanel noPadding>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
-                          <th className="py-3 px-4">Nama & NIP</th>
-                          <th className="py-3 px-4">Jabatan</th>
-                          <th className="py-3 px-4">Bidang / Kelas Diampu</th>
-                          <th className="py-3 px-4">Status Hari Ini</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#EBF1EE] text-xs">
-                        {filteredStaff.map((st) => (
-                          <tr key={st.id} className="hover:bg-[#FAFDFB]">
-                            <td className="py-3.5 px-4">
-                              <div className="font-semibold text-[#0C3B2E]">{st.nama}</div>
-                              <div className="text-[11px] font-mono text-[#647D73]">{st.nip}</div>
-                            </td>
-                            <td className="py-3.5 px-4 text-[#14241E] font-medium">
-                              {st.jabatan}
-                            </td>
-                            <td className="py-3.5 px-4 text-[#4C635A]">
-                              <div>{st.bidang}</div>
-                              {st.kelasDiampu && (
-                                <div className="text-[11px] text-[#647D73] mt-0.5">
-                                  {st.kelasDiampu}
-                                </div>
-                              )}
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <StatusIndicator
-                                label={
-                                  st.statusKehadiran === 'hadir'
-                                    ? 'Hadir Bertugas'
-                                    : st.statusKehadiran === 'tugas_luar'
-                                    ? 'Tugas Luar'
-                                    : 'Izin'
-                                }
-                                tone={
-                                  st.statusKehadiran === 'hadir'
-                                    ? 'success'
-                                    : st.statusKehadiran === 'tugas_luar'
-                                    ? 'info'
-                                    : 'warning'
-                                }
-                              />
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                <>
+                  {/* Tampilan Mobile (< 768px): Kartu Asatidz & Pengurus/Pengasuh */}
+                  <div className="md:hidden space-y-3">
+                    {filteredStaff.map((st) => (
+                      <div
+                        key={`m-staff-${st.id}`}
+                        className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-sm"
+                      >
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex items-start gap-3 min-w-0">
+                            <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200/80 text-[#0B3D2E] font-display text-xs font-bold flex items-center justify-center shrink-0">
+                              {getInitials(st.nama)}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-semibold text-sm text-[#0C3B2E] leading-snug">
+                                {st.nama}
+                              </div>
+                              <div className="font-mono text-[11px] text-[#647D73] mt-0.5">
+                                {st.nip}
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                              st.statusKehadiran === 'hadir'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : st.statusKehadiran === 'tugas_luar'
+                                ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                                : 'bg-amber-50 text-amber-800 border border-amber-200'
+                            }`}
+                          >
+                            {st.statusKehadiran === 'hadir'
+                              ? 'Hadir'
+                              : st.statusKehadiran === 'tugas_luar'
+                              ? 'Tugas Luar'
+                              : 'Izin'}
+                          </span>
+                        </div>
+
+                        <div className="mt-3 pt-3 border-t border-slate-100 space-y-1 text-xs text-slate-600">
+                          <div>
+                            <span className="font-semibold text-slate-700">Jabatan:</span> {st.jabatan}
+                          </div>
+                          <div>
+                            <span className="font-semibold text-slate-700">
+                              Bidang / Kelas Diampu:
+                            </span>{' '}
+                            {st.bidang}
+                            {st.kelasDiampu ? ` · ${st.kelasDiampu}` : ''}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                </DataPanel>
+
+                  {/* Tampilan Tablet & Laptop (>= 768px): Tabel Tetap Utuh */}
+                  <div className="hidden md:block">
+                    <DataPanel noPadding>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                              <th className="py-3 px-4">Nama & NIP</th>
+                              <th className="py-3 px-4">Jabatan</th>
+                              <th className="py-3 px-4">Bidang / Kelas Diampu</th>
+                              <th className="py-3 px-4">Status Hari Ini</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                            {filteredStaff.map((st) => (
+                              <tr key={st.id} className="hover:bg-[#FAFDFB]">
+                                <td className="py-3.5 px-4">
+                                  <div className="font-semibold text-[#0C3B2E]">{st.nama}</div>
+                                  <div className="text-[11px] font-mono text-[#647D73]">{st.nip}</div>
+                                </td>
+                                <td className="py-3.5 px-4 text-[#14241E] font-medium">
+                                  {st.jabatan}
+                                </td>
+                                <td className="py-3.5 px-4 text-[#4C635A]">
+                                  <div>{st.bidang}</div>
+                                  {st.kelasDiampu && (
+                                    <div className="text-[11px] text-[#647D73] mt-0.5">
+                                      {st.kelasDiampu}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-3.5 px-4">
+                                  <StatusIndicator
+                                    label={
+                                      st.statusKehadiran === 'hadir'
+                                        ? 'Hadir Bertugas'
+                                        : st.statusKehadiran === 'tugas_luar'
+                                        ? 'Tugas Luar'
+                                        : 'Izin'
+                                    }
+                                    tone={
+                                      st.statusKehadiran === 'hadir'
+                                        ? 'success'
+                                        : st.statusKehadiran === 'tugas_luar'
+                                        ? 'info'
+                                        : 'warning'
+                                    }
+                                  />
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </DataPanel>
+                  </div>
+                </>
               )}
             </div>
           )}

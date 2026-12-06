@@ -979,9 +979,6 @@ export function PengurusPortal({
                       </div>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/15 text-[#F6DF8F] text-[11px] font-semibold tracking-wide">
-                            Portal Pengurus
-                          </span>
                           <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#FCEBA8] text-[11px] font-semibold">
                             {rbac.bidangLabel}
                           </span>
