@@ -216,6 +216,7 @@ export interface StaffOnboardingOptionItem {
   nip: string;
   nama: string;
   ranah: 'dewan_pengasuh' | 'pengurus' | 'asatidz';
+  ranahList?: ('dewan_pengasuh' | 'pengurus' | 'asatidz')[];
   jabatan: string;
   bidang: string;
   bidangPengurus: string;

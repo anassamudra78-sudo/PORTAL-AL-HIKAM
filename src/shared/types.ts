@@ -14,11 +14,118 @@ export const PENGURUS_BIDANG_OPTIONS = [
   'Kesehatan & Kerumahtanggaan',
 ] as const;
 
+export type StaffRanah = 'dewan_pengasuh' | 'pengurus' | 'asatidz';
+export const STAFF_RANAH_OPTIONS: readonly StaffRanah[] = [
+  'dewan_pengasuh',
+  'pengurus',
+  'asatidz',
+] as const;
+
+export const STAFF_RANAH_LABELS: Record<StaffRanah, string> = {
+  dewan_pengasuh: 'Dewan Pengasuh',
+  pengurus: 'Pengurus',
+  asatidz: 'Asatidz',
+};
+
+export function isStaffRanah(value: unknown): value is StaffRanah {
+  return value === 'dewan_pengasuh' || value === 'pengurus' || value === 'asatidz';
+}
+
+export function extractValidStaffRanahList(input: unknown): StaffRanah[] {
+  const rawList: string[] = Array.isArray(input)
+    ? input.filter((item): item is string => typeof item === 'string')
+    : typeof input === 'string' && input.trim()
+    ? input
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+
+  const deduped: StaffRanah[] = [];
+  for (const item of rawList) {
+    const slug = item.trim().toLowerCase().replace(/\s+/g, '_');
+    const normalized =
+      slug === 'pengasuh' || slug === 'dewan_pengasuh'
+        ? 'dewan_pengasuh'
+        : slug === 'pengurus'
+        ? 'pengurus'
+        : slug === 'asatidz'
+        ? 'asatidz'
+        : '';
+    if (isStaffRanah(normalized) && !deduped.includes(normalized)) {
+      deduped.push(normalized);
+    }
+  }
+  return deduped;
+}
+
+export function normalizeStaffRanahList(
+  ranahInput?: unknown,
+  fallbackKategori?: string | null
+): StaffRanah[] {
+  const extracted = extractValidStaffRanahList(ranahInput);
+  if (extracted.length > 0) {
+    return extracted;
+  }
+  const fb = (fallbackKategori || '').trim().toLowerCase().replace(/\s+/g, '_');
+  if (fb === 'pengasuh' || fb === 'dewan_pengasuh') {
+    return ['dewan_pengasuh'];
+  }
+  if (fb === 'asatidz') {
+    return ['asatidz'];
+  }
+  return ['pengurus'];
+}
+
+export function getStaffRanahList(
+  staff: Pick<StaffRecord, 'ranah' | 'ranahList' | 'kategori'>
+): StaffRanah[] {
+  const combined =
+    Array.isArray(staff.ranahList) && staff.ranahList.length > 0
+      ? staff.ranahList
+      : staff.ranah;
+  return normalizeStaffRanahList(combined, staff.kategori);
+}
+
+export function getUserRoles(user: Pick<UserAccount, 'role' | 'roles'>): UserRole[] {
+  const validAll: UserRole[] = [
+    'superadmin',
+    'dewan_pengasuh',
+    'pengurus',
+    'asatidz',
+    'santri',
+    'wali_santri',
+  ];
+  if (Array.isArray(user.roles) && user.roles.length > 0) {
+    const deduped: UserRole[] = [];
+    for (const r of user.roles) {
+      if (validAll.includes(r) && !deduped.includes(r)) {
+        deduped.push(r);
+      }
+    }
+    if (deduped.length > 0) {
+      if (!deduped.includes(user.role)) {
+        deduped.unshift(user.role);
+      }
+      return deduped;
+    }
+  }
+  return [user.role];
+}
+
+export function userHasRole(
+  user: Pick<UserAccount, 'role' | 'roles'>,
+  role: UserRole
+): boolean {
+  return getUserRoles(user).includes(role);
+}
+
 export interface UserAccount {
   id: string;
   username: string;
   nama: string;
   role: UserRole;
+  roles?: UserRole[];
   jabatan: string;
   unit: string;
   bidangPengurus?: string;
@@ -113,7 +220,8 @@ export interface StaffRecord {
   nip: string;
   nama: string;
   kategori: 'pengasuh' | 'asatidz' | 'pengurus';
-  ranah?: 'dewan_pengasuh' | 'pengurus' | 'asatidz';
+  ranah?: StaffRanah;
+  ranahList?: StaffRanah[];
   jabatan: string;
   bidang: string;
   bidangPengurus?: string;

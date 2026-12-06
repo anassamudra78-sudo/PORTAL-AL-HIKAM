@@ -1,32 +1,35 @@
 import crypto from 'node:crypto';
-import type {
-  AbsensiRecord,
-  AdminAccountView,
-  AuditLogRecord,
-  DaerahAsramaRecord,
-  HafalanRecord,
-  JadwalHarianItem,
-  JadwalPelajaranItem,
-  JenjangRecord,
-  KamarAsramaRecord,
-  KasRecord,
-  KasSantriRecord,
-  KebijakanRecord,
-  KedisiplinanRecord,
-  KegiatanRumahItem,
-  KelasRecord,
-  KeuanganPrivacyConfig,
-  LaporanKegiatanRumahRecord,
-  LaporanPembelajaranRecord,
-  MataPelajaranRecord,
-  ModeLiburanConfig,
-  NilaiRecord,
-  PengumumanRecord,
-  PerizinanRecord,
-  SantriRecord,
-  StaffRecord,
-  UserAccount,
-  TagihanRecord,
+import {
+  getStaffRanahList,
+  getUserRoles,
+  type AbsensiRecord,
+  type AdminAccountView,
+  type AuditLogRecord,
+  type DaerahAsramaRecord,
+  type HafalanRecord,
+  type JadwalHarianItem,
+  type JadwalPelajaranItem,
+  type JenjangRecord,
+  type KamarAsramaRecord,
+  type KasRecord,
+  type KasSantriRecord,
+  type KebijakanRecord,
+  type KedisiplinanRecord,
+  type KegiatanRumahItem,
+  type KelasRecord,
+  type KeuanganPrivacyConfig,
+  type LaporanKegiatanRumahRecord,
+  type LaporanPembelajaranRecord,
+  type MataPelajaranRecord,
+  type ModeLiburanConfig,
+  type NilaiRecord,
+  type PengumumanRecord,
+  type PerizinanRecord,
+  type SantriRecord,
+  type StaffRanah,
+  type StaffRecord,
+  type UserAccount,
+  type TagihanRecord,
 } from '../shared/types.ts';
 import { hashPassword } from './auth.ts';
 
@@ -2113,7 +2116,27 @@ export class PesantrenStore {
       lastLoginAt: _omittedLast,
       ...publicUser
     } = u;
-    return publicUser;
+    let roles = getUserRoles(publicUser);
+    if (
+      (!Array.isArray(publicUser.roles) || publicUser.roles.length === 0) &&
+      (publicUser.role === 'dewan_pengasuh' ||
+        publicUser.role === 'pengurus' ||
+        publicUser.role === 'asatidz')
+    ) {
+      const normalizeId = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, '');
+      const matchedStaff = this.staff.find(
+        (st) =>
+          st.linkedUserId === publicUser.id ||
+          normalizeId(st.nip) === normalizeId(publicUser.kodeIdentitas)
+      );
+      if (matchedStaff) {
+        roles = getStaffRanahList(matchedStaff);
+      }
+    }
+    return {
+      ...publicUser,
+      roles,
+    };
   }
 
   public toAdminAccountView(u: StoredUserRecord): AdminAccountView {
@@ -2201,7 +2224,7 @@ export class PesantrenStore {
     ];
     return this.users.find(
       (u) =>
-        staffRoles.includes(u.role) &&
+        getUserRoles(u).some((r) => staffRoles.includes(r)) &&
         normalizeId(u.kodeIdentitas) === cleanId &&
         u.username.toLowerCase() === cleanUser
     );
@@ -2220,7 +2243,7 @@ export class PesantrenStore {
     ];
     return this.users.find(
       (u) =>
-        staffRoles.includes(u.role) &&
+        getUserRoles(u).some((r) => staffRoles.includes(r)) &&
         (u.username.trim().toLowerCase() === cleanRaw ||
           u.id.trim().toLowerCase() === cleanRaw ||
           normalizeId(u.kodeIdentitas) === cleanNormalized)
@@ -2412,23 +2435,20 @@ export class PesantrenStore {
   public getEnrichedStaffList(): StaffRecord[] {
     const normalizeId = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, '');
     return this.staff.map((st) => {
-      const ranah: 'dewan_pengasuh' | 'pengurus' | 'asatidz' =
-        st.ranah ??
-        (st.kategori === 'pengasuh'
-          ? 'dewan_pengasuh'
-          : st.kategori === 'asatidz'
-          ? 'asatidz'
-          : 'pengurus');
+      const ranahList = getStaffRanahList(st);
+      const ranah: StaffRanah = ranahList[0];
       const matchedUser =
         (st.linkedUserId ? this.users.find((u) => u.id === st.linkedUserId) : undefined) ??
         this.users.find(
           (u) =>
-            (u.role === 'dewan_pengasuh' || u.role === 'pengurus' || u.role === 'asatidz') &&
-            normalizeId(u.kodeIdentitas) === normalizeId(st.nip)
+            getUserRoles(u).some(
+              (r) => r === 'dewan_pengasuh' || r === 'pengurus' || r === 'asatidz'
+            ) && normalizeId(u.kodeIdentitas) === normalizeId(st.nip)
         );
       return {
         ...st,
         ranah,
+        ranahList,
         bidangPengurus: matchedUser?.bidangPengurus ?? st.bidangPengurus,
         linkedUserId: matchedUser?.id ?? st.linkedUserId ?? null,
         isActivated: Boolean(matchedUser && matchedUser.isActivated),

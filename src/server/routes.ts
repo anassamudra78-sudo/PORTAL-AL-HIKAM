@@ -2,6 +2,11 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import {
   PENGURUS_BIDANG_OPTIONS,
+  extractValidStaffRanahList,
+  getStaffRanahList,
+  getUserRoles,
+  isStaffRanah,
+  userHasRole,
   type AbsensiRecord,
   type HafalanRecord,
   type JadwalPelajaranItem,
@@ -23,6 +28,7 @@ import {
   type PerizinanRecord,
   type SantriKegiatanMonitorRow,
   type SantriRecord,
+  type StaffRanah,
   type StaffRecord,
   type TagihanRecord,
   type UserAccount,
@@ -275,9 +281,13 @@ type PengurusCapability =
   | 'umum';
 
 function resolvePengurusCapabilities(user: UserAccount): Set<PengurusCapability> | null {
-  if (user.role !== 'pengurus') return null;
+  if (!userHasRole(user, 'pengurus')) return null;
   // Superadmin previewing Pengurus portal retains full testing capabilities
-  if (user.kodeIdentitas === 'SA-001' || user.id === 'usr-superadmin-01') {
+  if (
+    userHasRole(user, 'superadmin') ||
+    user.kodeIdentitas === 'SA-001' ||
+    user.id === 'usr-superadmin-01'
+  ) {
     return null;
   }
   const bidang = (user.bidangPengurus || '').trim().toLowerCase();
@@ -861,15 +871,19 @@ export function createApiRouter(): Router {
     const enriched = store.getEnrichedStaffList();
     const eligible = enriched
       .filter((st) => !st.isActivated)
-      .map((st) => ({
-        id: st.id,
-        nip: st.nip,
-        nama: st.nama,
-        ranah: st.ranah ?? 'pengurus',
-        jabatan: st.jabatan,
-        bidang: st.bidang,
-        bidangPengurus: st.bidangPengurus ?? '',
-      }));
+      .map((st) => {
+        const ranahList = getStaffRanahList(st);
+        return {
+          id: st.id,
+          nip: st.nip,
+          nama: st.nama,
+          ranah: ranahList[0],
+          ranahList,
+          jabatan: st.jabatan,
+          bidang: st.bidang,
+          bidangPengurus: st.bidangPengurus ?? '',
+        };
+      });
 
     res.json({
       staf: eligible,
@@ -886,12 +900,14 @@ export function createApiRouter(): Router {
 
     const staffId = cleanStr(req.body?.staffId, 60);
     const ranah = cleanStr(req.body?.ranah, 30);
-    if (!staffId || !['dewan_pengasuh', 'pengurus', 'asatidz'].includes(ranah)) {
+    if (!staffId || !isStaffRanah(ranah)) {
       res.status(400).json({ error: 'Pilih ranah dan nama staf yang terdaftar terlebih dahulu.' });
       return;
     }
 
-    const found = store.getEnrichedStaffList().find((s) => s.id === staffId && s.ranah === ranah);
+    const found = store
+      .getEnrichedStaffList()
+      .find((s) => s.id === staffId && getStaffRanahList(s).includes(ranah));
     if (!found) {
       res.status(404).json({ error: 'Data SDM staf pada ranah tersebut tidak ditemukan.' });
       return;
@@ -908,6 +924,7 @@ export function createApiRouter(): Router {
       found.nip,
       found.linkedUserId ?? undefined
     );
+    const foundRanahList = getStaffRanahList(found);
 
     res.json({
       ok: true,
@@ -915,7 +932,8 @@ export function createApiRouter(): Router {
         id: found.id,
         nip: found.nip,
         nama: found.nama,
-        ranah: found.ranah,
+        ranah,
+        ranahList: foundRanahList,
         jabatan: found.jabatan,
         bidang: found.bidang,
         bidangPengurus: found.bidangPengurus ?? '',
@@ -926,12 +944,12 @@ export function createApiRouter(): Router {
 
   router.post('/auth/staff-onboarding/complete', (req, res) => {
     const staffId = cleanStr(req.body?.staffId, 60);
-    const ranah = cleanStr(req.body?.ranah, 30) as 'dewan_pengasuh' | 'pengurus' | 'asatidz';
+    const ranah = cleanStr(req.body?.ranah, 30) as StaffRanah;
     const bidangPengurusRaw = cleanStr(req.body?.bidangPengurus, 100);
     const passwordBaru =
       typeof req.body?.passwordBaru === 'string' ? req.body.passwordBaru.trim() : '';
 
-    if (!staffId || !['dewan_pengasuh', 'pengurus', 'asatidz'].includes(ranah)) {
+    if (!staffId || !isStaffRanah(ranah)) {
       res.status(400).json({ error: 'Ranah dan data SDM staf wajib dipilih dengan valid.' });
       return;
     }
@@ -960,7 +978,7 @@ export function createApiRouter(): Router {
 
     const enrichedMatch = store
       .getEnrichedStaffList()
-      .find((s) => s.id === staffId && s.ranah === ranah);
+      .find((s) => s.id === staffId && getStaffRanahList(s).includes(ranah));
     const rawStaff = store.staff.find((s) => s.id === staffId);
     if (!enrichedMatch || !rawStaff) {
       recordFailedLogin(rateKey);
@@ -975,6 +993,9 @@ export function createApiRouter(): Router {
     }
 
     clearFailedLogins(rateKey);
+    const assignedRanahList = getStaffRanahList(rawStaff);
+    const primaryRole: StaffRanah = assignedRanahList[0];
+
     const generatedUsername = generateStaffUsername(
       rawStaff.nama,
       rawStaff.nip,
@@ -982,17 +1003,18 @@ export function createApiRouter(): Router {
     );
     const nowIso = store.getJakartaNowIso();
     const hashed = hashPassword(passwordBaru);
-    const finalBidangPengurus =
-      ranah === 'pengurus' ? bidangPengurusRaw || rawStaff.bidangPengurus || rawStaff.bidang : undefined;
+    const finalBidangPengurus = assignedRanahList.includes('pengurus')
+      ? bidangPengurusRaw || rawStaff.bidangPengurus || (ranah === 'pengurus' ? rawStaff.bidang : undefined)
+      : undefined;
 
     const existingLinked = enrichedMatch.linkedUserId
       ? store.users.find((u) => u.id === enrichedMatch.linkedUserId)
       : undefined;
 
     const defaultUnit =
-      ranah === 'dewan_pengasuh'
+      primaryRole === 'dewan_pengasuh'
         ? 'Dewan Pengasuh'
-        : ranah === 'asatidz'
+        : primaryRole === 'asatidz'
         ? 'Bidang Pendidikan & Diniyah'
         : finalBidangPengurus || 'Kesekretariatan & Pengurus';
 
@@ -1000,7 +1022,8 @@ export function createApiRouter(): Router {
     if (existingLinked) {
       existingLinked.username = generatedUsername;
       existingLinked.nama = rawStaff.nama;
-      existingLinked.role = ranah;
+      existingLinked.role = primaryRole;
+      existingLinked.roles = assignedRanahList;
       existingLinked.jabatan = rawStaff.jabatan;
       existingLinked.unit = defaultUnit;
       if (finalBidangPengurus) {
@@ -1017,10 +1040,11 @@ export function createApiRouter(): Router {
       targetUser = existingLinked;
     } else {
       targetUser = {
-        id: genId(`usr-${ranah}`),
+        id: genId(`usr-${primaryRole}`),
         username: generatedUsername,
         nama: rawStaff.nama,
-        role: ranah,
+        role: primaryRole,
+        roles: assignedRanahList,
         jabatan: rawStaff.jabatan,
         unit: defaultUnit,
         bidangPengurus: finalBidangPengurus,
@@ -1036,7 +1060,14 @@ export function createApiRouter(): Router {
       store.users.unshift(targetUser);
     }
 
-    rawStaff.ranah = ranah;
+    rawStaff.ranah = primaryRole;
+    rawStaff.ranahList = assignedRanahList;
+    rawStaff.kategori =
+      primaryRole === 'dewan_pengasuh'
+        ? 'pengasuh'
+        : primaryRole === 'asatidz'
+        ? 'asatidz'
+        : 'pengurus';
     if (finalBidangPengurus) {
       rawStaff.bidangPengurus = finalBidangPengurus;
     }
@@ -1054,7 +1085,7 @@ export function createApiRouter(): Router {
       aktorNama: targetUser.nama,
       aktorRole: targetUser.role,
       target: `${targetUser.username} (ID ${rawStaff.nip})`,
-      detail: `Aktivasi akun mandiri staf ranah ${ranah}${
+      detail: `Aktivasi akun mandiri staf ranah ${assignedRanahList.join(', ')}${
         finalBidangPengurus ? ` · Bidang: ${finalBidangPengurus}` : ''
       } dengan username ${targetUser.username}.`,
       status: 'berhasil',
@@ -1660,14 +1691,14 @@ export function createApiRouter(): Router {
       visibleAbsensi.length > 0 ? Math.round((hadirCount / visibleAbsensi.length) * 100) : 100;
 
     const canSeeKasUtama =
-      user.role === 'superadmin' ||
-      (user.role === 'dewan_pengasuh' && store.keuanganConfig.tampilkanKasUtamaKePengasuh) ||
-      (user.role === 'pengurus' && hasPengurusCapability(user, 'kas_utama'));
+      userHasRole(user, 'superadmin') ||
+      (userHasRole(user, 'dewan_pengasuh') && store.keuanganConfig.tampilkanKasUtamaKePengasuh) ||
+      (userHasRole(user, 'pengurus') && hasPengurusCapability(user, 'kas_utama'));
 
     const canSeeKasSantri =
-      user.role === 'superadmin' ||
-      user.role === 'dewan_pengasuh' ||
-      user.role === 'pengurus';
+      userHasRole(user, 'superadmin') ||
+      userHasRole(user, 'dewan_pengasuh') ||
+      userHasRole(user, 'pengurus');
 
     const currentPeriode = store.getJakartaTodayDate().slice(0, 7);
     const activeSantriList = store.santri.filter((s) => s.status === 'aktif');
@@ -1684,8 +1715,8 @@ export function createApiRouter(): Router {
       metrics: {
         totalSantriAktif: visibleSantri.filter((s) => s.status === 'aktif').length,
         totalPendaftarBaru: visibleSantri.filter((s) => s.status === 'pendaftar_baru').length,
-        totalAsatidz: store.staff.filter((s) => s.kategori === 'asatidz').length,
-        totalPengurus: store.staff.filter((s) => s.kategori === 'pengurus').length,
+        totalAsatidz: store.staff.filter((s) => getStaffRanahList(s).includes('asatidz')).length,
+        totalPengurus: store.staff.filter((s) => getStaffRanahList(s).includes('pengurus')).length,
         izinSedangKeluar: visibleIzin.filter((i) => i.status === 'sedang_keluar').length,
         izinMenunggu: visibleIzin.filter((i) => i.status === 'menunggu_persetujuan').length,
         izinTerlambat: visibleIzin.filter((i) => i.status === 'kembali_terlambat').length,
@@ -1736,7 +1767,12 @@ export function createApiRouter(): Router {
     requireAuth,
     requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
-      if (req.user!.role === 'pengurus' && !hasPengurusCapability(req.user!, 'psb_admin')) {
+      if (
+        !userHasRole(req.user!, 'superadmin') &&
+        !userHasRole(req.user!, 'dewan_pengasuh') &&
+        userHasRole(req.user!, 'pengurus') &&
+        !hasPengurusCapability(req.user!, 'psb_admin')
+      ) {
         res.status(403).json({
           error: 'Akses ditolak: Pendaftaran Santri Baru (PSB) hanya dapat dilakukan oleh Bidang Kesekretariatan & PSB.',
         });
@@ -1987,7 +2023,9 @@ export function createApiRouter(): Router {
       }
 
       if (
-        req.user!.role === 'pengurus' &&
+        !userHasRole(req.user!, 'superadmin') &&
+        !userHasRole(req.user!, 'dewan_pengasuh') &&
+        userHasRole(req.user!, 'pengurus') &&
         (req.user!.komplek === 'Putra' || req.user!.komplek === 'Putri') &&
         target.jenisKelamin !== req.user!.komplek
       ) {
@@ -2124,7 +2162,10 @@ export function createApiRouter(): Router {
       }
 
       const kodeIzin = `IZN-2026-${String(845 + store.perizinan.length).padStart(4, '0')}`;
-      const autoApproved = user.role === 'pengurus' || user.role === 'dewan_pengasuh';
+      const autoApproved =
+        userHasRole(user, 'pengurus') ||
+        userHasRole(user, 'dewan_pengasuh') ||
+        userHasRole(user, 'superadmin');
       const record: PerizinanRecord = {
         id: genId('izn'),
         kodeIzin,
@@ -2448,7 +2489,7 @@ export function createApiRouter(): Router {
         return;
       }
 
-      const isAsatidz = user.role === 'asatidz';
+      const isAsatidz = userHasRole(user, 'asatidz');
       const allowedPredikat: HafalanRecord['predikat'][] = [
         'Mumtaz',
         'Jayyid Jiddan',
@@ -2667,18 +2708,12 @@ export function createApiRouter(): Router {
         return;
       }
 
-      if (user.role === 'dewan_pengasuh') {
-        const canView = store.keuanganConfig.tampilkanKasUtamaKePengasuh;
-        res.json({
-          tagihan: canView ? store.tagihan : [],
-          kas: canView ? store.kas : [],
-          kasUtamaVisible: canView,
-          keuanganConfig: store.keuanganConfig,
-        });
-        return;
-      }
+      const canSeeKasUtama =
+        userHasRole(user, 'superadmin') ||
+        (userHasRole(user, 'pengurus') && hasPengurusCapability(user, 'kas_utama')) ||
+        (userHasRole(user, 'dewan_pengasuh') && store.keuanganConfig.tampilkanKasUtamaKePengasuh);
 
-      if (user.role === 'pengurus' && !hasPengurusCapability(user, 'kas_utama')) {
+      if (!canSeeKasUtama) {
         res.json({
           tagihan: [],
           kas: [],
@@ -2703,7 +2738,10 @@ export function createApiRouter(): Router {
     requireRole(['pengurus', 'superadmin']),
     (req: AuthenticatedRequest, res) => {
       const user = req.user!;
-      if (user.role === 'pengurus' && !hasPengurusCapability(user, 'kas_utama')) {
+      if (
+        !userHasRole(user, 'superadmin') &&
+        !(userHasRole(user, 'pengurus') && hasPengurusCapability(user, 'kas_utama'))
+      ) {
         res.status(403).json({
           error: 'Hanya Bendahara Utama (Syahriah & Kas Pondok) yang dapat mengatur privasi Kas Utama.',
         });
@@ -2739,7 +2777,12 @@ export function createApiRouter(): Router {
     requireAuth,
     requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
-      if (req.user!.role === 'pengurus' && !hasPengurusCapability(req.user!, 'kas_utama')) {
+      if (
+        !userHasRole(req.user!, 'superadmin') &&
+        !userHasRole(req.user!, 'dewan_pengasuh') &&
+        userHasRole(req.user!, 'pengurus') &&
+        !hasPengurusCapability(req.user!, 'kas_utama')
+      ) {
         res.status(403).json({
           error: 'Akses ditolak: Hanya Bendahara Utama yang dapat menerbitkan tagihan Syahriah.',
         });
@@ -2784,7 +2827,12 @@ export function createApiRouter(): Router {
     requireRole(['wali_santri', 'pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
       const user = req.user!;
-      if (user.role === 'pengurus' && !hasPengurusCapability(user, 'kas_utama')) {
+      if (
+        !userHasRole(user, 'superadmin') &&
+        !userHasRole(user, 'dewan_pengasuh') &&
+        userHasRole(user, 'pengurus') &&
+        !hasPengurusCapability(user, 'kas_utama')
+      ) {
         res.status(403).json({
           error: 'Akses ditolak: Verifikasi pembayaran Syahriah khusus untuk Bendahara Utama.',
         });
@@ -2845,7 +2893,12 @@ export function createApiRouter(): Router {
     requireAuth,
     requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
-      if (req.user!.role === 'pengurus' && !hasPengurusCapability(req.user!, 'kas_utama')) {
+      if (
+        !userHasRole(req.user!, 'superadmin') &&
+        !userHasRole(req.user!, 'dewan_pengasuh') &&
+        userHasRole(req.user!, 'pengurus') &&
+        !hasPengurusCapability(req.user!, 'kas_utama')
+      ) {
         res.status(403).json({
           error: 'Akses ditolak: Pencatatan Kas Utama khusus untuk Bendahara Utama.',
         });
@@ -2940,7 +2993,10 @@ export function createApiRouter(): Router {
     requireRole(['pengurus', 'superadmin']),
     (req: AuthenticatedRequest, res) => {
       const user = req.user!;
-      if (user.role === 'pengurus' && !hasPengurusCapability(user, 'kas_santri')) {
+      if (
+        !userHasRole(user, 'superadmin') &&
+        !(userHasRole(user, 'pengurus') && hasPengurusCapability(user, 'kas_santri'))
+      ) {
         res.status(403).json({
           error: 'Akses ditolak: Pencatatan Kas Santri hanya untuk Bendahara Kas Santri atau Bendahara Utama.',
         });
@@ -3013,9 +3069,12 @@ export function createApiRouter(): Router {
   // =========================================================================
 
   router.get('/pengumuman', requireAuth, (req: AuthenticatedRequest, res) => {
-    const role = req.user!.role;
+    const userRoles = getUserRoles(req.user!);
     const list = store.pengumuman.filter(
-      (p) => role === 'superadmin' || p.targetPeran === 'semua' || p.targetPeran.includes(role)
+      (p) =>
+        userRoles.includes('superadmin') ||
+        p.targetPeran === 'semua' ||
+        userRoles.some((r) => p.targetPeran.includes(r))
     );
     res.json({ data: list });
   });
@@ -5062,7 +5121,7 @@ export function createApiRouter(): Router {
     (req: AuthenticatedRequest, res) => {
       const nama = cleanStr(req.body?.nama, 120);
       const nipRaw = cleanStr(req.body?.nip, 40).toUpperCase();
-      const ranah = cleanStr(req.body?.ranah, 30) as 'dewan_pengasuh' | 'pengurus' | 'asatidz';
+      const ranahList = extractValidStaffRanahList(req.body?.ranahList ?? req.body?.ranah);
       const jabatan = cleanStr(req.body?.jabatan, 100);
       const bidang = cleanStr(req.body?.bidang, 100);
       const bidangPengurus = cleanStr(req.body?.bidangPengurus, 100);
@@ -5071,12 +5130,14 @@ export function createApiRouter(): Router {
       const komplek: StaffRecord['komplek'] =
         komplekRaw === 'Putra' || komplekRaw === 'Putri' ? komplekRaw : 'Semua';
 
-      if (!nama || !['dewan_pengasuh', 'pengurus', 'asatidz'].includes(ranah)) {
-        res.status(400).json({ error: 'Nama lengkap dan ranah SDM wajib diisi.' });
+      if (!nama || ranahList.length === 0) {
+        res.status(400).json({ error: 'Nama lengkap dan minimal 1 ranah SDM wajib diisi.' });
         return;
       }
 
-      const prefix = ranah === 'dewan_pengasuh' ? 'DP' : ranah === 'asatidz' ? 'AS' : 'PG';
+      const primaryRanah = ranahList[0];
+      const prefix =
+        primaryRanah === 'dewan_pengasuh' ? 'DP' : primaryRanah === 'asatidz' ? 'AS' : 'PG';
       const nip =
         nipRaw || `${prefix}-${String(store.staff.length + 101).padStart(3, '0')}`;
 
@@ -5088,32 +5149,37 @@ export function createApiRouter(): Router {
       }
 
       const kategori: StaffRecord['kategori'] =
-        ranah === 'dewan_pengasuh' ? 'pengasuh' : ranah === 'asatidz' ? 'asatidz' : 'pengurus';
+        primaryRanah === 'dewan_pengasuh'
+          ? 'pengasuh'
+          : primaryRanah === 'asatidz'
+          ? 'asatidz'
+          : 'pengurus';
 
       const created: StaffRecord = {
         id: genId('stf'),
         nip,
         nama,
         kategori,
-        ranah,
+        ranah: primaryRanah,
+        ranahList,
         jabatan:
           jabatan ||
-          (ranah === 'dewan_pengasuh'
+          (primaryRanah === 'dewan_pengasuh'
             ? 'Anggota Dewan Pengasuh'
-            : ranah === 'asatidz'
+            : primaryRanah === 'asatidz'
             ? 'Asatidz / Pengajar'
             : 'Pengurus Pesantren'),
         bidang:
           bidang ||
           bidangPengurus ||
-          (ranah === 'dewan_pengasuh'
+          (primaryRanah === 'dewan_pengasuh'
             ? 'Pimpinan & Pengawasan'
-            : ranah === 'asatidz'
+            : primaryRanah === 'asatidz'
             ? 'Pendidikan & Tahfidz'
             : 'Kesekretariatan & Operasional'),
-        bidangPengurus: ranah === 'pengurus' ? bidangPengurus || undefined : undefined,
+        bidangPengurus: ranahList.includes('pengurus') ? bidangPengurus || undefined : undefined,
         statusKehadiran: 'hadir',
-        kelasDiampu: kelasDiampu || undefined,
+        kelasDiampu: ranahList.includes('asatidz') ? kelasDiampu || undefined : undefined,
         komplek,
         linkedUserId: null,
         isActivated: false,
@@ -5127,8 +5193,8 @@ export function createApiRouter(): Router {
         aktorId: req.user!.id,
         aktorNama: req.user!.nama,
         aktorRole: req.user!.role,
-        target: `${created.nama} (${created.nip} · ${ranah})`,
-        detail: `Superadmin mendaftarkan data induk SDM baru pada ranah ${ranah}.`,
+        target: `${created.nama} (${created.nip} · ${ranahList.join(', ')})`,
+        detail: `Superadmin mendaftarkan data induk SDM baru pada ranah ${ranahList.join(', ')}.`,
         status: 'berhasil',
       });
 
@@ -5163,15 +5229,28 @@ export function createApiRouter(): Router {
         }
         target.nip = nextNip;
       }
-      const ranahRaw = cleanStr(req.body?.ranah, 30);
-      if (ranahRaw === 'dewan_pengasuh' || ranahRaw === 'pengurus' || ranahRaw === 'asatidz') {
-        target.ranah = ranahRaw;
+      if (req.body?.ranahList !== undefined || req.body?.ranah !== undefined) {
+        const nextRanahList = extractValidStaffRanahList(
+          req.body?.ranahList ?? req.body?.ranah
+        );
+        if (nextRanahList.length === 0) {
+          res.status(400).json({ error: 'Minimal 1 ranah portal wajib dipilih.' });
+          return;
+        }
+        target.ranahList = nextRanahList;
+        target.ranah = nextRanahList[0];
         target.kategori =
-          ranahRaw === 'dewan_pengasuh'
+          nextRanahList[0] === 'dewan_pengasuh'
             ? 'pengasuh'
-            : ranahRaw === 'asatidz'
+            : nextRanahList[0] === 'asatidz'
             ? 'asatidz'
             : 'pengurus';
+        if (!nextRanahList.includes('pengurus')) {
+          target.bidangPengurus = undefined;
+        }
+        if (!nextRanahList.includes('asatidz')) {
+          target.kelasDiampu = undefined;
+        }
       }
       if (typeof req.body?.jabatan === 'string' && req.body.jabatan.trim()) {
         target.jabatan = cleanStr(req.body.jabatan, 100);
@@ -5180,10 +5259,14 @@ export function createApiRouter(): Router {
         target.bidang = cleanStr(req.body.bidang, 100);
       }
       if (typeof req.body?.bidangPengurus === 'string') {
-        target.bidangPengurus = cleanStr(req.body.bidangPengurus, 100) || undefined;
+        target.bidangPengurus = getStaffRanahList(target).includes('pengurus')
+          ? cleanStr(req.body.bidangPengurus, 100) || undefined
+          : undefined;
       }
       if (typeof req.body?.kelasDiampu === 'string') {
-        target.kelasDiampu = cleanStr(req.body.kelasDiampu, 140) || undefined;
+        target.kelasDiampu = getStaffRanahList(target).includes('asatidz')
+          ? cleanStr(req.body.kelasDiampu, 140) || undefined
+          : undefined;
       }
       const statusHad = cleanStr(req.body?.statusKehadiran, 20);
       if (statusHad === 'hadir' || statusHad === 'tugas_luar' || statusHad === 'izin') {
@@ -5194,18 +5277,27 @@ export function createApiRouter(): Router {
         target.komplek = komplekRaw;
       }
 
-      if (target.linkedUserId) {
-        const linked = store.users.find((u) => u.id === target.linkedUserId);
-        if (linked) {
-          linked.nama = target.nama;
-          linked.kodeIdentitas = target.nip;
-          linked.jabatan = target.jabatan;
-          if (target.ranah) linked.role = target.ranah;
-          if (target.ranah === 'pengurus' && target.bidangPengurus) {
-            linked.bidangPengurus = target.bidangPengurus;
-          }
-          if (target.komplek) linked.komplek = target.komplek;
-        }
+      const normalizeId = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, '');
+      const linked =
+        (target.linkedUserId ? store.users.find((u) => u.id === target.linkedUserId) : undefined) ??
+        store.users.find(
+          (u) =>
+            getUserRoles(u).some(
+              (r) => r === 'dewan_pengasuh' || r === 'pengurus' || r === 'asatidz'
+            ) && normalizeId(u.kodeIdentitas) === normalizeId(target.nip)
+        );
+      if (linked) {
+        const finalRanahList = getStaffRanahList(target);
+        linked.nama = target.nama;
+        linked.kodeIdentitas = target.nip;
+        linked.jabatan = target.jabatan;
+        linked.role = finalRanahList[0];
+        linked.roles = finalRanahList;
+        linked.bidangPengurus = finalRanahList.includes('pengurus')
+          ? target.bidangPengurus
+          : undefined;
+        if (target.komplek) linked.komplek = target.komplek;
+        target.linkedUserId = linked.id;
       }
 
       store.addAuditLog({
@@ -5215,7 +5307,7 @@ export function createApiRouter(): Router {
         aktorNama: req.user!.nama,
         aktorRole: req.user!.role,
         target: `${target.nama} (${target.nip})`,
-        detail: 'Memperbarui data Master SDM Pesantren.',
+        detail: `Memperbarui data Master SDM Pesantren (ranah: ${getStaffRanahList(target).join(', ')}).`,
         status: 'berhasil',
       });
 

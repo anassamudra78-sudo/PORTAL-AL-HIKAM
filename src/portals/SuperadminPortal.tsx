@@ -10,6 +10,7 @@ import {
   ArrowRight,
   Database,
   AlertTriangle,
+  Check,
   CheckCircle2,
   UserCheck,
   Plus,
@@ -20,8 +21,13 @@ import {
 } from 'lucide-react';
 import {
   PENGURUS_BIDANG_OPTIONS,
+  STAFF_RANAH_LABELS,
+  STAFF_RANAH_OPTIONS,
+  getStaffRanahList,
+  getUserRoles,
   type AdminAccountView,
   type SantriRecord,
+  type StaffRanah,
   type StaffRecord,
   type UserAccount,
   type UserRole,
@@ -101,7 +107,8 @@ export function SuperadminPortal({
   const [editingSdm, setEditingSdm] = useState<StaffRecord | null>(null);
   const [sdmNama, setSdmNama] = useState('');
   const [sdmNip, setSdmNip] = useState('');
-  const [sdmRanah, setSdmRanah] = useState<'dewan_pengasuh' | 'pengurus' | 'asatidz'>('pengurus');
+  const [sdmRanahList, setSdmRanahList] = useState<StaffRanah[]>(['pengurus']);
+  const [sdmRanahError, setSdmRanahError] = useState<string | null>(null);
   const [sdmJabatan, setSdmJabatan] = useState('');
   const [sdmBidang, setSdmBidang] = useState('');
   const [sdmBidangPengurus, setSdmBidangPengurus] = useState('');
@@ -169,7 +176,8 @@ export function SuperadminPortal({
     setEditingSdm(null);
     setSdmNama('');
     setSdmNip('');
-    setSdmRanah('pengurus');
+    setSdmRanahList(['pengurus']);
+    setSdmRanahError(null);
     setSdmJabatan('');
     setSdmBidang('');
     setSdmBidangPengurus('');
@@ -180,19 +188,14 @@ export function SuperadminPortal({
   };
 
   const openEditSdmModal = (item: StaffRecord) => {
-    const resolvedRanah: 'dewan_pengasuh' | 'pengurus' | 'asatidz' =
-      item.ranah ??
-      (item.kategori === 'pengasuh'
-        ? 'dewan_pengasuh'
-        : item.kategori === 'asatidz'
-        ? 'asatidz'
-        : 'pengurus');
+    const resolvedRanahList = getStaffRanahList(item);
     const bp = item.bidangPengurus ?? '';
     const isPreset = (PENGURUS_BIDANG_OPTIONS as readonly string[]).includes(bp);
     setEditingSdm(item);
     setSdmNama(item.nama);
     setSdmNip(item.nip);
-    setSdmRanah(resolvedRanah);
+    setSdmRanahList(resolvedRanahList);
+    setSdmRanahError(null);
     setSdmJabatan(item.jabatan);
     setSdmBidang(item.bidang);
     setSdmBidangPengurus(!bp ? '' : isPreset ? bp : 'LAINNYA');
@@ -202,17 +205,41 @@ export function SuperadminPortal({
     setSdmModalOpen(true);
   };
 
+  const toggleSdmRanah = (target: StaffRanah) => {
+    setSdmRanahError(null);
+    setSdmRanahList((prev) => {
+      if (prev.includes(target)) {
+        if (prev.length <= 1) {
+          setSdmRanahError('Minimal 1 ranah portal wajib dipilih.');
+          return prev;
+        }
+        return prev.filter((r) => r !== target);
+      }
+      const combined = [...prev, target];
+      return STAFF_RANAH_OPTIONS.filter((r) => combined.includes(r));
+    });
+  };
+
   const handleSaveSdm = async (e: FormEvent) => {
     e.preventDefault();
     setFeedback(null);
-    const resolvedBidangPengurus =
-      sdmRanah === 'pengurus'
-        ? sdmBidangPengurus === 'LAINNYA'
-          ? sdmBidangPengurusManual.trim()
-          : sdmBidangPengurus.trim()
-        : '';
+    setSdmRanahError(null);
 
-    if (sdmRanah === 'pengurus' && sdmBidangPengurus === 'LAINNYA' && !resolvedBidangPengurus) {
+    if (sdmRanahList.length === 0) {
+      setSdmRanahError('Minimal 1 ranah portal wajib dipilih.');
+      return;
+    }
+
+    const hasPengurus = sdmRanahList.includes('pengurus');
+    const hasAsatidz = sdmRanahList.includes('asatidz');
+
+    const resolvedBidangPengurus = hasPengurus
+      ? sdmBidangPengurus === 'LAINNYA'
+        ? sdmBidangPengurusManual.trim()
+        : sdmBidangPengurus.trim()
+      : '';
+
+    if (hasPengurus && sdmBidangPengurus === 'LAINNYA' && !resolvedBidangPengurus) {
       setFeedback({ type: 'err', text: 'Isi nama bidang kepengurusan manual terlebih dahulu.' });
       return;
     }
@@ -222,12 +249,13 @@ export function SuperadminPortal({
       const payload = {
         nama: sdmNama.trim(),
         nip: sdmNip.trim(),
-        ranah: sdmRanah,
+        ranah: sdmRanahList[0],
+        ranahList: sdmRanahList,
         jabatan: sdmJabatan.trim(),
         bidang: sdmBidang.trim(),
         bidangPengurus: resolvedBidangPengurus,
         komplek: sdmKomplek,
-        kelasDiampu: sdmRanah === 'asatidz' ? sdmKelasDiampu.trim() : '',
+        kelasDiampu: hasAsatidz ? sdmKelasDiampu.trim() : '',
       };
 
       if (editingSdm) {
@@ -562,25 +590,19 @@ export function SuperadminPortal({
                   {
                     id: 'dewan_pengasuh',
                     label: `Dewan Pengasuh (${
-                      sdmList.filter(
-                        (s) => (s.ranah ?? (s.kategori === 'pengasuh' ? 'dewan_pengasuh' : s.kategori)) === 'dewan_pengasuh'
-                      ).length
+                      sdmList.filter((s) => getStaffRanahList(s).includes('dewan_pengasuh')).length
                     })`,
                   },
                   {
                     id: 'pengurus',
                     label: `Pengurus (${
-                      sdmList.filter(
-                        (s) => (s.ranah ?? (s.kategori === 'pengasuh' ? 'dewan_pengasuh' : s.kategori)) === 'pengurus'
-                      ).length
+                      sdmList.filter((s) => getStaffRanahList(s).includes('pengurus')).length
                     })`,
                   },
                   {
                     id: 'asatidz',
                     label: `Asatidz (${
-                      sdmList.filter(
-                        (s) => (s.ranah ?? (s.kategori === 'pengasuh' ? 'dewan_pengasuh' : s.kategori)) === 'asatidz'
-                      ).length
+                      sdmList.filter((s) => getStaffRanahList(s).includes('asatidz')).length
                     })`,
                   },
                 ] as const
@@ -615,23 +637,10 @@ export function SuperadminPortal({
             {sdmList
               .filter((st) => {
                 if (sdmFilterRanah === 'semua') return true;
-                const ranah =
-                  st.ranah ??
-                  (st.kategori === 'pengasuh'
-                    ? 'dewan_pengasuh'
-                    : st.kategori === 'asatidz'
-                    ? 'asatidz'
-                    : 'pengurus');
-                return ranah === sdmFilterRanah;
+                return getStaffRanahList(st).includes(sdmFilterRanah);
               })
               .map((st) => {
-                const ranah =
-                  st.ranah ??
-                  (st.kategori === 'pengasuh'
-                    ? 'dewan_pengasuh'
-                    : st.kategori === 'asatidz'
-                    ? 'asatidz'
-                    : 'pengurus');
+                const ranahList = getStaffRanahList(st);
                 const initials =
                   st.nama
                     .trim()
@@ -655,12 +664,17 @@ export function SuperadminPortal({
                             {st.nama}
                           </div>
                           <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                            {st.nip} ·{' '}
-                            {ranah === 'dewan_pengasuh'
-                              ? 'Dewan Pengasuh'
-                              : ranah === 'pengurus'
-                              ? 'Pengurus'
-                              : 'Asatidz'}
+                            {st.nip}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                            {ranahList.map((r) => (
+                              <span
+                                key={r}
+                                className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/70 text-[#0B3D2E] dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60 font-semibold text-[11px]"
+                              >
+                                {STAFF_RANAH_LABELS[r]}
+                              </span>
+                            ))}
                           </div>
                         </div>
                       </div>
@@ -689,7 +703,7 @@ export function SuperadminPortal({
                         {st.bidang}
                         {st.kelasDiampu ? ` · ${st.kelasDiampu}` : ''}
                       </div>
-                      {ranah === 'pengurus' && (
+                      {ranahList.includes('pengurus') && (
                         <div className="text-[11px] font-semibold text-[#9A721A] dark:text-[#E8C55A]">
                           RBAC: {st.bidangPengurus || 'Pilih saat aktivasi'}
                         </div>
@@ -736,23 +750,10 @@ export function SuperadminPortal({
                 {sdmList
                   .filter((st) => {
                     if (sdmFilterRanah === 'semua') return true;
-                    const ranah =
-                      st.ranah ??
-                      (st.kategori === 'pengasuh'
-                        ? 'dewan_pengasuh'
-                        : st.kategori === 'asatidz'
-                        ? 'asatidz'
-                        : 'pengurus');
-                    return ranah === sdmFilterRanah;
+                    return getStaffRanahList(st).includes(sdmFilterRanah);
                   })
                   .map((st) => {
-                    const ranah =
-                      st.ranah ??
-                      (st.kategori === 'pengasuh'
-                        ? 'dewan_pengasuh'
-                        : st.kategori === 'asatidz'
-                        ? 'asatidz'
-                        : 'pengurus');
+                    const ranahList = getStaffRanahList(st);
                     return (
                       <tr key={st.id} className="hover:bg-slate-50/80 dark:hover:bg-[#122921]">
                         <td className="py-2.5 px-3">
@@ -764,18 +765,21 @@ export function SuperadminPortal({
                           </div>
                         </td>
                         <td className="py-2.5 px-3">
-                          <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/70 text-[#0B3D2E] dark:text-emerald-300 font-semibold text-[11px]">
-                            {ranah === 'dewan_pengasuh'
-                              ? 'Dewan Pengasuh'
-                              : ranah === 'pengurus'
-                              ? 'Pengurus'
-                              : 'Asatidz'}
-                          </span>
+                          <div className="flex flex-wrap gap-1">
+                            {ranahList.map((r) => (
+                              <span
+                                key={r}
+                                className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/70 text-[#0B3D2E] dark:text-emerald-300 font-semibold text-[11px]"
+                              >
+                                {STAFF_RANAH_LABELS[r]}
+                              </span>
+                            ))}
+                          </div>
                           <div className="text-slate-700 dark:text-slate-300 mt-0.5">{st.jabatan}</div>
                         </td>
                         <td className="py-2.5 px-3">
                           <div className="text-slate-800 dark:text-slate-200">{st.bidang}</div>
-                          {ranah === 'pengurus' && (
+                          {ranahList.includes('pengurus') && (
                             <div className="text-[11px] font-semibold text-[#9A721A] dark:text-[#E8C55A] mt-0.5">
                               RBAC: {st.bidangPengurus || 'Pilih saat aktivasi'}
                             </div>
@@ -866,9 +870,16 @@ export function SuperadminPortal({
                       {acc.nama}
                     </td>
                     <td className="py-2.5 px-3">
-                      <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#132B23] font-medium text-slate-700 dark:text-slate-200">
-                        {acc.role}
-                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {getUserRoles(acc).map((r) => (
+                          <span
+                            key={r}
+                            className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#132B23] font-medium text-slate-700 dark:text-slate-200"
+                          >
+                            {r}
+                          </span>
+                        ))}
+                      </div>
                     </td>
                     <td className="py-2.5 px-3 font-mono text-slate-700 dark:text-slate-300">
                       {acc.kodeIdentitas}
@@ -1019,22 +1030,46 @@ export function SuperadminPortal({
         subtitle="Nama yang terdaftar otomatis muncul pada alur Aktivasi Akun Mandiri di layar login."
       >
         <form onSubmit={handleSaveSdm} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
-                Ranah Portal
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
+                Ranah Portal (Multi-Pilih · Minimal 1)
               </label>
-              <select
-                value={sdmRanah}
-                onChange={(e) =>
-                  setSdmRanah(e.target.value as 'dewan_pengasuh' | 'pengurus' | 'asatidz')
-                }
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] text-sm bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100"
-              >
-                <option value="dewan_pengasuh">Dewan Pengasuh</option>
-                <option value="pengurus">Pengurus</option>
-                <option value="asatidz">Asatidz</option>
-              </select>
+              <div className="flex flex-wrap gap-2">
+                {STAFF_RANAH_OPTIONS.map((option) => {
+                  const selected = sdmRanahList.includes(option);
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      role="checkbox"
+                      aria-checked={selected}
+                      onClick={() => toggleSdmRanah(option)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${
+                        selected
+                          ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white border-[#0B3D2E] dark:border-[#24785B] shadow-xs'
+                          : 'bg-white dark:bg-[#0A1914] text-slate-700 dark:text-slate-300 border-slate-300 dark:border-[#214237] hover:border-[#0B3D2E]/60 dark:hover:border-emerald-700'
+                      }`}
+                    >
+                      <span
+                        className={`w-4 h-4 rounded-full flex items-center justify-center border ${
+                          selected
+                            ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0B3D2E]'
+                            : 'border-slate-300 dark:border-slate-600'
+                        }`}
+                      >
+                        {selected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                      </span>
+                      <span>{STAFF_RANAH_LABELS[option]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {sdmRanahError && (
+                <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400 mt-1">
+                  {sdmRanahError}
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
@@ -1106,7 +1141,7 @@ export function SuperadminPortal({
             />
           </div>
 
-          {sdmRanah === 'pengurus' && (
+          {sdmRanahList.includes('pengurus') && (
             <div className="space-y-2 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60">
               <label className="block text-xs font-semibold text-slate-800 dark:text-amber-200">
                 Bidang Kepengurusan (Hak Akses Menu Pengurus)
@@ -1137,7 +1172,7 @@ export function SuperadminPortal({
             </div>
           )}
 
-          {sdmRanah === 'asatidz' && (
+          {sdmRanahList.includes('asatidz') && (
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                 Kelas / Halaqah Diampu (Opsional)

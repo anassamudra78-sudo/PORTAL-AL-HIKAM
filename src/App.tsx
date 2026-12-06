@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import type { SantriRecord, UserAccount, UserRole } from './shared/types';
+import { getUserRoles, type SantriRecord, type UserAccount, type UserRole } from './shared/types';
 import { apiRequest, getAuthToken, logoutSession } from './lib/api';
 import { getRoleDisplayLabel } from './lib/format';
 import { PortalLogin } from './components/auth/PortalLogin';
@@ -33,29 +33,43 @@ const REALM_TABS: { role: UserRole; label: string }[] = [
   { role: 'wali_santri', label: 'Wali Santri' },
 ];
 
-function isUnauthorizedUrlForRole(role: UserRole): boolean {
-  if (role === 'superadmin') {
+function isUnauthorizedUrlForRoles(allowedRoles: UserRole[]): boolean {
+  if (allowedRoles.includes('superadmin')) {
     return false;
   }
-  const expectedPath = `/portal/${ROLE_SLUGS[role]}`;
   const currentPath = window.location.pathname.toLowerCase();
   const params = new URLSearchParams(window.location.search);
   const queryRole = params.get('role') || params.get('portal') || params.get('akses');
 
-  if (queryRole && queryRole.toLowerCase() !== role && queryRole.toLowerCase() !== ROLE_SLUGS[role]) {
-    return true;
+  if (queryRole) {
+    const qLower = queryRole.toLowerCase();
+    const matchesAnyQuery = allowedRoles.some(
+      (r) => qLower === r || qLower === ROLE_SLUGS[r]
+    );
+    if (!matchesAnyQuery) {
+      return true;
+    }
   }
 
-  if (currentPath !== '/' && currentPath !== expectedPath && !currentPath.startsWith(`${expectedPath}/`)) {
-    return true;
+  if (currentPath !== '/') {
+    const matchesAnyPath = allowedRoles.some((r) => {
+      const expectedPath = `/portal/${ROLE_SLUGS[r]}`;
+      return currentPath === expectedPath || currentPath.startsWith(`${expectedPath}/`);
+    });
+    if (!matchesAnyPath) {
+      return true;
+    }
   }
 
   return false;
 }
 
-function enforceCanonicalPortalUrl(role: UserRole): boolean {
-  const expectedPath = `/portal/${ROLE_SLUGS[role]}`;
-  const blocked = isUnauthorizedUrlForRole(role);
+function enforceCanonicalPortalUrl(
+  targetRole: UserRole,
+  allowedRoles: UserRole[] = [targetRole]
+): boolean {
+  const expectedPath = `/portal/${ROLE_SLUGS[targetRole]}`;
+  const blocked = isUnauthorizedUrlForRoles(allowedRoles);
   if (window.location.pathname !== expectedPath || window.location.search) {
     window.history.replaceState(null, '', expectedPath);
   }
@@ -100,13 +114,18 @@ export default function App() {
     }
 
     const syncAndVerify = () => {
-      const targetRole = user.role === 'superadmin' ? activeRealm : user.role;
-      const blocked = enforceCanonicalPortalUrl(targetRole);
+      const allowedRoles = getUserRoles(user);
+      const targetRole =
+        user.role === 'superadmin'
+          ? activeRealm
+          : allowedRoles.includes(activeRealm)
+          ? activeRealm
+          : allowedRoles[0];
+      const blocked = enforceCanonicalPortalUrl(targetRole, allowedRoles);
       if (blocked && user.role !== 'superadmin') {
+        const allowedLabels = allowedRoles.map((r) => getRoleDisplayLabel(r)).join(' / ');
         setAccessWarning(
-          `Akses ke portal lain ditolak. Akun Anda hanya berwenang membuka Portal ${getRoleDisplayLabel(
-            user.role
-          )}.`
+          `Akses ke portal lain ditolak. Akun Anda hanya berwenang membuka Portal ${allowedLabels}.`
         );
       }
     };
@@ -138,7 +157,9 @@ export default function App() {
       }
       try {
         const res = await apiRequest<{ user: UserAccount }>('/api/auth/me');
-        if (active && res.user.role !== user.role) {
+        const currentRolesKey = getUserRoles(user).join(',');
+        const nextRolesKey = getUserRoles(res.user).join(',');
+        if (active && (res.user.role !== user.role || nextRolesKey !== currentRolesKey)) {
           setUser(res.user);
         }
       } catch {
@@ -166,8 +187,10 @@ export default function App() {
 
   const handleAuthenticated = (authenticatedUser: UserAccount) => {
     setAccessWarning(null);
-    setActiveRealm(authenticatedUser.role);
-    enforceCanonicalPortalUrl(authenticatedUser.role);
+    const initialRoles = getUserRoles(authenticatedUser);
+    const primaryRole = initialRoles[0];
+    setActiveRealm(primaryRole);
+    enforceCanonicalPortalUrl(primaryRole, initialRoles);
     setUser(authenticatedUser);
   };
 
@@ -194,7 +217,20 @@ export default function App() {
   }
 
   const isSuperadmin = user.role === 'superadmin';
-  const effectiveRole: UserRole = isSuperadmin ? activeRealm : user.role;
+  const userRoles = getUserRoles(user);
+  const hasMultiStaffRoles = !isSuperadmin && userRoles.length > 1;
+  const effectiveRole: UserRole = isSuperadmin
+    ? activeRealm
+    : userRoles.includes(activeRealm)
+    ? activeRealm
+    : userRoles[0];
+
+  const handleSwitchStaffRealm = (nextRole: UserRole) => {
+    if (!userRoles.includes(nextRole)) return;
+    setAccessWarning(null);
+    enforceCanonicalPortalUrl(nextRole, userRoles);
+    setActiveRealm(nextRole);
+  };
 
   const effectiveUser: UserAccount =
     isSuperadmin && effectiveRole !== 'superadmin'
@@ -208,6 +244,11 @@ export default function App() {
             ? [santriList[0].id]
             : [],
           hubunganWali: 'Wali',
+        }
+      : hasMultiStaffRoles && effectiveRole !== user.role
+      ? {
+          ...user,
+          role: effectiveRole,
         }
       : user;
 
@@ -292,6 +333,36 @@ export default function App() {
                   </select>
                 </div>
               )}
+          </div>
+        </div>
+      )}
+      {hasMultiStaffRoles && (
+        <div className="shrink-0 z-50 bg-[#082B20] dark:bg-[#051B14] text-white border-b border-[#D4AF37]/40 px-3 py-2 shadow-md">
+          <div className="max-w-7xl mx-auto w-full min-w-0 flex flex-wrap items-center justify-between gap-2">
+            <div className="w-full md:w-auto min-w-0 flex items-center gap-2 py-0.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37] whitespace-nowrap shrink-0">
+                Ranah Portal:
+              </span>
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden whitespace-nowrap min-w-0 flex-1 md:flex-initial">
+                {REALM_TABS.filter((tab) => userRoles.includes(tab.role)).map((tab) => {
+                  const active = effectiveRole === tab.role;
+                  return (
+                    <button
+                      key={tab.role}
+                      type="button"
+                      onClick={() => handleSwitchStaffRealm(tab.role)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                        active
+                          ? 'bg-[#D4AF37] text-[#0B3D2E]'
+                          : 'bg-white/10 text-emerald-50 hover:bg-white/20'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
       )}

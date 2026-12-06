@@ -259,7 +259,10 @@ export function PortalLogin({
 
   const filteredStaffOptions = useMemo(() => {
     if (!staffOptions || !Array.isArray(staffOptions.staf)) return [];
-    return staffOptions.staf.filter((st) => st.ranah === staffRanah);
+    return staffOptions.staf.filter((st) => {
+      const list = Array.isArray(st.ranahList) && st.ranahList.length > 0 ? st.ranahList : [st.ranah];
+      return list.includes(staffRanah);
+    });
   }, [staffOptions, staffRanah]);
 
   const handleSelectStaffOption = async (staffId: string) => {

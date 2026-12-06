@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
-import type { UserAccount, UserRole } from '../shared/types.ts';
+import { getUserRoles, userHasRole, type UserAccount, type UserRole } from '../shared/types.ts';
 
 const SESSION_SECRET =
   process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
@@ -251,11 +251,12 @@ export function requireRole(allowedRoles: UserRole[]) {
       res.status(401).json({ error: 'Autentikasi diperlukan.' });
       return;
     }
-    if (req.user.role === 'superadmin') {
+    if (userHasRole(req.user, 'superadmin')) {
       next();
       return;
     }
-    if (!allowedRoles.includes(req.user.role)) {
+    const roles = getUserRoles(req.user);
+    if (!roles.some((r) => allowedRoles.includes(r))) {
       res.status(403).json({
         error: 'Akses ditolak. Peran akun Anda tidak memiliki kewenangan pada sumber daya ini.',
       });
