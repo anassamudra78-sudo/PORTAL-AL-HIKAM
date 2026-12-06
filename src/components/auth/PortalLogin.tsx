@@ -612,23 +612,23 @@ export function PortalLogin({
 
   // Seragam & bersih untuk seluruh input dan select
   const uniformInputClass =
-    'w-full h-12 pl-11 pr-11 rounded-xl bg-slate-50/70 dark:bg-[#0A1914] border border-slate-200 dark:border-[#214237] text-sm font-sans text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-sans focus:bg-white dark:focus:bg-[#0D201A] focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:ring-4 focus:ring-[#0B3D2E]/10 dark:focus:ring-[#D4AF37]/15 transition-all';
+    'w-full min-h-[44px] h-12 pl-11 pr-11 rounded-xl bg-slate-50/80 dark:bg-[#0A1914] border border-slate-200 dark:border-[#214237] text-sm font-sans text-slate-800 dark:text-slate-100 placeholder:text-slate-500/80 dark:placeholder:text-white/45 placeholder:font-sans focus:bg-white dark:focus:bg-[#0D201A] focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:ring-2 focus:ring-[#D4AF37]/40 dark:focus:ring-[#D4AF37]/50 focus-within:ring-1 focus-within:ring-[#D4AF37]/60 transition-all';
   const uniformPlainInputClass =
-    'w-full h-12 px-3.5 rounded-xl bg-slate-50/70 dark:bg-[#0A1914] border border-slate-200 dark:border-[#214237] text-sm font-sans text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-sans focus:bg-white dark:focus:bg-[#0D201A] focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:ring-4 focus:ring-[#0B3D2E]/10 dark:focus:ring-[#D4AF37]/15 transition-all';
+    'w-full min-h-[44px] h-12 px-3.5 rounded-xl bg-slate-50/80 dark:bg-[#0A1914] border border-slate-200 dark:border-[#214237] text-sm font-sans text-slate-800 dark:text-slate-100 placeholder:text-slate-500/80 dark:placeholder:text-white/45 placeholder:font-sans focus:bg-white dark:focus:bg-[#0D201A] focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:ring-2 focus:ring-[#D4AF37]/40 dark:focus:ring-[#D4AF37]/50 focus-within:ring-1 focus-within:ring-[#D4AF37]/60 transition-all';
   const primaryButtonClass =
-    'w-full h-12 px-4 rounded-xl bg-gradient-to-r from-[#0B3D2E] via-[#104D3A] to-[#16634B] text-white font-semibold text-sm shadow-lg shadow-emerald-950/25 hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2';
+    'w-full min-h-[44px] h-12 px-4 rounded-xl bg-gradient-to-r from-[#0B3D2E] via-[#104D3A] to-[#16634B] text-white font-semibold text-sm shadow-lg shadow-emerald-950/25 hover:brightness-110 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]/60 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2';
 
   const highlightedTab: LoginTab = activeTab === 'aktivasi' ? 'staf' : activeTab;
 
   return (
-    <div className="relative min-h-screen min-h-dvh w-full bg-gradient-to-br from-[#051F17] via-[#0B3D2E] to-[#13523F] dark:from-[#03120D] dark:via-[#071E16] dark:to-[#0C2F24] flex items-center justify-center pt-14 pb-6 md:py-8 overflow-y-auto overflow-x-hidden transition-colors duration-200">
+    <div className="relative min-h-[100dvh] w-full bg-gradient-to-br from-[#051F17] via-[#0B3D2E] to-[#13523F] dark:from-[#03120D] dark:via-[#071E16] dark:to-[#0C2F24] flex flex-col justify-center px-4 py-6 landscape:pt-14 md:landscape:py-8 overflow-y-auto overflow-x-hidden transition-colors duration-200">
       {/* Tombol Mode Gelap / Terang di Pojok Kanan Atas */}
       <button
         type="button"
         onClick={() => setTheme(isDark ? 'light' : 'dark')}
         aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
         title={isDark ? 'Mode Terang' : 'Mode Gelap'}
-        className="fixed top-3 right-3 sm:top-4 sm:right-4 z-30 inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/20 dark:bg-[#0D201A]/90 dark:hover:bg-[#132B23] text-white dark:text-[#E8C55A] border border-white/20 dark:border-[#D4AF37]/40 backdrop-blur-md text-xs font-semibold shadow-md transition-all cursor-pointer"
+        className="fixed top-4 right-4 z-20 inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/20 dark:bg-[#0D201A]/90 dark:hover:bg-[#132B23] text-white dark:text-[#E8C55A] border border-white/20 dark:border-[#D4AF37]/40 backdrop-blur-md text-xs font-semibold shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]/60 transition-all cursor-pointer"
       >
         {isDark ? <Sun className="w-4 h-4 shrink-0" /> : <Moon className="w-4 h-4 shrink-0" />}
         <span className="hidden sm:inline">{isDark ? 'Terang' : 'Gelap'}</span>
@@ -650,7 +650,7 @@ export function PortalLogin({
         aria-hidden="true"
       />
 
-      <div className="relative z-10 my-auto grid grid-cols-1 md:grid-cols-2 landscape:grid-cols-2 items-center gap-6 lg:gap-12 max-w-4xl w-full mx-auto px-4 py-4">
+      <div className="relative z-10 my-auto grid grid-cols-1 md:grid-cols-2 landscape:grid-cols-2 items-center gap-4 sm:gap-6 lg:gap-12 max-w-4xl w-full mx-auto">
         {/* Kolom Kiri: Identitas Pesantren */}
         <header className="flex flex-col items-center text-center max-w-md w-full mx-auto">
           <div className="relative">
@@ -666,7 +666,7 @@ export function PortalLogin({
               />
             </div>
           </div>
-          <h1 className="mt-4 font-sans font-extrabold text-2xl sm:text-3xl tracking-tight text-white">
+          <h1 className="mt-3.5 sm:mt-4 font-sans font-extrabold text-2xl sm:text-3xl tracking-tight text-white">
             PORTAL AL-HIKAM
           </h1>
           <p className="mt-1 text-xs sm:text-sm font-medium text-[#E8C55A]">
@@ -678,10 +678,10 @@ export function PortalLogin({
         </header>
 
         {/* Kolom Kanan: Kartu Form Login */}
-        <div className="w-full max-w-md mx-auto bg-white dark:bg-[#0D201A] rounded-3xl shadow-[0_24px_60px_rgba(0,0,0,0.35)] border border-white/20 dark:border-[#1E3B31] border-t-2 border-t-[#D4AF37]/80 p-5 sm:p-7">
+        <div className="w-full max-w-md mx-auto bg-white dark:bg-[#0D201A] rounded-3xl shadow-[0_24px_60px_rgba(0,0,0,0.35)] border border-white/20 dark:border-[#1E3B31] border-t-2 border-t-[#D4AF37]/80 p-5 sm:p-6">
         {/* Pemilih 3 Ranah: Santri · Wali · Staf */}
         <div
-          className="grid grid-cols-3 gap-1.5 bg-slate-100/90 dark:bg-[#081611] p-1.5 rounded-2xl mb-5 border border-transparent dark:border-[#19332A]"
+          className="grid grid-cols-3 gap-1.5 bg-slate-100/90 dark:bg-[#081611] p-1.5 rounded-2xl mb-4 border border-transparent dark:border-[#19332A]"
           role="tablist"
           aria-label="Pilih Ranah Masuk Portal"
         >
@@ -1653,7 +1653,7 @@ export function PortalLogin({
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full h-12 px-4 rounded-xl bg-gradient-to-r from-[#0B3D2E] to-[#16634B] text-white font-semibold text-sm shadow-lg shadow-emerald-950/25 hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className={primaryButtonClass}
               >
                 <span>{submitting ? 'Memverifikasi...' : 'Masuk Portal Staf'}</span>
                 <ArrowRight className="w-4 h-4 text-[#E8C55A] shrink-0" />
@@ -2274,12 +2274,12 @@ export function PortalLogin({
                       value={newPasscode}
                       onChange={(e) => setNewPasscode(e.target.value)}
                       placeholder="Minimal 8 karakter"
-                      className="flex-1 h-10 px-3 text-xs rounded-xl border border-slate-200 dark:border-[#214237] bg-slate-50 dark:bg-[#081611] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:bg-white dark:focus:bg-[#0D201A] focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37]"
+                      className="flex-1 min-h-[44px] h-11 px-3 text-xs rounded-xl border border-slate-200 dark:border-[#214237] bg-slate-50 dark:bg-[#081611] text-slate-800 dark:text-slate-100 placeholder:text-slate-500/80 dark:placeholder:text-white/45 focus:bg-white dark:focus:bg-[#0D201A] focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:ring-2 focus:ring-[#D4AF37]/40 dark:focus:ring-[#D4AF37]/50"
                     />
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="h-10 px-3.5 rounded-xl bg-[#0B3D2E] hover:bg-[#14533E] text-white text-xs font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
+                      className="min-h-[44px] h-11 px-3.5 rounded-xl bg-[#0B3D2E] hover:bg-[#14533E] text-white text-xs font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
                     >
                       {submitting ? 'Menyimpan...' : 'Aktifkan Sandi'}
                     </button>
