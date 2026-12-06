@@ -28,7 +28,7 @@ export function BackToBerandaButton({
       <button
         type="button"
         onClick={onClick}
-        className="inline-flex items-center gap-2 min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-slate-200/90 hover:border-[#0B3D2E]/40 hover:bg-[#F3FAF6] text-xs font-semibold text-[#0B3D2E] shadow-xs transition-colors cursor-pointer"
+        className="inline-flex items-center gap-2 min-h-[40px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#0D201A] border border-slate-200/90 dark:border-[#1E3B31] hover:border-[#0B3D2E]/40 dark:hover:border-[#D4AF37]/50 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] text-xs font-semibold text-[#0B3D2E] dark:text-emerald-200 shadow-xs transition-colors cursor-pointer"
       >
         <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
         <span>{label}</span>
@@ -47,13 +47,13 @@ export function PageHeader({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between pb-6 border-b border-[#E3EAE6]">
+    <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between pb-6 border-b border-[#E3EAE6] dark:border-[#1E3B31]">
       <div className="min-w-0">
-        <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-[#0C3B2E] text-balance">
+        <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-[#0C3B2E] dark:text-emerald-100 text-balance">
           {title}
         </h1>
         {subtitle && (
-          <p className="mt-1.5 text-sm text-[#4C635A] max-w-2xl leading-relaxed">
+          <p className="mt-1.5 text-sm text-[#4C635A] dark:text-slate-300 max-w-2xl leading-relaxed">
             {subtitle}
           </p>
         )}
@@ -220,16 +220,20 @@ export function DataPanel({
   noPadding?: boolean;
 }) {
   return (
-    <section className="min-w-0 bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
+    <section className="min-w-0 bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] rounded-2xl shadow-xs overflow-hidden">
       {(title || action) && (
-        <div className="px-4 sm:px-5 py-4 border-b border-slate-100 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="px-4 sm:px-5 py-4 border-b border-slate-100 dark:border-[#19332A] flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             {title && (
-              <h2 className="font-display text-base font-semibold text-[#0B3D2E]">
+              <h2 className="font-display text-base font-semibold text-[#0B3D2E] dark:text-emerald-100">
                 {title}
               </h2>
             )}
-            {subtitle && <p className="text-xs text-[#597067] mt-0.5 leading-relaxed">{subtitle}</p>}
+            {subtitle && (
+              <p className="text-xs text-[#597067] dark:text-slate-300 mt-0.5 leading-relaxed">
+                {subtitle}
+              </p>
+            )}
           </div>
           {action && <div className="shrink-0">{action}</div>}
         </div>
@@ -260,7 +264,7 @@ export function DataTable<T>({
     <div className="w-full overflow-x-auto overscroll-x-contain">
       <table className="w-full text-left border-collapse text-xs">
         <thead>
-          <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+          <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
             {columns.map((col) => (
               <th
                 key={col.key}
@@ -277,9 +281,12 @@ export function DataTable<T>({
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-[#EBF1EE]">
+        <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
           {rows.map((row, idx) => (
-            <tr key={rowKey(row, idx)} className="hover:bg-[#FAFDFB] align-top">
+            <tr
+              key={rowKey(row, idx)}
+              className="hover:bg-[#FAFDFB] dark:hover:bg-[#122921] dark:text-slate-200 align-top"
+            >
               {columns.map((col) => (
                 <td
                   key={col.key}
@@ -312,11 +319,11 @@ export function StatusIndicator({
   tone: StatusTone;
 }) {
   const styles: Record<StatusTone, { color: string; Icon: typeof CheckCircle2 }> = {
-    success: { color: 'text-[#157347]', Icon: CheckCircle2 },
-    warning: { color: 'text-[#9A6700]', Icon: Clock },
-    danger: { color: 'text-[#B91C1C]', Icon: XCircle },
-    info: { color: 'text-[#0B3D2E]', Icon: Info },
-    neutral: { color: 'text-[#526B61]', Icon: AlertCircle },
+    success: { color: 'text-[#157347] dark:text-emerald-400', Icon: CheckCircle2 },
+    warning: { color: 'text-[#9A6700] dark:text-amber-400', Icon: Clock },
+    danger: { color: 'text-[#B91C1C] dark:text-rose-400', Icon: XCircle },
+    info: { color: 'text-[#0B3D2E] dark:text-emerald-300', Icon: Info },
+    neutral: { color: 'text-[#526B61] dark:text-slate-300', Icon: AlertCircle },
   };
   const { color, Icon } = styles[tone];
 
@@ -342,20 +349,20 @@ export function HorizontalBarStat({
   const clamped = Math.max(0, Math.min(100, percentage));
   const barColor =
     tone === 'gold'
-      ? 'bg-[#C99A2E]'
+      ? 'bg-[#C99A2E] dark:bg-[#D4AF37]'
       : tone === 'muted'
       ? 'bg-[#6F8F82]'
-      : 'bg-[#1C6B54]';
+      : 'bg-[#1C6B54] dark:bg-emerald-500';
 
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-3 text-sm">
-        <span className="text-[#1F352D] font-medium truncate">{label}</span>
-        <span className="font-mono text-xs text-[#4C635A] tabular-nums shrink-0">
+        <span className="text-[#1F352D] dark:text-slate-200 font-medium truncate">{label}</span>
+        <span className="font-mono text-xs text-[#4C635A] dark:text-slate-300 tabular-nums shrink-0">
           {valueLabel}
         </span>
       </div>
-      <div className="h-2.5 w-full bg-[#EAF1ED] rounded-full overflow-hidden">
+      <div className="h-2.5 w-full bg-[#EAF1ED] dark:bg-[#152E25] rounded-full overflow-hidden">
         <div
           className={`h-full rounded-full transition-all duration-300 ${barColor}`}
           style={{ width: `${clamped}%` }}
@@ -432,7 +439,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#06211A]/55 backdrop-blur-[2px] overscroll-contain touch-pan-y"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#06211A]/55 dark:bg-black/75 backdrop-blur-[2px] overscroll-contain touch-pan-y"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -441,17 +448,23 @@ export function Modal({
       }}
     >
       <div
-        className={`w-full ${maxWidth} bg-white border border-slate-200/80 rounded-2xl shadow-xl max-h-[85dvh] flex flex-col overflow-hidden`}
+        className={`w-full ${maxWidth} bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] rounded-2xl shadow-xl max-h-[85dvh] flex flex-col overflow-hidden`}
       >
-        <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-4 bg-[#FBFDFC]">
+        <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-100 dark:border-[#19332A] flex items-start justify-between gap-4 bg-[#FBFDFC] dark:bg-[#0A1914]">
           <div className="min-w-0">
-            <h3 className="font-display text-lg font-bold text-[#0B3D2E]">{title}</h3>
-            {subtitle && <p className="text-xs text-[#597067] mt-0.5 leading-relaxed">{subtitle}</p>}
+            <h3 className="font-display text-lg font-bold text-[#0B3D2E] dark:text-emerald-100">
+              {title}
+            </h3>
+            {subtitle && (
+              <p className="text-xs text-[#597067] dark:text-slate-300 mt-0.5 leading-relaxed">
+                {subtitle}
+              </p>
+            )}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#526B61] hover:bg-[#EDF4F0] hover:text-[#0B3D2E] transition-colors cursor-pointer shrink-0"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#526B61] dark:text-slate-300 hover:bg-[#EDF4F0] dark:hover:bg-[#153027] hover:text-[#0B3D2E] dark:hover:text-white transition-colors cursor-pointer shrink-0"
             aria-label="Tutup dialog"
           >
             <X className="w-4 h-4" />
@@ -479,8 +492,12 @@ export function EmptyState({
 }) {
   return (
     <div className="py-10 px-6 text-center">
-      <div className="font-display text-sm font-semibold text-[#0B3D2E]">{title}</div>
-      <p className="mt-1 text-xs text-[#597067] max-w-md mx-auto leading-relaxed">{description}</p>
+      <div className="font-display text-sm font-semibold text-[#0B3D2E] dark:text-emerald-100">
+        {title}
+      </div>
+      <p className="mt-1 text-xs text-[#597067] dark:text-slate-300 max-w-md mx-auto leading-relaxed">
+        {description}
+      </p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
@@ -492,7 +509,7 @@ export function LoadingSkeleton({ rows = 4 }: { rows?: number }) {
       {Array.from({ length: rows }).map((_, idx) => (
         <div
           key={idx}
-          className="h-12 rounded-2xl bg-[#EDF3F0] animate-pulse"
+          className="h-12 rounded-2xl bg-[#EDF3F0] dark:bg-[#132B23] animate-pulse"
         />
       ))}
     </div>
@@ -627,14 +644,22 @@ export function CustomSelect({
         aria-expanded={open}
         aria-label={ariaLabel}
         onClick={() => setOpen((prev) => !prev)}
-        className="w-full h-11 rounded-xl bg-white border border-slate-200 px-3.5 text-sm text-left flex items-center justify-between gap-2 transition-all cursor-pointer focus:outline-none focus:border-[#0B3D2E] focus:ring-4 focus:ring-[#0B3D2E]/10 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+        className="w-full h-11 rounded-xl bg-white dark:bg-[#0A1914] border border-slate-200 dark:border-[#214237] px-3.5 text-sm text-left flex items-center justify-between gap-2 transition-all cursor-pointer focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:ring-4 focus:ring-[#0B3D2E]/10 dark:focus:ring-[#D4AF37]/15 disabled:bg-slate-100 dark:disabled:bg-[#08130F] disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed"
       >
-        <span className={`truncate ${selectedOption ? 'text-slate-800' : 'text-slate-400'}`}>
+        <span
+          className={`truncate ${
+            selectedOption
+              ? 'text-slate-800 dark:text-slate-100'
+              : 'text-slate-400 dark:text-slate-500'
+          }`}
+        >
           {selectedOption ? selectedOption.label : placeholder}
         </span>
         <ChevronDown
           className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
-            open ? 'rotate-180 text-[#0B3D2E]' : 'text-slate-400'
+            open
+              ? 'rotate-180 text-[#0B3D2E] dark:text-[#E8C55A]'
+              : 'text-slate-400 dark:text-slate-500'
           }`}
           aria-hidden="true"
         />
@@ -643,10 +668,12 @@ export function CustomSelect({
       {open && !disabled && (
         <ul
           role="listbox"
-          className="absolute left-0 right-0 mt-1.5 z-50 max-h-56 overflow-y-auto rounded-xl bg-white border border-slate-200 shadow-xl py-1 text-sm text-slate-800"
+          className="absolute left-0 right-0 mt-1.5 z-50 max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-[#0D201A] border border-slate-200 dark:border-[#214237] shadow-xl py-1 text-sm text-slate-800 dark:text-slate-100"
         >
           {options.length === 0 ? (
-            <li className="px-3.5 py-2.5 text-xs text-slate-400">{placeholder}</li>
+            <li className="px-3.5 py-2.5 text-xs text-slate-400 dark:text-slate-500">
+              {placeholder}
+            </li>
           ) : (
             options.map((opt) => {
               const isSelected = opt.value === value;
@@ -660,13 +687,16 @@ export function CustomSelect({
                     }}
                     className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-emerald-50/80 font-semibold text-[#0B3D2E]'
-                        : 'text-slate-800 hover:bg-slate-50'
+                        ? 'bg-emerald-50/80 dark:bg-emerald-950/70 font-semibold text-[#0B3D2E] dark:text-[#E8C55A]'
+                        : 'text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#132B23]'
                     }`}
                   >
                     <span className="leading-snug line-clamp-2">{opt.label}</span>
                     {isSelected && (
-                      <Check className="w-4 h-4 text-[#0B3D2E] shrink-0" aria-hidden="true" />
+                      <Check
+                        className="w-4 h-4 text-[#0B3D2E] dark:text-[#E8C55A] shrink-0"
+                        aria-hidden="true"
+                      />
                     )}
                   </button>
                 </li>

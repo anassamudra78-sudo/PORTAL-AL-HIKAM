@@ -929,14 +929,14 @@ export function PengurusPortal({
       onDismissWarning={onDismissWarning}
     >
       {notice && (
-        <div className="mb-6 p-3.5 rounded-lg bg-[#E5F3EC] border border-[#BBDCC9] text-xs font-medium text-[#0C3B2E]">
+        <div className="mb-6 p-3.5 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200">
           {notice}
         </div>
       )}
       {errorNotice && (
         <div
           role="alert"
-          className="mb-6 p-3.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs font-medium text-[#991B1B]"
+          className="mb-6 p-3.5 rounded-lg bg-[#FEF2F2] dark:bg-rose-950/50 border border-[#FECACA] dark:border-rose-800/60 text-xs font-medium text-[#991B1B] dark:text-rose-300"
         >
           {errorNotice}
         </div>
@@ -1015,27 +1015,27 @@ export function PengurusPortal({
                 </section>
 
                 {/* Floating White Summary Card */}
-                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-white shadow-md border border-emerald-900/5 p-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-white dark:bg-[#0D201A] shadow-md border border-emerald-900/5 dark:border-[#1E3B31] p-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div className="grid grid-cols-2 sm:flex sm:items-center gap-4 sm:gap-8">
                     <div>
-                      <div className="text-[11px] font-medium text-[#597067]">
+                      <div className="text-[11px] font-medium text-[#597067] dark:text-slate-300">
                         Santri di Pondok
                       </div>
-                      <div className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] tabular-nums mt-0.5">
+                      <div className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums mt-0.5">
                         {pemantauanPulang?.diPesantren ??
                           scopedSantri.filter((s) => s.status === 'aktif').length}{' '}
                         Santri
                       </div>
                     </div>
                     <div className="sm:border-l sm:border-slate-200 sm:pl-6">
-                      <div className="text-[11px] font-medium text-[#597067]">
+                      <div className="text-[11px] font-medium text-[#597067] dark:text-slate-300">
                         {rbac.canKeamanan
                           ? 'Antrean Izin & Gerbang'
                           : rbac.canKasSantri
                           ? `Kas Santri (${kasSantriPeriode})`
                           : 'Bidang Tugas Aktif'}
                       </div>
-                      <div className="font-display text-base sm:text-lg font-bold text-[#9A721A] tabular-nums mt-0.5">
+                      <div className="font-display text-base sm:text-lg font-bold text-[#9A721A] dark:text-[#E8C55A] tabular-nums mt-0.5">
                         {rbac.canKeamanan
                           ? `${waitingIzinCount} Izin Aktif`
                           : rbac.canKasSantri
@@ -1058,7 +1058,7 @@ export function PengurusPortal({
                           : 'rekap_santri'
                       )
                     }
-                    className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-[#0B3D2E] hover:bg-[#155742] text-white text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+                    className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
                   >
                     <DoorOpen className="w-4 h-4 text-[#D4AF37] shrink-0" />
                     <span>
@@ -1083,49 +1083,49 @@ export function PengurusPortal({
                   {
                     label: 'Rekap Santri',
                     icon: ClipboardList,
-                    tint: 'bg-emerald-50 text-[#0B3D2E] ring-1 ring-emerald-200/70',
+                    tint: 'bg-emerald-50 dark:bg-emerald-950/50 text-[#0B3D2E] dark:text-emerald-200 ring-1 ring-emerald-200/70',
                     target: 'rekap_santri',
                   },
                   {
                     label: 'Liburan',
                     icon: ClipboardCheck,
-                    tint: 'bg-amber-50 text-[#9A721A] ring-1 ring-amber-200/70',
+                    tint: 'bg-amber-50 dark:bg-amber-950/40 text-[#9A721A] dark:text-[#E8C55A] ring-1 ring-amber-200/70',
                     target: 'mode_liburan',
                   },
                   {
                     label: 'Perizinan',
                     icon: DoorOpen,
-                    tint: 'bg-teal-50 text-teal-800 ring-1 ring-teal-200/70',
+                    tint: 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 ring-1 ring-teal-200/70',
                     target: 'perizinan',
                   },
                   {
                     label: rbac.canKasUtama ? 'Keuangan' : 'Kas Santri',
                     icon: Wallet,
-                    tint: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200/70',
+                    tint: 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 ring-1 ring-sky-200/70',
                     target: 'keuangan',
                   },
                   {
                     label: 'PSB Baru',
                     icon: UserPlus,
-                    tint: 'bg-orange-50 text-orange-700 ring-1 ring-orange-200/70',
+                    tint: 'bg-orange-50 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 ring-1 ring-orange-200/70 dark:ring-orange-800/50',
                     target: 'psb',
                   },
                   {
                     label: 'Data Santri',
                     icon: Users,
-                    tint: 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/70',
+                    tint: 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 ring-1 ring-indigo-200/70',
                     target: 'santri',
                   },
                   {
                     label: 'Jadwal',
                     icon: CalendarRange,
-                    tint: 'bg-purple-50 text-purple-700 ring-1 ring-purple-200/70',
+                    tint: 'bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 ring-1 ring-purple-200/70',
                     target: 'laporan_jadwal',
                   },
                   {
                     label: 'Info',
                     icon: Bell,
-                    tint: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200/70',
+                    tint: 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 ring-1 ring-rose-200/70',
                     target: 'pengumuman',
                   },
                 ]
@@ -1138,14 +1138,14 @@ export function PengurusPortal({
                         key={shortcut.label}
                         type="button"
                         onClick={() => setSection(shortcut.target)}
-                        className="min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white border border-slate-200/80 py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/35 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+                        className="min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/35 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer"
                       >
                         <div
                           className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${shortcut.tint}`}
                         >
                           <Icon className="w-[18px] h-[18px]" />
                         </div>
-                        <span className="text-[11px] sm:text-xs font-semibold text-[#14241E] leading-tight">
+                        <span className="text-[11px] sm:text-xs font-semibold text-[#14241E] dark:text-slate-100 leading-tight">
                           {shortcut.label}
                         </span>
                       </button>
@@ -1233,8 +1233,8 @@ export function PengurusPortal({
               {((rbac.canKeamanan && (pemantauanPulang?.belumKembaliSesuaiJadwal ?? 0) > 0) ||
                 (rbac.allowedSections.has('mode_liburan') &&
                   liburanData?.config.statusEfektif === 'aktif')) && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/90 to-emerald-50/60 px-4 py-3">
-                  <div className="text-xs font-medium text-[#14241E]">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/80 dark:border-amber-800/60 bg-gradient-to-r from-amber-50/90 dark:from-amber-950/40 to-emerald-50/60 dark:to-emerald-950/40 px-4 py-3">
+                  <div className="text-xs font-medium text-[#14241E] dark:text-slate-100">
                     {pemantauanPulang && pemantauanPulang.belumKembaliSesuaiJadwal > 0
                       ? `${pemantauanPulang.belumKembaliSesuaiJadwal} santri terlambat kembali dari jadwal izin.`
                       : `${liburanData?.config.namaPeriode ?? 'Mode Liburan'} aktif · ${liburanData?.ringkasan.santriSudahMengisi ?? 0}/${liburanData?.ringkasan.totalSantriLiburan ?? 0} melapor hari ini.`}
@@ -1248,7 +1248,7 @@ export function PengurusPortal({
                           : 'mode_liburan'
                       )
                     }
-                    className="text-xs font-bold text-[#0B3D2E] hover:text-[#9A721A] cursor-pointer whitespace-nowrap"
+                    className="text-xs font-bold text-[#0B3D2E] dark:text-emerald-200 hover:text-[#9A721A] dark:hover:text-[#E8C55A] cursor-pointer whitespace-nowrap"
                   >
                     Buka Pemantauan →
                   </button>
@@ -1267,7 +1267,7 @@ export function PengurusPortal({
                   <button
                     type="button"
                     onClick={() => setSection('perizinan')}
-                    className="px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                   >
                     Kelola Verifikasi Gerbang
                   </button>
@@ -1303,7 +1303,7 @@ export function PengurusPortal({
             <div className="space-y-6">
               <PageHeader
                 title="Perizinan Keluar & Kembali (3 Metode Verifikasi)"
-                subtitle="Verifikasi gerbang melalui QR Code, simulasi Face Recognition non-biometrik, atau Verifikasi Manual Petugas dengan alasan dan pencatatan keterlambatan."
+                subtitle="Verifikasi gerbang melalui QR Code, Face Recognition kamera pos gerbang, atau Verifikasi Manual Petugas dengan alasan dan pencatatan keterlambatan."
               />
               <PerizinanSecurityModule
                 user={user}
@@ -1325,7 +1325,7 @@ export function PengurusPortal({
                   <button
                     type="button"
                     onClick={() => setSection('psb')}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                   >
                     <UserPlus className="w-3.5 h-3.5 text-[#E3BA54]" />
                     <span>Daftarkan Santri Baru</span>
@@ -1334,7 +1334,7 @@ export function PengurusPortal({
               />
 
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] rounded-lg gap-1 self-start">
+                <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1 self-start">
                   {(
                     [
                       { id: 'santri', label: `Data Santri (${scopedSantri.length})` },
@@ -1355,8 +1355,8 @@ export function PengurusPortal({
                       onClick={() => setAdminTab(t.id)}
                       className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
                         adminTab === t.id
-                          ? 'bg-white text-[#0C3B2E] shadow-xs'
-                          : 'text-[#526B61] hover:text-[#0C3B2E]'
+                          ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                          : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                       }`}
                     >
                       {t.label}
@@ -1366,13 +1366,13 @@ export function PengurusPortal({
 
                 {adminTab === 'santri' && (
                   <div className="relative w-full sm:w-72">
-                    <Search className="w-4 h-4 text-[#647D73] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Search className="w-4 h-4 text-[#647D73] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="search"
                       value={santriSearch}
                       onChange={(e) => setSantriSearch(e.target.value)}
                       placeholder="Cari nama, NIS, asrama, atau token QR..."
-                      className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+                      className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
                     />
                   </div>
                 )}
@@ -1381,22 +1381,22 @@ export function PengurusPortal({
               {adminTab === 'santri' && (
                 <DataPanel noPadding>
                   {/* Tampilan Mobile: Card List Data Santri */}
-                  <div className="md:hidden divide-y divide-slate-100">
+                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                     {filteredSantri.map((s) => (
                       <div key={`m-${s.id}`} className="p-4 space-y-2.5">
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-start gap-3 min-w-0">
-                            <div className="w-10 h-10 rounded-full bg-[#0B3D2E]/10 text-[#0B3D2E] font-bold text-xs flex items-center justify-center shrink-0">
+                            <div className="w-10 h-10 rounded-full bg-[#0B3D2E]/10 dark:bg-emerald-950/60 text-[#0B3D2E] dark:text-emerald-200 font-bold text-xs flex items-center justify-center shrink-0">
                               {s.nama.slice(0, 2).toUpperCase()}
                             </div>
                             <div className="min-w-0">
-                              <div className="text-sm font-bold text-[#0B3D2E] truncate">
+                              <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
                                 {s.nama}
                               </div>
-                              <div className="font-mono text-[11px] text-[#597067] mt-0.5">
+                              <div className="font-mono text-[11px] text-[#597067] dark:text-slate-300 mt-0.5">
                                 NIS {s.nis} · {s.jenjang}
                               </div>
-                              <div className="text-xs text-[#4C635A] mt-0.5">
+                              <div className="text-xs text-[#4C635A] dark:text-slate-300 mt-0.5">
                                 {s.asrama} · Kamar {s.kamar}
                               </div>
                             </div>
@@ -1419,14 +1419,14 @@ export function PengurusPortal({
                           />
                         </div>
                         <div className="flex items-center justify-between gap-2 pt-1">
-                          <div className="text-[11px] text-[#647D73] truncate">
+                          <div className="text-[11px] text-[#647D73] dark:text-slate-400 truncate">
                             Wali: {s.namaWali} · {s.qrCodeToken}
                           </div>
                           {s.status === 'pendaftar_baru' ? (
                             <button
                               type="button"
                               onClick={() => handleActivateSantri(s.id, 'aktif')}
-                              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0B3D2E] text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] text-white text-[11px] font-semibold cursor-pointer shrink-0"
                             >
                               Sahkan Aktif
                             </button>
@@ -1439,7 +1439,7 @@ export function PengurusPortal({
                                   s.status === 'aktif' ? 'cuti' : 'aktif'
                                 )
                               }
-                              className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 text-[#4C635A] text-[11px] font-medium cursor-pointer shrink-0"
+                              className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#1E3B31] text-[#4C635A] dark:text-slate-300 text-[11px] font-medium cursor-pointer shrink-0"
                             >
                               {s.status === 'aktif' ? 'Tandai Cuti' : 'Aktifkan'}
                             </button>
@@ -1453,7 +1453,7 @@ export function PengurusPortal({
                   <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
-                        <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                        <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                           <th className="py-3 px-4">Santri &amp; NIS</th>
                           <th className="py-3 px-4">Asrama &amp; Jenjang</th>
                           <th className="py-3 px-4">Token QR Kartu</th>
@@ -1462,12 +1462,12 @@ export function PengurusPortal({
                           <th className="py-3 px-4 text-right">Aksi</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                      <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                         {filteredSantri.map((s) => (
-                          <tr key={s.id} className="hover:bg-[#FAFDFB]">
+                          <tr key={s.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
                             <td className="py-3.5 px-4">
-                              <div className="font-semibold text-[#0C3B2E]">{s.nama}</div>
-                              <div className="font-mono text-[11px] text-[#647D73]">
+                              <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{s.nama}</div>
+                              <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400">
                                 NIS {s.nis} · {s.jenisKelamin}
                               </div>
                             </td>
@@ -1475,16 +1475,16 @@ export function PengurusPortal({
                               <div>
                                 {s.asrama} · Kamar {s.kamar}
                               </div>
-                              <div className="text-[11px] text-[#597067]">
+                              <div className="text-[11px] text-[#597067] dark:text-slate-300">
                                 {s.jenjang} · {s.namaKelas}
                               </div>
                             </td>
-                            <td className="py-3.5 px-4 font-mono text-[11px] text-[#0C3B2E]">
+                            <td className="py-3.5 px-4 font-mono text-[11px] text-[#0C3B2E] dark:text-emerald-200">
                               {s.qrCodeToken}
                             </td>
                             <td className="py-3.5 px-4">
                               <div>{s.namaWali}</div>
-                              <div className="text-[11px] text-[#647D73]">{s.kontakWali}</div>
+                              <div className="text-[11px] text-[#647D73] dark:text-slate-400">{s.kontakWali}</div>
                             </td>
                             <td className="py-3.5 px-4">
                               <StatusIndicator
@@ -1509,7 +1509,7 @@ export function PengurusPortal({
                                 <button
                                   type="button"
                                   onClick={() => handleActivateSantri(s.id, 'aktif')}
-                                  className="px-2.5 py-1.5 rounded-md bg-[#0C3B2E] text-white text-[11px] font-semibold hover:bg-[#134E3D] cursor-pointer"
+                                  className="px-2.5 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] text-white text-[11px] font-semibold hover:bg-[#134E3D] cursor-pointer"
                                 >
                                   Sahkan Aktif
                                 </button>
@@ -1522,7 +1522,7 @@ export function PengurusPortal({
                                       s.status === 'aktif' ? 'cuti' : 'aktif'
                                     )
                                   }
-                                  className="px-2.5 py-1.5 rounded-md border border-[#CBD7D1] text-[#4C635A] text-[11px] font-medium hover:bg-[#F3FAF6] cursor-pointer"
+                                  className="px-2.5 py-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[#4C635A] dark:text-slate-300 text-[11px] font-medium hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
                                 >
                                   {s.status === 'aktif' ? 'Tandai Cuti' : 'Aktifkan'}
                                 </button>
@@ -1539,15 +1539,15 @@ export function PengurusPortal({
               {adminTab === 'staf' && (
                 <DataPanel title="Data Asatidz, Pengurus & Dewan Pengasuh" noPadding>
                   {/* Tampilan Mobile: Card List Staf */}
-                  <div className="md:hidden divide-y divide-slate-100">
+                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                     {staff.map((st) => (
                       <div key={`m-${st.id}`} className="p-4 flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <div className="text-sm font-bold text-[#0B3D2E] truncate">{st.nama}</div>
-                          <div className="font-mono text-[11px] text-[#597067] mt-0.5">
+                          <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">{st.nama}</div>
+                          <div className="font-mono text-[11px] text-[#597067] dark:text-slate-300 mt-0.5">
                             {st.nip} · {st.jabatan}
                           </div>
-                          <div className="text-xs text-[#4C635A] mt-0.5">
+                          <div className="text-xs text-[#4C635A] dark:text-slate-300 mt-0.5">
                             {st.bidang}
                             {st.kelasDiampu ? ` · ${st.kelasDiampu}` : ''}
                           </div>
@@ -1572,30 +1572,30 @@ export function PengurusPortal({
                   <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
-                        <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                        <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                           <th className="py-3 px-4">Nama &amp; NIP</th>
                           <th className="py-3 px-4">Kategori &amp; Jabatan</th>
                           <th className="py-3 px-4">Bidang / Kelas Diampu</th>
                           <th className="py-3 px-4">Status Kehadiran</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#EBF1EE]">
+                      <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                         {staff.map((st) => (
                           <tr key={st.id}>
                             <td className="py-3.5 px-4">
-                              <div className="font-semibold text-[#0C3B2E]">{st.nama}</div>
-                              <div className="font-mono text-[11px] text-[#647D73]">{st.nip}</div>
+                              <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{st.nama}</div>
+                              <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400">{st.nip}</div>
                             </td>
                             <td className="py-3.5 px-4">
-                              <div className="font-medium text-[#14241E]">{st.jabatan}</div>
-                              <div className="text-[11px] uppercase text-[#647D73]">
+                              <div className="font-medium text-[#14241E] dark:text-slate-100">{st.jabatan}</div>
+                              <div className="text-[11px] uppercase text-[#647D73] dark:text-slate-400">
                                 {st.kategori}
                               </div>
                             </td>
-                            <td className="py-3.5 px-4 text-[#4C635A]">
+                            <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">
                               <div>{st.bidang}</div>
                               {st.kelasDiampu && (
-                                <div className="text-[11px] text-[#647D73]">{st.kelasDiampu}</div>
+                                <div className="text-[11px] text-[#647D73] dark:text-slate-400">{st.kelasDiampu}</div>
                               )}
                             </td>
                             <td className="py-3.5 px-4">
@@ -1626,7 +1626,7 @@ export function PengurusPortal({
                     <button
                       type="button"
                       onClick={() => setSection('manajemen_akun')}
-                      className="text-xs font-semibold text-[#0C3B2E] hover:text-[#9A721A] cursor-pointer"
+                      className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200 hover:text-[#9A721A] dark:hover:text-[#E8C55A] cursor-pointer"
                     >
                       Kelola Tautan &amp; Akun →
                     </button>
@@ -1634,17 +1634,17 @@ export function PengurusPortal({
                   noPadding
                 >
                   {/* Tampilan Mobile: Card List Wali */}
-                  <div className="md:hidden divide-y divide-slate-100">
+                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                     {accounts
                       .filter((a) => a.role === 'wali_santri')
                       .map((w) => (
                         <div key={`m-${w.id}`} className="p-4 flex items-start justify-between gap-3">
                           <div className="min-w-0">
-                            <div className="text-sm font-bold text-[#0B3D2E] truncate">{w.nama}</div>
-                            <div className="font-mono text-[11px] text-[#597067] mt-0.5">
+                            <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">{w.nama}</div>
+                            <div className="font-mono text-[11px] text-[#597067] dark:text-slate-300 mt-0.5">
                               {w.kodeIdentitas} · {w.hubunganWali ?? 'Wali'}
                             </div>
-                            <div className="text-xs text-[#4C635A] mt-0.5">
+                            <div className="text-xs text-[#4C635A] dark:text-slate-300 mt-0.5">
                               Anak:{' '}
                               {(w.anakIds ?? [])
                                 .map((cid) => santri.find((s) => s.id === cid)?.nama ?? cid)
@@ -1665,28 +1665,28 @@ export function PengurusPortal({
                   <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
-                        <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                        <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                           <th className="py-3 px-4">Nama Wali &amp; ID</th>
                           <th className="py-3 px-4">Hubungan</th>
                           <th className="py-3 px-4">Santri Terhubung</th>
                           <th className="py-3 px-4">Status Akun</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#EBF1EE]">
+                      <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                         {accounts
                           .filter((a) => a.role === 'wali_santri')
                           .map((w) => (
                             <tr key={w.id}>
                               <td className="py-3.5 px-4">
-                                <div className="font-semibold text-[#0C3B2E]">{w.nama}</div>
-                                <div className="font-mono text-[11px] text-[#647D73]">
+                                <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{w.nama}</div>
+                                <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400">
                                   {w.kodeIdentitas}
                                 </div>
                               </td>
-                              <td className="py-3.5 px-4 text-[#14241E]">
+                              <td className="py-3.5 px-4 text-[#14241E] dark:text-slate-100">
                                 {w.hubunganWali ?? 'Wali'}
                               </td>
-                              <td className="py-3.5 px-4 text-[#4C635A]">
+                              <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">
                                 {(w.anakIds ?? [])
                                   .map((cid) => santri.find((s) => s.id === cid)?.nama ?? cid)
                                   .join(', ')}
@@ -1778,7 +1778,7 @@ export function PengurusPortal({
                       setDspSantriId(scopedSantri[0]?.id ?? santri[0]?.id ?? '');
                       setDisiplinModal(true);
                     }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
                     <span>Catat Kedisiplinan</span>
@@ -1793,24 +1793,24 @@ export function PengurusPortal({
                     description="Catat apresiasi atau pembinaan ketertiban asrama di sini."
                   />
                 ) : (
-                  <div className="divide-y divide-[#EBF1EE] text-xs">
+                  <div className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                     {kedisiplinan.map((d) => (
                       <div
                         key={d.id}
                         className="px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
                       >
                         <div>
-                          <div className="font-semibold text-[#0C3B2E]">
+                          <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">
                             {d.namaSantri} · {d.kategori}
                           </div>
-                          <div className="text-[#4C635A] mt-0.5">{d.keterangan}</div>
-                          <div className="text-[11px] text-[#647D73] mt-0.5">
+                          <div className="text-[#4C635A] dark:text-slate-300 mt-0.5">{d.keterangan}</div>
+                          <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
                             {formatDateId(d.tanggal)} · Petugas: {d.petugas}
                           </div>
                         </div>
                         <span
                           className={`font-mono font-bold tabular-nums shrink-0 ${
-                            d.poin >= 0 ? 'text-[#157347]' : 'text-[#B91C1C]'
+                            d.poin >= 0 ? 'text-[#157347] dark:text-emerald-300' : 'text-[#B91C1C] dark:text-rose-300'
                           }`}
                         >
                           {d.poin > 0 ? `+${d.poin}` : d.poin} poin
@@ -1846,14 +1846,14 @@ export function PengurusPortal({
                           setTghSantriId(scopedSantri[0]?.id ?? santri[0]?.id ?? '');
                           setTagihanModal(true);
                         }}
-                        className="px-3.5 py-2 rounded-lg border border-[#0C3B2E] text-[#0C3B2E] hover:bg-[#F3FAF6] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                        className="px-3.5 py-2 rounded-lg border border-[#0C3B2E] dark:border-[#D4AF37]/70 text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] text-xs font-semibold cursor-pointer whitespace-nowrap"
                       >
                         + Tagihan SPP
                       </button>
                       <button
                         type="button"
                         onClick={() => setKasModal(true)}
-                        className="px-3.5 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                        className="px-3.5 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                       >
                         + Catat Kas
                       </button>
@@ -1863,15 +1863,15 @@ export function PengurusPortal({
               />
 
               {/* Sub-tabs Keuangan: Kas Utama vs Kas Khusus Santri */}
-              <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] rounded-xl gap-1">
+              <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-xl gap-1">
                 {rbac.canKasUtama && (
                   <button
                     type="button"
                     onClick={() => setKeuanganTab('kas_utama')}
                     className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                       keuanganTab === 'kas_utama'
-                        ? 'bg-[#0B3D2E] text-white shadow-xs'
-                        : 'text-[#526B61] hover:text-[#0B3D2E]'
+                        ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-xs'
+                        : 'text-[#526B61] dark:text-slate-300 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A]'
                     }`}
                   >
                     Kas Utama (Syahriah &amp; Kas Pondok)
@@ -1883,8 +1883,8 @@ export function PengurusPortal({
                     onClick={() => setKeuanganTab('kas_santri')}
                     className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                       keuanganTab === 'kas_santri'
-                        ? 'bg-[#0B3D2E] text-white shadow-xs'
-                        : 'text-[#526B61] hover:text-[#0B3D2E]'
+                        ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-xs'
+                        : 'text-[#526B61] dark:text-slate-300 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A]'
                     }`}
                   >
                     Kas Khusus Santri (Rp 10.000 / Bulan)
@@ -1895,23 +1895,23 @@ export function PengurusPortal({
               {keuanganTab === 'kas_utama' && rbac.canKasUtama && (
                 <>
                   {/* Kontrol Privasi Kas Utama oleh Bendahara Utama */}
-                  <div className="rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/90 via-white to-emerald-50/70 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="rounded-2xl border border-amber-200/80 dark:border-amber-800/60 bg-gradient-to-r from-amber-50/90 dark:from-amber-950/40 via-white dark:via-[#0D201A] to-emerald-50/70 dark:to-emerald-950/40 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <div className="flex items-start gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-[#0B3D2E]/10 text-[#0B3D2E] flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-xl bg-[#0B3D2E]/10 dark:bg-emerald-950/60 text-[#0B3D2E] dark:text-emerald-200 flex items-center justify-center shrink-0">
                         {keuanganConfig?.tampilkanKasUtamaKePengasuh ? (
                           <Eye className="w-5 h-5" />
                         ) : (
-                          <EyeOff className="w-5 h-5 text-[#9A721A]" />
+                          <EyeOff className="w-5 h-5 text-[#9A721A] dark:text-[#E8C55A]" />
                         )}
                       </div>
                       <div>
-                        <div className="text-xs font-bold text-[#0B3D2E] flex items-center gap-2">
+                        <div className="text-xs font-bold text-[#0B3D2E] dark:text-emerald-200 flex items-center gap-2">
                           <span>Privasi Kas Utama &amp; Syahriah terhadap Dewan Pengasuh</span>
                           <span
                             className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                               keuanganConfig?.tampilkanKasUtamaKePengasuh
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-amber-100 text-amber-800'
+                                ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300'
+                                : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
                             }`}
                           >
                             {keuanganConfig?.tampilkanKasUtamaKePengasuh
@@ -1919,7 +1919,7 @@ export function PengurusPortal({
                               : 'Diprivasi (Tersembunyi)'}
                           </span>
                         </div>
-                        <p className="text-[11px] text-[#597067] mt-0.5 leading-relaxed">
+                        <p className="text-[11px] text-[#597067] dark:text-slate-300 mt-0.5 leading-relaxed">
                           {keuanganConfig?.tampilkanKasUtamaKePengasuh
                             ? 'Dewan Pengasuh saat ini dapat melihat ringkasan saldo, tagihan Syahriah, dan mutasi Kas Utama.'
                             : 'Default privasi aktif: Dewan Pengasuh hanya melihat Kas Santri (Rp 10.000/bln). Rincian Kas Utama & Syahriah disembunyikan sampai Anda membukanya.'}
@@ -1932,8 +1932,8 @@ export function PengurusPortal({
                       onClick={() => void handleToggleKasUtamaPrivacy()}
                       className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 ${
                         keuanganConfig?.tampilkanKasUtamaKePengasuh
-                          ? 'border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
-                          : 'bg-[#0B3D2E] hover:bg-[#155742] text-white'
+                          ? 'border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950/60 text-amber-900 dark:text-amber-200'
+                          : 'bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white'
                       }`}
                     >
                       {savingPrivacy
@@ -2001,7 +2001,7 @@ export function PengurusPortal({
                 <DataPanel
                   title="Tagihan Syahriah, Tunggakan & Verifikasi Pembayaran"
                   action={
-                    <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                    <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
                       {(
                         [
                           { id: 'semua', label: 'Semua' },
@@ -2016,8 +2016,8 @@ export function PengurusPortal({
                           onClick={() => setKeuanganTagihanFilter(f.id)}
                           className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
                             keuanganTagihanFilter === f.id
-                              ? 'bg-white text-[#0C3B2E] shadow-xs'
-                              : 'text-[#526B61] hover:text-[#0C3B2E]'
+                              ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                              : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                           }`}
                         >
                           {f.label}
@@ -2028,7 +2028,7 @@ export function PengurusPortal({
                   noPadding
                 >
                   {/* Tampilan Mobile: Card List Tagihan */}
-                  <div className="md:hidden divide-y divide-slate-100">
+                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                     {scopedTagihan
                       .filter((t) =>
                         keuanganTagihanFilter === 'semua' ? true : t.status === keuanganTagihanFilter
@@ -2037,22 +2037,22 @@ export function PengurusPortal({
                     <div key={`m-${t.id}`} className="p-4 space-y-3">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-2xl bg-purple-50 text-purple-700 flex items-center justify-center shrink-0">
+                          <div className="w-10 h-10 rounded-2xl bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 flex items-center justify-center shrink-0">
                             <Wallet className="w-5 h-5" />
                           </div>
                           <div className="min-w-0">
-                            <div className="text-sm font-bold text-[#0B3D2E] truncate">
+                            <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
                               {t.namaSantri}
                             </div>
-                            <div className="text-xs text-[#597067] mt-0.5">
+                            <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
                               {t.periode} · {t.kodeTagihan}
                             </div>
-                            <div className="text-[11px] text-[#647D73] mt-0.5">
+                            <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
                               Jatuh tempo {formatDateId(t.jatuhTempo)}
                             </div>
                           </div>
                         </div>
-                        <div className="font-display text-sm font-bold text-[#0B3D2E] tabular-nums shrink-0">
+                        <div className="font-display text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums shrink-0">
                           {formatRupiah(t.nominal)}
                         </div>
                       </div>
@@ -2077,12 +2077,12 @@ export function PengurusPortal({
                           <button
                             type="button"
                             onClick={() => handleVerifyPayment(t.id)}
-                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0B3D2E] hover:bg-[#155742] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                           >
                             Sahkan Lunas
                           </button>
                         ) : (
-                          <span className="text-[11px] text-[#647D73]">
+                          <span className="text-[11px] text-[#647D73] dark:text-slate-400">
                             {formatDateId(t.tanggalBayar)}
                           </span>
                         )}
@@ -2095,7 +2095,7 @@ export function PengurusPortal({
                 <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                      <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                         <th className="py-3 px-4">Santri &amp; Kode</th>
                         <th className="py-3 px-4">Periode</th>
                         <th className="py-3 px-4 text-right">Nominal</th>
@@ -2103,7 +2103,7 @@ export function PengurusPortal({
                         <th className="py-3 px-4 text-right">Verifikasi</th>
                       </tr>
                     </thead>
-                      <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                      <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                         {scopedTagihan
                           .filter((t) =>
                             keuanganTagihanFilter === 'semua'
@@ -2113,14 +2113,14 @@ export function PengurusPortal({
                           .map((t) => (
                         <tr key={t.id}>
                           <td className="py-3.5 px-4">
-                            <div className="font-semibold text-[#0C3B2E]">{t.namaSantri}</div>
-                            <div className="font-mono text-[11px] text-[#647D73]">
+                            <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{t.namaSantri}</div>
+                            <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400">
                               {t.kodeTagihan}
                             </div>
                           </td>
                           <td className="py-3.5 px-4">
                             <div>{t.periode}</div>
-                            <div className="text-[11px] text-[#597067]">
+                            <div className="text-[11px] text-[#597067] dark:text-slate-300">
                               Jatuh tempo {formatDateId(t.jatuhTempo)}
                             </div>
                           </td>
@@ -2145,7 +2145,7 @@ export function PengurusPortal({
                               }
                             />
                             {t.catatan && (
-                              <div className="text-[11px] text-[#597067] mt-0.5">{t.catatan}</div>
+                              <div className="text-[11px] text-[#597067] dark:text-slate-300 mt-0.5">{t.catatan}</div>
                             )}
                           </td>
                           <td className="py-3.5 px-4 text-right whitespace-nowrap">
@@ -2153,12 +2153,12 @@ export function PengurusPortal({
                               <button
                                 type="button"
                                 onClick={() => handleVerifyPayment(t.id)}
-                                className="px-3 py-1.5 rounded-md bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer"
+                                className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer"
                               >
                                 Sahkan Lunas
                               </button>
                             ) : (
-                              <span className="text-[11px] text-[#647D73]">
+                              <span className="text-[11px] text-[#647D73] dark:text-slate-400">
                                 {formatDateId(t.tanggalBayar)}
                               </span>
                             )}
@@ -2175,7 +2175,7 @@ export function PengurusPortal({
                 <DataPanel
                   title="Riwayat Mutasi Kas Operasional"
                   action={
-                    <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                    <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
                       {(
                         [
                           { id: 'semua', label: 'Semua' },
@@ -2189,8 +2189,8 @@ export function PengurusPortal({
                           onClick={() => setKeuanganKasFilter(f.id)}
                           className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
                             keuanganKasFilter === f.id
-                              ? 'bg-white text-[#0C3B2E] shadow-xs'
-                              : 'text-[#526B61] hover:text-[#0C3B2E]'
+                              ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                              : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                           }`}
                         >
                           {f.label}
@@ -2201,7 +2201,7 @@ export function PengurusPortal({
                   noPadding
                 >
                   {/* Tampilan Mobile: Card List Kas */}
-                  <div className="md:hidden divide-y divide-slate-100">
+                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                     {kas
                       .filter((k) =>
                         keuanganKasFilter === 'semua' ? true : k.jenis === keuanganKasFilter
@@ -2209,17 +2209,17 @@ export function PengurusPortal({
                       .map((k) => (
                       <div key={`m-${k.id}`} className="p-4 flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <div className="text-sm font-bold text-[#0B3D2E] truncate">
+                          <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
                             {k.kategori}
                           </div>
-                          <div className="text-xs text-[#4C635A] mt-0.5">{k.keterangan}</div>
-                          <div className="text-[11px] text-[#647D73] mt-0.5">
+                          <div className="text-xs text-[#4C635A] dark:text-slate-300 mt-0.5">{k.keterangan}</div>
+                          <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
                             {formatDateId(k.tanggal)} · {k.dicatatOleh}
                           </div>
                         </div>
                         <div
                           className={`font-mono text-sm font-bold tabular-nums shrink-0 ${
-                            k.jenis === 'pemasukan' ? 'text-[#157347]' : 'text-[#B91C1C]'
+                            k.jenis === 'pemasukan' ? 'text-[#157347] dark:text-emerald-300' : 'text-[#B91C1C] dark:text-rose-300'
                           }`}
                         >
                           {k.jenis === 'pemasukan' ? '+' : '-'} {formatRupiah(k.nominal)}
@@ -2232,14 +2232,14 @@ export function PengurusPortal({
                   <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
-                        <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                        <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                           <th className="py-3 px-4">Tanggal</th>
                           <th className="py-3 px-4">Kategori &amp; Keterangan</th>
                           <th className="py-3 px-4">Dicatat Oleh</th>
                           <th className="py-3 px-4 text-right">Nominal</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#EBF1EE]">
+                      <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                         {kas
                           .filter((k) =>
                             keuanganKasFilter === 'semua' ? true : k.jenis === keuanganKasFilter
@@ -2250,13 +2250,13 @@ export function PengurusPortal({
                               {formatDateId(k.tanggal)}
                             </td>
                             <td className="py-3 px-4">
-                              <div className="font-semibold text-[#14241E]">{k.kategori}</div>
-                              <div className="text-[#597067]">{k.keterangan}</div>
+                              <div className="font-semibold text-[#14241E] dark:text-slate-100">{k.kategori}</div>
+                              <div className="text-[#597067] dark:text-slate-300">{k.keterangan}</div>
                             </td>
-                            <td className="py-3 px-4 text-[#4C635A]">{k.dicatatOleh}</td>
+                            <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">{k.dicatatOleh}</td>
                             <td
                               className={`py-3 px-4 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
-                                k.jenis === 'pemasukan' ? 'text-[#157347]' : 'text-[#B91C1C]'
+                                k.jenis === 'pemasukan' ? 'text-[#157347] dark:text-emerald-300' : 'text-[#B91C1C] dark:text-rose-300'
                               }`}
                             >
                               {k.jenis === 'pemasukan' ? '+' : '-'} {formatRupiah(k.nominal)}
@@ -2312,9 +2312,9 @@ export function PengurusPortal({
                               setKasSantriPeriode(next);
                             }
                           }}
-                          className="px-2.5 py-1.5 text-xs font-mono rounded-lg border border-[#CBD7D1] bg-white"
+                          className="px-2.5 py-1.5 text-xs font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
                         />
-                        <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                        <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
                           {(
                             [
                               { id: 'semua', label: 'Semua' },
@@ -2328,8 +2328,8 @@ export function PengurusPortal({
                               onClick={() => setKasSantriFilter(f.id)}
                               className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
                                 kasSantriFilter === f.id
-                                  ? 'bg-white text-[#0C3B2E] shadow-xs'
-                                  : 'text-[#526B61] hover:text-[#0C3B2E]'
+                                  ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                                  : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                               }`}
                             >
                               {f.label}
@@ -2340,15 +2340,15 @@ export function PengurusPortal({
                     }
                     noPadding
                   >
-                    <div className="p-3 border-b border-slate-100">
+                    <div className="p-3 border-b border-slate-100 dark:border-[#19332A]">
                       <div className="relative max-w-sm">
-                        <Search className="w-4 h-4 text-[#647D73] absolute left-3 top-1/2 -translate-y-1/2" />
+                        <Search className="w-4 h-4 text-[#647D73] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                           type="search"
                           value={kasSantriSearch}
                           onChange={(e) => setKasSantriSearch(e.target.value)}
                           placeholder="Cari nama, NIS, atau asrama santri..."
-                          className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+                          className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
                         />
                       </div>
                     </div>
@@ -2383,14 +2383,14 @@ export function PengurusPortal({
 
                       return (
                         <>
-                          <div className="md:hidden divide-y divide-slate-100">
+                          <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                             {rows.map((rec) => (
                               <div key={`m-ksn-${rec.santriId}`} className="p-4 flex items-center justify-between gap-3">
                                 <div className="min-w-0">
-                                  <div className="text-sm font-bold text-[#0B3D2E] truncate">
+                                  <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
                                     {rec.namaSantri}
                                   </div>
-                                  <div className="text-[11px] font-mono text-[#597067]">
+                                  <div className="text-[11px] font-mono text-[#597067] dark:text-slate-300">
                                     NIS {rec.nisSantri} · {rec.asrama}
                                   </div>
                                   <div className="mt-1 flex items-center gap-2">
@@ -2399,7 +2399,7 @@ export function PengurusPortal({
                                       tone={rec.status === 'lunas' ? 'success' : 'warning'}
                                     />
                                     {rec.tanggalSetor && (
-                                      <span className="text-[11px] text-[#647D73]">
+                                      <span className="text-[11px] text-[#647D73] dark:text-slate-400">
                                         {formatDateId(rec.tanggalSetor)}
                                       </span>
                                     )}
@@ -2411,8 +2411,8 @@ export function PengurusPortal({
                                   onClick={() => void handleToggleKasSantri(rec)}
                                   className={`px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-50 ${
                                     rec.status === 'lunas'
-                                      ? 'border border-slate-300 text-slate-700 hover:bg-slate-100'
-                                      : 'bg-[#0B3D2E] hover:bg-[#155742] text-white'
+                                      ? 'border border-slate-300 dark:border-[#214237] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1B3D32]'
+                                      : 'bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white'
                                   }`}
                                 >
                                   {togglingKasSantriId === rec.santriId
@@ -2428,7 +2428,7 @@ export function PengurusPortal({
                           <div className="hidden md:block overflow-x-auto">
                             <table className="w-full text-left border-collapse text-xs">
                               <thead>
-                                <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                                <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                                   <th className="py-3 px-4">Santri &amp; NIS</th>
                                   <th className="py-3 px-4">Asrama</th>
                                   <th className="py-3 px-4 text-right">Iuran</th>
@@ -2437,17 +2437,17 @@ export function PengurusPortal({
                                   <th className="py-3 px-4 text-right">Aksi</th>
                                 </tr>
                               </thead>
-                              <tbody className="divide-y divide-[#EBF1EE]">
+                              <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                                 {rows.map((rec) => (
-                                  <tr key={rec.santriId} className="hover:bg-[#FAFDFB]">
+                                  <tr key={rec.santriId} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
                                     <td className="py-3 px-4">
-                                      <div className="font-semibold text-[#0C3B2E]">{rec.namaSantri}</div>
-                                      <div className="font-mono text-[11px] text-[#647D73]">
+                                      <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{rec.namaSantri}</div>
+                                      <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400">
                                         NIS {rec.nisSantri}
                                       </div>
                                     </td>
-                                    <td className="py-3 px-4 text-[#4C635A]">{rec.asrama}</td>
-                                    <td className="py-3 px-4 text-right font-mono font-semibold text-[#0C3B2E]">
+                                    <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">{rec.asrama}</td>
+                                    <td className="py-3 px-4 text-right font-mono font-semibold text-[#0C3B2E] dark:text-emerald-200">
                                       {formatRupiah(rec.nominal)}
                                     </td>
                                     <td className="py-3 px-4">
@@ -2456,7 +2456,7 @@ export function PengurusPortal({
                                         tone={rec.status === 'lunas' ? 'success' : 'warning'}
                                       />
                                     </td>
-                                    <td className="py-3 px-4 text-[#597067]">
+                                    <td className="py-3 px-4 text-[#597067] dark:text-slate-300">
                                       {rec.tanggalSetor
                                         ? `${formatDateId(rec.tanggalSetor)} · ${rec.dicatatOleh ?? '-'}`
                                         : '—'}
@@ -2468,8 +2468,8 @@ export function PengurusPortal({
                                         onClick={() => void handleToggleKasSantri(rec)}
                                         className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${
                                           rec.status === 'lunas'
-                                            ? 'border border-slate-300 text-slate-700 hover:bg-slate-100'
-                                            : 'bg-[#0B3D2E] hover:bg-[#155742] text-white'
+                                            ? 'border border-slate-300 dark:border-[#214237] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1B3D32]'
+                                            : 'bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white'
                                         }`}
                                       >
                                         {togglingKasSantriId === rec.santriId
@@ -2517,8 +2517,8 @@ export function PengurusPortal({
 
           {section !== 'ringkasan' && !rbac.allowedSections.has(section) && (
             <DataPanel title="Akses Dibatasi Sesuai Bidang Tugas">
-              <div className="flex items-start gap-3 text-xs text-[#4C635A]">
-                <Lock className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div className="flex items-start gap-3 text-xs text-[#4C635A] dark:text-slate-300">
+                <Lock className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <div className="space-y-2">
                   <p>
                     Menu ini tidak termasuk dalam lingkup bidang kepengurusan{' '}
@@ -2527,7 +2527,7 @@ export function PengurusPortal({
                   <button
                     type="button"
                     onClick={() => setSection('ringkasan')}
-                    className="px-3.5 py-2 rounded-xl bg-[#0B3D2E] text-white text-xs font-semibold cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer"
                   >
                     Kembali ke Beranda Pengurus
                   </button>
@@ -2587,7 +2587,7 @@ export function PengurusPortal({
                   <button
                     type="button"
                     onClick={() => setPgmModal(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
                     <span>Buat Pengumuman</span>
@@ -2598,7 +2598,7 @@ export function PengurusPortal({
               <div className="space-y-4">
                 {pengumuman.map((p) => (
                   <DataPanel key={p.id}>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#597067] mb-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#597067] dark:text-slate-300 mb-1.5">
                       <span>
                         {p.kategori} · {formatDateId(p.tanggalPublikasi)}
                       </span>
@@ -2606,9 +2606,9 @@ export function PengurusPortal({
                         <StatusIndicator label="Prioritas Penting" tone="warning" />
                       )}
                     </div>
-                    <h3 className="font-display text-base font-bold text-[#0C3B2E]">{p.judul}</h3>
-                    <p className="mt-2 text-sm text-[#384E45] leading-relaxed">{p.isi}</p>
-                    <div className="mt-3 pt-3 border-t border-[#EDF3F0] text-xs text-[#647D73]">
+                    <h3 className="font-display text-base font-bold text-[#0C3B2E] dark:text-emerald-200">{p.judul}</h3>
+                    <p className="mt-2 text-sm text-[#384E45] dark:text-slate-200 leading-relaxed">{p.isi}</p>
+                    <div className="mt-3 pt-3 border-t border-[#EDF3F0] dark:border-[#19332A] text-xs text-[#647D73] dark:text-slate-400">
                       {p.penulis} · {p.jabatanPenulis}
                     </div>
                   </DataPanel>
@@ -2627,11 +2627,11 @@ export function PengurusPortal({
       >
         <form onSubmit={handleCreateDisiplin} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">Santri</label>
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Santri</label>
             <select
               value={dspSantriId}
               onChange={(e) => setDspSantriId(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
             >
               {scopedSantri.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -2642,18 +2642,18 @@ export function PengurusPortal({
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">Jenis</label>
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Jenis</label>
               <select
                 value={dspJenis}
                 onChange={(e) => setDspJenis(e.target.value as 'apresiasi' | 'pelanggaran')}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               >
                 <option value="apresiasi">Apresiasi (+ Poin)</option>
                 <option value="pelanggaran">Pelanggaran (- Poin)</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Bobot Poin
               </label>
               <input
@@ -2663,43 +2663,43 @@ export function PengurusPortal({
                 required
                 value={dspPoin}
                 onChange={(e) => setDspPoin(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">Kategori</label>
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Kategori</label>
             <input
               type="text"
               required
               value={dspKategori}
               onChange={(e) => setDspKategori(e.target.value)}
               placeholder="Contoh: Ketertiban Asrama / Keteladanan Ibadah"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">Keterangan</label>
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Keterangan</label>
             <textarea
               rows={2}
               required
               value={dspKet}
               onChange={(e) => setDspKet(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setDisiplinModal(false)}
-              className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer"
             >
               Simpan
             </button>
@@ -2715,11 +2715,11 @@ export function PengurusPortal({
       >
         <form onSubmit={handleCreateTagihan} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">Santri</label>
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Santri</label>
             <select
               value={tghSantriId}
               onChange={(e) => setTghSantriId(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
             >
               {scopedSantri.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -2730,17 +2730,17 @@ export function PengurusPortal({
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">Periode</label>
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Periode</label>
               <input
                 type="text"
                 required
                 value={tghPeriode}
                 onChange={(e) => setTghPeriode(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Nominal (IDR)
               </label>
               <input
@@ -2750,7 +2750,7 @@ export function PengurusPortal({
                 required
                 value={tghNominal}
                 onChange={(e) => setTghNominal(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
           </div>
@@ -2758,14 +2758,14 @@ export function PengurusPortal({
             <button
               type="button"
               onClick={() => setTagihanModal(false)}
-              className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer"
             >
               Terbitkan
             </button>
@@ -2782,18 +2782,18 @@ export function PengurusPortal({
         <form onSubmit={handleCreateKas} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">Jenis</label>
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Jenis</label>
               <select
                 value={kasJenis}
                 onChange={(e) => setKasJenis(e.target.value as 'pemasukan' | 'pengeluaran')}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               >
                 <option value="pemasukan">Pemasukan</option>
                 <option value="pengeluaran">Pengeluaran</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Nominal (IDR)
               </label>
               <input
@@ -2802,43 +2802,43 @@ export function PengurusPortal({
                 required
                 value={kasNominal}
                 onChange={(e) => setKasNominal(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">Kategori</label>
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Kategori</label>
             <input
               type="text"
               required
               value={kasKategori}
               onChange={(e) => setKasKategori(e.target.value)}
               placeholder="Contoh: Operasional Dapur / Infaq Wakaf"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">Keterangan</label>
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Keterangan</label>
             <textarea
               rows={2}
               required
               value={kasKet}
               onChange={(e) => setKasKet(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setKasModal(false)}
-              className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer"
             >
               Simpan Transaksi
             </button>
@@ -2854,7 +2854,7 @@ export function PengurusPortal({
       >
         <form onSubmit={handleCreatePengumuman} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
               Judul Pengumuman
             </label>
             <input
@@ -2862,18 +2862,18 @@ export function PengurusPortal({
               required
               value={pgmJudul}
               onChange={(e) => setPgmJudul(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">Kategori</label>
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Kategori</label>
               <select
                 value={pgmKategori}
                 onChange={(e) =>
                   setPgmKategori(e.target.value as PengumumanRecord['kategori'])
                 }
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               >
                 <option value="Keamanan">Keamanan</option>
                 <option value="Akademik">Akademik</option>
@@ -2883,11 +2883,11 @@ export function PengurusPortal({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">Prioritas</label>
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Prioritas</label>
               <select
                 value={pgmPrioritas}
                 onChange={(e) => setPgmPrioritas(e.target.value as 'normal' | 'penting')}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               >
                 <option value="normal">Normal</option>
                 <option value="penting">Penting</option>
@@ -2895,7 +2895,7 @@ export function PengurusPortal({
             </div>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
               Isi Pengumuman
             </label>
             <textarea
@@ -2903,21 +2903,21 @@ export function PengurusPortal({
               required
               value={pgmIsi}
               onChange={(e) => setPgmIsi(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setPgmModal(false)}
-              className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer"
             >
               Publikasikan
             </button>

@@ -287,14 +287,14 @@ export function ManajemenAkunModule({
         ref={panelRef}
         className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 scroll-mt-4"
       >
-        <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg self-start">
+        <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg self-start">
           <button
             type="button"
             onClick={() => setTab('akun')}
             className={`px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
               tab === 'akun'
-                ? 'bg-white text-[#0C3B2E] shadow-xs'
-                : 'text-[#526B61] hover:text-[#0C3B2E]'
+                ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
             }`}
           >
             Manajemen Akun &amp; Kode Aktivasi ({accounts.length})
@@ -304,8 +304,8 @@ export function ManajemenAkunModule({
             onClick={() => setTab('audit')}
             className={`px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
               tab === 'audit'
-                ? 'bg-white text-[#0C3B2E] shadow-xs'
-                : 'text-[#526B61] hover:text-[#0C3B2E]'
+                ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
             }`}
           >
             Audit Log Keamanan ({auditLogs.length})
@@ -319,7 +319,7 @@ export function ManajemenAkunModule({
               setErrorMsg(null);
               setCreateOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer self-start sm:self-auto"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer self-start sm:self-auto"
           >
             <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
             <span>Buat Akun Baru</span>
@@ -328,7 +328,7 @@ export function ManajemenAkunModule({
       </div>
 
       {feedback && (
-        <div className="p-3.5 rounded-lg bg-[#E5F3EC] border border-[#BBDCC9] text-xs font-medium text-[#0C3B2E]">
+        <div className="p-3.5 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200">
           {feedback}
         </div>
       )}
@@ -336,7 +336,7 @@ export function ManajemenAkunModule({
       {errorMsg && (
         <div
           role="alert"
-          className="p-3.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]"
+          className="p-3.5 rounded-lg bg-[#FEF2F2] dark:bg-rose-950/50 border border-[#FECACA] dark:border-rose-800/60 text-xs text-[#991B1B] dark:text-rose-300"
         >
           {errorMsg}
         </div>
@@ -346,7 +346,7 @@ export function ManajemenAkunModule({
         <div className="space-y-4">
           {/* Role Filter + Search */}
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-            <div className="flex flex-wrap gap-1 p-1 bg-[#EDF3F0] rounded-lg w-fit">
+            <div className="flex flex-wrap gap-1 p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg w-fit">
               {(
                 [
                   { id: 'semua', label: 'Semua Peran' },
@@ -366,8 +366,8 @@ export function ManajemenAkunModule({
                   }}
                   className={`px-2.5 py-1.5 text-xs font-medium rounded-md cursor-pointer ${
                     roleFilter === r.id && activationFilter === 'semua'
-                      ? 'bg-white text-[#0C3B2E] font-semibold shadow-xs'
-                      : 'text-[#526B61] hover:text-[#0C3B2E]'
+                      ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 font-semibold shadow-xs'
+                      : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                   }`}
                 >
                   {r.label}
@@ -377,7 +377,7 @@ export function ManajemenAkunModule({
                 <button
                   type="button"
                   onClick={() => setActivationFilter('semua')}
-                  className="px-2.5 py-1.5 text-xs font-semibold rounded-md bg-amber-100 text-[#855200] cursor-pointer"
+                  className="px-2.5 py-1.5 text-xs font-semibold rounded-md bg-amber-100 dark:bg-amber-950/60 text-[#855200] dark:text-amber-300 cursor-pointer"
                 >
                   Menunggu Aktivasi ×
                 </button>
@@ -385,13 +385,13 @@ export function ManajemenAkunModule({
             </div>
 
             <div className="relative">
-              <Search className="w-4 h-4 text-[#647D73] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[#647D73] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Cari nama, ID/NIS, atau username..."
-                className="w-full sm:w-64 pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+                className="w-full sm:w-64 pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               />
             </div>
           </div>
@@ -410,7 +410,7 @@ export function ManajemenAkunModule({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                    <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                       <th className="py-3 px-4">Nama &amp; Identitas</th>
                       <th className="py-3 px-4">Peran &amp; Kredensial</th>
                       <th className="py-3 px-4">Tautan Anak / Kode Aktivasi</th>
@@ -418,21 +418,21 @@ export function ManajemenAkunModule({
                       <th className="py-3 px-4 text-right">Aksi Admin</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                  <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                     {filteredAccounts.map((acc) => (
-                      <tr key={acc.id} className="hover:bg-[#FAFDFB] align-top">
+                      <tr key={acc.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23] align-top">
                         <td className="py-3.5 px-4">
-                          <div className="font-semibold text-[#0C3B2E]">{acc.nama}</div>
-                          <div className="text-[11px] text-[#597067]">{acc.jabatan}</div>
-                          <div className="text-[11px] font-mono text-[#647D73] mt-0.5">
+                          <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{acc.nama}</div>
+                          <div className="text-[11px] text-[#597067] dark:text-slate-300">{acc.jabatan}</div>
+                          <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 mt-0.5">
                             {acc.role === 'santri' ? `NIS ${acc.kodeIdentitas}` : `ID ${acc.kodeIdentitas}`}
                           </div>
                         </td>
                         <td className="py-3.5 px-4">
-                          <div className="font-medium text-[#14241E]">
+                          <div className="font-medium text-[#14241E] dark:text-slate-100">
                             {getRoleDisplayLabel(acc.role)}
                           </div>
-                          <div className="text-[11px] font-mono text-[#597067] mt-0.5">
+                          <div className="text-[11px] font-mono text-[#597067] dark:text-slate-300 mt-0.5">
                             {acc.username}
                           </div>
                         </td>
@@ -440,18 +440,18 @@ export function ManajemenAkunModule({
                           {acc.role === 'wali_santri' && acc.anakIds && acc.anakIds.length > 0 && (
                             <div className="space-y-0.5 mb-1.5">
                               {acc.anakIds.map((id) => (
-                                <div key={id} className="text-[11px] text-[#14241E]">
+                                <div key={id} className="text-[11px] text-[#14241E] dark:text-slate-100">
                                   · {santriNameMap.get(id) ?? id}
                                 </div>
                               ))}
                             </div>
                           )}
                           {acc.activationCode ? (
-                            <div className="inline-block px-2 py-0.5 rounded bg-[#FEF3C7] border border-[#F59E0B]/30 font-mono text-[11px] font-semibold text-[#92400E]">
+                            <div className="inline-block px-2 py-0.5 rounded bg-[#FEF3C7] dark:bg-amber-950/60 border border-[#F59E0B]/30 dark:border-amber-700/50 font-mono text-[11px] font-semibold text-[#92400E] dark:text-amber-200">
                               Kode: {acc.activationCode}
                             </div>
                           ) : (
-                            <span className="text-[11px] text-[#647D73]">
+                            <span className="text-[11px] text-[#647D73] dark:text-slate-400">
                               {acc.isActivated ? 'Password pribadi aktif' : '—'}
                             </span>
                           )}
@@ -474,7 +474,7 @@ export function ManajemenAkunModule({
                                   : 'warning'
                               }
                             />
-                            <span className="text-[11px] font-mono text-[#647D73]">
+                            <span className="text-[11px] font-mono text-[#647D73] dark:text-slate-400">
                               {acc.lastLoginAt
                                 ? `Login ${formatDateTimeId(acc.lastLoginAt)}`
                                 : 'Belum pernah login'}
@@ -492,7 +492,7 @@ export function ManajemenAkunModule({
                                   setLinkHubungan(acc.hubunganWali ?? 'Ayah');
                                   setErrorMsg(null);
                                 }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#CBD7D1] text-[#0C3B2E] hover:bg-[#F3FAF6] text-[11px] font-semibold cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] text-[11px] font-semibold cursor-pointer"
                               >
                                 <Link2 className="w-3 h-3" />
                                 <span>Tautkan Anak</span>
@@ -510,9 +510,9 @@ export function ManajemenAkunModule({
                                 setResetPasswordVal('');
                                 setErrorMsg(null);
                               }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#CBD7D1] text-[#0C3B2E] hover:bg-[#F3FAF6] text-[11px] font-semibold cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] text-[11px] font-semibold cursor-pointer"
                             >
-                              <KeyRound className="w-3 h-3 text-[#9A721A]" />
+                              <KeyRound className="w-3 h-3 text-[#9A721A] dark:text-[#E8C55A]" />
                               <span>Reset Sandi</span>
                             </button>
                             {acc.id !== currentUser.id && (
@@ -521,8 +521,8 @@ export function ManajemenAkunModule({
                                 onClick={() => handleToggleActive(acc)}
                                 className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[11px] font-semibold cursor-pointer ${
                                   acc.isActive
-                                    ? 'border-[#F2CACA] text-[#B91C1C] hover:bg-[#FEF2F2]'
-                                    : 'border-[#BBDCC9] text-[#157347] hover:bg-[#E5F3EC]'
+                                    ? 'border-[#F2CACA] dark:border-rose-800/60 text-[#B91C1C] dark:text-rose-300 hover:bg-[#FEF2F2] dark:hover:bg-rose-950/60'
+                                    : 'border-[#BBDCC9] dark:border-emerald-800/70 text-[#157347] dark:text-emerald-300 hover:bg-[#E5F3EC] dark:hover:bg-[#1B3D32]'
                                 }`}
                               >
                                 {acc.isActive ? (
@@ -552,7 +552,7 @@ export function ManajemenAkunModule({
 
       {tab === 'audit' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap gap-1 p-1 bg-[#EDF3F0] rounded-lg w-fit">
+          <div className="flex flex-wrap gap-1 p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg w-fit">
             {[
               'semua',
               'Autentikasi',
@@ -568,8 +568,8 @@ export function ManajemenAkunModule({
                 onClick={() => setAuditCat(cat)}
                 className={`px-2.5 py-1.5 text-xs font-medium rounded-md cursor-pointer ${
                   auditCat === cat
-                    ? 'bg-white text-[#0C3B2E] font-semibold shadow-xs'
-                    : 'text-[#526B61]'
+                    ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 font-semibold shadow-xs'
+                    : 'text-[#526B61] dark:text-slate-300'
                 }`}
               >
                 {cat === 'semua' ? 'Semua Kategori' : cat}
@@ -591,7 +591,7 @@ export function ManajemenAkunModule({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                    <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                       <th className="py-3 px-4">Waktu</th>
                       <th className="py-3 px-4">Aktor &amp; Peran</th>
                       <th className="py-3 px-4">Kategori &amp; Aksi</th>
@@ -599,23 +599,23 @@ export function ManajemenAkunModule({
                       <th className="py-3 px-4">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                  <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                     {filteredAudit.map((log) => (
-                      <tr key={log.id} className="hover:bg-[#FAFDFB] align-top">
-                        <td className="py-3 px-4 font-mono text-[11px] text-[#597067] whitespace-nowrap">
+                      <tr key={log.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23] align-top">
+                        <td className="py-3 px-4 font-mono text-[11px] text-[#597067] dark:text-slate-300 whitespace-nowrap">
                           {formatDateTimeId(log.waktu)}
                         </td>
                         <td className="py-3 px-4">
-                          <div className="font-semibold text-[#0C3B2E]">{log.aktorNama}</div>
-                          <div className="text-[11px] text-[#647D73]">{log.aktorRole}</div>
+                          <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{log.aktorNama}</div>
+                          <div className="text-[11px] text-[#647D73] dark:text-slate-400">{log.aktorRole}</div>
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
-                          <div className="font-medium text-[#14241E]">{log.kategori}</div>
-                          <div className="text-[11px] font-mono text-[#597067]">{log.aksi}</div>
+                          <div className="font-medium text-[#14241E] dark:text-slate-100">{log.kategori}</div>
+                          <div className="text-[11px] font-mono text-[#597067] dark:text-slate-300">{log.aksi}</div>
                         </td>
                         <td className="py-3 px-4 max-w-[340px]">
-                          <div className="font-medium text-[#14241E]">{log.target}</div>
-                          <div className="text-[#4C635A] mt-0.5 leading-snug">{log.detail}</div>
+                          <div className="font-medium text-[#14241E] dark:text-slate-100">{log.target}</div>
+                          <div className="text-[#4C635A] dark:text-slate-300 mt-0.5 leading-snug">{log.detail}</div>
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
                           <StatusIndicator
@@ -655,13 +655,13 @@ export function ManajemenAkunModule({
       >
         <form onSubmit={handleCreateAccount} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
               Peran Portal (Ditetapkan Administrator)
             </label>
             <select
               value={newRole}
               onChange={(e) => setNewRole(e.target.value as UserRole)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
             >
               <option value="wali_santri">Wali Santri (Ayah / Ibu / Wali)</option>
               <option value="santri">Santri (Dari Data Induk Santri)</option>
@@ -673,14 +673,14 @@ export function ManajemenAkunModule({
 
           {newRole === 'santri' ? (
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Pilih Data Santri Terdaftar (Pencegahan NIS Ganda Aktif)
               </label>
               <select
                 value={newSantriId}
                 onChange={(e) => setNewSantriId(e.target.value)}
                 required
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               >
                 {santriList.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -688,7 +688,7 @@ export function ManajemenAkunModule({
                   </option>
                 ))}
               </select>
-              <p className="text-[11px] text-[#597067] mt-1">
+              <p className="text-[11px] text-[#597067] dark:text-slate-300 mt-1">
                 Sistem otomatis menghasilkan Kode Aktivasi resmi dan menolak pembuatan apabila NIS
                 sudah memiliki akun.
               </p>
@@ -697,7 +697,7 @@ export function ManajemenAkunModule({
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                  <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                     Nama Lengkap Wali
                   </label>
                   <input
@@ -706,11 +706,11 @@ export function ManajemenAkunModule({
                     value={newNama}
                     onChange={(e) => setNewNama(e.target.value)}
                     placeholder="Contoh: Ibu Hj. Siti Aminah"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                  <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                     Hubungan dengan Santri
                   </label>
                   <select
@@ -718,7 +718,7 @@ export function ManajemenAkunModule({
                     onChange={(e) =>
                       setNewHubunganWali(e.target.value as 'Ayah' | 'Ibu' | 'Wali')
                     }
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
                   >
                     <option value="Ayah">Ayah</option>
                     <option value="Ibu">Ibu</option>
@@ -726,8 +726,8 @@ export function ManajemenAkunModule({
                   </select>
                 </div>
               </div>
-              <div className="p-3 rounded-lg border border-[#DCE5E0] bg-[#FAFDFB] space-y-2">
-                <div className="text-xs font-semibold text-[#0C3B2E]">
+              <div className="p-3 rounded-lg border border-[#DCE5E0] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0A1914] space-y-2">
+                <div className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200">
                   Hubungkan Resmi dengan Anak (Bisa Lebih dari Satu Santri):
                 </div>
                 <div
@@ -762,7 +762,7 @@ export function ManajemenAkunModule({
           ) : (
             <>
               <div>
-                <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                   Nama Lengkap Staf
                 </label>
                 <input
@@ -771,12 +771,12 @@ export function ManajemenAkunModule({
                   value={newNama}
                   onChange={(e) => setNewNama(e.target.value)}
                   placeholder="Nama lengkap beserta gelar"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                  <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                     ID Pengguna
                   </label>
                   <input
@@ -785,11 +785,11 @@ export function ManajemenAkunModule({
                     value={newKodeId}
                     onChange={(e) => setNewKodeId(e.target.value.toUpperCase())}
                     placeholder="Contoh: AS-031"
-                    className="w-full px-3 py-2 text-sm font-mono uppercase rounded-lg border border-[#CBD7D1]"
+                    className="w-full px-3 py-2 text-sm font-mono uppercase rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                  <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                     Username
                   </label>
                   <input
@@ -798,13 +798,13 @@ export function ManajemenAkunModule({
                     value={newUsername}
                     onChange={(e) => setNewUsername(e.target.value.toLowerCase())}
                     placeholder="Contoh: ustadz.budi"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                   />
                 </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                  <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                     Jabatan
                   </label>
                   <input
@@ -812,11 +812,11 @@ export function ManajemenAkunModule({
                     value={newJabatan}
                     onChange={(e) => setNewJabatan(e.target.value)}
                     placeholder="Contoh: Guru Kitab Kuning"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                  <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                     Password Awal (Min. 8 Karakter)
                   </label>
                   <input
@@ -826,25 +826,25 @@ export function ManajemenAkunModule({
                     value={newInitialPassword}
                     onChange={(e) => setNewInitialPassword(e.target.value)}
                     placeholder="Minimal 8 karakter"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                   />
                 </div>
               </div>
             </>
           )}
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-[#E7EEEA]">
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#E7EEEA] dark:border-[#1E3B31]">
             <button
               type="button"
               onClick={() => setCreateOpen(false)}
-              className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-2 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
             >
               {submitting ? 'Memproses...' : 'Simpan Akun Baru'}
             </button>
@@ -862,12 +862,12 @@ export function ManajemenAkunModule({
         {resetTarget && (
           <form onSubmit={handleResetPassword} className="space-y-4">
             {(resetTarget.role === 'santri' || resetTarget.role === 'wali_santri') && (
-              <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg">
+              <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg">
                 <button
                   type="button"
                   onClick={() => setResetMode('kode')}
                   className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
-                    resetMode === 'kode' ? 'bg-white text-[#0C3B2E] shadow-xs' : 'text-[#526B61]'
+                    resetMode === 'kode' ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs' : 'text-[#526B61] dark:text-slate-300'
                   }`}
                 >
                   Terbitkan Kode Aktivasi Baru
@@ -877,8 +877,8 @@ export function ManajemenAkunModule({
                   onClick={() => setResetMode('password')}
                   className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
                     resetMode === 'password'
-                      ? 'bg-white text-[#0C3B2E] shadow-xs'
-                      : 'text-[#526B61]'
+                      ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                      : 'text-[#526B61] dark:text-slate-300'
                   }`}
                 >
                   Tetapkan Password Baru Langsung
@@ -888,14 +888,14 @@ export function ManajemenAkunModule({
 
             {resetMode === 'kode' &&
             (resetTarget.role === 'santri' || resetTarget.role === 'wali_santri') ? (
-              <div className="p-3.5 rounded-lg bg-[#FFFBEB] border border-[#F59E0B]/30 text-xs text-[#78350F] leading-relaxed">
+              <div className="p-3.5 rounded-lg bg-[#FFFBEB] dark:bg-amber-950/40 border border-[#F59E0B]/30 dark:border-amber-700/50 text-xs text-[#78350F] dark:text-amber-200 leading-relaxed">
                 Password lama akan dihapus dan sistem menerbitkan{' '}
                 <span className="font-semibold">Kode Aktivasi baru</span> agar santri/wali dapat
                 mengatur ulang password pribadinya secara mandiri.
               </div>
             ) : (
               <div>
-                <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                   Password Baru (Min. 8 Karakter)
                 </label>
                 <input
@@ -906,7 +906,7 @@ export function ManajemenAkunModule({
                   value={resetPasswordVal}
                   onChange={(e) => setResetPasswordVal(e.target.value)}
                   placeholder="Masukkan password baru minimal 8 karakter"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                 />
               </div>
             )}
@@ -915,14 +915,14 @@ export function ManajemenAkunModule({
               <button
                 type="button"
                 onClick={() => setResetTarget(null)}
-                className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold cursor-pointer"
+                className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-[#E3BA54]" />
                 <span>{submitting ? 'Memproses...' : 'Konfirmasi Reset Password'}</span>
@@ -942,13 +942,13 @@ export function ManajemenAkunModule({
         {linkTarget && (
           <form onSubmit={handleSaveWaliLink} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Hubungan Wali
               </label>
               <select
                 value={linkHubungan}
                 onChange={(e) => setLinkHubungan(e.target.value as 'Ayah' | 'Ibu' | 'Wali')}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               >
                 <option value="Ayah">Ayah</option>
                 <option value="Ibu">Ibu</option>
@@ -956,8 +956,8 @@ export function ManajemenAkunModule({
               </select>
             </div>
 
-            <div className="p-3 rounded-lg border border-[#DCE5E0] bg-[#FAFDFB] space-y-2">
-              <div className="text-xs font-semibold text-[#0C3B2E]">
+            <div className="p-3 rounded-lg border border-[#DCE5E0] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0A1914] space-y-2">
+              <div className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200">
                 Centang Anak / Santri yang Terhubung:
               </div>
               <div
@@ -993,14 +993,14 @@ export function ManajemenAkunModule({
               <button
                 type="button"
                 onClick={() => setLinkTarget(null)}
-                className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold cursor-pointer"
+                className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={submitting || linkAnakIds.length === 0}
-                className="px-4 py-2 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
               >
                 {submitting ? 'Menyimpan...' : 'Simpan Tautan Anak'}
               </button>

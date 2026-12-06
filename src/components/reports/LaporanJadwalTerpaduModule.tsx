@@ -230,14 +230,14 @@ export function LaporanJadwalTerpaduModule({
   return (
     <div className="space-y-6">
       {notice && (
-        <div className="p-3.5 rounded-lg bg-[#E5F3EC] border border-[#BBDCC9] text-xs font-medium text-[#0C3B2E]">
+        <div className="p-3.5 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200">
           {notice}
         </div>
       )}
 
       {/* Sub-Navigasi Laporan & Jadwal */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] rounded-lg gap-1">
+        <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
           {[
             { id: 'laporan_keuangan', label: 'Laporan Keuangan & Kas', Icon: Wallet },
             { id: 'laporan_santri', label: 'Rekap Santri, Izin & Disiplin', Icon: FileSpreadsheet },
@@ -249,8 +249,8 @@ export function LaporanJadwalTerpaduModule({
               onClick={() => setSubTab(id as typeof subTab)}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
                 subTab === id
-                  ? 'bg-white text-[#0C3B2E] shadow-xs'
-                  : 'text-[#526B61] hover:text-[#0C3B2E]'
+                  ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                  : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -265,7 +265,7 @@ export function LaporanJadwalTerpaduModule({
             onClick={
               subTab === 'laporan_keuangan' ? handleExportKeuanganCsv : handleExportSantriCsv
             }
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#0C3B2E] bg-white hover:bg-[#E5F3EC] text-[#0C3B2E] text-xs font-semibold cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#0C3B2E] dark:border-[#D4AF37]/70 bg-white dark:bg-[#0D201A] hover:bg-[#E5F3EC] dark:hover:bg-[#1B3D32] text-[#0C3B2E] dark:text-emerald-200 text-xs font-semibold cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Unduh Excel (.csv)</span>
@@ -273,7 +273,7 @@ export function LaporanJadwalTerpaduModule({
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5 text-[#E3BA54]" />
             <span>Cetak / Simpan PDF</span>
@@ -332,7 +332,7 @@ export function LaporanJadwalTerpaduModule({
               title="Buku Kas Umum (Pemasukan & Pengeluaran Pesantren)"
               subtitle="Laporan kronologis arus kas yang dapat diekspor ke Excel atau dicetak sebagai pertanggungjawaban."
               action={
-                <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
                   {(
                     [
                       { id: 'semua', label: 'Semua' },
@@ -346,8 +346,8 @@ export function LaporanJadwalTerpaduModule({
                       onClick={() => setKasJenisFilter(f.id)}
                       className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
                         kasJenisFilter === f.id
-                          ? 'bg-white text-[#0C3B2E] shadow-xs'
-                          : 'text-[#526B61] hover:text-[#0C3B2E]'
+                          ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                          : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                       }`}
                     >
                       {f.label}
@@ -366,7 +366,7 @@ export function LaporanJadwalTerpaduModule({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                      <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                         <th className="py-3 px-4">Tanggal</th>
                         <th className="py-3 px-4">Jenis</th>
                         <th className="py-3 px-4">Kategori &amp; Uraian</th>
@@ -374,9 +374,9 @@ export function LaporanJadwalTerpaduModule({
                         <th className="py-3 px-4 text-right">Nominal</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#EBF1EE]">
+                    <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                       {filteredKas.map((k) => (
-                      <tr key={k.id} className="hover:bg-[#FAFDFB]">
+                      <tr key={k.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
                         <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
                           {formatDateId(k.tanggal)}
                         </td>
@@ -387,13 +387,13 @@ export function LaporanJadwalTerpaduModule({
                           />
                         </td>
                         <td className="py-3 px-4">
-                          <div className="font-semibold text-[#0C3B2E]">{k.kategori}</div>
-                          <div className="text-[#4C635A]">{k.keterangan}</div>
+                          <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{k.kategori}</div>
+                          <div className="text-[#4C635A] dark:text-slate-300">{k.keterangan}</div>
                         </td>
-                        <td className="py-3 px-4 text-[#597067]">{k.dicatatOleh}</td>
+                        <td className="py-3 px-4 text-[#597067] dark:text-slate-300">{k.dicatatOleh}</td>
                         <td
                           className={`py-3 px-4 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
-                            k.jenis === 'pemasukan' ? 'text-[#157347]' : 'text-[#B91C1C]'
+                            k.jenis === 'pemasukan' ? 'text-[#157347] dark:text-emerald-300' : 'text-[#B91C1C] dark:text-rose-300'
                           }`}
                         >
                           {k.jenis === 'pemasukan' ? '+' : '-'} {formatRupiah(k.nominal)}
@@ -460,7 +460,7 @@ export function LaporanJadwalTerpaduModule({
               title={`Rekap Induk Capaian, Kedisiplinan & Tagihan Santri (${komplek})`}
               subtitle="Ringkasan kondisi setiap santri untuk pelaporan berkala Dewan Pengasuh dan Wali."
               action={
-                <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
                   {(
                     [
                       { id: 'semua', label: 'Semua' },
@@ -475,8 +475,8 @@ export function LaporanJadwalTerpaduModule({
                       onClick={() => setSantriFilter(f.id)}
                       className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
                         santriFilter === f.id
-                          ? 'bg-white text-[#0C3B2E] shadow-xs'
-                          : 'text-[#526B61] hover:text-[#0C3B2E]'
+                          ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                          : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                       }`}
                     >
                       {f.label}
@@ -489,7 +489,7 @@ export function LaporanJadwalTerpaduModule({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                    <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                       <th className="py-3 px-4">Santri &amp; NIS</th>
                       <th className="py-3 px-4">Asrama &amp; Kamar</th>
                       <th className="py-3 px-4">Kelas</th>
@@ -498,16 +498,16 @@ export function LaporanJadwalTerpaduModule({
                       <th className="py-3 px-4">Status Syahriah</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#EBF1EE]">
+                  <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                     {filteredSantriRekap.map((s) => {
                     const unpaidCount = scopedTagihan.filter(
                       (t) => t.santriId === s.id && t.status !== 'lunas'
                     ).length;
                     return (
-                      <tr key={s.id} className="hover:bg-[#FAFDFB]">
+                      <tr key={s.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
                         <td className="py-3 px-4">
-                          <div className="font-semibold text-[#0C3B2E]">{s.nama}</div>
-                          <div className="font-mono text-[11px] text-[#647D73]">
+                          <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{s.nama}</div>
+                          <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400">
                             NIS {s.nis} · {s.jenisKelamin}
                           </div>
                         </td>
@@ -515,7 +515,7 @@ export function LaporanJadwalTerpaduModule({
                           {s.asrama} · Km. {s.kamar}
                         </td>
                         <td className="py-3 px-4">{s.namaKelas}</td>
-                        <td className="py-3 px-4 font-mono font-semibold text-[#0C3B2E]">
+                        <td className="py-3 px-4 font-mono font-semibold text-[#0C3B2E] dark:text-emerald-200">
                           {s.capaianJuz} / {s.targetJuz} Juz
                         </td>
                         <td className="py-3 px-4 font-mono font-bold">
@@ -548,7 +548,7 @@ export function LaporanJadwalTerpaduModule({
             >
               <form onSubmit={handleAddJadwal} className="grid grid-cols-1 sm:grid-cols-6 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
                     Jam Mulai
                   </label>
                   <input
@@ -556,11 +556,11 @@ export function LaporanJadwalTerpaduModule({
                     required
                     value={waktuMulai}
                     onChange={(e) => setWaktuMulai(e.target.value)}
-                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1]"
+                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
                     Jam Selesai
                   </label>
                   <input
@@ -568,11 +568,11 @@ export function LaporanJadwalTerpaduModule({
                     required
                     value={waktuSelesai}
                     onChange={(e) => setWaktuSelesai(e.target.value)}
-                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1]"
+                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
                     Nama Kegiatan / KBM
                   </label>
                   <input
@@ -581,17 +581,17 @@ export function LaporanJadwalTerpaduModule({
                     value={kegiatan}
                     onChange={(e) => setKegiatan(e.target.value)}
                     placeholder="Contoh: Kajian Kitab Kuning & Sorogan"
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1]"
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
                     Sesi Waktu
                   </label>
                   <select
                     value={bagian}
                     onChange={(e) => setBagian(e.target.value as JadwalHarianItem['bagian'])}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
                   >
                     <option value="Pagi">Pagi</option>
                     <option value="Siang">Siang</option>
@@ -603,32 +603,32 @@ export function LaporanJadwalTerpaduModule({
                   <button
                     type="submit"
                     disabled={savingJadwal}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
                   >
                     <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
                     <span>{savingJadwal ? 'Menyimpan...' : 'Simpan Jadwal'}</span>
                   </button>
                 </div>
                 <div className="sm:col-span-3">
-                  <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
                     Lokasi Kegiatan
                   </label>
                   <input
                     type="text"
                     value={lokasi}
                     onChange={(e) => setLokasi(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1]"
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                   />
                 </div>
                 <div className="sm:col-span-3">
-                  <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
                     Penanggung Jawab
                   </label>
                   <input
                     type="text"
                     value={pj}
                     onChange={(e) => setPj(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1]"
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                   />
                 </div>
               </form>
@@ -643,7 +643,7 @@ export function LaporanJadwalTerpaduModule({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                  <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                     <th className="py-3 px-4">Waktu (WIB)</th>
                     <th className="py-3 px-4">Sesi</th>
                     <th className="py-3 px-4">Agenda Kegiatan</th>
@@ -651,27 +651,27 @@ export function LaporanJadwalTerpaduModule({
                     {canEditJadwal && <th className="py-3 px-4 text-right">Aksi</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#EBF1EE]">
+                <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                   {jadwalHarian.map((j) => (
-                    <tr key={j.id} className="hover:bg-[#FAFDFB]">
-                      <td className="py-3 px-4 font-mono font-bold text-[#0C3B2E] whitespace-nowrap">
+                    <tr key={j.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
+                      <td className="py-3 px-4 font-mono font-bold text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
                         {j.waktuMulai} – {j.waktuSelesai}
                       </td>
                       <td className="py-3 px-4">
-                        <span className="px-2 py-0.5 rounded-full bg-[#EDF3F0] text-[#0C3B2E] font-semibold text-[11px]">
+                        <span className="px-2 py-0.5 rounded-full bg-[#EDF3F0] dark:bg-[#10261F] text-[#0C3B2E] dark:text-emerald-200 font-semibold text-[11px]">
                           {j.bagian}
                         </span>
                       </td>
-                      <td className="py-3 px-4 font-semibold text-[#14241E]">{j.kegiatan}</td>
-                      <td className="py-3 px-4 text-[#4C635A]">
-                        {j.lokasi} · <span className="text-[#647D73]">{j.penanggungJawab}</span>
+                      <td className="py-3 px-4 font-semibold text-[#14241E] dark:text-slate-100">{j.kegiatan}</td>
+                      <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">
+                        {j.lokasi} · <span className="text-[#647D73] dark:text-slate-400">{j.penanggungJawab}</span>
                       </td>
                       {canEditJadwal && (
                         <td className="py-3 px-4 text-right">
                           <button
                             type="button"
                             onClick={() => handleDeleteJadwal(j.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#E5C5C5] text-[#B91C1C] hover:bg-[#FEF2F2] text-[11px] font-medium cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#E5C5C5] dark:border-rose-800/60 text-[#B91C1C] dark:text-rose-300 hover:bg-[#FEF2F2] dark:hover:bg-rose-950/60 text-[11px] font-medium cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
                             Hapus

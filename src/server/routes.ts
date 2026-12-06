@@ -316,6 +316,18 @@ function isAllowedFotoUrl(value: string): boolean {
   return false;
 }
 
+function isValidFaceThumbnail(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 150_000) return false;
+  return /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed);
+}
+
+function isValidFaceDescriptor(value: unknown): value is number[] {
+  if (!Array.isArray(value) || value.length < 16 || value.length > 256) return false;
+  return value.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 10);
+}
+
 export function createApiRouter(): Router {
   const router = Router();
   const requireAuth = createAuthMiddleware((id) => store.findUserById(id));
@@ -1918,6 +1930,103 @@ export function createApiRouter(): Router {
   );
 
   router.patch(
+    '/santri/me/face',
+    requireAuth,
+    requireRole(['santri']),
+    (req: AuthenticatedRequest, res) => {
+      const santriId = req.user?.santriId;
+      if (!santriId) {
+        res.status(404).json({ error: 'Profil santri tidak tertaut pada akun ini.' });
+        return;
+      }
+
+      const target = store.santri.find((s) => s.id === santriId);
+      if (!target) {
+        res.status(404).json({ error: 'Data santri tidak ditemukan.' });
+        return;
+      }
+
+      const rawDesc = req.body?.faceDescriptor;
+      const rawThumb = req.body?.faceThumbnail;
+      if (!isValidFaceDescriptor(rawDesc) || !isValidFaceThumbnail(rawThumb)) {
+        res.status(400).json({
+          error: 'Data pemindaian wajah atau thumbnail tidak valid. Ulangi perekaman wajah.',
+        });
+        return;
+      }
+
+      target.faceEnrolled = true;
+      target.faceDescriptor = rawDesc.map((n) => Number(n.toFixed(4)));
+      target.faceThumbnail = rawThumb.trim();
+      target.faceEnrolledAt = new Date().toISOString();
+
+      store.addAuditLog({
+        aksi: 'DAFTAR_WAJAH_SANTRI_MANDIRI',
+        kategori: 'Autentikasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${target.nama} (NIS ${target.nis})`,
+        detail: 'Santri mendaftarkan/memperbarui profil pemindaian wajah secara mandiri.',
+        status: 'berhasil',
+      });
+
+      res.json({ data: target });
+    }
+  );
+
+  router.patch(
+    '/santri/:id/face',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const target = store.santri.find((s) => s.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Data santri tidak ditemukan.' });
+        return;
+      }
+
+      if (
+        req.user!.role === 'pengurus' &&
+        (req.user!.komplek === 'Putra' || req.user!.komplek === 'Putri') &&
+        target.jenisKelamin !== req.user!.komplek
+      ) {
+        res.status(403).json({
+          error: `Akses ditolak. Akun pengurus hanya berwenang pada komplek santri ${req.user!.komplek}.`,
+        });
+        return;
+      }
+
+      const rawDesc = req.body?.faceDescriptor;
+      const rawThumb = req.body?.faceThumbnail;
+      if (!isValidFaceDescriptor(rawDesc) || !isValidFaceThumbnail(rawThumb)) {
+        res.status(400).json({
+          error: 'Data deskriptor wajah atau thumbnail tidak valid. Ulangi perekaman kamera.',
+        });
+        return;
+      }
+
+      target.faceEnrolled = true;
+      target.faceDescriptor = rawDesc.map((n) => Number(n.toFixed(4)));
+      target.faceThumbnail = rawThumb.trim();
+      target.faceEnrolledAt = new Date().toISOString();
+
+      store.addAuditLog({
+        aksi: 'DAFTAR_WAJAH_SANTRI_GERBANG',
+        kategori: 'Perizinan',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${target.nama} (NIS ${target.nis})`,
+        detail: 'Petugas gerbang mendaftarkan/memperbarui profil wajah santri.',
+        status: 'berhasil',
+      });
+
+      res.json({ data: target });
+    }
+  );
+
+  router.patch(
     '/santri/:id',
     requireAuth,
     requireRole(['pengurus', 'dewan_pengasuh']),
@@ -2113,7 +2222,7 @@ export function createApiRouter(): Router {
       const waktuAktual =
         cleanStr(req.body?.waktuAktual, 40) || new Date().toISOString().slice(0, 19);
 
-      if (!['qr_code', 'face_recognition_sim', 'manual'].includes(metode)) {
+      if (!['qr_code', 'face_recognition', 'face_recognition_sim', 'manual'].includes(metode)) {
         res.status(400).json({ error: 'Metode verifikasi tidak valid.' });
         return;
       }
@@ -2124,6 +2233,16 @@ export function createApiRouter(): Router {
           res.status(400).json({
             error:
               'Kode QR tidak cocok dengan kartu santri. Gunakan Verifikasi Manual jika kartu hilang atau rusak.',
+          });
+          return;
+        }
+      }
+
+      if (metode === 'face_recognition') {
+        if (!santri || !santri.faceEnrolled) {
+          res.status(400).json({
+            error:
+              'Wajah santri belum terdaftar — pindah ke tab Daftar Wajah terlebih dahulu atau gunakan QR Code.',
           });
           return;
         }
@@ -2142,13 +2261,15 @@ export function createApiRouter(): Router {
       if (!izin.disetujuiOleh) {
         izin.disetujuiOleh = petugasNama;
       }
-      izin.alasanManualKeluar =
-        metode === 'manual'
-          ? alasanManual
-          : metode === 'face_recognition_sim'
-          ? 'Mode simulasi UI (biometrik sungguhan non-aktif sesuai kebijakan privasi).'
-          : null;
+      izin.alasanManualKeluar = metode === 'manual' ? alasanManual : null;
       izin.status = 'sedang_keluar';
+
+      const methodLabel =
+        metode === 'face_recognition' || metode === 'face_recognition_sim'
+          ? 'Face Recognition'
+          : metode === 'qr_code'
+          ? 'QR Code'
+          : 'Manual';
 
       store.addAuditLog({
         aksi: metode === 'manual' ? 'VERIFIKASI_MANUAL_KELUAR' : 'VERIFIKASI_KELUAR',
@@ -2160,7 +2281,7 @@ export function createApiRouter(): Router {
         detail:
           metode === 'manual'
             ? `Transaksi: Check-Out Keluar | Waktu: ${waktuAktual} | Alasan manual: ${alasanManual}`
-            : `Transaksi: Check-Out Keluar | Metode: ${metode} | Waktu: ${waktuAktual}`,
+            : `Transaksi: Check-Out Keluar | Metode: ${methodLabel} | Waktu: ${waktuAktual}`,
         status: metode === 'manual' ? 'peringatan' : 'berhasil',
       });
 
@@ -2195,7 +2316,7 @@ export function createApiRouter(): Router {
       const waktuAktual =
         cleanStr(req.body?.waktuAktual, 40) || new Date().toISOString().slice(0, 19);
 
-      if (!['qr_code', 'face_recognition_sim', 'manual'].includes(metode)) {
+      if (!['qr_code', 'face_recognition', 'face_recognition_sim', 'manual'].includes(metode)) {
         res.status(400).json({ error: 'Metode verifikasi tidak valid.' });
         return;
       }
@@ -2206,6 +2327,16 @@ export function createApiRouter(): Router {
           res.status(400).json({
             error:
               'Kode QR tidak cocok. Alihkan ke Verifikasi Manual dengan mengisi alasan dan identitas petugas.',
+          });
+          return;
+        }
+      }
+
+      if (metode === 'face_recognition') {
+        if (!santri || !santri.faceEnrolled) {
+          res.status(400).json({
+            error:
+              'Wajah santri belum terdaftar — pindah ke tab Daftar Wajah terlebih dahulu atau gunakan QR Code.',
           });
           return;
         }
@@ -2223,12 +2354,7 @@ export function createApiRouter(): Router {
       izin.waktuKembaliAktual = waktuAktual;
       izin.metodeVerifikasiKembali = metode;
       izin.petugasKembali = petugasNama;
-      izin.alasanManualKembali =
-        metode === 'manual'
-          ? alasanManual
-          : metode === 'face_recognition_sim'
-          ? 'Mode simulasi UI (biometrik sungguhan non-aktif sesuai kebijakan privasi).'
-          : null;
+      izin.alasanManualKembali = metode === 'manual' ? alasanManual : null;
       izin.keterlambatanMenit = lateMinutes;
       izin.status = lateMinutes > 0 ? 'kembali_terlambat' : 'kembali_tepat_waktu';
       if (catatanPetugas) {
@@ -2250,6 +2376,13 @@ export function createApiRouter(): Router {
         });
       }
 
+      const methodLabel =
+        metode === 'face_recognition' || metode === 'face_recognition_sim'
+          ? 'Face Recognition'
+          : metode === 'qr_code'
+          ? 'QR Code'
+          : 'Manual';
+
       store.addAuditLog({
         aksi: metode === 'manual' ? 'VERIFIKASI_MANUAL_KEMBALI' : 'VERIFIKASI_KEMBALI',
         kategori: 'Perizinan',
@@ -2260,7 +2393,7 @@ export function createApiRouter(): Router {
         detail:
           metode === 'manual'
             ? `Transaksi: Check-In Kembali | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit | Alasan manual: ${alasanManual}`
-            : `Transaksi: Check-In Kembali | Metode: ${metode} | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit`,
+            : `Transaksi: Check-In Kembali | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit`,
         status: lateMinutes > 0 || metode === 'manual' ? 'peringatan' : 'berhasil',
       });
 

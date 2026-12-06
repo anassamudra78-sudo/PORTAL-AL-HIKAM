@@ -354,11 +354,11 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
       {/* Banner Informasi Master Data Kosong */}
       {canManage &&
         (kelasList.length === 0 || daerahList.length === 0 || jenjangList.length === 0) && (
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <div className="rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 p-4 text-sm text-amber-900 dark:text-amber-200">
             <p className="font-semibold">
               Lengkapi Master Kelas / Halaqah, Jenjang Pendidikan & Daerah / Asrama
             </p>
-            <p className="mt-1 text-xs text-amber-800">
+            <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">
               Sebagian data master akademik atau asrama masih kosong. Lengkapi di menu Manajemen
               Master agar pilihan pada formulir pendaftaran santri sesuai struktur pesantren.
             </p>
@@ -368,7 +368,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenMasterSetup('kelas')}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B3D2E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#082c21]"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#082c21]"
                   >
                     <GraduationCap className="h-3.5 w-3.5" />
                     Buat Kelas / Halaqah
@@ -378,7 +378,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenMasterSetup('jenjang')}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B3D2E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#082c21]"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#082c21]"
                   >
                     <Layers className="h-3.5 w-3.5" />
                     Atur Jenjang Pendidikan
@@ -388,7 +388,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenMasterSetup('asrama')}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B3D2E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#082c21]"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#082c21]"
                   >
                     <Building2 className="h-3.5 w-3.5" />
                     Buat Daerah / Asrama & Kamar
@@ -401,17 +401,17 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
 
       {/* Notifikasi Berhasil & Kode Aktivasi Akun Santri */}
       {lastCreated && (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm">
+        <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/50 p-5 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0B3D2E] text-white">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] text-white">
                 <CheckCircle2 className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-[#0B3D2E]">
+                <h3 className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
                   Santri Baru Berhasil Terdaftar & Akun Portal Disiapkan
                 </h3>
-                <p className="mt-0.5 text-xs text-emerald-900">
+                <p className="mt-0.5 text-xs text-emerald-900 dark:text-emerald-200">
                   <strong>{lastCreated.santri.nama}</strong> · NIS:{' '}
                   <span className="font-mono font-semibold">{lastCreated.santri.nis}</span> ·{' '}
                   {lastCreated.santri.namaKelas} · {lastCreated.santri.asrama} (Kamar{' '}
@@ -419,13 +419,13 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 rounded-xl border border-[#D4AF37] bg-white px-3.5 py-2">
-              <KeyRound className="h-4 w-4 text-[#9a7b16]" />
+            <div className="flex items-center gap-2 rounded-xl border border-[#D4AF37] bg-white dark:bg-[#0D201A] px-3.5 py-2">
+              <KeyRound className="h-4 w-4 text-[#9a7b16] dark:text-[#E8C55A]" />
               <div>
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Kode Aktivasi Santri
                 </div>
-                <div className="font-mono text-sm font-bold text-[#0B3D2E]">
+                <div className="font-mono text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
                   {lastCreated.activationCode}
                 </div>
               </div>
@@ -438,53 +438,53 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
       {canManage && (
         <form
           onSubmit={handleSubmit}
-          className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-6 shadow-xs"
+          className="rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-4 sm:p-6 shadow-xs"
         >
-          <div className="mb-6 flex flex-wrap items-start sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div className="mb-6 flex flex-wrap items-start sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-[#19332A] pb-4">
             <div className="flex items-start sm:items-center gap-3 min-w-0">
-              <div className="flex w-11 h-11 shrink-0 items-center justify-center rounded-2xl bg-[#0B3D2E] text-[#D4AF37]">
+              <div className="flex w-11 h-11 shrink-0 items-center justify-center rounded-2xl bg-[#0B3D2E] dark:bg-[#14533E] text-[#D4AF37]">
                 <UserPlus className="h-5 w-5" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-base font-bold text-[#0B3D2E] leading-snug">
+                <h2 className="text-base font-bold text-[#0B3D2E] dark:text-emerald-200 leading-snug">
                   Formulir Penerimaan Santri Baru (PSB)
                 </h2>
-                <p className="text-xs text-[#597067] mt-0.5 leading-relaxed">
+                <p className="text-xs text-[#597067] dark:text-slate-300 mt-0.5 leading-relaxed">
                   Lengkapi penempatan akademik, asrama/kamar, serta biodata kependudukan santri
                 </p>
               </div>
             </div>
-            <span className="rounded-xl bg-[#EFF5F2] px-3 py-1.5 text-xs font-semibold text-[#0B3D2E]">
+            <span className="rounded-xl bg-[#EFF5F2] dark:bg-[#10261F] px-3 py-1.5 text-xs font-semibold text-[#0B3D2E] dark:text-emerald-200">
               Auto-Generate Akun & QR Santri
             </span>
           </div>
 
           {errorMsg && (
-            <div className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+            <div className="mb-5 rounded-xl border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/50 px-4 py-3 text-xs font-medium text-rose-700 dark:text-rose-300">
               {errorMsg}
             </div>
           )}
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
             {/* ==================== KOLOM KIRI: AKADEMIK & DOMISILI ==================== */}
-            <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 sm:p-5 xl:col-span-5">
-              <div className="flex items-center gap-2 border-b border-slate-200 pb-2.5">
-                <Building2 className="h-4 w-4 text-[#0B3D2E]" />
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#0B3D2E]">
+            <div className="space-y-4 rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-slate-50/70 dark:bg-[#0A1914] p-4 sm:p-5 xl:col-span-5">
+              <div className="flex items-center gap-2 border-b border-slate-200 dark:border-[#1E3B31] pb-2.5">
+                <Building2 className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200" />
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#0B3D2E] dark:text-emerald-200">
                   1. Penempatan Kelas & Asrama
                 </h3>
               </div>
 
               {/* Kelas / Halaqah */}
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Kelas / Halaqah <span className="text-rose-600">*</span>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Kelas / Halaqah <span className="text-rose-600 dark:text-rose-400">*</span>
                 </label>
                 <select
                   value={kelasId}
                   onChange={(e) => setKelasId(e.target.value)}
                   required
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                 >
                   <option value="">
                     {kelasList.length === 0
@@ -502,14 +502,14 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
               {/* Jenjang Pendidikan */}
               <div>
                 <div className="mb-1 flex items-center justify-between gap-2">
-                  <label className="block text-xs font-semibold text-slate-700">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Jenjang Pendidikan
                   </label>
                   {canManage && onOpenMasterSetup && (
                     <button
                       type="button"
                       onClick={() => onOpenMasterSetup('jenjang')}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B3D2E] hover:underline"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B3D2E] dark:text-emerald-200 hover:underline"
                     >
                       <Layers className="h-3 w-3" />
                       Kelola Jenjang
@@ -519,7 +519,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                 <select
                   value={jenjang}
                   onChange={(e) => setJenjang(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                 >
                   {activeJenjangOptions.map((j) => (
                     <option key={j.id} value={j.namaJenjang}>
@@ -529,7 +529,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                   ))}
                 </select>
                 {jenjangList.length === 0 && (
-                  <p className="mt-1 text-[11px] text-amber-700">
+                  <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
                     Menggunakan daftar bawaan. Klik <strong>Kelola Jenjang</strong> untuk
                     menyesuaikan jenjang pondok.
                   </p>
@@ -539,7 +539,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
               {/* Angkatan & Status Masuk */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Angkatan
                   </label>
                   <input
@@ -547,17 +547,17 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                     value={angkatan}
                     onChange={(e) => setAngkatan(e.target.value)}
                     placeholder="2026/2027"
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Status Masuk
                   </label>
                   <select
                     value={statusMasuk}
                     onChange={(e) => setStatusMasuk(e.target.value as 'BARU' | 'PINDAHAN')}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   >
                     <option value="BARU">SANTRI BARU</option>
                     <option value="PINDAHAN">PINDAHAN / MUTASI</option>
@@ -567,7 +567,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
 
               {/* Daerah / Asrama */}
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                   Daerah / Asrama
                 </label>
                 <select
@@ -576,7 +576,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                     setDaerahId(e.target.value);
                     setKamarId('');
                   }}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                 >
                   <option value="">
                     {daerahList.length === 0
@@ -593,7 +593,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
 
               {/* Nama Kamar */}
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                   Nama Kamar
                 </label>
                 <div className="relative">
@@ -601,7 +601,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                     value={kamarId}
                     onChange={(e) => setKamarId(e.target.value)}
                     disabled={!daerahId}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
                   >
                     <option value="">
                       {!daerahId
@@ -620,7 +620,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
               </div>
 
               {/* Upload Foto Santri */}
-              <div className="rounded-xl border border-dashed border-slate-300 bg-white p-3.5">
+              <div className="rounded-xl border border-dashed border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] p-3.5">
                 <div className="flex items-center gap-3">
                   {fotoUrl ? (
                     <img
@@ -629,23 +629,23 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                       className="h-14 w-14 rounded-xl object-cover ring-1 ring-slate-200"
                     />
                   ) : (
-                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-400">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-[#132B23] text-slate-400 dark:text-slate-400">
                       <Camera className="h-5 w-5" />
                     </div>
                   )}
                   <div className="flex-1">
-                    <div className="text-xs font-semibold text-slate-800">
+                    <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                       Pas Foto Santri (Opsional)
                     </div>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
                       JPG/PNG untuk kartu identitas & QR santri
                     </p>
                     {fotoInfo && (
-                      <p className="mt-0.5 text-[11px] font-medium text-emerald-700">
+                      <p className="mt-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                         {fotoInfo}
                       </p>
                     )}
-                    <label className="mt-1.5 inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-200">
+                    <label className="mt-1.5 inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-100 dark:bg-[#132B23] px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#1B3D32]">
                       <Plus className="h-3 w-3" />
                       {fotoUrl ? 'Ganti Foto' : 'Pilih Foto'}
                       <input
@@ -662,9 +662,9 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
 
             {/* ==================== KOLOM KANAN: BIODATA & WILAYAH ==================== */}
             <div className="space-y-4 xl:col-span-7">
-              <div className="flex items-center gap-2 border-b border-slate-200 pb-2.5">
-                <Users className="h-4 w-4 text-[#0B3D2E]" />
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#0B3D2E]">
+              <div className="flex items-center gap-2 border-b border-slate-200 dark:border-[#1E3B31] pb-2.5">
+                <Users className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200" />
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#0B3D2E] dark:text-emerald-200">
                   2. Biodata Kependudukan, Alamat & Wali Santri
                 </h3>
               </div>
@@ -672,7 +672,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
               {/* NIS, Nama Lengkap, Jenis Kelamin */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
                 <div className="sm:col-span-4">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     NIS (Opsional)
                   </label>
                   <input
@@ -680,12 +680,12 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                     value={nis}
                     onChange={(e) => setNis(e.target.value)}
                     placeholder="Otomatis jika kosong"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div className="sm:col-span-5">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Nama Lengkap Santri <span className="text-rose-600">*</span>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Nama Lengkap Santri <span className="text-rose-600 dark:text-rose-400">*</span>
                   </label>
                   <input
                     type="text"
@@ -693,17 +693,17 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                     value={nama}
                     onChange={(e) => setNama(e.target.value)}
                     placeholder="Nama sesuai akta/ijazah"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div className="sm:col-span-3">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Jenis Kelamin
                   </label>
                   <select
                     value={jenisKelamin}
                     onChange={(e) => setJenisKelamin(e.target.value as 'Putra' | 'Putri')}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   >
                     <option value="Putra">Putra (L)</option>
                     <option value="Putri">Putri (P)</option>
@@ -714,7 +714,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
               {/* Tempat Lahir, Tanggal Lahir, NIK, No KK */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Tempat Lahir
                   </label>
                   <input
@@ -722,22 +722,22 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                     value={tempatLahir}
                     onChange={(e) => setTempatLahir(e.target.value)}
                     placeholder="Kota/Kab. lahir"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Tanggal Lahir
                   </label>
                   <input
                     type="date"
                     value={tanggalLahir}
                     onChange={(e) => setTanggalLahir(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     NIK Santri
                   </label>
                   <input
@@ -745,11 +745,11 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                     value={nik}
                     onChange={(e) => setNik(e.target.value)}
                     placeholder="16 digit NIK"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Nomor KK
                   </label>
                   <input
@@ -757,22 +757,22 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                     value={noKk}
                     onChange={(e) => setNoKk(e.target.value)}
                     placeholder="16 digit No. KK"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
               </div>
 
               {/* Wilayah Administrasi Berjenjang */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-                <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                  <MapPin className="h-3.5 w-3.5 text-[#0B3D2E]" />
+              <div className="rounded-xl border border-slate-200 dark:border-[#1E3B31] bg-slate-50/70 dark:bg-[#0A1914] p-3.5">
+                <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  <MapPin className="h-3.5 w-3.5 text-[#0B3D2E] dark:text-emerald-200" />
                   Alamat Asal (Wilayah Administrasi Berjenjang)
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {/* Provinsi */}
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
                       Provinsi
                     </label>
                     <select
@@ -783,7 +783,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                         setProvinsiId(id);
                         setProvinsiNama(found?.name || '');
                       }}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                      className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                     >
                       <option value="">-- Pilih Provinsi --</option>
                       {provinsiList.map((p) => (
@@ -796,7 +796,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
 
                   {/* Kabupaten / Kota */}
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
                       Kabupaten / Kota
                     </label>
                     {kabupatenList.length > 0 ? (
@@ -808,7 +808,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                           setKabupatenId(id);
                           setKabupatenNama(found?.name || '');
                         }}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                        className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                       >
                         <option value="">-- Pilih Kabupaten / Kota --</option>
                         {kabupatenList.map((k) => (
@@ -825,14 +825,14 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                         placeholder={
                           provinsiId ? 'Ketik Kabupaten / Kota' : 'Pilih Provinsi terlebih dahulu'
                         }
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                        className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                       />
                     )}
                   </div>
 
                   {/* Kecamatan */}
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
                       Kecamatan
                     </label>
                     {kecamatanList.length > 0 ? (
@@ -844,7 +844,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                           setKecamatanId(id);
                           setKecamatanNama(found?.name || '');
                         }}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                        className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                       >
                         <option value="">-- Pilih Kecamatan --</option>
                         {kecamatanList.map((kc) => (
@@ -859,21 +859,21 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                         value={kecamatanNama}
                         onChange={(e) => setKecamatanNama(e.target.value)}
                         placeholder="Ketik Kecamatan"
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                        className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                       />
                     )}
                   </div>
 
                   {/* Desa / Kelurahan */}
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
                       Desa / Kelurahan
                     </label>
                     {desaList.length > 0 ? (
                       <select
                         value={desaNama}
                         onChange={(e) => setDesaNama(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                        className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                       >
                         <option value="">-- Pilih Desa / Kelurahan --</option>
                         {desaList.map((ds) => (
@@ -888,14 +888,14 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                         value={desaNama}
                         onChange={(e) => setDesaNama(e.target.value)}
                         placeholder="Ketik Desa / Kelurahan"
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                        className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                       />
                     )}
                   </div>
                 </div>
 
                 <div className="mt-3">
-                  <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
                     Nama Jalan / Dusun / RT-RW
                   </label>
                   <input
@@ -903,7 +903,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                     value={jalan}
                     onChange={(e) => setJalan(e.target.value)}
                     placeholder="Contoh: Jl. KH. Hasyim Asy'ari No. 12, RT 02 / RW 04"
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
               </div>
@@ -911,7 +911,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
               {/* Orang Tua & Wali */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Nama Ayah Kandung
                   </label>
                   <input
@@ -919,11 +919,11 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                     value={namaAyah}
                     onChange={(e) => setNamaAyah(e.target.value)}
                     placeholder="Nama lengkap ayah"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Nama Ibu Kandung
                   </label>
                   <input
@@ -931,12 +931,12 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                     value={namaIbu}
                     onChange={(e) => setNamaIbu(e.target.value)}
                     placeholder="Nama lengkap ibu"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Nama Wali Penanggung Jawab <span className="text-rose-600">*</span>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Nama Wali Penanggung Jawab <span className="text-rose-600 dark:text-rose-400">*</span>
                   </label>
                   <input
                     type="text"
@@ -944,11 +944,11 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                     value={namaWali}
                     onChange={(e) => setNamaWali(e.target.value)}
                     placeholder="Nama wali santri"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     No. HP / WhatsApp Wali
                   </label>
                   <input
@@ -956,18 +956,18 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                     value={kontakWali}
                     onChange={(e) => setKontakWali(e.target.value)}
                     placeholder="08xx-xxxx-xxxx"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-4">
+          <div className="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 dark:border-[#19332A] pt-4">
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#0B3D2E] px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#082c21] disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#082c21] disabled:opacity-60"
             >
               <UserCheck className="h-4 w-4 text-[#D4AF37]" />
               {submitting ? 'Menyimpan Data Santri...' : 'Simpan & Daftarkan Santri Baru'}
@@ -977,30 +977,30 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
       )}
 
       {/* DAFTAR SANTRI TERDAFTAR */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-bold text-slate-900">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
               Direktori Santri Terdaftar ({filteredSantri.length})
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Data penempatan kelas, daerah asrama, kamar, dan status keaktifan santri
             </p>
           </div>
           <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari nama, NIS, kelas, asrama..."
-              className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+              className="w-full rounded-xl border border-slate-300 dark:border-[#214237] py-2 pl-9 pr-3 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
             />
           </div>
         </div>
 
         {filteredSantri.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-500">
+          <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#1E3B31] py-10 text-center text-xs text-slate-500 dark:text-slate-400">
             Belum ada data santri yang sesuai.
           </div>
         ) : (
@@ -1010,7 +1010,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
               {filteredSantri.map((s) => (
                 <div
                   key={`m-${s.id}`}
-                  className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-3.5 flex items-start justify-between gap-3"
+                  className="rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-slate-50/50 dark:bg-[#0A1914] p-3.5 flex items-start justify-between gap-3"
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     {s.fotoUrl ? (
@@ -1020,19 +1020,19 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                         className="h-10 w-10 rounded-full object-cover ring-1 ring-slate-200 shrink-0"
                       />
                     ) : (
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B3D2E]/10 text-xs font-bold text-[#0B3D2E]">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B3D2E]/10 dark:bg-emerald-950/60 text-xs font-bold text-[#0B3D2E] dark:text-emerald-200">
                         {s.nama.slice(0, 2).toUpperCase()}
                       </div>
                     )}
                     <div className="min-w-0">
-                      <div className="text-sm font-bold text-[#0B3D2E] truncate">{s.nama}</div>
-                      <div className="font-mono text-[11px] text-[#597067] mt-0.5">
+                      <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">{s.nama}</div>
+                      <div className="font-mono text-[11px] text-[#597067] dark:text-slate-300 mt-0.5">
                         NIS {s.nis} · {s.namaKelas}
                       </div>
-                      <div className="text-xs text-[#4C635A] mt-1">
+                      <div className="text-xs text-[#4C635A] dark:text-slate-300 mt-1">
                         {s.asrama} · Kamar {s.kamar}
                       </div>
-                      <div className="text-[11px] text-[#647D73] mt-0.5">
+                      <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
                         Wali: {s.namaWali}
                       </div>
                     </div>
@@ -1046,10 +1046,10 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                         }
                         className={`min-h-[36px] rounded-xl border px-2 py-1 text-[11px] font-semibold ${
                           s.status === 'aktif'
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                            ? 'border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
                             : s.status === 'pendaftar_baru'
-                            ? 'border-amber-200 bg-amber-50 text-amber-800'
-                            : 'border-slate-200 bg-slate-100 text-slate-700'
+                            ? 'border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
+                            : 'border-slate-200 dark:border-[#1E3B31] bg-slate-100 dark:bg-[#132B23] text-slate-700 dark:text-slate-200'
                         }`}
                       >
                         <option value="aktif">Aktif</option>
@@ -1057,7 +1057,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                         <option value="cuti">Cuti</option>
                       </select>
                     ) : (
-                      <span className="rounded-xl bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                      <span className="rounded-xl bg-emerald-50 dark:bg-emerald-950/50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
                         {s.status}
                       </span>
                     )}
@@ -1070,7 +1070,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  <tr className="border-b border-slate-200 dark:border-[#1E3B31] bg-slate-50 dark:bg-[#0A1914] text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                     <th className="px-3.5 py-3">Santri & NIS</th>
                     <th className="px-3.5 py-3">Kelas / Halaqah</th>
                     <th className="px-3.5 py-3">Daerah / Asrama & Kamar</th>
@@ -1078,9 +1078,9 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                     <th className="px-3.5 py-3">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-[#19332A]">
                   {filteredSantri.map((s) => (
-                    <tr key={s.id} className="hover:bg-slate-50/80">
+                    <tr key={s.id} className="hover:bg-slate-50/80 dark:hover:bg-[#132B23]">
                       <td className="px-3.5 py-3">
                         <div className="flex items-center gap-2.5">
                           {s.fotoUrl ? (
@@ -1090,34 +1090,34 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                               className="h-9 w-9 rounded-full object-cover ring-1 ring-slate-200"
                             />
                           ) : (
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0B3D2E]/10 text-xs font-bold text-[#0B3D2E]">
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0B3D2E]/10 dark:bg-emerald-950/60 text-xs font-bold text-[#0B3D2E] dark:text-emerald-200">
                               {s.nama.slice(0, 2).toUpperCase()}
                             </div>
                           )}
                           <div>
-                            <div className="font-semibold text-slate-900">{s.nama}</div>
-                            <div className="font-mono text-[11px] text-slate-500">
+                            <div className="font-semibold text-slate-900 dark:text-slate-100">{s.nama}</div>
+                            <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                               NIS: {s.nis} · {s.jenisKelamin}
                             </div>
                           </div>
                         </div>
                       </td>
                       <td className="px-3.5 py-3">
-                        <div className="font-medium text-slate-800">{s.namaKelas}</div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="font-medium text-slate-800 dark:text-slate-100">{s.namaKelas}</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
                           {s.jenjang} {s.angkatan ? `· ${s.angkatan}` : ''}
                         </div>
                       </td>
                       <td className="px-3.5 py-3">
-                        <div className="inline-flex items-center gap-1 font-medium text-slate-800">
-                          <DoorOpen className="h-3.5 w-3.5 text-[#0B3D2E]" />
+                        <div className="inline-flex items-center gap-1 font-medium text-slate-800 dark:text-slate-100">
+                          <DoorOpen className="h-3.5 w-3.5 text-[#0B3D2E] dark:text-emerald-200" />
                           {s.asrama}
                         </div>
-                        <div className="text-[11px] text-slate-500">Kamar: {s.kamar}</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">Kamar: {s.kamar}</div>
                       </td>
                       <td className="px-3.5 py-3">
-                        <div className="font-medium text-slate-800">{s.namaWali}</div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="font-medium text-slate-800 dark:text-slate-100">{s.namaWali}</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
                           {s.kabupaten || s.kotaAsal}
                         </div>
                       </td>
@@ -1130,10 +1130,10 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                             }
                             className={`rounded-lg border px-2 py-1 text-[11px] font-semibold ${
                               s.status === 'aktif'
-                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                ? 'border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
                                 : s.status === 'pendaftar_baru'
-                                ? 'border-amber-200 bg-amber-50 text-amber-800'
-                                : 'border-slate-200 bg-slate-100 text-slate-700'
+                                ? 'border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
+                                : 'border-slate-200 dark:border-[#1E3B31] bg-slate-100 dark:bg-[#132B23] text-slate-700 dark:text-slate-200'
                             }`}
                           >
                             <option value="aktif">Aktif</option>
@@ -1141,7 +1141,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                             <option value="cuti">Cuti</option>
                           </select>
                         ) : (
-                          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                          <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
                             {s.status}
                           </span>
                         )}

@@ -243,26 +243,26 @@ export function MonitoringLiburanModule({
   return (
     <div className="space-y-6">
       {/* Mode Liburan Policy & Status Banner */}
-      <div className="bg-white border border-[#DCE5E0] rounded-lg p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="bg-white dark:bg-[#0D201A] border border-[#DCE5E0] dark:border-[#1E3B31] rounded-lg p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-3">
             <StatusIndicator
               label={statusConfigLabel.label}
               tone={statusConfigLabel.tone}
             />
-            <span className="text-xs text-[#597067] font-mono tabular-nums">
+            <span className="text-xs text-[#597067] dark:text-slate-300 font-mono tabular-nums">
               {formatDateId(data.config.tanggalMulai)} – {formatDateId(data.config.tanggalBerakhir)}
             </span>
-            <span className="text-xs text-[#597067]">
+            <span className="text-xs text-[#597067] dark:text-slate-300">
               · Target Harian {data.config.targetHarianPersen}%
             </span>
           </div>
-          <h2 className="font-display text-base sm:text-lg font-bold text-[#0C3B2E]">
+          <h2 className="font-display text-base sm:text-lg font-bold text-[#0C3B2E] dark:text-emerald-200">
             {data.config.namaPeriode}
           </h2>
-          <p className="text-xs text-[#4C635A] max-w-3xl leading-relaxed">
+          <p className="text-xs text-[#4C635A] dark:text-slate-300 max-w-3xl leading-relaxed">
             Kelompok peserta:{' '}
-            <span className="font-semibold text-[#14241E]">
+            <span className="font-semibold text-[#14241E] dark:text-slate-100">
               {KELOMPOK_LABELS[data.config.kelompokTipe]}
               {data.config.kelompokTipe === 'asrama' && data.config.asramaTarget
                 ? ` (${data.config.asramaTarget})`
@@ -270,7 +270,7 @@ export function MonitoringLiburanModule({
             </span>
             . {data.config.catatanKebijakan}
           </p>
-          <p className="text-[11px] text-[#785914] bg-[#FFFBEB] border border-[#F59E0B]/30 rounded-md px-3 py-1.5 inline-block">
+          <p className="text-[11px] text-[#785914] dark:text-amber-300 bg-[#FFFBEB] dark:bg-amber-950/40 border border-[#F59E0B]/30 dark:border-amber-700/50 rounded-md px-3 py-1.5 inline-block">
             Catatan Pembinaan: Fitur ini hanya aktif pada masa liburan resmi pesantren (bukan izin
             pulang biasa/berobat). Centang santri merupakan laporan mandiri santri sebagai sarana
             pembinaan, bukan bukti verifikasi lapangan.
@@ -282,7 +282,7 @@ export function MonitoringLiburanModule({
             <button
               type="button"
               onClick={openConfigModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
               <Settings2 className="w-3.5 h-3.5 text-[#E3BA54]" />
               <span>Atur Mode Liburan</span>
@@ -293,7 +293,7 @@ export function MonitoringLiburanModule({
                 setSubTab('jadwal');
                 openAddKegiatan();
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#0C3B2E] text-[#0C3B2E] hover:bg-[#F3FAF6] text-xs font-semibold cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#0C3B2E] dark:border-[#D4AF37]/70 text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Tambah Kegiatan</span>
@@ -303,7 +303,7 @@ export function MonitoringLiburanModule({
       </div>
 
       {notice && (
-        <div className="p-3.5 rounded-lg bg-[#E5F3EC] border border-[#BBDCC9] text-xs font-medium text-[#0C3B2E]">
+        <div className="p-3.5 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200">
           {notice}
         </div>
       )}
@@ -360,14 +360,14 @@ export function MonitoringLiburanModule({
         ref={reportSectionRef}
         className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 scroll-mt-4"
       >
-        <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg self-start">
+        <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg self-start">
           <button
             type="button"
             onClick={() => setSubTab('monitoring')}
             className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
               subTab === 'monitoring'
-                ? 'bg-white text-[#0C3B2E] shadow-xs'
-                : 'text-[#526B61] hover:text-[#0C3B2E]'
+                ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
             }`}
           >
             Monitoring Laporan Santri
@@ -377,8 +377,8 @@ export function MonitoringLiburanModule({
             onClick={() => setSubTab('jadwal')}
             className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
               subTab === 'jadwal'
-                ? 'bg-white text-[#0C3B2E] shadow-xs'
-                : 'text-[#526B61] hover:text-[#0C3B2E]'
+                ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
             }`}
           >
             Daftar Kegiatan Harian ({data.kegiatanMaster.length})
@@ -388,17 +388,17 @@ export function MonitoringLiburanModule({
         {subTab === 'monitoring' && (
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative flex items-center">
-              <Calendar className="w-3.5 h-3.5 text-[#647D73] absolute left-3 pointer-events-none" />
+              <Calendar className="w-3.5 h-3.5 text-[#647D73] dark:text-slate-400 absolute left-3 pointer-events-none" />
               <input
                 type="date"
                 aria-label="Pilih tanggal monitoring kegiatan"
                 value={selectedDate}
                 onChange={(e) => onChangeDate(e.target.value)}
-                className="pl-8 pr-2.5 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1] bg-white"
+                className="pl-8 pr-2.5 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               />
             </div>
 
-            <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg">
+            <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg">
               {[
                 { id: 'semua' as const, label: 'Semua' },
                 { id: 'sudah' as const, label: 'Sudah Isi' },
@@ -410,8 +410,8 @@ export function MonitoringLiburanModule({
                   onClick={() => setFillFilter(f.id)}
                   className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer ${
                     fillFilter === f.id
-                      ? 'bg-white text-[#0C3B2E] font-semibold shadow-xs'
-                      : 'text-[#526B61]'
+                      ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 font-semibold shadow-xs'
+                      : 'text-[#526B61] dark:text-slate-300'
                   }`}
                 >
                   {f.label}
@@ -420,13 +420,13 @@ export function MonitoringLiburanModule({
             </div>
 
             <div className="relative">
-              <Search className="w-4 h-4 text-[#647D73] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[#647D73] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Cari santri..."
-                className="w-44 sm:w-52 pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+                className="w-44 sm:w-52 pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               />
             </div>
           </div>
@@ -449,7 +449,7 @@ export function MonitoringLiburanModule({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                  <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                     <th className="py-3 px-4">Nama Santri</th>
                     <th className="py-3 px-4 text-right">Sudah Selesai</th>
                     <th className="py-3 px-4 text-right">Belum Selesai</th>
@@ -458,19 +458,19 @@ export function MonitoringLiburanModule({
                     <th className="py-3 px-4 text-right">Detail</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                   {filteredReports.map((row) => (
-                    <tr key={row.santriId} className="hover:bg-[#FAFDFB]">
+                    <tr key={row.santriId} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
                       <td className="py-3.5 px-4">
-                        <div className="font-semibold text-[#0C3B2E]">{row.namaSantri}</div>
-                        <div className="text-[11px] text-[#597067]">
+                        <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{row.namaSantri}</div>
+                        <div className="text-[11px] text-[#597067] dark:text-slate-300">
                           {row.jenjang} · {row.asrama} · NIS {row.nis}
                         </div>
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#157347]">
+                      <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#157347] dark:text-emerald-300">
                         {row.sudahSelesai}
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono font-semibold tabular-nums text-[#9A6700]">
+                      <td className="py-3.5 px-4 text-right font-mono font-semibold tabular-nums text-[#9A6700] dark:text-amber-300">
                         {row.belumSelesai}
                       </td>
                       <td className="py-3.5 px-4">
@@ -496,7 +496,7 @@ export function MonitoringLiburanModule({
                           }
                           tone={row.sudahMengisiTanggalIni ? 'success' : 'warning'}
                         />
-                        <div className="text-[11px] font-mono text-[#647D73] mt-0.5 tabular-nums">
+                        <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 mt-0.5 tabular-nums">
                           {row.waktuPengisianTerakhir
                             ? `Terakhir ${formatDateTimeId(row.waktuPengisianTerakhir)}`
                             : `${row.riwayatPerTanggal.length} hari tercatat sebelumnya`}
@@ -506,7 +506,7 @@ export function MonitoringLiburanModule({
                         <button
                           type="button"
                           onClick={() => setDetailSantri(row)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#CBD7D1] text-[#0C3B2E] hover:bg-[#F3FAF6] text-[11px] font-semibold cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] text-[11px] font-semibold cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" />
                           <span>Detail Laporan</span>
@@ -531,7 +531,7 @@ export function MonitoringLiburanModule({
               <button
                 type="button"
                 onClick={openAddKegiatan}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
                 <span>Tambah Kegiatan</span>
@@ -543,7 +543,7 @@ export function MonitoringLiburanModule({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                   <th className="py-3 px-4 w-12">No</th>
                   <th className="py-3 px-4">Nama Kegiatan</th>
                   <th className="py-3 px-4">Jadwal Waktu</th>
@@ -552,23 +552,23 @@ export function MonitoringLiburanModule({
                   {canManage && <th className="py-3 px-4 text-right">Kelola</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#EBF1EE] text-xs">
+              <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                 {data.kegiatanMaster.map((item, idx) => (
-                  <tr key={item.id} className="hover:bg-[#FAFDFB]">
-                    <td className="py-3.5 px-4 font-mono text-[#647D73] tabular-nums">
+                  <tr key={item.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
+                    <td className="py-3.5 px-4 font-mono text-[#647D73] dark:text-slate-400 tabular-nums">
                       {String(idx + 1).padStart(2, '0')}
                     </td>
                     <td className="py-3.5 px-4">
-                      <div className="font-semibold text-[#0C3B2E]">{item.nama}</div>
-                      <div className="text-[11px] text-[#647D73]">
+                      <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{item.nama}</div>
+                      <div className="text-[11px] text-[#647D73] dark:text-slate-400">
                         {item.wajib ? 'Kegiatan Wajib' : 'Sunnah / Terjadwal'}
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 font-mono text-[11px] text-[#14241E] whitespace-nowrap">
+                    <td className="py-3.5 px-4 font-mono text-[11px] text-[#14241E] dark:text-slate-100 whitespace-nowrap">
                       {item.jadwalWaktu}
                     </td>
-                    <td className="py-3.5 px-4 text-[#4C635A]">{item.target}</td>
-                    <td className="py-3.5 px-4 text-[#526B61] whitespace-nowrap">
+                    <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">{item.target}</td>
+                    <td className="py-3.5 px-4 text-[#526B61] dark:text-slate-300 whitespace-nowrap">
                       {item.kategori}
                     </td>
                     {canManage && (
@@ -577,7 +577,7 @@ export function MonitoringLiburanModule({
                           <button
                             type="button"
                             onClick={() => openEditKegiatan(item)}
-                            className="p-1.5 rounded-md border border-[#CBD7D1] text-[#0C3B2E] hover:bg-[#F3FAF6] cursor-pointer"
+                            className="p-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
                             aria-label={`Ubah ${item.nama}`}
                           >
                             <Edit3 className="w-3.5 h-3.5" />
@@ -585,7 +585,7 @@ export function MonitoringLiburanModule({
                           <button
                             type="button"
                             onClick={() => handleDeleteKegiatan(item)}
-                            className="p-1.5 rounded-md border border-[#F2CACA] text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
+                            className="p-1.5 rounded-md border border-[#F2CACA] dark:border-rose-800/60 text-[#B91C1C] dark:text-rose-300 hover:bg-[#FEF2F2] dark:hover:bg-rose-950/60 cursor-pointer"
                             aria-label={`Hapus ${item.nama}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -616,40 +616,40 @@ export function MonitoringLiburanModule({
         {detailSantri && (
           <div className="space-y-6">
             <div className="grid grid-cols-3 gap-3">
-              <div className="p-3.5 rounded-lg border border-[#DCE5E0] bg-[#FAFDFB]">
-                <div className="text-[11px] text-[#597067]">Sudah Dilaksanakan</div>
-                <div className="font-display text-xl font-bold text-[#157347] tabular-nums mt-0.5">
+              <div className="p-3.5 rounded-lg border border-[#DCE5E0] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0A1914]">
+                <div className="text-[11px] text-[#597067] dark:text-slate-300">Sudah Dilaksanakan</div>
+                <div className="font-display text-xl font-bold text-[#157347] dark:text-emerald-300 tabular-nums mt-0.5">
                   {detailSantri.sudahSelesai}
                 </div>
               </div>
-              <div className="p-3.5 rounded-lg border border-[#DCE5E0] bg-[#FAFDFB]">
-                <div className="text-[11px] text-[#597067]">Belum Dilaksanakan</div>
-                <div className="font-display text-xl font-bold text-[#9A6700] tabular-nums mt-0.5">
+              <div className="p-3.5 rounded-lg border border-[#DCE5E0] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0A1914]">
+                <div className="text-[11px] text-[#597067] dark:text-slate-300">Belum Dilaksanakan</div>
+                <div className="font-display text-xl font-bold text-[#9A6700] dark:text-amber-300 tabular-nums mt-0.5">
                   {detailSantri.belumSelesai}
                 </div>
               </div>
-              <div className="p-3.5 rounded-lg border border-[#DCE5E0] bg-[#FAFDFB]">
-                <div className="text-[11px] text-[#597067]">Persentase Harian</div>
-                <div className="font-display text-xl font-bold text-[#0C3B2E] tabular-nums mt-0.5">
+              <div className="p-3.5 rounded-lg border border-[#DCE5E0] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0A1914]">
+                <div className="text-[11px] text-[#597067] dark:text-slate-300">Persentase Harian</div>
+                <div className="font-display text-xl font-bold text-[#0C3B2E] dark:text-emerald-200 tabular-nums mt-0.5">
                   {detailSantri.persentase}%
                 </div>
               </div>
             </div>
 
             <div>
-              <div className="text-xs font-bold text-[#0C3B2E] mb-2.5 flex items-center gap-1.5">
-                <ClipboardList className="w-4 h-4 text-[#9A721A]" />
+              <div className="text-xs font-bold text-[#0C3B2E] dark:text-emerald-200 mb-2.5 flex items-center gap-1.5">
+                <ClipboardList className="w-4 h-4 text-[#9A721A] dark:text-[#E8C55A]" />
                 <span>Rincian Kegiatan Tanggal {formatDateId(data.tanggalTerpilih)}</span>
               </div>
-              <div className="border border-[#DCE5E0] rounded-lg divide-y divide-[#EBF1EE]">
+              <div className="border border-[#DCE5E0] dark:border-[#1E3B31] rounded-lg divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                 {detailSantri.detailHarian.map((item) => (
                   <div
                     key={item.kegiatanId}
                     className="px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs"
                   >
                     <div>
-                      <div className="font-semibold text-[#14241E]">{item.nama}</div>
-                      <div className="text-[11px] text-[#597067]">
+                      <div className="font-semibold text-[#14241E] dark:text-slate-100">{item.nama}</div>
+                      <div className="text-[11px] text-[#597067] dark:text-slate-300">
                         {item.jadwalWaktu} · {item.target}
                       </div>
                     </div>
@@ -663,7 +663,7 @@ export function MonitoringLiburanModule({
                         tone={item.status === 'sudah' ? 'success' : 'neutral'}
                       />
                       {item.waktuPengisian && (
-                        <div className="text-[11px] font-mono text-[#647D73] mt-0.5 tabular-nums">
+                        <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 mt-0.5 tabular-nums">
                           {formatDateTimeId(item.waktuPengisian)}
                         </div>
                       )}
@@ -674,19 +674,19 @@ export function MonitoringLiburanModule({
             </div>
 
             <div>
-              <div className="text-xs font-bold text-[#0C3B2E] mb-2.5 flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-[#157347]" />
+              <div className="text-xs font-bold text-[#0C3B2E] dark:text-emerald-200 mb-2.5 flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-[#157347] dark:text-emerald-300" />
                 <span>Riwayat Pengisian Berdasarkan Tanggal</span>
               </div>
               {detailSantri.riwayatPerTanggal.length === 0 ? (
-                <div className="text-xs text-[#597067] p-4 border border-[#DCE5E0] rounded-lg">
+                <div className="text-xs text-[#597067] dark:text-slate-300 p-4 border border-[#DCE5E0] dark:border-[#1E3B31] rounded-lg">
                   Santri belum memiliki riwayat pengisian laporan kegiatan.
                 </div>
               ) : (
-                <div className="border border-[#DCE5E0] rounded-lg overflow-x-auto">
+                <div className="border border-[#DCE5E0] dark:border-[#1E3B31] rounded-lg overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="bg-[#F9FBFA] border-b border-[#E3EAE6] text-[11px] text-[#526B61]">
+                      <tr className="bg-[#F9FBFA] dark:bg-[#0A1914] border-b border-[#E3EAE6] dark:border-[#1E3B31] text-[11px] text-[#526B61] dark:text-slate-300">
                         <th className="py-2.5 px-3.5">Tanggal</th>
                         <th className="py-2.5 px-3.5 text-right">Selesai</th>
                         <th className="py-2.5 px-3.5 text-right">Belum</th>
@@ -694,22 +694,22 @@ export function MonitoringLiburanModule({
                         <th className="py-2.5 px-3.5">Waktu Terakhir</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#EBF1EE]">
+                    <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                       {detailSantri.riwayatPerTanggal.map((rw) => (
                         <tr key={rw.tanggal}>
                           <td className="py-2.5 px-3.5 font-mono text-[11px]">
                             {formatDateId(rw.tanggal)}
                           </td>
-                          <td className="py-2.5 px-3.5 text-right font-mono font-semibold text-[#157347] tabular-nums">
+                          <td className="py-2.5 px-3.5 text-right font-mono font-semibold text-[#157347] dark:text-emerald-300 tabular-nums">
                             {rw.sudah}
                           </td>
-                          <td className="py-2.5 px-3.5 text-right font-mono text-[#9A6700] tabular-nums">
+                          <td className="py-2.5 px-3.5 text-right font-mono text-[#9A6700] dark:text-amber-300 tabular-nums">
                             {rw.belum}
                           </td>
-                          <td className="py-2.5 px-3.5 text-right font-mono font-bold text-[#0C3B2E] tabular-nums">
+                          <td className="py-2.5 px-3.5 text-right font-mono font-bold text-[#0C3B2E] dark:text-emerald-200 tabular-nums">
                             {rw.persentase}%
                           </td>
-                          <td className="py-2.5 px-3.5 font-mono text-[11px] text-[#597067]">
+                          <td className="py-2.5 px-3.5 font-mono text-[11px] text-[#597067] dark:text-slate-300">
                             {formatDateTimeId(rw.waktuTerakhir)}
                           </td>
                         </tr>
@@ -732,12 +732,12 @@ export function MonitoringLiburanModule({
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleSaveConfig} className="space-y-4">
-          <div className="p-3.5 rounded-lg bg-[#F3FAF6] border border-[#CFE4D8] flex items-center justify-between gap-4">
+          <div className="p-3.5 rounded-lg bg-[#F3FAF6] dark:bg-[#10261F] border border-[#CFE4D8] dark:border-emerald-800/70 flex items-center justify-between gap-4">
             <div>
-              <div className="text-xs font-bold text-[#0C3B2E]">
+              <div className="text-xs font-bold text-[#0C3B2E] dark:text-emerald-200">
                 Aktifkan Mode Liburan / Pulangan Resmi
               </div>
-              <div className="text-[11px] text-[#4C635A] mt-0.5">
+              <div className="text-[11px] text-[#4C635A] dark:text-slate-300 mt-0.5">
                 Jika aktif dan berada dalam rentang tanggal, Portal Santri menampilkan menu
                 Kegiatan Selama Liburan.
               </div>
@@ -749,14 +749,14 @@ export function MonitoringLiburanModule({
                 onChange={(e) => setCfgAktif(e.target.checked)}
                 className="w-4 h-4 accent-[#0C3B2E]"
               />
-              <span className="text-xs font-semibold text-[#0C3B2E]">
+              <span className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200">
                 {cfgAktif ? 'Aktif' : 'Nonaktif'}
               </span>
             </label>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
               Nama Periode Liburan / Pulangan
             </label>
             <input
@@ -764,13 +764,13 @@ export function MonitoringLiburanModule({
               required
               value={cfgNama}
               onChange={(e) => setCfgNama(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Tanggal Mulai
               </label>
               <input
@@ -778,11 +778,11 @@ export function MonitoringLiburanModule({
                 required
                 value={cfgMulai}
                 onChange={(e) => setCfgMulai(e.target.value)}
-                className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Tanggal Berakhir
               </label>
               <input
@@ -790,11 +790,11 @@ export function MonitoringLiburanModule({
                 required
                 value={cfgBerakhir}
                 onChange={(e) => setCfgBerakhir(e.target.value)}
-                className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Target Harian (%)
               </label>
               <input
@@ -804,14 +804,14 @@ export function MonitoringLiburanModule({
                 required
                 value={cfgTargetPersen}
                 onChange={(e) => setCfgTargetPersen(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Kelompok Santri Peserta Liburan
               </label>
               <select
@@ -819,7 +819,7 @@ export function MonitoringLiburanModule({
                 onChange={(e) =>
                   setCfgKelompok(e.target.value as KelompokLiburanTipe)
                 }
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               >
                 <option value="semua_aktif">Seluruh Santri Aktif</option>
                 <option value="putra">Santri Putra Saja</option>
@@ -831,13 +831,13 @@ export function MonitoringLiburanModule({
 
             {cfgKelompok === 'asrama' && (
               <div>
-                <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                   Pilih Asrama
                 </label>
                 <select
                   value={cfgAsrama}
                   onChange={(e) => setCfgAsrama(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
                 >
                   {asramaOptions.map((a) => (
                     <option key={a} value={a}>
@@ -850,8 +850,8 @@ export function MonitoringLiburanModule({
           </div>
 
           {cfgKelompok === 'pilihan' && (
-            <div className="p-3.5 rounded-lg border border-[#DCE5E0] bg-[#FAFDFB] space-y-2">
-              <div className="text-xs font-semibold text-[#0C3B2E]">
+            <div className="p-3.5 rounded-lg border border-[#DCE5E0] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0A1914] space-y-2">
+              <div className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200">
                 Centang Santri yang Mendapatkan Liburan Resmi:
               </div>
               <div
@@ -865,7 +865,7 @@ export function MonitoringLiburanModule({
                     return (
                       <label
                         key={s.id}
-                        className="flex items-center gap-2 text-xs text-[#14241E] cursor-pointer"
+                        className="flex items-center gap-2 text-xs text-[#14241E] dark:text-slate-100 cursor-pointer"
                       >
                         <input
                           type="checkbox"
@@ -890,35 +890,35 @@ export function MonitoringLiburanModule({
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
               Catatan Kebijakan Liburan
             </label>
             <textarea
               rows={2}
               value={cfgCatatan}
               onChange={(e) => setCfgCatatan(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
 
           {errorMsg && (
-            <div className="p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]">
+            <div className="p-3 rounded-lg bg-[#FEF2F2] dark:bg-rose-950/50 border border-[#FECACA] dark:border-rose-800/60 text-xs text-[#991B1B] dark:text-rose-300">
               {errorMsg}
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-[#E7EEEA]">
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#E7EEEA] dark:border-[#1E3B31]">
             <button
               type="button"
               onClick={() => setConfigModalOpen(false)}
-              className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold text-[#4C635A] cursor-pointer"
+              className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold text-[#4C635A] dark:text-slate-300 cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
             >
               {saving ? 'Menyimpan...' : 'Simpan Pengaturan Mode Liburan'}
             </button>
@@ -939,7 +939,7 @@ export function MonitoringLiburanModule({
       >
         <form onSubmit={handleSaveKegiatan} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
               Nama Kegiatan
             </label>
             <input
@@ -948,13 +948,13 @@ export function MonitoringLiburanModule({
               value={kegNama}
               onChange={(e) => setKegNama(e.target.value)}
               placeholder="Contoh: Salat Tahajud / Membaca Al-Ma'tsurat"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Jadwal Waktu
               </label>
               <input
@@ -963,11 +963,11 @@ export function MonitoringLiburanModule({
                 value={kegWaktu}
                 onChange={(e) => setKegWaktu(e.target.value)}
                 placeholder="04:30 – 05:15 WIB"
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Kategori
               </label>
               <select
@@ -975,7 +975,7 @@ export function MonitoringLiburanModule({
                 onChange={(e) =>
                   setKegKategori(e.target.value as KegiatanRumahItem['kategori'])
                 }
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               >
                 <option value="Ibadah Wajib">Ibadah Wajib</option>
                 <option value="Ibadah Sunnah">Ibadah Sunnah</option>
@@ -986,7 +986,7 @@ export function MonitoringLiburanModule({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
               Target / Keterangan Pelaksanaan
             </label>
             <input
@@ -995,11 +995,11 @@ export function MonitoringLiburanModule({
               value={kegTarget}
               onChange={(e) => setKegTarget(e.target.value)}
               placeholder="Contoh: Berjamaah di masjid atau rumah"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
 
-          <label className="flex items-center gap-2 text-xs text-[#14241E] cursor-pointer">
+          <label className="flex items-center gap-2 text-xs text-[#14241E] dark:text-slate-100 cursor-pointer">
             <input
               type="checkbox"
               checked={kegWajib}
@@ -1010,7 +1010,7 @@ export function MonitoringLiburanModule({
           </label>
 
           {errorMsg && (
-            <div className="p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]">
+            <div className="p-3 rounded-lg bg-[#FEF2F2] dark:bg-rose-950/50 border border-[#FECACA] dark:border-rose-800/60 text-xs text-[#991B1B] dark:text-rose-300">
               {errorMsg}
             </div>
           )}
@@ -1019,14 +1019,14 @@ export function MonitoringLiburanModule({
             <button
               type="button"
               onClick={() => setKegiatanModalOpen(false)}
-              className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer"
             >
               {saving ? 'Menyimpan...' : editingItem ? 'Simpan Perubahan' : 'Tambahkan Kegiatan'}
             </button>

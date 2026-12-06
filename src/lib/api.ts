@@ -146,6 +146,29 @@ export async function updateMySantriPhoto(fotoUrl: string) {
   });
 }
 
+export async function enrollMySantriFace(payload: {
+  faceDescriptor: number[];
+  faceThumbnail: string;
+}) {
+  return apiRequest<{ data: import('../shared/types').SantriRecord }>('/api/santri/me/face', {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function enrollSantriFaceByStaff(
+  santriId: string,
+  payload: { faceDescriptor: number[]; faceThumbnail: string }
+) {
+  return apiRequest<{ data: import('../shared/types').SantriRecord }>(
+    `/api/santri/${encodeURIComponent(santriId)}/face`,
+    {
+      method: 'PATCH',
+      body: payload,
+    }
+  );
+}
+
 export async function loginWali(identifier: string, password: string) {
   const res = await apiRequest<{ token: string; user: UserAccount }>('/api/auth/login/wali', {
     method: 'POST',

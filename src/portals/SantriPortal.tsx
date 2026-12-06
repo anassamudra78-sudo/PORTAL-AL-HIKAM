@@ -14,8 +14,10 @@ import {
   LayoutDashboard,
   Lock,
   Plus,
+  ScanFace,
   User,
 } from 'lucide-react';
+import { FaceGatewayPanel } from '../components/security/FaceGatewayPanel';
 import type {
   AbsensiRecord,
   HafalanRecord,
@@ -96,6 +98,7 @@ export function SantriPortal({
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoImgFailed, setPhotoImgFailed] = useState(false);
   const [photoStatus, setPhotoStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [faceEnrollOpen, setFaceEnrollOpen] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [kegiatanFilter, setKegiatanFilter] = useState<'semua' | 'sudah' | 'belum'>('semua');
   const checklistRef = useRef<HTMLDivElement | null>(null);
@@ -415,25 +418,25 @@ export function SantriPortal({
                 </section>
 
                 {/* Floating White Summary Card */}
-                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-white shadow-md border border-emerald-900/5 p-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-white dark:bg-[#0D201A] shadow-md border border-emerald-900/5 dark:border-[#1E3B31] p-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div className="grid grid-cols-2 sm:flex sm:items-center gap-4 sm:gap-8">
                     <div>
-                      <div className="text-[11px] font-medium text-[#597067]">
+                      <div className="text-[11px] font-medium text-[#597067] dark:text-slate-300">
                         {isModeLiburanAktif && myLiburanReport
                           ? 'Kegiatan Liburan Hari Ini'
                           : 'Capaian Hafalan'}
                       </div>
-                      <div className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] tabular-nums mt-0.5">
+                      <div className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums mt-0.5">
                         {isModeLiburanAktif && myLiburanReport
                           ? `${myLiburanReport.sudahSelesai}/${myLiburanReport.totalKegiatan} Selesai (${myLiburanReport.persentase}%)`
                           : `${profil.capaianJuz} / ${profil.targetJuz} Juz`}
                       </div>
                     </div>
                     <div className="sm:border-l sm:border-slate-200 sm:pl-6">
-                      <div className="text-[11px] font-medium text-[#597067]">
+                      <div className="text-[11px] font-medium text-[#597067] dark:text-slate-300">
                         Poin &amp; Rata-Rata Raport
                       </div>
-                      <div className="font-display text-base sm:text-lg font-bold text-[#9A721A] tabular-nums mt-0.5">
+                      <div className="font-display text-base sm:text-lg font-bold text-[#9A721A] dark:text-[#E8C55A] tabular-nums mt-0.5">
                         Poin {profil.poinKedisiplinan} · {rataNilai || '—'}
                       </div>
                     </div>
@@ -446,7 +449,7 @@ export function SantriPortal({
                         void loadLiburan();
                         setSection('kegiatan_rumah');
                       }}
-                      className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-[#0B3D2E] hover:bg-[#155742] text-white text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+                      className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
                     >
                       <ClipboardCheck className="w-4 h-4 text-[#D4AF37] shrink-0" />
                       <span>Isi Kegiatan Liburan</span>
@@ -455,7 +458,7 @@ export function SantriPortal({
                     <button
                       type="button"
                       onClick={() => setHafalanModal(true)}
-                      className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-[#0B3D2E] hover:bg-[#155742] text-white text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+                      className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
                     >
                       <Plus className="w-4 h-4 text-[#D4AF37] shrink-0" />
                       <span>Setoran Hafalan</span>
@@ -473,13 +476,13 @@ export function SantriPortal({
                   {
                     label: 'Jadwal',
                     icon: CalendarClock,
-                    tint: 'bg-emerald-100/80 text-[#0B3D2E]',
+                    tint: 'bg-emerald-100/80 dark:bg-emerald-950/70 text-[#0B3D2E] dark:text-emerald-200',
                     onClick: () => setSection('jadwal'),
                   },
                   {
                     label: 'Liburan',
                     icon: ClipboardCheck,
-                    tint: 'bg-amber-100/80 text-[#9A6700]',
+                    tint: 'bg-amber-100/80 dark:bg-amber-950/60 text-[#9A6700] dark:text-amber-300',
                     onClick: () => {
                       void loadLiburan();
                       setSection('kegiatan_rumah');
@@ -488,7 +491,7 @@ export function SantriPortal({
                   {
                     label: 'Hafalan',
                     icon: BookOpenCheck,
-                    tint: 'bg-sky-100/80 text-sky-700',
+                    tint: 'bg-sky-100/80 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300',
                     onClick: () => {
                       setRiwayatTab('hafalan');
                       setSection('riwayat');
@@ -497,7 +500,7 @@ export function SantriPortal({
                   {
                     label: 'Nilai',
                     icon: GraduationCap,
-                    tint: 'bg-purple-100/80 text-purple-700',
+                    tint: 'bg-purple-100/80 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300',
                     onClick: () => {
                       setRiwayatTab('raport');
                       setSection('riwayat');
@@ -506,7 +509,7 @@ export function SantriPortal({
                   {
                     label: 'Izin & QR',
                     icon: History,
-                    tint: 'bg-orange-100/80 text-orange-700',
+                    tint: 'bg-orange-100/80 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300',
                     onClick: () => {
                       setRiwayatTab('izin_qr');
                       setSection('riwayat');
@@ -515,7 +518,7 @@ export function SantriPortal({
                   {
                     label: 'Profil',
                     icon: User,
-                    tint: 'bg-teal-100/80 text-teal-800',
+                    tint: 'bg-teal-100/80 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300',
                     onClick: () => setSection('profil'),
                   },
                 ].map((shortcut) => {
@@ -525,14 +528,14 @@ export function SantriPortal({
                       key={shortcut.label}
                       type="button"
                       onClick={shortcut.onClick}
-                      className="min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white border border-slate-200/80 py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/30 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+                      className="min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/30 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer"
                     >
                       <div
                         className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${shortcut.tint}`}
                       >
                         <Icon className="w-[18px] h-[18px]" />
                       </div>
-                      <span className="text-[11px] sm:text-xs font-semibold text-[#14241E] leading-tight">
+                      <span className="text-[11px] sm:text-xs font-semibold text-[#14241E] dark:text-slate-100 leading-tight">
                         {shortcut.label}
                       </span>
                     </button>
@@ -601,20 +604,20 @@ export function SantriPortal({
                     void loadLiburan();
                     setSection('kegiatan_rumah');
                   }}
-                  className="w-full text-left bg-gradient-to-r from-emerald-50 to-amber-50/70 border border-emerald-200/80 rounded-2xl p-3.5 flex items-center justify-between gap-3 hover:shadow-sm transition-all cursor-pointer"
+                  className="w-full text-left bg-gradient-to-r from-emerald-50 dark:from-emerald-950/50 to-amber-50/70 dark:to-amber-950/30 border border-emerald-200/80 dark:border-emerald-800/70 rounded-2xl p-3.5 flex items-center justify-between gap-3 hover:shadow-sm transition-all cursor-pointer"
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusIndicator label="Mode Liburan Aktif" tone="success" />
-                      <span className="text-[11px] font-mono text-[#526B61]">
+                      <span className="text-[11px] font-mono text-[#526B61] dark:text-slate-300">
                         {config.namaPeriode}
                       </span>
                     </div>
-                    <div className="text-xs text-[#14241E] font-semibold mt-0.5 truncate">
+                    <div className="text-xs text-[#14241E] dark:text-slate-100 font-semibold mt-0.5 truncate">
                       {myLiburanReport.sudahSelesai}/{myLiburanReport.totalKegiatan} kegiatan hari ini selesai ({myLiburanReport.persentase}%)
                     </div>
                   </div>
-                  <span className="px-3 py-1.5 rounded-xl bg-[#0B3D2E] text-white text-xs font-semibold whitespace-nowrap shrink-0">
+                  <span className="px-3 py-1.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] text-white text-xs font-semibold whitespace-nowrap shrink-0">
                     Isi Checklist →
                   </span>
                 </button>
@@ -641,7 +644,7 @@ export function SantriPortal({
                         void loadLiburan();
                         setSection('kegiatan_rumah');
                       }}
-                      className="text-xs font-semibold text-[#0C3B2E] hover:text-[#9A721A] cursor-pointer"
+                      className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200 hover:text-[#9A721A] dark:hover:text-[#E8C55A] cursor-pointer"
                     >
                       Lanjutkan Mengisi →
                     </button>
@@ -660,8 +663,8 @@ export function SantriPortal({
                 <div className="lg:col-span-7">
                   <DataPanel title="Profil Pribadi Santri">
                     <div className="space-y-4">
-                      <div className="flex flex-wrap items-center gap-3.5 pb-3.5 border-b border-[#E6EEEA]">
-                        <div className="w-16 h-16 rounded-full bg-[#0C3B2E] text-white flex items-center justify-center font-display text-lg font-bold overflow-hidden border-2 border-[#E3BA54] shrink-0">
+                      <div className="flex flex-wrap items-center gap-3.5 pb-3.5 border-b border-[#E6EEEA] dark:border-[#1E3B31]">
+                        <div className="w-16 h-16 rounded-full bg-[#0C3B2E] dark:bg-[#14533E] text-white flex items-center justify-center font-display text-lg font-bold overflow-hidden border-2 border-[#E3BA54] shrink-0">
                           {profil.fotoUrl && !photoImgFailed ? (
                             <img
                               src={profil.fotoUrl}
@@ -682,10 +685,10 @@ export function SantriPortal({
                         </div>
 
                         <div className="min-w-0 flex-1">
-                          <div className="font-display text-sm font-bold text-[#0C3B2E] truncate">
+                          <div className="font-display text-sm font-bold text-[#0C3B2E] dark:text-emerald-200 truncate">
                             {profil.nama}
                           </div>
-                          <div className="text-xs text-[#597067] font-mono mt-0.5 truncate">
+                          <div className="text-xs text-[#597067] dark:text-slate-300 font-mono mt-0.5 truncate">
                             @{user.username}
                           </div>
                           <input
@@ -695,24 +698,79 @@ export function SantriPortal({
                             onChange={handleChangeProfilePhoto}
                             className="hidden"
                           />
-                          <button
-                            type="button"
-                            disabled={photoUploading}
-                            onClick={() => photoInputRef.current?.click()}
-                            className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[#CBD7D1] bg-[#F7FAF8] hover:bg-[#EFF5F2] text-[11px] font-semibold text-[#0C3B2E] cursor-pointer disabled:opacity-60"
-                          >
-                            <Camera className="w-3.5 h-3.5 text-[#9A721A]" />
-                            <span>{photoUploading ? 'Mengunggah Foto...' : 'Ubah Foto Profil'}</span>
-                          </button>
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={photoUploading}
+                              onClick={() => photoInputRef.current?.click()}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[#CBD7D1] dark:border-[#214237] bg-[#F7FAF8] dark:bg-[#0A1914] hover:bg-[#EFF5F2] dark:hover:bg-[#132B23] text-[11px] font-semibold text-[#0C3B2E] dark:text-emerald-200 cursor-pointer disabled:opacity-60"
+                            >
+                              <Camera className="w-3.5 h-3.5 text-[#9A721A] dark:text-[#E8C55A]" />
+                              <span>{photoUploading ? 'Mengunggah Foto...' : 'Ubah Foto Profil'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFaceEnrollOpen(true)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[#D4AF37]/70 bg-[#FDF9EE] dark:bg-[#132B23] hover:bg-[#F7EED3] dark:hover:bg-[#1B3D32] text-[11px] font-semibold text-[#7A5910] dark:text-[#E8C55A] cursor-pointer"
+                            >
+                              <ScanFace className="w-3.5 h-3.5" />
+                              <span>{profil.faceEnrolled ? 'Perbarui Wajah' : 'Daftarkan Wajah'}</span>
+                            </button>
+                          </div>
                         </div>
+                      </div>
+
+                      {/* Status Pendaftaran Wajah (Face Recognition Gerbang) */}
+                      <div className="p-3 rounded-xl border border-[#DCE5E0] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0A1914] flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {profil.faceEnrolled && profil.faceThumbnail ? (
+                            <img
+                              src={profil.faceThumbnail}
+                              alt={`Wajah terdaftar ${profil.nama}`}
+                              className="w-10 h-10 rounded-lg object-cover border border-[#D4AF37] shrink-0"
+                            />
+                          ) : (
+                            <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-[#132B23] border border-slate-200 dark:border-[#1E3B31] flex items-center justify-center text-slate-400 shrink-0">
+                              <ScanFace className="w-5 h-5" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                                Face Recognition Gerbang:
+                              </span>
+                              {profil.faceEnrolled ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-[#157347] dark:text-emerald-300">
+                                  Wajah Terdaftar
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/70 text-[#9A6700] dark:text-amber-300">
+                                  Belum Daftar Wajah
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-[#597067] dark:text-slate-300 mt-0.5">
+                              {profil.faceEnrolled
+                                ? 'Profil wajah aktif untuk verifikasi keluar/kembali di pos gerbang.'
+                                : 'Daftarkan wajah dari kamera HP untuk mempercepat verifikasi izin di gerbang.'}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setFaceEnrollOpen(true)}
+                          className="px-3 py-1.5 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                        >
+                          {profil.faceEnrolled ? 'Perbarui Wajah' : 'Daftarkan Sekarang'}
+                        </button>
                       </div>
 
                       {photoStatus && (
                         <div
                           className={`px-3 py-2 rounded-lg text-xs border ${
                             photoStatus.type === 'ok'
-                              ? 'bg-[#E5F3EC] border-[#BBDCC9] text-[#0C3B2E]'
-                              : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                              ? 'bg-[#E5F3EC] dark:bg-[#132B23] border-[#BBDCC9] dark:border-emerald-800/70 text-[#0C3B2E] dark:text-emerald-200'
+                              : 'bg-[#FEF2F2] dark:bg-rose-950/50 border-[#FECACA] dark:border-rose-800/60 text-[#991B1B] dark:text-rose-300'
                           }`}
                         >
                           {photoStatus.text}
@@ -721,46 +779,46 @@ export function SantriPortal({
 
                       <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
                         <div className="col-span-2">
-                          <dt className="text-[#647D73]">Nama Lengkap</dt>
-                          <dd className="font-semibold text-[#14241E] mt-0.5">{profil.nama}</dd>
+                          <dt className="text-[#647D73] dark:text-slate-400">Nama Lengkap</dt>
+                          <dd className="font-semibold text-[#14241E] dark:text-slate-100 mt-0.5">{profil.nama}</dd>
                         </div>
                         <div>
-                          <dt className="text-[#647D73]">Username Portal</dt>
-                          <dd className="font-mono font-semibold text-[#0C3B2E] mt-0.5">
+                          <dt className="text-[#647D73] dark:text-slate-400">Username Portal</dt>
+                          <dd className="font-mono font-semibold text-[#0C3B2E] dark:text-emerald-200 mt-0.5">
                             {user.username}
                           </dd>
                         </div>
                         <div>
-                          <dt className="text-[#647D73]">Nomor Induk Santri (NIS)</dt>
-                          <dd className="font-mono font-semibold text-[#0C3B2E] mt-0.5">
+                          <dt className="text-[#647D73] dark:text-slate-400">Nomor Induk Santri (NIS)</dt>
+                          <dd className="font-mono font-semibold text-[#0C3B2E] dark:text-emerald-200 mt-0.5">
                             {profil.nis}
                           </dd>
                         </div>
                         <div>
-                          <dt className="text-[#647D73]">Asrama &amp; Kamar</dt>
-                          <dd className="font-medium text-[#14241E] mt-0.5">
+                          <dt className="text-[#647D73] dark:text-slate-400">Asrama &amp; Kamar</dt>
+                          <dd className="font-medium text-[#14241E] dark:text-slate-100 mt-0.5">
                             {profil.asrama} · Kamar {profil.kamar}
                           </dd>
                         </div>
                         <div>
-                          <dt className="text-[#647D73]">Jenjang</dt>
-                          <dd className="font-medium text-[#14241E] mt-0.5">{profil.jenjang}</dd>
+                          <dt className="text-[#647D73] dark:text-slate-400">Jenjang</dt>
+                          <dd className="font-medium text-[#14241E] dark:text-slate-100 mt-0.5">{profil.jenjang}</dd>
                         </div>
                         <div>
-                          <dt className="text-[#647D73]">Kelas / Halaqah</dt>
-                          <dd className="font-medium text-[#14241E] mt-0.5">
+                          <dt className="text-[#647D73] dark:text-slate-400">Kelas / Halaqah</dt>
+                          <dd className="font-medium text-[#14241E] dark:text-slate-100 mt-0.5">
                             {profil.namaKelas || profil.jenjang}
                           </dd>
                         </div>
                         <div>
-                          <dt className="text-[#647D73]">Tahun Masuk</dt>
-                          <dd className="font-mono font-semibold text-[#14241E] mt-0.5">
+                          <dt className="text-[#647D73] dark:text-slate-400">Tahun Masuk</dt>
+                          <dd className="font-mono font-semibold text-[#14241E] dark:text-slate-100 mt-0.5">
                             {profil.tahunMasuk}
                           </dd>
                         </div>
                         <div className="col-span-2">
-                          <dt className="text-[#647D73]">Wali Santri Terdaftar</dt>
-                          <dd className="font-medium text-[#14241E] mt-0.5">
+                          <dt className="text-[#647D73] dark:text-slate-400">Wali Santri Terdaftar</dt>
+                          <dd className="font-medium text-[#14241E] dark:text-slate-100 mt-0.5">
                             {profil.namaWali} · {profil.kotaAsal}
                           </dd>
                         </div>
@@ -774,13 +832,13 @@ export function SantriPortal({
                     <div className="flex flex-col items-center text-center gap-3 py-2">
                       <DeterministicQR value={profil.qrCodeToken} size={140} />
                       <div>
-                        <div className="font-display text-sm font-bold text-[#0C3B2E]">
+                        <div className="font-display text-sm font-bold text-[#0C3B2E] dark:text-emerald-200">
                           {profil.nama}
                         </div>
-                        <div className="font-mono text-xs text-[#9A721A] mt-0.5">
+                        <div className="font-mono text-xs text-[#9A721A] dark:text-[#E8C55A] mt-0.5">
                           {profil.qrCodeToken}
                         </div>
-                        <p className="text-xs text-[#597067] mt-1.5 max-w-xs leading-relaxed">
+                        <p className="text-xs text-[#597067] dark:text-slate-300 mt-1.5 max-w-xs leading-relaxed">
                           Token referensi acak tanpa data pribadi sensitif. Tunjukkan kepada
                           petugas gerbang saat verifikasi keluar dan kembali ke pondok.
                         </p>
@@ -801,14 +859,14 @@ export function SantriPortal({
               />
 
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg">
+                <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg">
                   <button
                     type="button"
                     onClick={() => setJadwalTab('harian')}
                     className={`px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
                       jadwalTab === 'harian'
-                        ? 'bg-white text-[#0C3B2E] shadow-xs'
-                        : 'text-[#526B61] hover:text-[#0C3B2E]'
+                        ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                        : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                     }`}
                   >
                     Jadwal Kegiatan Harian
@@ -818,8 +876,8 @@ export function SantriPortal({
                     onClick={() => setJadwalTab('pelajaran')}
                     className={`px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
                       jadwalTab === 'pelajaran'
-                        ? 'bg-white text-[#0C3B2E] shadow-xs'
-                        : 'text-[#526B61] hover:text-[#0C3B2E]'
+                        ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                        : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                     }`}
                   >
                     Jadwal Pelajaran ({jadwalPelajaran.length})
@@ -827,7 +885,7 @@ export function SantriPortal({
                 </div>
 
                 {jadwalTab === 'harian' && (
-                  <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                  <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
                     {(['Semua', 'Pagi', 'Siang', 'Sore', 'Malam'] as const).map((b) => (
                       <button
                         key={b}
@@ -835,8 +893,8 @@ export function SantriPortal({
                         onClick={() => setBagianFilter(b)}
                         className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                           bagianFilter === b
-                            ? 'bg-white text-[#0C3B2E] shadow-xs'
-                            : 'text-[#526B61] hover:text-[#0C3B2E]'
+                            ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                            : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                         }`}
                       >
                         {b}
@@ -848,20 +906,20 @@ export function SantriPortal({
 
               {jadwalTab === 'harian' ? (
                 <DataPanel title="Jadwal Harian di Pesantren" noPadding>
-                  <div className="divide-y divide-[#EBF1EE]">
+                  <div className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                     {filteredJadwal.map((j) => (
                       <div
                         key={j.id}
                         className="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6"
                       >
-                        <div className="font-mono text-xs font-semibold text-[#0C3B2E] tabular-nums sm:w-32 shrink-0">
+                        <div className="font-mono text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200 tabular-nums sm:w-32 shrink-0">
                           {j.waktuMulai} – {j.waktuSelesai} WIB
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="font-display text-sm font-bold text-[#14241E]">
+                          <div className="font-display text-sm font-bold text-[#14241E] dark:text-slate-100">
                             {j.kegiatan}
                           </div>
-                          <div className="text-xs text-[#597067] mt-0.5">
+                          <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
                             {j.bagian} · {j.lokasi} · {j.penanggungJawab}
                           </div>
                         </div>
@@ -872,26 +930,26 @@ export function SantriPortal({
               ) : (
                 <DataPanel title="Jadwal Pelajaran Diniyah, Kitab Kuning & Tahfidz" noPadding>
                   {/* Tampilan Mobile: Card List */}
-                  <div className="md:hidden divide-y divide-slate-100">
+                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                     {jadwalPelajaran.map((jp) => (
                       <div key={`m-${jp.id}`} className="p-4 flex items-start gap-3">
-                        <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-[#0B3D2E] flex items-center justify-center shrink-0">
+                        <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-[#0B3D2E] dark:text-emerald-200 flex items-center justify-center shrink-0">
                           <CalendarClock className="w-5 h-5" />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="text-sm font-bold text-[#0B3D2E] leading-snug">
+                          <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 leading-snug">
                             {jp.mataPelajaran}
                           </div>
-                          <div className="text-xs text-[#4C635A] mt-0.5">
+                          <div className="text-xs text-[#4C635A] dark:text-slate-300 mt-0.5">
                             {jp.kitab} · {jp.ustadzNama}
                           </div>
-                          <div className="text-[11px] text-[#597067] mt-1">
+                          <div className="text-[11px] text-[#597067] dark:text-slate-300 mt-1">
                             {jp.kategori} · {jp.ruang}
                           </div>
                         </div>
                         <div className="text-right shrink-0">
-                          <div className="text-xs font-bold text-[#0B3D2E]">{jp.hari}</div>
-                          <div className="font-mono text-[11px] text-[#9A721A] tabular-nums mt-0.5">
+                          <div className="text-xs font-bold text-[#0B3D2E] dark:text-emerald-200">{jp.hari}</div>
+                          <div className="font-mono text-[11px] text-[#9A721A] dark:text-[#E8C55A] tabular-nums mt-0.5">
                             {jp.waktu}
                           </div>
                         </div>
@@ -903,7 +961,7 @@ export function SantriPortal({
                   <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
-                        <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                        <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                           <th className="py-3 px-4">Hari &amp; Waktu</th>
                           <th className="py-3 px-4">Mata Pelajaran / Kitab</th>
                           <th className="py-3 px-4">Bidang</th>
@@ -911,22 +969,22 @@ export function SantriPortal({
                           <th className="py-3 px-4">Ruang</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#EBF1EE]">
+                      <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                         {jadwalPelajaran.map((jp) => (
-                          <tr key={jp.id} className="hover:bg-[#FAFDFB]">
+                          <tr key={jp.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
                             <td className="py-3.5 px-4 whitespace-nowrap">
-                              <div className="font-semibold text-[#0C3B2E]">{jp.hari}</div>
-                              <div className="font-mono text-[11px] text-[#597067]">
+                              <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{jp.hari}</div>
+                              <div className="font-mono text-[11px] text-[#597067] dark:text-slate-300">
                                 {jp.waktu}
                               </div>
                             </td>
                             <td className="py-3.5 px-4">
-                              <div className="font-semibold text-[#14241E]">{jp.mataPelajaran}</div>
-                              <div className="text-[11px] text-[#597067]">{jp.kitab}</div>
+                              <div className="font-semibold text-[#14241E] dark:text-slate-100">{jp.mataPelajaran}</div>
+                              <div className="text-[11px] text-[#597067] dark:text-slate-300">{jp.kitab}</div>
                             </td>
-                            <td className="py-3.5 px-4 text-[#597067]">{jp.kategori}</td>
-                            <td className="py-3.5 px-4 text-[#4C635A]">{jp.ustadzNama}</td>
-                            <td className="py-3.5 px-4 text-[#597067]">{jp.ruang}</td>
+                            <td className="py-3.5 px-4 text-[#597067] dark:text-slate-300">{jp.kategori}</td>
+                            <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">{jp.ustadzNama}</td>
+                            <td className="py-3.5 px-4 text-[#597067] dark:text-slate-300">{jp.ruang}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -949,8 +1007,8 @@ export function SantriPortal({
                 subtitle="Centang kegiatan ibadah dan belajar hari ini sebelum pukul 00:00 WIB. Saat tanggal berganti, daftar otomatis ter-reset dan hari sebelumnya terkunci permanen."
                 action={
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-[#CBD7D1] bg-[#F7FAF8] text-xs font-mono font-semibold text-[#0C3B2E]">
-                      <Calendar className="w-3.5 h-3.5 text-[#0C3B2E]" />
+                    <div className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-[#F7FAF8] dark:bg-[#0A1914] text-xs font-mono font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                      <Calendar className="w-3.5 h-3.5 text-[#0C3B2E] dark:text-emerald-200" />
                       <span>
                         {isTodaySelected ? 'Hari Ini · ' : 'Arsip · '}
                         {formatDateId(selectedDate)}
@@ -960,7 +1018,7 @@ export function SantriPortal({
                       <button
                         type="button"
                         onClick={() => void loadLiburan()}
-                        className="px-3 py-2 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold hover:bg-[#134E3D] cursor-pointer"
+                        className="px-3 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold hover:bg-[#134E3D] cursor-pointer"
                       >
                         Kembali ke Hari Ini
                       </button>
@@ -971,8 +1029,8 @@ export function SantriPortal({
 
               {/* Mode Liburan Status Banner */}
               {!isModeLiburanAktif ? (
-                <div className="p-4 rounded-lg bg-[#FDF9EE] border border-[#E7D8B0] flex items-start gap-3 text-xs text-[#5A4312] leading-relaxed">
-                  <Lock className="w-4 h-4 text-[#9A6700] shrink-0 mt-0.5" />
+                <div className="p-4 rounded-lg bg-[#FDF9EE] dark:bg-amber-950/40 border border-[#E7D8B0] dark:border-amber-800/60 flex items-start gap-3 text-xs text-[#5A4312] dark:text-amber-200 leading-relaxed">
+                  <Lock className="w-4 h-4 text-[#9A6700] dark:text-amber-300 shrink-0 mt-0.5" />
                   <div>
                     <span className="font-bold">
                       {config.statusEfektif === 'berakhir'
@@ -988,12 +1046,12 @@ export function SantriPortal({
                   </div>
                 </div>
               ) : (
-                <div className="p-4 rounded-lg bg-[#F3FAF6] border border-[#CFE4D8] space-y-2">
+                <div className="p-4 rounded-lg bg-[#F3FAF6] dark:bg-[#10261F] border border-[#CFE4D8] dark:border-emerald-800/70 space-y-2">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                    <div className="flex items-start gap-2.5 text-xs text-[#1F352D]">
-                      <Info className="w-4 h-4 text-[#0C3B2E] shrink-0 mt-0.5" />
+                    <div className="flex items-start gap-2.5 text-xs text-[#1F352D] dark:text-slate-100">
+                      <Info className="w-4 h-4 text-[#0C3B2E] dark:text-emerald-200 shrink-0 mt-0.5" />
                       <div>
-                        <span className="font-semibold text-[#0C3B2E]">{config.namaPeriode}</span>{' '}
+                        <span className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{config.namaPeriode}</span>{' '}
                         · Periode {formatDateId(config.tanggalMulai)} s.d.{' '}
                         {formatDateId(config.tanggalBerakhir)}. Target pelaksanaan minimal{' '}
                         <span className="font-mono font-semibold">{config.targetHarianPersen}%</span>.
@@ -1008,7 +1066,7 @@ export function SantriPortal({
                       tone={canFillSelectedDate ? 'success' : 'warning'}
                     />
                   </div>
-                  <div className="text-[11px] text-[#785914] bg-[#FFFBEB] border border-[#F59E0B]/30 rounded px-3 py-1.5">
+                  <div className="text-[11px] text-[#785914] dark:text-amber-300 bg-[#FFFBEB] dark:bg-amber-950/40 border border-[#F59E0B]/30 dark:border-amber-700/50 rounded px-3 py-1.5">
                     Ketentuan Kedisiplinan: Daftar centang hanya aktif untuk tanggal{' '}
                     <span className="font-semibold">hari ini ({formatDateId(liburanData.hariIni)})</span>.
                     Setelah pukul 00:00 WIB, daftar otomatis ter-reset untuk hari baru dan catatan
@@ -1020,7 +1078,7 @@ export function SantriPortal({
               {liburanError && (
                 <div
                   role="alert"
-                  className="p-3.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]"
+                  className="p-3.5 rounded-lg bg-[#FEF2F2] dark:bg-rose-950/50 border border-[#FECACA] dark:border-rose-800/60 text-xs text-[#991B1B] dark:text-rose-300"
                 >
                   {liburanError}
                 </div>
@@ -1075,7 +1133,7 @@ export function SantriPortal({
                           : 'Arsip tampilan baca saja (read-only). Tanggal sudah lewat dan tidak dapat diubah.'
                       }
                       action={
-                        <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                        <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
                           {(
                             [
                               { id: 'semua', label: 'Semua' },
@@ -1089,8 +1147,8 @@ export function SantriPortal({
                               onClick={() => setKegiatanFilter(f.id)}
                               className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
                                 kegiatanFilter === f.id
-                                  ? 'bg-white text-[#0C3B2E] shadow-xs'
-                                  : 'text-[#526B61] hover:text-[#0C3B2E]'
+                                  ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                                  : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                               }`}
                             >
                               {f.label}
@@ -1100,7 +1158,7 @@ export function SantriPortal({
                       }
                       noPadding
                     >
-                      <div className="divide-y divide-[#EBF1EE]">
+                      <div className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                         {myLiburanReport.detailHarian
                           .filter((item) =>
                             kegiatanFilter === 'semua' ? true : item.status === kegiatanFilter
@@ -1116,27 +1174,27 @@ export function SantriPortal({
                             onClick={() => handleToggleKegiatan(item.kegiatanId, item.status)}
                             className={`w-full text-left px-5 py-4 flex items-start justify-between gap-4 transition-colors ${
                               canFillSelectedDate
-                                ? 'hover:bg-[#F5FBF8] cursor-pointer'
+                                ? 'hover:bg-[#F5FBF8] dark:hover:bg-[#132B23] cursor-pointer'
                                 : 'opacity-80 cursor-not-allowed'
-                            } ${isDone ? 'bg-[#FAFDFA]' : 'bg-white'}`}
+                            } ${isDone ? 'bg-[#FAFDFA] dark:bg-[#0A1914]' : 'bg-white dark:bg-[#0D201A]'}`}
                           >
                             <div className="flex items-start gap-3.5 min-w-0">
                               <span className="mt-0.5 shrink-0">
                                 {isDone ? (
-                                  <CheckCircle2 className="w-5 h-5 text-[#157347]" />
+                                  <CheckCircle2 className="w-5 h-5 text-[#157347] dark:text-emerald-300" />
                                 ) : (
-                                  <Circle className="w-5 h-5 text-[#9BB0A7]" />
+                                  <Circle className="w-5 h-5 text-[#9BB0A7] dark:text-slate-400" />
                                 )}
                               </span>
                               <div className="min-w-0">
                                 <div
                                   className={`font-display text-sm font-bold ${
-                                    isDone ? 'text-[#0C3B2E]' : 'text-[#14241E]'
+                                    isDone ? 'text-[#0C3B2E] dark:text-emerald-200' : 'text-[#14241E] dark:text-slate-100'
                                   }`}
                                 >
                                   {item.nama}
                                 </div>
-                                <div className="text-xs text-[#597067] mt-0.5">
+                                <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
                                   {item.jadwalWaktu} · {item.target}
                                 </div>
                               </div>
@@ -1154,7 +1212,7 @@ export function SantriPortal({
                                 tone={isDone ? 'success' : 'neutral'}
                               />
                               {item.waktuPengisian && (
-                                <div className="text-[11px] font-mono text-[#647D73] tabular-nums">
+                                <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 tabular-nums">
                                   {formatDateTimeId(item.waktuPengisian)}
                                 </div>
                               )}
@@ -1181,7 +1239,7 @@ export function SantriPortal({
                     <button
                       type="button"
                       onClick={() => setHafalanModal(true)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                     >
                       <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
                       <span>Catat Setoran Hafalan</span>
@@ -1191,12 +1249,12 @@ export function SantriPortal({
               />
 
               {notice && (
-                <div className="p-3.5 rounded-lg bg-[#E5F3EC] border border-[#BBDCC9] text-xs font-medium text-[#0C3B2E]">
+                <div className="p-3.5 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200">
                   {notice}
                 </div>
               )}
 
-              <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] rounded-lg gap-1">
+              <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
                 {[
                   { id: 'kegiatan_rumah' as const, label: 'Kegiatan Liburan' },
                   { id: 'absensi' as const, label: `Absensi Saya (${absensi.length})` },
@@ -1210,8 +1268,8 @@ export function SantriPortal({
                     onClick={() => setRiwayatTab(tab.id)}
                     className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                       riwayatTab === tab.id
-                        ? 'bg-white text-[#0C3B2E] shadow-xs'
-                        : 'text-[#526B61] hover:text-[#0C3B2E]'
+                        ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                        : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                     }`}
                   >
                     {tab.label}
@@ -1233,21 +1291,21 @@ export function SantriPortal({
                   ) : (
                     <>
                       {/* Tampilan Mobile: Card List */}
-                      <div className="md:hidden divide-y divide-slate-100">
+                      <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                         {absensi.map((a) => (
                           <div key={`m-${a.id}`} className="p-4 flex items-center justify-between gap-3">
                             <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-[#0B3D2E] flex items-center justify-center shrink-0">
+                              <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-[#0B3D2E] dark:text-emerald-200 flex items-center justify-center shrink-0">
                                 <ClipboardCheck className="w-5 h-5" />
                               </div>
                               <div className="min-w-0">
-                                <div className="text-sm font-bold text-[#0B3D2E] truncate">
+                                <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
                                   {a.namaKelas}
                                 </div>
-                                <div className="text-xs text-[#597067] mt-0.5">
+                                <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
                                   {formatDateId(a.tanggal)} · {a.sesi}
                                 </div>
-                                <div className="text-[11px] text-[#647D73] mt-0.5 truncate">
+                                <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5 truncate">
                                   {a.keterangan || `Oleh ${a.dicatatOleh}`}
                                 </div>
                               </div>
@@ -1272,22 +1330,22 @@ export function SantriPortal({
                       <div className="hidden md:block overflow-x-auto">
                         <table className="w-full text-left border-collapse text-xs">
                           <thead>
-                            <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                            <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                               <th className="py-3 px-4">Tanggal</th>
                               <th className="py-3 px-4">Kelas &amp; Sesi</th>
                               <th className="py-3 px-4">Status</th>
                               <th className="py-3 px-4">Keterangan &amp; Pengampu</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[#EBF1EE]">
+                          <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                             {absensi.map((a) => (
                               <tr key={a.id}>
                                 <td className="py-3.5 px-4 font-mono text-[11px] whitespace-nowrap">
                                   {formatDateId(a.tanggal)}
                                 </td>
                                 <td className="py-3.5 px-4">
-                                  <div className="font-semibold text-[#0C3B2E]">{a.namaKelas}</div>
-                                  <div className="text-[#597067]">{a.sesi}</div>
+                                  <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{a.namaKelas}</div>
+                                  <div className="text-[#597067] dark:text-slate-300">{a.sesi}</div>
                                 </td>
                                 <td className="py-3.5 px-4">
                                   <StatusIndicator
@@ -1301,9 +1359,9 @@ export function SantriPortal({
                                     }
                                   />
                                 </td>
-                                <td className="py-3.5 px-4 text-[#4C635A]">
+                                <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">
                                   <div>{a.keterangan}</div>
-                                  <div className="text-[11px] text-[#647D73]">Oleh {a.dicatatOleh}</div>
+                                  <div className="text-[11px] text-[#647D73] dark:text-slate-400">Oleh {a.dicatatOleh}</div>
                                 </td>
                               </tr>
                             ))}
@@ -1330,7 +1388,7 @@ export function SantriPortal({
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
-                          <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                          <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                             <th className="py-3 px-4">Tanggal</th>
                             <th className="py-3 px-4 text-right">Sudah Dilaksanakan</th>
                             <th className="py-3 px-4 text-right">Belum Dilaksanakan</th>
@@ -1339,22 +1397,22 @@ export function SantriPortal({
                             <th className="py-3 px-4 text-right">Lihat</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#EBF1EE]">
+                        <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                           {myLiburanReport.riwayatPerTanggal.map((rw) => (
-                            <tr key={rw.tanggal} className="hover:bg-[#FAFDFB]">
-                              <td className="py-3.5 px-4 font-mono text-[11px] font-semibold text-[#0C3B2E]">
+                            <tr key={rw.tanggal} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
+                              <td className="py-3.5 px-4 font-mono text-[11px] font-semibold text-[#0C3B2E] dark:text-emerald-200">
                                 {formatDateId(rw.tanggal)}
                               </td>
-                              <td className="py-3.5 px-4 text-right font-mono font-bold text-[#157347] tabular-nums">
+                              <td className="py-3.5 px-4 text-right font-mono font-bold text-[#157347] dark:text-emerald-300 tabular-nums">
                                 {rw.sudah}
                               </td>
-                              <td className="py-3.5 px-4 text-right font-mono text-[#9A6700] tabular-nums">
+                              <td className="py-3.5 px-4 text-right font-mono text-[#9A6700] dark:text-amber-300 tabular-nums">
                                 {rw.belum}
                               </td>
-                              <td className="py-3.5 px-4 text-right font-mono font-bold text-[#0C3B2E] tabular-nums">
+                              <td className="py-3.5 px-4 text-right font-mono font-bold text-[#0C3B2E] dark:text-emerald-200 tabular-nums">
                                 {rw.persentase}%
                               </td>
-                              <td className="py-3.5 px-4 font-mono text-[11px] text-[#597067]">
+                              <td className="py-3.5 px-4 font-mono text-[11px] text-[#597067] dark:text-slate-300">
                                 {formatDateTimeId(rw.waktuTerakhir)}
                               </td>
                               <td className="py-3.5 px-4 text-right">
@@ -1364,7 +1422,7 @@ export function SantriPortal({
                                     await handleChangeTanggal(rw.tanggal);
                                     setSection('kegiatan_rumah');
                                   }}
-                                  className="text-xs font-semibold text-[#0C3B2E] hover:text-[#9A721A] cursor-pointer"
+                                  className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200 hover:text-[#9A721A] dark:hover:text-[#E8C55A] cursor-pointer"
                                 >
                                   Buka Rincian (Read-Only) →
                                 </button>
@@ -1381,32 +1439,32 @@ export function SantriPortal({
               {riwayatTab === 'raport' && (
                 <DataPanel title={`Nilai & Raport Semester · Rata-Rata ${rataNilai}`} noPadding>
                   {/* Tampilan Mobile: Card List Nilai ala Referensi */}
-                  <div className="md:hidden divide-y divide-slate-100">
+                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                     {nilai.map((n) => (
                       <div key={`m-${n.id}`} className="p-4 flex items-center justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-11 h-11 rounded-2xl bg-purple-50 text-purple-700 flex items-center justify-center shrink-0">
+                          <div className="w-11 h-11 rounded-2xl bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 flex items-center justify-center shrink-0">
                             <GraduationCap className="w-5 h-5" />
                           </div>
                           <div className="min-w-0">
-                            <div className="text-sm font-bold text-[#0B3D2E] truncate">
+                            <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
                               {n.mataPelajaran}
                             </div>
-                            <div className="text-xs text-[#597067] mt-0.5">
+                            <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
                               {n.kategori} · Tugas {n.nilaiTugas} · Ujian {n.nilaiUjian}
                             </div>
                             {n.catatan && (
-                              <div className="text-[11px] text-[#647D73] mt-0.5 truncate">
+                              <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5 truncate">
                                 {n.catatan}
                               </div>
                             )}
                           </div>
                         </div>
                         <div className="text-right shrink-0">
-                          <div className="font-display text-lg font-bold text-[#0B3D2E] tabular-nums">
+                          <div className="font-display text-lg font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums">
                             {n.nilaiAkhir}
                           </div>
-                          <div className="text-[11px] font-bold text-[#9A721A]">
+                          <div className="text-[11px] font-bold text-[#9A721A] dark:text-[#E8C55A]">
                             {n.predikat}
                           </div>
                         </div>
@@ -1418,7 +1476,7 @@ export function SantriPortal({
                   <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
-                        <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                        <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                           <th className="py-3 px-4">Mata Pelajaran</th>
                           <th className="py-3 px-4">Bidang</th>
                           <th className="py-3 px-4 text-right">Tugas</th>
@@ -1428,24 +1486,24 @@ export function SantriPortal({
                           <th className="py-3 px-4">Catatan Ustadz</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#EBF1EE]">
+                      <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                         {nilai.map((n) => (
                           <tr key={n.id}>
-                            <td className="py-3.5 px-4 font-semibold text-[#0C3B2E]">
+                            <td className="py-3.5 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200">
                               {n.mataPelajaran}
                             </td>
-                            <td className="py-3.5 px-4 text-[#597067]">{n.kategori}</td>
+                            <td className="py-3.5 px-4 text-[#597067] dark:text-slate-300">{n.kategori}</td>
                             <td className="py-3.5 px-4 text-right font-mono tabular-nums">
                               {n.nilaiTugas}
                             </td>
                             <td className="py-3.5 px-4 text-right font-mono tabular-nums">
                               {n.nilaiUjian}
                             </td>
-                            <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#0C3B2E]">
+                            <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#0C3B2E] dark:text-emerald-200">
                               {n.nilaiAkhir}
                             </td>
-                            <td className="py-3.5 px-4 font-bold text-[#9A721A]">{n.predikat}</td>
-                            <td className="py-3.5 px-4 text-[#4C635A]">{n.catatan}</td>
+                            <td className="py-3.5 px-4 font-bold text-[#9A721A] dark:text-[#E8C55A]">{n.predikat}</td>
+                            <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">{n.catatan}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1457,22 +1515,22 @@ export function SantriPortal({
               {riwayatTab === 'hafalan' && (
                 <DataPanel title="Riwayat Setoran Hafalan Al-Qur'an Saya" noPadding>
                   {/* Tampilan Mobile: Card List */}
-                  <div className="md:hidden divide-y divide-slate-100">
+                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                     {hafalan.map((h) => (
                       <div key={`m-${h.id}`} className="p-4 flex items-start justify-between gap-3">
                         <div className="flex items-start gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-2xl bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
+                          <div className="w-10 h-10 rounded-2xl bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
                             <BookOpenCheck className="w-5 h-5" />
                           </div>
                           <div className="min-w-0">
-                            <div className="text-sm font-bold text-[#0B3D2E]">
+                            <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
                               Juz {h.juz} · QS. {h.surah} ({h.ayatMulai}–{h.ayatSelesai})
                             </div>
-                            <div className="text-xs text-[#597067] mt-0.5">
+                            <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
                               {formatDateId(h.tanggal)} · {h.jenisSetoran}
                             </div>
                             {h.catatan && (
-                              <div className="text-[11px] text-[#647D73] mt-0.5">{h.catatan}</div>
+                              <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">{h.catatan}</div>
                             )}
                           </div>
                         </div>
@@ -1492,7 +1550,7 @@ export function SantriPortal({
                   <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
-                        <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                        <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                           <th className="py-3 px-4">Tanggal</th>
                           <th className="py-3 px-4">Juz & Surah</th>
                           <th className="py-3 px-4">Jenis</th>
@@ -1500,16 +1558,16 @@ export function SantriPortal({
                           <th className="py-3 px-4">Catatan</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#EBF1EE]">
+                      <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                         {hafalan.map((h) => (
                           <tr key={h.id}>
                             <td className="py-3.5 px-4 font-mono text-[11px] whitespace-nowrap">
                               {formatDateId(h.tanggal)}
                             </td>
-                            <td className="py-3.5 px-4 font-semibold text-[#0C3B2E]">
+                            <td className="py-3.5 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200">
                               Juz {h.juz} · QS. {h.surah} ({h.ayatMulai}–{h.ayatSelesai})
                             </td>
-                            <td className="py-3.5 px-4 text-[#4C635A]">{h.jenisSetoran}</td>
+                            <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">{h.jenisSetoran}</td>
                             <td className="py-3.5 px-4">
                               <StatusIndicator
                                 label={
@@ -1522,7 +1580,7 @@ export function SantriPortal({
                                 }
                               />
                             </td>
-                            <td className="py-3.5 px-4 text-[#597067]">{h.catatan}</td>
+                            <td className="py-3.5 px-4 text-[#597067] dark:text-slate-300">{h.catatan}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1535,19 +1593,19 @@ export function SantriPortal({
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                   <div className="lg:col-span-7 space-y-6">
                     <DataPanel title="Riwayat Perizinan Keluar & Kembali" noPadding>
-                      <div className="divide-y divide-[#EBF1EE] text-xs">
+                      <div className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                         {perizinan.map((iz) => {
                           const st = getPerizinanStatusLabel(iz.status);
                           return (
                             <div key={iz.id} className="p-5 space-y-1">
                               <div className="flex items-center justify-between gap-2">
-                                <span className="font-semibold text-[#0C3B2E]">
+                                <span className="font-semibold text-[#0C3B2E] dark:text-emerald-200">
                                   {iz.jenisIzin} · {iz.kodeIzin}
                                 </span>
                                 <StatusIndicator label={st.label} tone={st.tone} />
                               </div>
-                              <div className="text-[#4C635A]">{iz.alasan}</div>
-                              <div className="text-[11px] font-mono text-[#647D73]">
+                              <div className="text-[#4C635A] dark:text-slate-300">{iz.alasan}</div>
+                              <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400">
                                 Keluar: {formatDateTimeId(iz.waktuKeluarAktual ?? iz.waktuKeluarRencana)} ·
                                 Batas: {formatDateTimeId(iz.batasKembali)}
                               </div>
@@ -1558,22 +1616,22 @@ export function SantriPortal({
                     </DataPanel>
 
                     <DataPanel title="Catatan Kedisiplinan & Apresiasi" noPadding>
-                      <div className="divide-y divide-[#EBF1EE] text-xs">
+                      <div className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                         {kedisiplinan.map((d) => (
                           <div
                             key={d.id}
                             className="px-5 py-3.5 flex items-center justify-between gap-4"
                           >
                             <div>
-                              <div className="font-semibold text-[#0C3B2E]">{d.kategori}</div>
-                              <div className="text-[#4C635A]">{d.keterangan}</div>
-                              <div className="text-[11px] text-[#647D73]">
+                              <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{d.kategori}</div>
+                              <div className="text-[#4C635A] dark:text-slate-300">{d.keterangan}</div>
+                              <div className="text-[11px] text-[#647D73] dark:text-slate-400">
                                 {formatDateId(d.tanggal)} · {d.petugas}
                               </div>
                             </div>
                             <span
                               className={`font-mono font-bold ${
-                                d.poin >= 0 ? 'text-[#157347]' : 'text-[#B91C1C]'
+                                d.poin >= 0 ? 'text-[#157347] dark:text-emerald-300' : 'text-[#B91C1C] dark:text-rose-300'
                               }`}
                             >
                               {d.poin > 0 ? `+${d.poin}` : d.poin}
@@ -1588,13 +1646,13 @@ export function SantriPortal({
                     <DataPanel title="Kartu Digital QR Santri">
                       <div className="flex flex-col items-center text-center gap-3 py-3">
                         <DeterministicQR value={profil.qrCodeToken} size={150} />
-                        <div className="font-display text-base font-bold text-[#0C3B2E]">
+                        <div className="font-display text-base font-bold text-[#0C3B2E] dark:text-emerald-200">
                           {profil.nama}
                         </div>
-                        <div className="font-mono text-xs text-[#9A721A]">
+                        <div className="font-mono text-xs text-[#9A721A] dark:text-[#E8C55A]">
                           {profil.qrCodeToken}
                         </div>
-                        <div className="text-xs text-[#597067]">
+                        <div className="text-xs text-[#597067] dark:text-slate-300">
                           {profil.asrama} · Kamar {profil.kamar} · {profil.jenjang}
                         </div>
                       </div>
@@ -1615,7 +1673,7 @@ export function SantriPortal({
               <div className="space-y-4">
                 {pengumuman.map((p) => (
                   <DataPanel key={p.id}>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#597067] mb-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#597067] dark:text-slate-300 mb-1.5">
                       <span>
                         {p.kategori} · {formatDateId(p.tanggalPublikasi)}
                       </span>
@@ -1623,9 +1681,9 @@ export function SantriPortal({
                         <StatusIndicator label="Penting" tone="warning" />
                       )}
                     </div>
-                    <h3 className="font-display text-base font-bold text-[#0C3B2E]">{p.judul}</h3>
-                    <p className="mt-2 text-sm text-[#384E45] leading-relaxed">{p.isi}</p>
-                    <div className="mt-3 pt-3 border-t border-[#EDF3F0] text-xs text-[#647D73]">
+                    <h3 className="font-display text-base font-bold text-[#0C3B2E] dark:text-emerald-200">{p.judul}</h3>
+                    <p className="mt-2 text-sm text-[#384E45] dark:text-slate-200 leading-relaxed">{p.isi}</p>
+                    <div className="mt-3 pt-3 border-t border-[#EDF3F0] dark:border-[#19332A] text-xs text-[#647D73] dark:text-slate-400">
                       {p.penulis} · {p.jabatanPenulis}
                     </div>
                   </DataPanel>
@@ -1646,7 +1704,7 @@ export function SantriPortal({
         <form onSubmit={handleCatatHafalan} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">Juz</label>
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Juz</label>
               <input
                 type="number"
                 min={1}
@@ -1654,11 +1712,11 @@ export function SantriPortal({
                 required
                 value={juz}
                 onChange={(e) => setJuz(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Jenis Setoran
               </label>
               <select
@@ -1666,7 +1724,7 @@ export function SantriPortal({
                 onChange={(e) =>
                   setJenisSetoran(e.target.value as 'Ziyadah' | 'Murajaah')
                 }
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               >
                 <option value="Ziyadah">Ziyadah (Hafalan Baru)</option>
                 <option value="Murajaah">Murajaah (Pengulangan)</option>
@@ -1675,7 +1733,7 @@ export function SantriPortal({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
               Nama Surah
             </label>
             <input
@@ -1684,13 +1742,13 @@ export function SantriPortal({
               value={surah}
               onChange={(e) => setSurah(e.target.value)}
               placeholder="Contoh: Yunus / At-Taubah"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Ayat Mulai
               </label>
               <input
@@ -1699,11 +1757,11 @@ export function SantriPortal({
                 required
                 value={ayatMulai}
                 onChange={(e) => setAyatMulai(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Ayat Selesai
               </label>
               <input
@@ -1712,13 +1770,13 @@ export function SantriPortal({
                 required
                 value={ayatSelesai}
                 onChange={(e) => setAyatSelesai(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
               Catatan Persiapan (Opsional)
             </label>
             <textarea
@@ -1726,7 +1784,7 @@ export function SantriPortal({
               value={catatan}
               onChange={(e) => setCatatan(e.target.value)}
               placeholder="Contoh: Siap disimak pada halaqah bakda Subuh."
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
 
@@ -1734,20 +1792,58 @@ export function SantriPortal({
             <button
               type="button"
               onClick={() => setHafalanModal(false)}
-              className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold text-[#4C635A] cursor-pointer"
+              className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold text-[#4C635A] dark:text-slate-300 cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold hover:bg-[#134E3D] cursor-pointer disabled:opacity-60"
+              className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold hover:bg-[#134E3D] cursor-pointer disabled:opacity-60"
             >
               {saving ? 'Mengirim...' : 'Simpan Setoran'}
             </button>
           </div>
         </form>
       </Modal>
+
+      {/* Modal Daftar / Perbarui Wajah Mandiri Santri */}
+      {profil && (
+        <Modal
+          open={faceEnrollOpen}
+          onClose={() => setFaceEnrollOpen(false)}
+          title={profil.faceEnrolled ? 'Perbarui Profil Wajah Santri' : 'Pendaftaran Wajah Santri'}
+          subtitle="Nyalakan kamera untuk merekam wajah Anda sebagai profil verifikasi gerbang."
+          maxWidth="max-w-xl"
+        >
+          <div className="space-y-4">
+            <FaceGatewayPanel
+              user={user}
+              santriList={[profil]}
+              selfEnrollOnly={true}
+              initialTab="daftar"
+              initialSantriId={profil.id}
+              onSantriEnrolled={async (updated) => {
+                setProfil(updated);
+                setPhotoStatus({
+                  type: 'ok',
+                  text: 'Profil wajah Face Recognition berhasil didaftarkan dan tersinkron ke Pos Gerbang.',
+                });
+                await loadData();
+              }}
+            />
+            <div className="flex justify-end pt-2 border-t border-[#E7EEEA] dark:border-[#1E3B31]">
+              <button
+                type="button"
+                onClick={() => setFaceEnrollOpen(false)}
+                className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold text-[#4C635A] dark:text-slate-300 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </PortalShell>
   );
 }

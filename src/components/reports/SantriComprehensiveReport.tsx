@@ -325,20 +325,20 @@ export function SantriComprehensiveReport({
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="relative">
-              <Search className="w-4 h-4 text-[#647D73] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[#647D73] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari nama atau NIS santri..."
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#CBD7D1] bg-white focus:outline-none focus:border-[#0B3D2E]"
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37]"
               />
             </div>
 
             <select
               value={filterAsrama}
               onChange={(e) => setFilterAsrama(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#CBD7D1] bg-white font-medium text-[#14241E]"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] font-medium text-[#14241E] dark:text-slate-100"
             >
               <option value="semua">Semua Asrama / Daerah</option>
               {asramaOptions.map((a) => (
@@ -351,7 +351,7 @@ export function SantriComprehensiveReport({
             <select
               value={filterKelas}
               onChange={(e) => setFilterKelas(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#CBD7D1] bg-white font-medium text-[#14241E]"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] font-medium text-[#14241E] dark:text-slate-100"
             >
               <option value="semua">Semua Kelas / Halaqah</option>
               {kelasOptions.map((k) => (
@@ -364,7 +364,7 @@ export function SantriComprehensiveReport({
             <select
               value={selectedSantri?.id || ''}
               onChange={(e) => setSelectedSantriId(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#0B3D2E]/40 bg-[#F3FAF6] font-semibold text-[#0B3D2E]"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-[#0B3D2E]/40 dark:border-[#D4AF37]/40 bg-[#F3FAF6] dark:bg-[#10261F] font-semibold text-[#0B3D2E] dark:text-emerald-200"
             >
               {filteredSantri.length === 0 ? (
                 <option value="">Tidak ada santri cocok filter</option>
@@ -379,7 +379,7 @@ export function SantriComprehensiveReport({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="inline-flex p-1 bg-[#EDF3F0] rounded-xl gap-1">
+            <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-xl gap-1">
               {(
                 [
                   { id: 'harian', label: 'Harian (Hari Ini)' },
@@ -393,8 +393,8 @@ export function SantriComprehensiveReport({
                   onClick={() => setPeriod(tab.id)}
                   className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                     period === tab.id
-                      ? 'bg-[#0B3D2E] text-white shadow-xs'
-                      : 'text-[#526B61] hover:text-[#0B3D2E]'
+                      ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-xs'
+                      : 'text-[#526B61] dark:text-slate-300 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A]'
                   }`}
                 >
                   {tab.label}
@@ -402,8 +402,8 @@ export function SantriComprehensiveReport({
               ))}
             </div>
 
-            <div className="text-[11px] font-medium text-[#597067] font-mono">
-              Periode aktif: <span className="text-[#0B3D2E] font-semibold">{periodLabel}</span>
+            <div className="text-[11px] font-medium text-[#597067] dark:text-slate-300 font-mono">
+              Periode aktif: <span className="text-[#0B3D2E] dark:text-emerald-200 font-semibold">{periodLabel}</span>
             </div>
           </div>
         </div>
@@ -413,8 +413,8 @@ export function SantriComprehensiveReport({
         <div
           className={`p-3.5 rounded-xl border text-xs font-medium ${
             dspFeedback.type === 'ok'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-rose-50 border-rose-200 text-rose-900'
+              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/70 text-emerald-900 dark:text-emerald-200'
+              : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/60 text-rose-900 dark:text-rose-200'
           }`}
         >
           {dspFeedback.text}
@@ -481,7 +481,7 @@ export function SantriComprehensiveReport({
               title="1. Kehadiran & Absensi Kelas"
               subtitle={`Rekap presensi halaqah & diniyah pada rentang ${period}.`}
               action={
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-300 text-[11px] font-semibold">
                   <CalendarCheck className="w-3.5 h-3.5" />
                   {absensiCounts.total} sesi
                 </span>
@@ -489,27 +489,27 @@ export function SantriComprehensiveReport({
             >
               <div className="space-y-3">
                 <div className="grid grid-cols-4 gap-2 text-center">
-                  <div className="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200/70">
-                    <div className="text-[10px] font-medium text-emerald-800">Hadir</div>
-                    <div className="font-mono text-lg font-bold text-emerald-900 tabular-nums">
+                  <div className="p-2.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-800/70">
+                    <div className="text-[10px] font-medium text-emerald-800 dark:text-emerald-300">Hadir</div>
+                    <div className="font-mono text-lg font-bold text-emerald-900 dark:text-emerald-200 tabular-nums">
                       {absensiCounts.hadir}
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200/70">
-                    <div className="text-[10px] font-medium text-amber-800">Izin</div>
-                    <div className="font-mono text-lg font-bold text-amber-900 tabular-nums">
+                  <div className="p-2.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/60">
+                    <div className="text-[10px] font-medium text-amber-800 dark:text-amber-300">Izin</div>
+                    <div className="font-mono text-lg font-bold text-amber-900 dark:text-amber-200 tabular-nums">
                       {absensiCounts.izin}
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-sky-50/80 border border-sky-200/70">
-                    <div className="text-[10px] font-medium text-sky-800">Sakit</div>
-                    <div className="font-mono text-lg font-bold text-sky-900 tabular-nums">
+                  <div className="p-2.5 rounded-xl bg-sky-50/80 dark:bg-sky-950/50 border border-sky-200/70 dark:border-sky-800/60">
+                    <div className="text-[10px] font-medium text-sky-800 dark:text-sky-300">Sakit</div>
+                    <div className="font-mono text-lg font-bold text-sky-900 dark:text-sky-200 tabular-nums">
                       {absensiCounts.sakit}
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-rose-50/80 border border-rose-200/70">
-                    <div className="text-[10px] font-medium text-rose-800">Alpa</div>
-                    <div className="font-mono text-lg font-bold text-rose-900 tabular-nums">
+                  <div className="p-2.5 rounded-xl bg-rose-50/80 dark:bg-rose-950/50 border border-rose-200/70 dark:border-rose-800/60">
+                    <div className="text-[10px] font-medium text-rose-800 dark:text-rose-300">Alpa</div>
+                    <div className="font-mono text-lg font-bold text-rose-900 dark:text-rose-200 tabular-nums">
                       {absensiCounts.alpa}
                     </div>
                   </div>
@@ -518,16 +518,16 @@ export function SantriComprehensiveReport({
                 <div
                   className={`rounded-xl px-3.5 py-2.5 text-xs font-medium flex items-center gap-2 border ${
                     absensiCounts.alpa > 0 || absensiCounts.tidakMasuk >= 3
-                      ? 'bg-rose-50 border-rose-200 text-rose-900'
+                      ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/60 text-rose-900 dark:text-rose-200'
                       : absensiCounts.tidakMasuk > 0
-                      ? 'bg-amber-50 border-amber-200 text-amber-900'
-                      : 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                      ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200'
+                      : 'bg-emerald-50/70 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/70 text-emerald-900 dark:text-emerald-200'
                   }`}
                 >
                   {absensiCounts.alpa > 0 ? (
-                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                   ) : (
-                    <UserCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <UserCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
                   )}
                   <span>
                     {absensiCounts.total === 0
@@ -537,14 +537,14 @@ export function SantriComprehensiveReport({
                 </div>
 
                 {santriAbsensi.length > 0 && (
-                  <div className="divide-y divide-slate-100 max-h-48 overflow-y-auto rounded-xl border border-slate-200/80">
+                  <div className="divide-y divide-slate-100 dark:divide-[#19332A] max-h-48 overflow-y-auto rounded-xl border border-slate-200/80 dark:border-[#1E3B31]">
                     {santriAbsensi.slice(0, 8).map((a) => (
                       <div key={a.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
                         <div className="min-w-0">
-                          <div className="font-semibold text-[#14241E] truncate">
+                          <div className="font-semibold text-[#14241E] dark:text-slate-100 truncate">
                             {a.sesi} · {a.namaKelas}
                           </div>
-                          <div className="text-[11px] text-[#597067] truncate">
+                          <div className="text-[11px] text-[#597067] dark:text-slate-300 truncate">
                             {formatDateId(a.tanggal)}
                             {a.keterangan ? ` · ${a.keterangan}` : ''}
                           </div>
@@ -571,50 +571,50 @@ export function SantriComprehensiveReport({
               title="2. Ibadah & Pembiasaan Harian"
               subtitle="Ketercapaian amaliah harian santri pada pemantauan kegiatan terstruktur."
               action={
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-[#9A721A] text-[11px] font-semibold">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-[#9A721A] dark:text-[#E8C55A] text-[11px] font-semibold">
                   <Sparkles className="w-3.5 h-3.5" />
                   {liburanPeriodStats.persentase}% tuntas
                 </span>
               }
             >
               {!liburanData || !santriLiburanReport ? (
-                <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-4 text-xs text-slate-600">
+                <div className="rounded-xl bg-slate-50 dark:bg-[#0A1914] border border-slate-200/80 dark:border-[#1E3B31] p-4 text-xs text-slate-600 dark:text-slate-300">
                   Santri ini belum masuk dalam daftar pemantauan kegiatan harian Mode Liburan saat ini.
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-amber-50/90 to-emerald-50/70 border border-amber-200/80 px-3.5 py-2.5">
+                  <div className="flex items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-amber-50/90 dark:from-amber-950/40 to-emerald-50/70 dark:to-emerald-950/40 border border-amber-200/80 dark:border-amber-800/60 px-3.5 py-2.5">
                     <div>
-                      <div className="text-[11px] text-[#597067]">
+                      <div className="text-[11px] text-[#597067] dark:text-slate-300">
                         Capaian {period === 'harian' ? 'Hari Ini' : `Periode ${period}`}
                       </div>
-                      <div className="font-display text-base font-bold text-[#0B3D2E] tabular-nums">
+                      <div className="font-display text-base font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums">
                         {liburanPeriodStats.sudah} / {liburanPeriodStats.total} amalan terlaksana
                       </div>
                     </div>
-                    <div className="font-mono text-lg font-bold text-[#9A721A] tabular-nums">
+                    <div className="font-mono text-lg font-bold text-[#9A721A] dark:text-[#E8C55A] tabular-nums">
                       {liburanPeriodStats.persentase}%
                     </div>
                   </div>
 
                   {period === 'harian' ? (
-                    <div className="divide-y divide-slate-100 max-h-56 overflow-y-auto rounded-xl border border-slate-200/80">
+                    <div className="divide-y divide-slate-100 dark:divide-[#19332A] max-h-56 overflow-y-auto rounded-xl border border-slate-200/80 dark:border-[#1E3B31]">
                       {liburanPeriodStats.detailHariIni.map((item) => (
                         <div
                           key={item.kegiatanId}
                           className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
                         >
                           <div className="min-w-0">
-                            <div className="font-semibold text-[#14241E] truncate">{item.nama}</div>
-                            <div className="text-[11px] text-[#597067] truncate">
+                            <div className="font-semibold text-[#14241E] dark:text-slate-100 truncate">{item.nama}</div>
+                            <div className="text-[11px] text-[#597067] dark:text-slate-300 truncate">
                               {item.jadwalWaktu} · {item.target}
                             </div>
                           </div>
                           <span
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
                               item.status === 'sudah'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70'
+                                : 'bg-slate-100 dark:bg-[#132B23] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-[#1E3B31]'
                             }`}
                           >
                             {item.status === 'sudah' ? (
@@ -630,9 +630,9 @@ export function SantriComprehensiveReport({
                       ))}
                     </div>
                   ) : (
-                    <div className="divide-y divide-slate-100 max-h-56 overflow-y-auto rounded-xl border border-slate-200/80">
+                    <div className="divide-y divide-slate-100 dark:divide-[#19332A] max-h-56 overflow-y-auto rounded-xl border border-slate-200/80 dark:border-[#1E3B31]">
                       {liburanPeriodStats.riwayat.length === 0 ? (
-                        <div className="p-3 text-xs text-[#597067]">
+                        <div className="p-3 text-xs text-[#597067] dark:text-slate-300">
                           Belum ada riwayat ceklis ibadah pada rentang {period} ini.
                         </div>
                       ) : (
@@ -642,10 +642,10 @@ export function SantriComprehensiveReport({
                             className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
                           >
                             <div>
-                              <div className="font-semibold text-[#0B3D2E]">
+                              <div className="font-semibold text-[#0B3D2E] dark:text-emerald-200">
                                 {formatDateId(rw.tanggal)}
                               </div>
-                              <div className="text-[11px] text-[#597067]">
+                              <div className="text-[11px] text-[#597067] dark:text-slate-300">
                                 {rw.sudah} dari {rw.total} amalan selesai
                               </div>
                             </div>
@@ -673,7 +673,7 @@ export function SantriComprehensiveReport({
               title="3. Hasil Belajar & Hafalan Qur'an"
               subtitle="Nilai mata pelajaran diniyah/kitab & catatan setoran tahfidz santri."
               action={
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 text-sky-800 text-[11px] font-semibold">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800/60 text-sky-800 dark:text-sky-300 text-[11px] font-semibold">
                   <BookOpenCheck className="w-3.5 h-3.5" />
                   Rata Nilai: {rataNilai}
                 </span>
@@ -681,39 +681,39 @@ export function SantriComprehensiveReport({
             >
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-2.5">
-                  <div className="p-3 rounded-xl bg-sky-50/80 border border-sky-200/70">
-                    <div className="text-[11px] font-medium text-sky-900">Rata-Rata Nilai</div>
-                    <div className="font-display text-lg font-bold text-sky-950 tabular-nums mt-0.5">
+                  <div className="p-3 rounded-xl bg-sky-50/80 dark:bg-sky-950/50 border border-sky-200/70 dark:border-sky-800/60">
+                    <div className="text-[11px] font-medium text-sky-900 dark:text-sky-200">Rata-Rata Nilai</div>
+                    <div className="font-display text-lg font-bold text-sky-950 dark:text-sky-100 tabular-nums mt-0.5">
                       {rataNilai} / 100
                     </div>
-                    <div className="text-[11px] text-sky-700">{santriNilai.length} mapel dinilai</div>
+                    <div className="text-[11px] text-sky-700 dark:text-sky-300">{santriNilai.length} mapel dinilai</div>
                   </div>
-                  <div className="p-3 rounded-xl bg-purple-50/80 border border-purple-200/70">
-                    <div className="text-[11px] font-medium text-purple-900">Progres Tahfidz</div>
-                    <div className="font-display text-lg font-bold text-purple-950 tabular-nums mt-0.5">
+                  <div className="p-3 rounded-xl bg-purple-50/80 dark:bg-purple-950/50 border border-purple-200/70 dark:border-purple-800/60">
+                    <div className="text-[11px] font-medium text-purple-900 dark:text-purple-200">Progres Tahfidz</div>
+                    <div className="font-display text-lg font-bold text-purple-950 dark:text-purple-100 tabular-nums mt-0.5">
                       {selectedSantri.capaianJuz} / {selectedSantri.targetJuz} Juz
                     </div>
-                    <div className="text-[11px] text-purple-700">
+                    <div className="text-[11px] text-purple-700 dark:text-purple-300">
                       {santriHafalanPeriode.length} setoran pada periode ini
                     </div>
                   </div>
                 </div>
 
                 {santriNilai.length > 0 && (
-                  <div className="rounded-xl border border-slate-200/80 divide-y divide-slate-100 max-h-40 overflow-y-auto">
+                  <div className="rounded-xl border border-slate-200/80 dark:border-[#1E3B31] divide-y divide-slate-100 dark:divide-[#19332A] max-h-40 overflow-y-auto">
                     {santriNilai.map((n) => (
                       <div key={n.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
                         <div className="min-w-0">
-                          <div className="font-semibold text-[#14241E] truncate">
+                          <div className="font-semibold text-[#14241E] dark:text-slate-100 truncate">
                             {n.mataPelajaran}
                           </div>
-                          <div className="text-[11px] text-[#597067]">
+                          <div className="text-[11px] text-[#597067] dark:text-slate-300">
                             {n.kategori} · Tugas {n.nilaiTugas} · Ujian {n.nilaiUjian}
                           </div>
                         </div>
                         <div className="text-right shrink-0">
-                          <span className="font-mono font-bold text-[#0B3D2E]">{n.nilaiAkhir}</span>
-                          <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[10px] font-bold">
+                          <span className="font-mono font-bold text-[#0B3D2E] dark:text-emerald-200">{n.nilaiAkhir}</span>
+                          <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">
                             {n.predikat}
                           </span>
                         </div>
@@ -723,15 +723,15 @@ export function SantriComprehensiveReport({
                 )}
 
                 {santriHafalan.length > 0 && (
-                  <div className="rounded-xl border border-slate-200/80 divide-y divide-slate-100 max-h-40 overflow-y-auto">
+                  <div className="rounded-xl border border-slate-200/80 dark:border-[#1E3B31] divide-y divide-slate-100 dark:divide-[#19332A] max-h-40 overflow-y-auto">
                     {(santriHafalanPeriode.length > 0 ? santriHafalanPeriode : santriHafalan.slice(0, 4)).map(
                       (h) => (
                         <div key={h.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
                           <div className="min-w-0">
-                            <div className="font-semibold text-[#0B3D2E] truncate">
+                            <div className="font-semibold text-[#0B3D2E] dark:text-emerald-200 truncate">
                               Juz {h.juz} · QS. {h.surah} ({h.ayatMulai}–{h.ayatSelesai})
                             </div>
-                            <div className="text-[11px] text-[#597067]">
+                            <div className="text-[11px] text-[#597067] dark:text-slate-300">
                               {formatDateId(h.tanggal)} · {h.jenisSetoran} · {h.ustadzPenguji}
                             </div>
                           </div>
@@ -758,13 +758,13 @@ export function SantriComprehensiveReport({
                   <button
                     type="button"
                     onClick={() => setDspOpen((prev) => !prev)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B3D2E] hover:bg-[#155742] text-white text-[11px] font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-[11px] font-semibold cursor-pointer"
                   >
                     <Plus className="w-3 h-3 text-[#D4AF37]" />
                     Catat Disiplin
                   </button>
                 ) : (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-semibold">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-teal-50 dark:bg-teal-950/50 border border-teal-200 text-teal-800 dark:text-teal-300 text-[11px] font-semibold">
                     <ShieldAlert className="w-3.5 h-3.5" />
                     Poin: {selectedSantri.poinKedisiplinan}
                   </span>
@@ -775,7 +775,7 @@ export function SantriComprehensiveReport({
                 {canRecordDisiplin && dspOpen && (
                   <form
                     onSubmit={handleRecordDisiplin}
-                    className="p-3.5 rounded-xl bg-[#F4F9F6] border border-emerald-200/80 space-y-2.5"
+                    className="p-3.5 rounded-xl bg-[#F4F9F6] dark:bg-[#10261F] border border-emerald-200/80 dark:border-emerald-800/70 space-y-2.5"
                   >
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <select
@@ -783,7 +783,7 @@ export function SantriComprehensiveReport({
                         onChange={(e) =>
                           setDspJenis(e.target.value as 'pelanggaran' | 'apresiasi')
                         }
-                        className="px-2.5 py-1.5 text-xs rounded-lg border border-[#CBD7D1] bg-white font-medium"
+                        className="px-2.5 py-1.5 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] font-medium"
                       >
                         <option value="pelanggaran">Pelanggaran (- Poin)</option>
                         <option value="apresiasi">Apresiasi (+ Poin)</option>
@@ -794,7 +794,7 @@ export function SantriComprehensiveReport({
                         value={dspKategori}
                         onChange={(e) => setDspKategori(e.target.value)}
                         placeholder="Kategori catatan..."
-                        className="px-2.5 py-1.5 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+                        className="px-2.5 py-1.5 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
                       />
                       <input
                         type="number"
@@ -803,7 +803,7 @@ export function SantriComprehensiveReport({
                         required
                         value={dspPoin}
                         onChange={(e) => setDspPoin(Number(e.target.value))}
-                        className="px-2.5 py-1.5 text-xs font-mono rounded-lg border border-[#CBD7D1] bg-white"
+                        className="px-2.5 py-1.5 text-xs font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
                       />
                     </div>
                     <div className="flex flex-col sm:flex-row gap-2">
@@ -813,12 +813,12 @@ export function SantriComprehensiveReport({
                         value={dspKeterangan}
                         onChange={(e) => setDspKeterangan(e.target.value)}
                         placeholder="Keterangan singkat kejadian atau prestasi..."
-                        className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+                        className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
                       />
                       <button
                         type="submit"
                         disabled={savingDsp}
-                        className="px-3.5 py-1.5 rounded-lg bg-[#0B3D2E] text-white text-xs font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                        className="px-3.5 py-1.5 rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap"
                       >
                         {savingDsp ? 'Menyimpan...' : 'Simpan Catatan'}
                       </button>
@@ -827,21 +827,21 @@ export function SantriComprehensiveReport({
                 )}
 
                 <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200/70">
-                    <div className="text-[10px] font-medium text-emerald-800">Poin Aktif</div>
-                    <div className="font-mono text-lg font-bold text-emerald-950 tabular-nums">
+                  <div className="p-2.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-800/70">
+                    <div className="text-[10px] font-medium text-emerald-800 dark:text-emerald-300">Poin Aktif</div>
+                    <div className="font-mono text-lg font-bold text-emerald-950 dark:text-emerald-100 tabular-nums">
                       {selectedSantri.poinKedisiplinan}
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200/70">
-                    <div className="text-[10px] font-medium text-amber-800">Izin Periode</div>
-                    <div className="font-mono text-lg font-bold text-amber-900 tabular-nums">
+                  <div className="p-2.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/60">
+                    <div className="text-[10px] font-medium text-amber-800 dark:text-amber-300">Izin Periode</div>
+                    <div className="font-mono text-lg font-bold text-amber-900 dark:text-amber-200 tabular-nums">
                       {santriPerizinan.length}
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-rose-50/80 border border-rose-200/70">
-                    <div className="text-[10px] font-medium text-rose-800">Terlambat</div>
-                    <div className="font-mono text-lg font-bold text-rose-900 tabular-nums">
+                  <div className="p-2.5 rounded-xl bg-rose-50/80 dark:bg-rose-950/50 border border-rose-200/70 dark:border-rose-800/60">
+                    <div className="text-[10px] font-medium text-rose-800 dark:text-rose-300">Terlambat</div>
+                    <div className="font-mono text-lg font-bold text-rose-900 dark:text-rose-200 tabular-nums">
                       {
                         santriPerizinan.filter((p) => p.status === 'kembali_terlambat').length
                       }
@@ -849,10 +849,10 @@ export function SantriComprehensiveReport({
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-200/80 divide-y divide-slate-100 max-h-48 overflow-y-auto">
+                <div className="rounded-xl border border-slate-200/80 dark:border-[#1E3B31] divide-y divide-slate-100 dark:divide-[#19332A] max-h-48 overflow-y-auto">
                   {santriDisiplin.length === 0 && santriPerizinan.length === 0 ? (
-                    <div className="p-3 text-xs text-[#597067] flex items-center gap-2">
-                      <Award className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <div className="p-3 text-xs text-[#597067] dark:text-slate-300 flex items-center gap-2">
+                      <Award className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <span>
                         Tidak ada catatan pelanggaran maupun keterlambatan izin pada rentang {period} ini.
                       </span>
@@ -865,16 +865,16 @@ export function SantriComprehensiveReport({
                           className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
                         >
                           <div className="min-w-0">
-                            <div className="font-semibold text-[#14241E] truncate">
+                            <div className="font-semibold text-[#14241E] dark:text-slate-100 truncate">
                               {d.kategori}
                             </div>
-                            <div className="text-[11px] text-[#597067] truncate">
+                            <div className="text-[11px] text-[#597067] dark:text-slate-300 truncate">
                               {formatDateId(d.tanggal)} · {d.keterangan}
                             </div>
                           </div>
                           <span
                             className={`font-mono font-bold text-xs shrink-0 ${
-                              d.poin >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                              d.poin >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'
                             }`}
                           >
                             {d.poin > 0 ? `+${d.poin}` : d.poin}
@@ -884,15 +884,15 @@ export function SantriComprehensiveReport({
                       {santriPerizinan.map((p) => (
                         <div
                           key={p.id}
-                          className="px-3 py-2 flex items-center justify-between gap-2 text-xs bg-slate-50/60"
+                          className="px-3 py-2 flex items-center justify-between gap-2 text-xs bg-slate-50/60 dark:bg-[#0A1914]"
                         >
                           <div className="min-w-0 flex items-center gap-2">
-                            <DoorOpen className="w-3.5 h-3.5 text-[#0B3D2E] shrink-0" />
+                            <DoorOpen className="w-3.5 h-3.5 text-[#0B3D2E] dark:text-emerald-200 shrink-0" />
                             <div className="min-w-0">
-                              <div className="font-semibold text-[#0B3D2E] truncate">
+                              <div className="font-semibold text-[#0B3D2E] dark:text-emerald-200 truncate">
                                 {p.jenisIzin} · {p.tujuan}
                               </div>
-                              <div className="text-[11px] text-[#597067] truncate">
+                              <div className="text-[11px] text-[#597067] dark:text-slate-300 truncate">
                                 {formatDateId(p.tanggalPengajuan)} · Batas {p.batasKembali.slice(0, 10)}
                               </div>
                             </div>
@@ -918,7 +918,7 @@ export function SantriComprehensiveReport({
                 </div>
 
                 {santriDisiplin.length === 0 && santriAbsensi.length === 0 && period === 'harian' && (
-                  <p className="text-[11px] text-[#647D73] flex items-center gap-1.5">
+                  <p className="text-[11px] text-[#647D73] dark:text-slate-400 flex items-center gap-1.5">
                     <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
                     <span>
                       Tip: Pilih tab Mingguan (7 Hari) atau Bulanan (30 Hari) untuk meninjau akumulasi catatan historis.

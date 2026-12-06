@@ -407,7 +407,7 @@ export function AsatidzPortal({
       onDismissWarning={onDismissWarning}
     >
       {notice && (
-        <div className="mb-6 p-3.5 rounded-lg bg-[#E5F3EC] border border-[#BBDCC9] text-xs font-medium text-[#0C3B2E]">
+        <div className="mb-6 p-3.5 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200">
           {notice}
         </div>
       )}
@@ -484,22 +484,22 @@ export function AsatidzPortal({
                 </section>
 
                 {/* Floating White Summary Card */}
-                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-white shadow-md border border-emerald-900/5 p-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-white dark:bg-[#0D201A] shadow-md border border-emerald-900/5 dark:border-[#1E3B31] p-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div className="grid grid-cols-2 sm:flex sm:items-center gap-4 sm:gap-8">
                     <div>
-                      <div className="text-[11px] font-medium text-[#597067]">
+                      <div className="text-[11px] font-medium text-[#597067] dark:text-slate-300">
                         Total Santri Binaan
                       </div>
-                      <div className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] tabular-nums mt-0.5">
+                      <div className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums mt-0.5">
                         {scopedSantri.filter((s) => s.status === 'aktif').length} Santri ·{' '}
                         {kelas.length} Kelas
                       </div>
                     </div>
                     <div className="sm:border-l sm:border-slate-200 sm:pl-6">
-                      <div className="text-[11px] font-medium text-[#597067]">
+                      <div className="text-[11px] font-medium text-[#597067] dark:text-slate-300">
                         Antrean Uji Hafalan
                       </div>
-                      <div className="font-display text-base sm:text-lg font-bold text-[#9A721A] tabular-nums mt-0.5">
+                      <div className="font-display text-base sm:text-lg font-bold text-[#9A721A] dark:text-[#E8C55A] tabular-nums mt-0.5">
                         {pendingHafalanCount} Menunggu Uji
                       </div>
                     </div>
@@ -509,7 +509,7 @@ export function AsatidzPortal({
                     <button
                       type="button"
                       onClick={() => setSection('rekap_santri')}
-                      className="flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl border border-[#0B3D2E] text-[#0B3D2E] hover:bg-[#EDF5F0] text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
+                      className="flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl border border-[#0B3D2E] dark:border-[#D4AF37]/70 text-[#0B3D2E] dark:text-emerald-200 hover:bg-[#EDF5F0] dark:hover:bg-[#132B23] text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <ClipboardList className="w-4 h-4 shrink-0" />
                       <span>Rekap Santri</span>
@@ -517,7 +517,7 @@ export function AsatidzPortal({
                     <button
                       type="button"
                       onClick={() => setSection('absensi')}
-                      className="flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-[#0B3D2E] hover:bg-[#155742] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+                      className="flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
                     >
                       <CalendarCheck className="w-4 h-4 text-[#D4AF37] shrink-0" />
                       <span>Input Absensi</span>
@@ -535,37 +535,37 @@ export function AsatidzPortal({
                   {
                     label: 'Kelas',
                     icon: BookOpen,
-                    tint: 'bg-emerald-50 text-[#0B3D2E] ring-1 ring-emerald-200/70',
+                    tint: 'bg-emerald-50 dark:bg-emerald-950/50 text-[#0B3D2E] dark:text-emerald-200 ring-1 ring-emerald-200/70',
                     target: 'daftar_kelas',
                   },
                   {
                     label: 'Absensi',
                     icon: CalendarCheck,
-                    tint: 'bg-teal-50 text-teal-800 ring-1 ring-teal-200/70',
+                    tint: 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 ring-1 ring-teal-200/70',
                     target: 'absensi',
                   },
                   {
                     label: 'Nilai',
                     icon: ClipboardEdit,
-                    tint: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200/70',
+                    tint: 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 ring-1 ring-sky-200/70',
                     target: 'nilai',
                   },
                   {
                     label: 'Hafalan',
                     icon: BookOpenCheck,
-                    tint: 'bg-purple-50 text-purple-700 ring-1 ring-purple-200/70',
+                    tint: 'bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 ring-1 ring-purple-200/70',
                     target: 'hafalan',
                   },
                   {
                     label: 'Pulang',
                     icon: Home,
-                    tint: 'bg-orange-50 text-orange-700 ring-1 ring-orange-200/70',
+                    tint: 'bg-orange-50 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 ring-1 ring-orange-200/70 dark:ring-orange-800/50',
                     target: 'pemantauan_pulang',
                   },
                   {
                     label: 'Liburan',
                     icon: CalendarRange,
-                    tint: 'bg-amber-50 text-[#9A721A] ring-1 ring-amber-200/70',
+                    tint: 'bg-amber-50 dark:bg-amber-950/40 text-[#9A721A] dark:text-[#E8C55A] ring-1 ring-amber-200/70',
                     target: 'mode_liburan',
                   },
                 ].map((shortcut) => {
@@ -575,14 +575,14 @@ export function AsatidzPortal({
                       key={shortcut.label}
                       type="button"
                       onClick={() => setSection(shortcut.target)}
-                      className="min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white border border-slate-200/80 py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/35 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+                      className="min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/35 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer"
                     >
                       <div
                         className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${shortcut.tint}`}
                       >
                         <Icon className="w-[18px] h-[18px]" />
                       </div>
-                      <span className="text-[11px] sm:text-xs font-semibold text-[#14241E] leading-tight">
+                      <span className="text-[11px] sm:text-xs font-semibold text-[#14241E] dark:text-slate-100 leading-tight">
                         {shortcut.label}
                       </span>
                     </button>
@@ -620,8 +620,8 @@ export function AsatidzPortal({
 
               {(liburanData?.config.statusEfektif === 'aktif' ||
                 (scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0) > 0) && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/90 to-emerald-50/60 px-4 py-3">
-                  <div className="text-xs font-medium text-[#14241E]">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/80 dark:border-amber-800/60 bg-gradient-to-r from-amber-50/90 dark:from-amber-950/40 to-emerald-50/60 dark:to-emerald-950/40 px-4 py-3">
+                  <div className="text-xs font-medium text-[#14241E] dark:text-slate-100">
                     {scopedPemantauanPulang && scopedPemantauanPulang.belumKembaliSesuaiJadwal > 0
                       ? `${scopedPemantauanPulang.belumKembaliSesuaiJadwal} santri binaan terlambat kembali dari izin.`
                       : `${liburanData?.config.namaPeriode ?? 'Mode Liburan'} aktif · ${liburanData?.ringkasan.persentasePelaksanaan ?? 0}% pelaksanaan kegiatan di rumah.`}
@@ -636,7 +636,7 @@ export function AsatidzPortal({
                           : 'mode_liburan'
                       )
                     }
-                    className="text-xs font-bold text-[#0B3D2E] hover:text-[#9A721A] cursor-pointer whitespace-nowrap"
+                    className="text-xs font-bold text-[#0B3D2E] dark:text-emerald-200 hover:text-[#9A721A] dark:hover:text-[#E8C55A] cursor-pointer whitespace-nowrap"
                   >
                     Lihat Detail →
                   </button>
@@ -666,14 +666,14 @@ export function AsatidzPortal({
                       <button
                         type="button"
                         onClick={() => setSection('pemantauan_pulang')}
-                        className="text-xs font-semibold text-[#0C3B2E] hover:text-[#9A721A] cursor-pointer whitespace-nowrap"
+                        className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200 hover:text-[#9A721A] dark:hover:text-[#E8C55A] cursor-pointer whitespace-nowrap"
                       >
                         Detail Santri Pulang →
                       </button>
                       <button
                         type="button"
                         onClick={() => setSection('mode_liburan')}
-                        className="text-xs font-semibold text-[#9A721A] hover:text-[#0C3B2E] cursor-pointer whitespace-nowrap"
+                        className="text-xs font-semibold text-[#9A721A] dark:text-[#E8C55A] hover:text-[#0C3B2E] dark:hover:text-[#E8C55A] cursor-pointer whitespace-nowrap"
                       >
                         Laporan Liburan →
                       </button>
@@ -682,26 +682,26 @@ export function AsatidzPortal({
                 >
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                     {[
-                      { label: 'Total Santri', value: scopedPemantauanPulang.totalSantri, tone: 'text-[#0C3B2E]' },
-                      { label: 'Di Pesantren', value: scopedPemantauanPulang.diPesantren, tone: 'text-[#157347]' },
-                      { label: 'Sedang Pulang', value: scopedPemantauanPulang.sedangPulang, tone: 'text-[#0C3B2E]' },
-                      { label: 'Izin Keluar', value: scopedPemantauanPulang.izinKeluar, tone: 'text-[#9A721A]' },
+                      { label: 'Total Santri', value: scopedPemantauanPulang.totalSantri, tone: 'text-[#0C3B2E] dark:text-emerald-200' },
+                      { label: 'Di Pesantren', value: scopedPemantauanPulang.diPesantren, tone: 'text-[#157347] dark:text-emerald-300' },
+                      { label: 'Sedang Pulang', value: scopedPemantauanPulang.sedangPulang, tone: 'text-[#0C3B2E] dark:text-emerald-200' },
+                      { label: 'Izin Keluar', value: scopedPemantauanPulang.izinKeluar, tone: 'text-[#9A721A] dark:text-[#E8C55A]' },
                       {
                         label: 'Belum Kembali',
                         value: scopedPemantauanPulang.belumKembaliSesuaiJadwal,
                         tone:
                           scopedPemantauanPulang.belumKembaliSesuaiJadwal > 0
-                            ? 'text-[#B91C1C]'
-                            : 'text-[#157347]',
+                            ? 'text-[#B91C1C] dark:text-rose-300'
+                            : 'text-[#157347] dark:text-emerald-300',
                       },
                     ].map((item) => (
                       <button
                         key={item.label}
                         type="button"
                         onClick={() => setSection('pemantauan_pulang')}
-                        className="p-3 rounded-xl bg-[#F9FBFA] hover:bg-[#EDF5F0] border border-[#E5ECE8] hover:border-[#0B3D2E]/35 text-left transition-colors cursor-pointer"
+                        className="p-3 rounded-xl bg-[#F9FBFA] dark:bg-[#0A1914] hover:bg-[#EDF5F0] dark:hover:bg-[#132B23] border border-[#E5ECE8] dark:border-[#1E3B31] hover:border-[#0B3D2E]/35 text-left transition-colors cursor-pointer"
                       >
-                        <div className="text-[11px] font-medium text-[#597067]">{item.label}</div>
+                        <div className="text-[11px] font-medium text-[#597067] dark:text-slate-300">{item.label}</div>
                         <div className={`font-display text-xl font-bold tabular-nums mt-1 ${item.tone}`}>
                           {item.value}
                         </div>
@@ -716,19 +716,19 @@ export function AsatidzPortal({
                   const anggota = scopedSantri.filter((s) => s.kelasId === k.id);
                   return (
                     <DataPanel key={k.id}>
-                      <div className="text-[11px] font-medium text-[#9A721A]">
+                      <div className="text-[11px] font-medium text-[#9A721A] dark:text-[#E8C55A]">
                         {k.program} · Kapasitas {k.kapasitas} santri
                       </div>
-                      <h3 className="font-display text-base font-bold text-[#0C3B2E] mt-1">
+                      <h3 className="font-display text-base font-bold text-[#0C3B2E] dark:text-emerald-200 mt-1">
                         {k.namaKelas}
                       </h3>
-                      <div className="mt-2 space-y-1 text-xs text-[#4C635A]">
+                      <div className="mt-2 space-y-1 text-xs text-[#4C635A] dark:text-slate-300">
                         <div>Pengampu: {k.ustadzNama}</div>
                         <div>Jadwal: {k.jadwal}</div>
                         <div>Lokasi: {k.ruang}</div>
                       </div>
-                      <div className="mt-4 pt-3 border-t border-[#EDF3F0] flex items-center justify-between text-xs">
-                        <span className="text-[#597067] font-mono tabular-nums">
+                      <div className="mt-4 pt-3 border-t border-[#EDF3F0] dark:border-[#19332A] flex items-center justify-between text-xs">
+                        <span className="text-[#597067] dark:text-slate-300 font-mono tabular-nums">
                           {anggota.length} santri terdaftar
                         </span>
                         <button
@@ -737,7 +737,7 @@ export function AsatidzPortal({
                             setAbsKelasId(k.id);
                             setSection('absensi');
                           }}
-                          className="font-semibold text-[#0C3B2E] hover:text-[#9A721A] cursor-pointer"
+                          className="font-semibold text-[#0C3B2E] dark:text-emerald-200 hover:text-[#9A721A] dark:hover:text-[#E8C55A] cursor-pointer"
                         >
                           Isi Absensi →
                         </button>
@@ -752,24 +752,24 @@ export function AsatidzPortal({
                 subtitle="Tersinkron ke Portal Santri untuk mata pelajaran Diniyah, Kitab Kuning, Tahfidz, dan Umum."
                 noPadding
               >
-                <div className="md:hidden divide-y divide-slate-100">
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                   {jadwalPelajaran.map((jp) => (
                     <div key={`mob-jp-${jp.id}`} className="p-4 flex items-start gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#0B3D2E] flex items-center justify-center shrink-0 mt-0.5">
+                      <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-[#0B3D2E] dark:text-emerald-200 flex items-center justify-center shrink-0 mt-0.5">
                         <BookOpen className="w-4 h-4" />
                       </div>
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-[#14241E] truncate">
+                          <span className="text-sm font-semibold text-[#14241E] dark:text-slate-100 truncate">
                             {jp.mataPelajaran}
                           </span>
-                          <span className="text-[11px] font-semibold text-[#9A721A] shrink-0">
+                          <span className="text-[11px] font-semibold text-[#9A721A] dark:text-[#E8C55A] shrink-0">
                             {jp.kategori}
                           </span>
                         </div>
-                        <div className="text-xs text-[#597067]">{jp.kitab}</div>
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4C635A] pt-0.5">
-                          <span className="font-mono font-semibold text-[#0B3D2E]">
+                        <div className="text-xs text-[#597067] dark:text-slate-300">{jp.kitab}</div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4C635A] dark:text-slate-300 pt-0.5">
+                          <span className="font-mono font-semibold text-[#0B3D2E] dark:text-emerald-200">
                             {jp.hari} · {jp.waktu}
                           </span>
                           <span>
@@ -783,7 +783,7 @@ export function AsatidzPortal({
                 <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                      <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                         <th className="py-3 px-4">Hari &amp; Jam</th>
                         <th className="py-3 px-4">Mata Pelajaran / Kitab</th>
                         <th className="py-3 px-4">Bidang</th>
@@ -791,22 +791,22 @@ export function AsatidzPortal({
                         <th className="py-3 px-4">Ruang</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#EBF1EE]">
+                    <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                       {jadwalPelajaran.map((jp) => (
-                        <tr key={jp.id} className="hover:bg-[#FAFDFB]">
+                        <tr key={jp.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
                           <td className="py-3 px-4 whitespace-nowrap">
-                            <div className="font-semibold text-[#0C3B2E]">{jp.hari}</div>
-                            <div className="font-mono text-[11px] text-[#647D73]">
+                            <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{jp.hari}</div>
+                            <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400">
                               {jp.waktu}
                             </div>
                           </td>
                           <td className="py-3 px-4">
-                            <div className="font-semibold text-[#14241E]">{jp.mataPelajaran}</div>
-                            <div className="text-[11px] text-[#597067]">{jp.kitab}</div>
+                            <div className="font-semibold text-[#14241E] dark:text-slate-100">{jp.mataPelajaran}</div>
+                            <div className="text-[11px] text-[#597067] dark:text-slate-300">{jp.kitab}</div>
                           </td>
-                          <td className="py-3 px-4 text-[#597067]">{jp.kategori}</td>
-                          <td className="py-3 px-4 text-[#4C635A]">{jp.ustadzNama}</td>
-                          <td className="py-3 px-4 text-[#597067]">{jp.ruang}</td>
+                          <td className="py-3 px-4 text-[#597067] dark:text-slate-300">{jp.kategori}</td>
+                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">{jp.ustadzNama}</td>
+                          <td className="py-3 px-4 text-[#597067] dark:text-slate-300">{jp.ruang}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -827,13 +827,13 @@ export function AsatidzPortal({
               <DataPanel title="Input Presensi Santri">
                 <form onSubmit={handleSaveAbsensi} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
                   <div>
-                    <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                    <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                       Santri
                     </label>
                     <select
                       value={absSantriId}
                       onChange={(e) => setAbsSantriId(e.target.value)}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
                     >
                       {scopedSantri.map((s) => (
                         <option key={s.id} value={s.id}>
@@ -843,13 +843,13 @@ export function AsatidzPortal({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                    <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                       Kelas / Halaqah
                     </label>
                     <select
                       value={absKelasId}
                       onChange={(e) => setAbsKelasId(e.target.value)}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
                     >
                       {kelas.map((k) => (
                         <option key={k.id} value={k.id}>
@@ -859,7 +859,7 @@ export function AsatidzPortal({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                    <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                       Sesi & Status
                     </label>
                     <div className="grid grid-cols-2 gap-2">
@@ -867,14 +867,14 @@ export function AsatidzPortal({
                         type="text"
                         value={absSesi}
                         onChange={(e) => setAbsSesi(e.target.value)}
-                        className="w-full px-2.5 py-2 text-xs rounded-lg border border-[#CBD7D1]"
+                        className="w-full px-2.5 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                       />
                       <select
                         value={absStatus}
                         onChange={(e) =>
                           setAbsStatus(e.target.value as AbsensiRecord['status'])
                         }
-                        className="w-full px-2.5 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+                        className="w-full px-2.5 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
                       >
                         <option value="hadir">Hadir</option>
                         <option value="izin">Izin</option>
@@ -884,7 +884,7 @@ export function AsatidzPortal({
                     </div>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+                    <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                       Keterangan
                     </label>
                     <input
@@ -892,13 +892,13 @@ export function AsatidzPortal({
                       value={absKet}
                       onChange={(e) => setAbsKet(e.target.value)}
                       placeholder="Catatan singkat..."
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1]"
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={saving}
-                    className="px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap h-[34px]"
+                    className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap h-[34px]"
                   >
                     {saving ? 'Menyimpan...' : 'Simpan Absensi'}
                   </button>
@@ -955,7 +955,7 @@ export function AsatidzPortal({
                 <DataPanel
                   title="Rekap Presensi Terbaru"
                   action={
-                    <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                    <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
                       {(
                         [
                           { id: 'semua', label: 'Semua' },
@@ -970,8 +970,8 @@ export function AsatidzPortal({
                           onClick={() => setAbsFilter(f.id)}
                           className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
                             absFilter === f.id
-                              ? 'bg-white text-[#0C3B2E] shadow-xs'
-                              : 'text-[#526B61] hover:text-[#0C3B2E]'
+                              ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                              : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                           }`}
                         >
                           {f.label}
@@ -981,7 +981,7 @@ export function AsatidzPortal({
                   }
                   noPadding
                 >
-                  <div className="md:hidden divide-y divide-slate-100">
+                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                     {scopedAbsensi
                       .filter((a) => {
                         if (absFilter === 'hadir') return a.status === 'hadir';
@@ -992,7 +992,7 @@ export function AsatidzPortal({
                       })
                       .map((a) => (
                     <div key={`mob-abs-${a.id}`} className="p-4 flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200/70 text-[#0B3D2E] font-display text-xs font-bold flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-800/70 text-[#0B3D2E] dark:text-emerald-200 font-display text-xs font-bold flex items-center justify-center shrink-0">
                         {a.namaSantri
                           .split(/\s+/)
                           .filter(Boolean)
@@ -1001,13 +1001,13 @@ export function AsatidzPortal({
                           .join('')}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="text-sm font-semibold text-[#0C3B2E] truncate">
+                        <div className="text-sm font-semibold text-[#0C3B2E] dark:text-emerald-200 truncate">
                           {a.namaSantri}
                         </div>
-                        <div className="text-xs text-[#597067] truncate">
+                        <div className="text-xs text-[#597067] dark:text-slate-300 truncate">
                           {a.namaKelas} · {a.sesi}
                         </div>
-                        <div className="text-[11px] font-mono text-[#647D73] mt-0.5">
+                        <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 mt-0.5">
                           {formatDateId(a.tanggal)}
                           {a.keterangan ? ` · ${a.keterangan}` : ''}
                         </div>
@@ -1030,7 +1030,7 @@ export function AsatidzPortal({
                 <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                      <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                         <th className="py-3 px-4">Tanggal</th>
                         <th className="py-3 px-4">Santri</th>
                         <th className="py-3 px-4">Kelas & Sesi</th>
@@ -1038,7 +1038,7 @@ export function AsatidzPortal({
                         <th className="py-3 px-4">Keterangan</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                    <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                       {scopedAbsensi
                         .filter((a) => {
                           if (absFilter === 'hadir') return a.status === 'hadir';
@@ -1052,12 +1052,12 @@ export function AsatidzPortal({
                           <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
                             {formatDateId(a.tanggal)}
                           </td>
-                          <td className="py-3 px-4 font-semibold text-[#0C3B2E]">
+                          <td className="py-3 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200">
                             {a.namaSantri}
                           </td>
                           <td className="py-3 px-4">
                             <div>{a.namaKelas}</div>
-                            <div className="text-[11px] text-[#597067]">{a.sesi}</div>
+                            <div className="text-[11px] text-[#597067] dark:text-slate-300">{a.sesi}</div>
                           </td>
                           <td className="py-3 px-4">
                             <StatusIndicator
@@ -1071,7 +1071,7 @@ export function AsatidzPortal({
                               }
                             />
                           </td>
-                          <td className="py-3 px-4 text-[#4C635A]">{a.keterangan}</td>
+                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">{a.keterangan}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1092,7 +1092,7 @@ export function AsatidzPortal({
                   <button
                     type="button"
                     onClick={() => setNilaiModal(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
                     <span>Input Nilai Baru</span>
@@ -1148,7 +1148,7 @@ export function AsatidzPortal({
                 <DataPanel
                   title="Daftar Nilai Semester Ganjil 2026/2027"
                   action={
-                    <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                    <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
                       {(
                         [
                           { id: 'semua', label: 'Semua' },
@@ -1163,8 +1163,8 @@ export function AsatidzPortal({
                           onClick={() => setNilaiFilter(f.id)}
                           className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
                             nilaiFilter === f.id
-                              ? 'bg-white text-[#0C3B2E] shadow-xs'
-                              : 'text-[#526B61] hover:text-[#0C3B2E]'
+                              ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                              : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                           }`}
                         >
                           {f.label}
@@ -1174,30 +1174,30 @@ export function AsatidzPortal({
                   }
                   noPadding
                 >
-                  <div className="md:hidden divide-y divide-slate-100">
+                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                     {scopedNilai
                       .filter((n) => (nilaiFilter === 'semua' ? true : n.kategori === nilaiFilter))
                       .map((n) => (
                       <div key={`mob-nil-${n.id}`} className="p-4 flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-amber-50 text-[#9A721A] flex items-center justify-center shrink-0">
+                        <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-[#9A721A] dark:text-[#E8C55A] flex items-center justify-center shrink-0">
                           <ClipboardEdit className="w-4 h-4" />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="text-sm font-semibold text-[#0C3B2E] truncate">
+                          <div className="text-sm font-semibold text-[#0C3B2E] dark:text-emerald-200 truncate">
                             {n.namaSantri}
                           </div>
-                          <div className="text-xs text-[#14241E] truncate">
+                          <div className="text-xs text-[#14241E] dark:text-slate-100 truncate">
                             {n.mataPelajaran} · {n.kategori}
                           </div>
-                          <div className="text-[11px] text-[#597067] font-mono mt-0.5 tabular-nums">
+                          <div className="text-[11px] text-[#597067] dark:text-slate-300 font-mono mt-0.5 tabular-nums">
                             Tugas {n.nilaiTugas} · Ujian {n.nilaiUjian}
                           </div>
                         </div>
                         <div className="text-right shrink-0">
-                          <div className="font-mono text-base font-bold text-[#0B3D2E] tabular-nums">
+                          <div className="font-mono text-base font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums">
                             {n.nilaiAkhir}
                           </div>
-                          <div className="text-[11px] font-bold text-[#9A721A]">{n.predikat}</div>
+                          <div className="text-[11px] font-bold text-[#9A721A] dark:text-[#E8C55A]">{n.predikat}</div>
                         </div>
                       </div>
                     ))}
@@ -1205,7 +1205,7 @@ export function AsatidzPortal({
                   <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
-                        <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                        <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                           <th className="py-3 px-4">Santri</th>
                           <th className="py-3 px-4">Mata Pelajaran</th>
                           <th className="py-3 px-4 text-right">Tugas</th>
@@ -1215,17 +1215,17 @@ export function AsatidzPortal({
                           <th className="py-3 px-4">Catatan</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                      <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                         {scopedNilai
                           .filter((n) => (nilaiFilter === 'semua' ? true : n.kategori === nilaiFilter))
                           .map((n) => (
                           <tr key={n.id}>
-                            <td className="py-3.5 px-4 font-semibold text-[#0C3B2E]">
+                            <td className="py-3.5 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200">
                               {n.namaSantri}
                             </td>
                             <td className="py-3.5 px-4">
                               <div>{n.mataPelajaran}</div>
-                              <div className="text-[11px] text-[#597067]">{n.kategori}</div>
+                              <div className="text-[11px] text-[#597067] dark:text-slate-300">{n.kategori}</div>
                             </td>
                             <td className="py-3.5 px-4 text-right font-mono tabular-nums">
                               {n.nilaiTugas}
@@ -1233,11 +1233,11 @@ export function AsatidzPortal({
                             <td className="py-3.5 px-4 text-right font-mono tabular-nums">
                               {n.nilaiUjian}
                             </td>
-                            <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#0C3B2E]">
+                            <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#0C3B2E] dark:text-emerald-200">
                               {n.nilaiAkhir}
                             </td>
-                            <td className="py-3.5 px-4 font-bold text-[#9A721A]">{n.predikat}</td>
-                            <td className="py-3.5 px-4 text-[#4C635A]">{n.catatan}</td>
+                            <td className="py-3.5 px-4 font-bold text-[#9A721A] dark:text-[#E8C55A]">{n.predikat}</td>
+                            <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">{n.catatan}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1251,7 +1251,7 @@ export function AsatidzPortal({
                 subtitle="Ringkasan rata-rata nilai Diniyah, Kitab Kuning, Tahfidz, dan capaian hafalan santri."
                 noPadding
               >
-                <div className="md:hidden divide-y divide-slate-100">
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                   {scopedSantri
                     .filter((s) => s.status === 'aktif')
                     .map((s) => {
@@ -1265,18 +1265,18 @@ export function AsatidzPortal({
                       return (
                         <div key={`mob-rapor-${s.id}`} className="p-4 flex items-center justify-between gap-3">
                           <div className="min-w-0 flex-1">
-                            <div className="text-sm font-semibold text-[#0C3B2E] truncate">
+                            <div className="text-sm font-semibold text-[#0C3B2E] dark:text-emerald-200 truncate">
                               {s.nama}
                             </div>
-                            <div className="text-xs text-[#597067]">
+                            <div className="text-xs text-[#597067] dark:text-slate-300">
                               NIS {s.nis} · {s.jenjang}
                             </div>
-                            <div className="text-[11px] font-mono text-[#4C635A] mt-0.5 tabular-nums">
+                            <div className="text-[11px] font-mono text-[#4C635A] dark:text-slate-300 mt-0.5 tabular-nums">
                               {list.length} Mapel · {s.capaianJuz}/{s.targetJuz} Juz
                             </div>
                           </div>
                           <div className="text-right shrink-0 space-y-1">
-                            <div className="font-mono text-base font-bold text-[#0B3D2E] tabular-nums">
+                            <div className="font-mono text-base font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums">
                               {avg ?? '—'}
                             </div>
                             <StatusIndicator
@@ -1297,7 +1297,7 @@ export function AsatidzPortal({
                 <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                      <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                         <th className="py-3 px-4">Santri &amp; Jenjang</th>
                         <th className="py-3 px-4 text-right">Mapel Dinilai</th>
                         <th className="py-3 px-4 text-right">Rata-Rata Rapor</th>
@@ -1305,7 +1305,7 @@ export function AsatidzPortal({
                         <th className="py-3 px-4">Status Kelulusan Semester</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#EBF1EE]">
+                    <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                       {scopedSantri
                         .filter((s) => s.status === 'aktif')
                         .map((s) => {
@@ -1319,15 +1319,15 @@ export function AsatidzPortal({
                           return (
                             <tr key={`rapor-${s.id}`}>
                               <td className="py-3 px-4">
-                                <div className="font-semibold text-[#0C3B2E]">{s.nama}</div>
-                                <div className="text-[11px] text-[#597067]">
+                                <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{s.nama}</div>
+                                <div className="text-[11px] text-[#597067] dark:text-slate-300">
                                   NIS {s.nis} · {s.jenjang}
                                 </div>
                               </td>
                               <td className="py-3 px-4 text-right font-mono tabular-nums">
                                 {list.length}
                               </td>
-                              <td className="py-3 px-4 text-right font-mono font-bold text-[#0C3B2E] tabular-nums">
+                              <td className="py-3 px-4 text-right font-mono font-bold text-[#0C3B2E] dark:text-emerald-200 tabular-nums">
                                 {avg ?? '—'}
                               </td>
                               <td className="py-3 px-4 text-right font-mono tabular-nums">
@@ -1367,7 +1367,7 @@ export function AsatidzPortal({
                   <button
                     type="button"
                     onClick={() => setHflModal(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
                     <span>Catat Setoran Halaqah</span>
@@ -1413,7 +1413,7 @@ export function AsatidzPortal({
                 <DataPanel
                   title="Daftar Setoran Hafalan Santri"
                   action={
-                    <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                    <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
                       {(
                         [
                           { id: 'semua', label: 'Semua' },
@@ -1427,8 +1427,8 @@ export function AsatidzPortal({
                           onClick={() => setHafalanFilter(f.id)}
                           className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
                             hafalanFilter === f.id
-                              ? 'bg-white text-[#0C3B2E] shadow-xs'
-                              : 'text-[#526B61] hover:text-[#0C3B2E]'
+                              ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                              : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                           }`}
                         >
                           {f.label}
@@ -1438,7 +1438,7 @@ export function AsatidzPortal({
                   }
                   noPadding
                 >
-                  <div className="md:hidden divide-y divide-slate-100">
+                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                     {scopedHafalan
                       .filter((h) =>
                         hafalanFilter === 'semua' ? true : h.statusVerifikasi === hafalanFilter
@@ -1447,13 +1447,13 @@ export function AsatidzPortal({
                       <div key={`mob-hfl-${h.id}`} className="p-4 space-y-2.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <div className="text-sm font-semibold text-[#0C3B2E] truncate">
+                            <div className="text-sm font-semibold text-[#0C3B2E] dark:text-emerald-200 truncate">
                               {h.namaSantri}
                             </div>
-                            <div className="text-xs font-medium text-[#14241E] mt-0.5">
+                            <div className="text-xs font-medium text-[#14241E] dark:text-slate-100 mt-0.5">
                               Juz {h.juz} · QS. {h.surah} ({h.ayatMulai}–{h.ayatSelesai})
                             </div>
-                            <div className="text-[11px] text-[#597067] mt-0.5">
+                            <div className="text-[11px] text-[#597067] dark:text-slate-300 mt-0.5">
                               {formatDateId(h.tanggal)} · {h.jenisSetoran}
                             </div>
                           </div>
@@ -1462,33 +1462,33 @@ export function AsatidzPortal({
                             tone={h.statusVerifikasi === 'terverifikasi' ? 'success' : 'warning'}
                           />
                         </div>
-                        {h.catatan && <div className="text-xs text-[#4C635A]">{h.catatan}</div>}
+                        {h.catatan && <div className="text-xs text-[#4C635A] dark:text-slate-300">{h.catatan}</div>}
                         {h.statusVerifikasi === 'menunggu' ? (
                           <div className="grid grid-cols-3 gap-2 pt-1">
                             <button
                               type="button"
                               onClick={() => handleVerifyHafalan(h.id, 'Mumtaz')}
-                              className="min-h-[40px] px-2.5 py-2 rounded-xl bg-[#0C3B2E] text-white text-xs font-semibold hover:bg-[#134E3D] cursor-pointer"
+                              className="min-h-[40px] px-2.5 py-2 rounded-xl bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold hover:bg-[#134E3D] cursor-pointer"
                             >
                               Mumtaz
                             </button>
                             <button
                               type="button"
                               onClick={() => handleVerifyHafalan(h.id, 'Jayyid Jiddan')}
-                              className="min-h-[40px] px-2.5 py-2 rounded-xl bg-[#E5F3EC] text-[#0C3B2E] text-xs font-semibold hover:bg-[#D4EBDE] cursor-pointer"
+                              className="min-h-[40px] px-2.5 py-2 rounded-xl bg-[#E5F3EC] dark:bg-[#132B23] text-[#0C3B2E] dark:text-emerald-200 text-xs font-semibold hover:bg-[#D4EBDE] dark:hover:bg-[#1B3D32] cursor-pointer"
                             >
                               Jayyid
                             </button>
                             <button
                               type="button"
                               onClick={() => handleVerifyHafalan(h.id, 'Perlu Murajaah')}
-                              className="min-h-[40px] px-2.5 py-2 rounded-xl border border-[#CBD7D1] text-[#526B61] text-xs font-semibold hover:bg-[#F3FAF6] cursor-pointer"
+                              className="min-h-[40px] px-2.5 py-2 rounded-xl border border-[#CBD7D1] dark:border-[#214237] text-[#526B61] dark:text-slate-300 text-xs font-semibold hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
                             >
                               Ulangi
                             </button>
                           </div>
                         ) : (
-                          <div className="text-[11px] text-[#647D73]">
+                          <div className="text-[11px] text-[#647D73] dark:text-slate-400">
                             Diverifikasi oleh {h.ustadzPenguji}
                           </div>
                         )}
@@ -1498,7 +1498,7 @@ export function AsatidzPortal({
                   <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
-                        <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                        <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                           <th className="py-3 px-4">Tanggal & Santri</th>
                           <th className="py-3 px-4">Juz & Surah</th>
                           <th className="py-3 px-4">Jenis</th>
@@ -1506,7 +1506,7 @@ export function AsatidzPortal({
                           <th className="py-3 px-4 text-right">Penilaian Uji</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                      <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                         {scopedHafalan
                           .filter((h) =>
                             hafalanFilter === 'semua' ? true : h.statusVerifikasi === hafalanFilter
@@ -1514,18 +1514,18 @@ export function AsatidzPortal({
                           .map((h) => (
                         <tr key={h.id}>
                           <td className="py-3.5 px-4">
-                            <div className="font-semibold text-[#0C3B2E]">{h.namaSantri}</div>
-                            <div className="font-mono text-[11px] text-[#647D73]">
+                            <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{h.namaSantri}</div>
+                            <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400">
                               {formatDateId(h.tanggal)}
                             </div>
                           </td>
                           <td className="py-3.5 px-4">
-                            <div className="font-medium text-[#14241E]">
+                            <div className="font-medium text-[#14241E] dark:text-slate-100">
                               Juz {h.juz} · QS. {h.surah} ({h.ayatMulai}–{h.ayatSelesai})
                             </div>
-                            <div className="text-[11px] text-[#597067]">{h.catatan}</div>
+                            <div className="text-[11px] text-[#597067] dark:text-slate-300">{h.catatan}</div>
                           </td>
-                          <td className="py-3.5 px-4 text-[#4C635A]">{h.jenisSetoran}</td>
+                          <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">{h.jenisSetoran}</td>
                           <td className="py-3.5 px-4">
                             <StatusIndicator
                               label={h.predikat}
@@ -1540,27 +1540,27 @@ export function AsatidzPortal({
                                 <button
                                   type="button"
                                   onClick={() => handleVerifyHafalan(h.id, 'Mumtaz')}
-                                  className="px-2.5 py-1.5 rounded-md bg-[#0C3B2E] text-white text-[11px] font-semibold hover:bg-[#134E3D] cursor-pointer"
+                                  className="px-2.5 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] text-white text-[11px] font-semibold hover:bg-[#134E3D] cursor-pointer"
                                 >
                                   Mumtaz
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleVerifyHafalan(h.id, 'Jayyid Jiddan')}
-                                  className="px-2.5 py-1.5 rounded-md bg-[#E5F3EC] text-[#0C3B2E] text-[11px] font-semibold hover:bg-[#D4EBDE] cursor-pointer"
+                                  className="px-2.5 py-1.5 rounded-md bg-[#E5F3EC] dark:bg-[#132B23] text-[#0C3B2E] dark:text-emerald-200 text-[11px] font-semibold hover:bg-[#D4EBDE] dark:hover:bg-[#1B3D32] cursor-pointer"
                                 >
                                   Jayyid Jiddan
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleVerifyHafalan(h.id, 'Perlu Murajaah')}
-                                  className="px-2.5 py-1.5 rounded-md border border-[#CBD7D1] text-[#526B61] text-[11px] hover:bg-[#F3FAF6] cursor-pointer"
+                                  className="px-2.5 py-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[#526B61] dark:text-slate-300 text-[11px] hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
                                 >
                                   Ulangi
                                 </button>
                               </div>
                             ) : (
-                              <span className="text-[11px] text-[#647D73]">
+                              <span className="text-[11px] text-[#647D73] dark:text-slate-400">
                                 Oleh {h.ustadzPenguji}
                               </span>
                             )}
@@ -1585,7 +1585,7 @@ export function AsatidzPortal({
                   <button
                     type="button"
                     onClick={() => setLprModal(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
                     <span>Buat Laporan Pembelajaran</span>
@@ -1600,26 +1600,26 @@ export function AsatidzPortal({
                     description="Buat laporan pertemuan kelas pertama untuk mendokumentasikan capaian belajar."
                   />
                 ) : (
-                  <div className="divide-y divide-[#EBF1EE]">
+                  <div className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                     {laporan.map((lp) => (
                       <div key={lp.id} className="p-5 space-y-2">
                         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
-                          <div className="font-display text-sm font-bold text-[#0C3B2E]">
+                          <div className="font-display text-sm font-bold text-[#0C3B2E] dark:text-emerald-200">
                             {lp.namaKelas} — {lp.materi}
                           </div>
-                          <div className="font-mono text-xs text-[#597067] tabular-nums">
+                          <div className="font-mono text-xs text-[#597067] dark:text-slate-300 tabular-nums">
                             {formatDateId(lp.tanggal)} · Hadir {lp.jumlahHadir}/{lp.totalSantri}
                           </div>
                         </div>
-                        <div className="text-xs text-[#4C635A]">
-                          <span className="font-semibold text-[#14241E]">Kendala:</span>{' '}
+                        <div className="text-xs text-[#4C635A] dark:text-slate-300">
+                          <span className="font-semibold text-[#14241E] dark:text-slate-100">Kendala:</span>{' '}
                           {lp.kendala}
                         </div>
-                        <div className="text-xs text-[#4C635A]">
-                          <span className="font-semibold text-[#0C3B2E]">Rekomendasi:</span>{' '}
+                        <div className="text-xs text-[#4C635A] dark:text-slate-300">
+                          <span className="font-semibold text-[#0C3B2E] dark:text-emerald-200">Rekomendasi:</span>{' '}
                           {lp.rekomendasi}
                         </div>
-                        <div className="text-[11px] text-[#647D73]">
+                        <div className="text-[11px] text-[#647D73] dark:text-slate-400">
                           Disusun oleh {lp.ustadzNama}
                         </div>
                       </div>
@@ -1694,11 +1694,11 @@ export function AsatidzPortal({
       >
         <form onSubmit={handleSaveNilai} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">Santri</label>
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Santri</label>
             <select
               value={nilSantriId}
               onChange={(e) => setNilSantriId(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
             >
               {scopedSantri.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -1709,7 +1709,7 @@ export function AsatidzPortal({
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Mata Pelajaran
               </label>
               <input
@@ -1717,15 +1717,15 @@ export function AsatidzPortal({
                 required
                 value={nilMapel}
                 onChange={(e) => setNilMapel(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">Bidang</label>
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Bidang</label>
               <select
                 value={nilKategori}
                 onChange={(e) => setNilKategori(e.target.value as NilaiRecord['kategori'])}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               >
                 <option value="Diniyah">Diniyah</option>
                 <option value="Kitab Kuning">Kitab Kuning</option>
@@ -1736,7 +1736,7 @@ export function AsatidzPortal({
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Nilai Tugas (0–100)
               </label>
               <input
@@ -1746,11 +1746,11 @@ export function AsatidzPortal({
                 required
                 value={nilTugas}
                 onChange={(e) => setNilTugas(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Nilai Ujian (0–100)
               </label>
               <input
@@ -1760,33 +1760,33 @@ export function AsatidzPortal({
                 required
                 value={nilUjian}
                 onChange={(e) => setNilUjian(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
               Catatan Evaluasi Ustadz
             </label>
             <textarea
               rows={2}
               value={nilCatatan}
               onChange={(e) => setNilCatatan(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setNilaiModal(false)}
-              className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer"
             >
               Simpan Nilai
             </button>
@@ -1802,11 +1802,11 @@ export function AsatidzPortal({
       >
         <form onSubmit={handleCreateHafalan} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">Santri</label>
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Santri</label>
             <select
               value={hflSantriId}
               onChange={(e) => setHflSantriId(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
             >
               {scopedSantri.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -1817,7 +1817,7 @@ export function AsatidzPortal({
           </div>
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">Juz</label>
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Juz</label>
               <input
                 type="number"
                 min={1}
@@ -1825,28 +1825,28 @@ export function AsatidzPortal({
                 required
                 value={hflJuz}
                 onChange={(e) => setHflJuz(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">Jenis</label>
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Jenis</label>
               <select
                 value={hflJenis}
                 onChange={(e) => setHflJenis(e.target.value as 'Ziyadah' | 'Murajaah')}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               >
                 <option value="Ziyadah">Ziyadah</option>
                 <option value="Murajaah">Murajaah</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">Predikat</label>
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Predikat</label>
               <select
                 value={hflPredikat}
                 onChange={(e) =>
                   setHflPredikat(e.target.value as HafalanRecord['predikat'])
                 }
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               >
                 <option value="Mumtaz">Mumtaz</option>
                 <option value="Jayyid Jiddan">Jayyid Jiddan</option>
@@ -1857,29 +1857,29 @@ export function AsatidzPortal({
           </div>
           <div className="grid grid-cols-3 gap-3">
             <div className="col-span-1">
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">Surah</label>
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Surah</label>
               <input
                 type="text"
                 required
                 value={hflSurah}
                 onChange={(e) => setHflSurah(e.target.value)}
                 placeholder="Yunus"
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">Ayat Mulai</label>
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Ayat Mulai</label>
               <input
                 type="number"
                 min={1}
                 required
                 value={hflMulai}
                 onChange={(e) => setHflMulai(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Ayat Selesai
               </label>
               <input
@@ -1888,33 +1888,33 @@ export function AsatidzPortal({
                 required
                 value={hflSelesai}
                 onChange={(e) => setHflSelesai(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
               Catatan Tajwid & Kelancaran
             </label>
             <textarea
               rows={2}
               value={hflCatatan}
               onChange={(e) => setHflCatatan(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setHflModal(false)}
-              className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer"
             >
               Simpan & Verifikasi
             </button>
@@ -1930,13 +1930,13 @@ export function AsatidzPortal({
       >
         <form onSubmit={handleCreateLaporan} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
               Kelas / Halaqah
             </label>
             <select
               value={lprKelasId}
               onChange={(e) => setLprKelasId(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
             >
               {kelas.map((k) => (
                 <option key={k.id} value={k.id}>
@@ -1946,7 +1946,7 @@ export function AsatidzPortal({
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
               Materi Pembelajaran
             </label>
             <input
@@ -1955,12 +1955,12 @@ export function AsatidzPortal({
               value={lprMateri}
               onChange={(e) => setLprMateri(e.target.value)}
               placeholder="Contoh: Kajian Bab Puasa Ramadhan & Murajaah Juz 11"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Jumlah Santri Hadir
               </label>
               <input
@@ -1969,11 +1969,11 @@ export function AsatidzPortal({
                 required
                 value={lprHadir}
                 onChange={(e) => setLprHadir(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Total Santri Kelas
               </label>
               <input
@@ -1982,44 +1982,44 @@ export function AsatidzPortal({
                 required
                 value={lprTotal}
                 onChange={(e) => setLprTotal(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
               Kendala di Kelas
             </label>
             <textarea
               rows={2}
               value={lprKendala}
               onChange={(e) => setLprKendala(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
               Rekomendasi Tindak Lanjut
             </label>
             <textarea
               rows={2}
               value={lprRekomendasi}
               onChange={(e) => setLprRekomendasi(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setLprModal(false)}
-              className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer"
             >
               Kirim Laporan
             </button>

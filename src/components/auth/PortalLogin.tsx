@@ -7,15 +7,19 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Download,
   Eye,
   EyeOff,
   GraduationCap,
   Hash,
   KeyRound,
   Lock,
+  Moon,
   Phone,
   RefreshCw,
   ShieldCheck,
+  Smartphone,
+  Sun,
   User,
   UserCheck,
   UserCog,
@@ -23,6 +27,8 @@ import {
 } from 'lucide-react';
 import type { UserAccount } from '../../shared/types';
 import { PENGURUS_BIDANG_OPTIONS } from '../../shared/types';
+import { useTheme } from '../../lib/theme';
+import { usePWAInstall } from '../../lib/usePWAInstall';
 import { CustomSelect } from '../ui/Primitives';
 import {
   activateAccount,
@@ -111,6 +117,11 @@ export function PortalLogin({
   externalNotice?: string | null;
   onClearNotice?: () => void;
 }) {
+  const [theme, setTheme] = useTheme();
+  const isDark = theme === 'dark';
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const [showIOSInstallGuide, setShowIOSInstallGuide] = useState(false);
+
   const [activeTab, setActiveTab] = useState<LoginTab>('santri');
   const [santriMode, setSantriMode] = useState<SantriAuthMode>('masuk');
   const [waliMode, setWaliMode] = useState<WaliAuthMode>('masuk');
@@ -601,16 +612,28 @@ export function PortalLogin({
 
   // Seragam & bersih untuk seluruh input dan select
   const uniformInputClass =
-    'w-full h-12 pl-11 pr-11 rounded-xl bg-slate-50/70 border border-slate-200 text-sm font-sans text-slate-800 placeholder:text-slate-400 placeholder:font-sans focus:bg-white focus:outline-none focus:border-[#0B3D2E] focus:ring-4 focus:ring-[#0B3D2E]/10 transition-all';
+    'w-full h-12 pl-11 pr-11 rounded-xl bg-slate-50/70 dark:bg-[#0A1914] border border-slate-200 dark:border-[#214237] text-sm font-sans text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-sans focus:bg-white dark:focus:bg-[#0D201A] focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:ring-4 focus:ring-[#0B3D2E]/10 dark:focus:ring-[#D4AF37]/15 transition-all';
   const uniformPlainInputClass =
-    'w-full h-12 px-3.5 rounded-xl bg-slate-50/70 border border-slate-200 text-sm font-sans text-slate-800 placeholder:text-slate-400 placeholder:font-sans focus:bg-white focus:outline-none focus:border-[#0B3D2E] focus:ring-4 focus:ring-[#0B3D2E]/10 transition-all';
+    'w-full h-12 px-3.5 rounded-xl bg-slate-50/70 dark:bg-[#0A1914] border border-slate-200 dark:border-[#214237] text-sm font-sans text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-sans focus:bg-white dark:focus:bg-[#0D201A] focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:ring-4 focus:ring-[#0B3D2E]/10 dark:focus:ring-[#D4AF37]/15 transition-all';
   const primaryButtonClass =
     'w-full h-12 px-4 rounded-xl bg-gradient-to-r from-[#0B3D2E] via-[#104D3A] to-[#16634B] text-white font-semibold text-sm shadow-lg shadow-emerald-950/25 hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2';
 
   const highlightedTab: LoginTab = activeTab === 'aktivasi' ? 'staf' : activeTab;
 
   return (
-    <div className="relative min-h-dvh w-full bg-gradient-to-br from-[#051F17] via-[#0B3D2E] to-[#13523F] flex flex-col justify-center items-center px-4 py-8 overflow-y-auto overflow-x-hidden">
+    <div className="relative min-h-dvh w-full bg-gradient-to-br from-[#051F17] via-[#0B3D2E] to-[#13523F] dark:from-[#03120D] dark:via-[#071E16] dark:to-[#0C2F24] flex flex-col justify-center items-center px-4 py-8 overflow-y-auto overflow-x-hidden transition-colors duration-200">
+      {/* Tombol Mode Gelap / Terang di Pojok Kanan Atas */}
+      <button
+        type="button"
+        onClick={() => setTheme(isDark ? 'light' : 'dark')}
+        aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
+        title={isDark ? 'Mode Terang' : 'Mode Gelap'}
+        className="fixed top-4 right-4 z-30 inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/20 dark:bg-[#0D201A]/90 dark:hover:bg-[#132B23] text-white dark:text-[#E8C55A] border border-white/20 dark:border-[#D4AF37]/40 backdrop-blur-md text-xs font-semibold shadow-md transition-all cursor-pointer"
+      >
+        {isDark ? <Sun className="w-4 h-4 shrink-0" /> : <Moon className="w-4 h-4 shrink-0" />}
+        <span className="hidden sm:inline">{isDark ? 'Terang' : 'Gelap'}</span>
+      </button>
+
       {/* Ornamen Geometris Islami Transparan Tipis */}
       <div
         className="fixed inset-0 pointer-events-none opacity-[0.06]"
@@ -651,10 +674,10 @@ export function PortalLogin({
       </header>
 
       {/* Kartu Login Utama Modern (max-w-md w-full) */}
-      <div className="relative z-10 max-w-md w-full bg-white rounded-3xl shadow-[0_24px_60px_rgba(0,0,0,0.35)] border border-white/20 border-t-2 border-t-[#D4AF37]/80 p-5 sm:p-7">
+      <div className="relative z-10 max-w-md w-full bg-white dark:bg-[#0D201A] rounded-3xl shadow-[0_24px_60px_rgba(0,0,0,0.35)] border border-white/20 dark:border-[#1E3B31] border-t-2 border-t-[#D4AF37]/80 p-5 sm:p-7">
         {/* Pemilih 3 Ranah: Santri · Wali · Staf */}
         <div
-          className="grid grid-cols-3 gap-1.5 bg-slate-100/90 p-1.5 rounded-2xl mb-5"
+          className="grid grid-cols-3 gap-1.5 bg-slate-100/90 dark:bg-[#081611] p-1.5 rounded-2xl mb-5 border border-transparent dark:border-[#19332A]"
           role="tablist"
           aria-label="Pilih Ranah Masuk Portal"
         >
@@ -676,12 +699,14 @@ export function PortalLogin({
                 onClick={() => switchTab(ranah.id)}
                 className={`min-h-[44px] px-2 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all duration-200 cursor-pointer whitespace-nowrap ${
                   active
-                    ? 'bg-[#0B3D2E] text-white shadow-md'
-                    : 'text-slate-600 hover:text-[#0B3D2E]'
+                    ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-md'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-[#0B3D2E] dark:hover:text-emerald-200'
                 }`}
               >
                 <Icon
-                  className={`w-4 h-4 shrink-0 ${active ? 'text-[#E8C55A]' : 'text-slate-500'}`}
+                  className={`w-4 h-4 shrink-0 ${
+                    active ? 'text-[#E8C55A]' : 'text-slate-500 dark:text-slate-400'
+                  }`}
                 />
                 <span>{ranah.label}</span>
               </button>
@@ -692,7 +717,7 @@ export function PortalLogin({
         {externalNotice && (
           <div
             role="alert"
-            className="mb-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed"
+            className="mb-4 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-700/60 text-xs text-amber-900 dark:text-amber-200 leading-relaxed"
           >
             {externalNotice}
           </div>
@@ -701,14 +726,14 @@ export function PortalLogin({
         {error && (
           <div
             role="alert"
-            className="mb-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 leading-relaxed"
+            className="mb-4 p-3.5 rounded-xl bg-red-50 dark:bg-rose-950/60 border border-red-200 dark:border-rose-800/60 text-xs text-red-800 dark:text-rose-200 leading-relaxed"
           >
             {error}
           </div>
         )}
 
         {info && (
-          <div className="mb-4 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-[#0B3D2E] leading-relaxed">
+          <div className="mb-4 p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-700/60 text-xs text-[#0B3D2E] dark:text-emerald-200 leading-relaxed">
             {info}
           </div>
         )}
@@ -723,7 +748,7 @@ export function PortalLogin({
                 <div>
                   <label
                     htmlFor="santri-identifier"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                   >
                     Username atau NIS
                   </label>
@@ -746,7 +771,7 @@ export function PortalLogin({
                 <div>
                   <label
                     htmlFor="santri-password"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                   >
                     Kata Sandi
                   </label>
@@ -769,7 +794,7 @@ export function PortalLogin({
                       aria-label={
                         showSantriLoginPass ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'
                       }
-                      className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] cursor-pointer"
+                      className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer"
                     >
                       {showSantriLoginPass ? (
                         <EyeOff className="w-4 h-4" />
@@ -789,12 +814,12 @@ export function PortalLogin({
                   <ArrowRight className="w-4 h-4 text-[#E8C55A] shrink-0" />
                 </button>
 
-                <div className="pt-1 text-center text-xs text-slate-600">
+                <div className="pt-1 text-center text-xs text-slate-600 dark:text-slate-300">
                   Santri baru belum punya akun?{' '}
                   <button
                     type="button"
                     onClick={() => switchSantriMode('buat_akun')}
-                    className="font-bold text-[#0B3D2E] hover:text-[#155742] hover:underline cursor-pointer"
+                    className="font-bold text-[#0B3D2E] dark:text-[#E8C55A] hover:text-[#155742] dark:hover:text-[#F1D57A] hover:underline cursor-pointer"
                   >
                     Buat Akun Mandiri →
                   </button>
@@ -808,7 +833,7 @@ export function PortalLogin({
                   <button
                     type="button"
                     onClick={() => switchSantriMode('masuk')}
-                    className="inline-flex items-center gap-1.5 font-semibold text-[#0B3D2E] hover:underline cursor-pointer"
+                    className="inline-flex items-center gap-1.5 font-semibold text-[#0B3D2E] dark:text-[#E8C55A] hover:underline cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Sudah punya akun? Masuk di sini</span>
@@ -816,37 +841,41 @@ export function PortalLogin({
                 </div>
 
                 {/* Stepper 1 · 2 */}
-                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#0A1914] border border-slate-200 dark:border-[#1E3B31]">
                   <div className="flex items-center gap-2 text-xs">
                     <span
                       className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs ${
                         !verifiedSantri
-                          ? 'bg-[#0B3D2E] text-white'
-                          : 'bg-emerald-100 text-[#0B3D2E]'
+                          ? 'bg-[#0B3D2E] dark:bg-[#D4AF37] text-white dark:text-[#071410]'
+                          : 'bg-emerald-100 dark:bg-emerald-950 text-[#0B3D2E] dark:text-emerald-300'
                       }`}
                     >
                       1
                     </span>
                     <span
                       className={`font-semibold ${
-                        !verifiedSantri ? 'text-[#0B3D2E]' : 'text-slate-500'
+                        !verifiedSantri
+                          ? 'text-[#0B3D2E] dark:text-[#E8C55A]'
+                          : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
                       Verifikasi
                     </span>
-                    <span className="text-slate-300 font-bold">·</span>
+                    <span className="text-slate-300 dark:text-slate-600 font-bold">·</span>
                     <span
                       className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs ${
                         verifiedSantri
-                          ? 'bg-[#0B3D2E] text-white'
-                          : 'bg-slate-200 text-slate-500'
+                          ? 'bg-[#0B3D2E] dark:bg-[#D4AF37] text-white dark:text-[#071410]'
+                          : 'bg-slate-200 dark:bg-[#152E25] text-slate-500 dark:text-slate-400'
                       }`}
                     >
                       2
                     </span>
                     <span
                       className={`font-semibold ${
-                        verifiedSantri ? 'text-[#0B3D2E]' : 'text-slate-500'
+                        verifiedSantri
+                          ? 'text-[#0B3D2E] dark:text-[#E8C55A]'
+                          : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
                       Buat Sandi
@@ -857,7 +886,7 @@ export function PortalLogin({
                     onClick={() => void loadOnboardingOptions()}
                     disabled={loadingOptions}
                     title="Muat ulang daftar asrama & santri"
-                    className="shrink-0 min-w-[34px] min-h-[34px] p-1.5 rounded-xl border border-slate-200 bg-white text-[#0B3D2E] hover:bg-slate-50 cursor-pointer disabled:opacity-50 flex items-center justify-center"
+                    className="shrink-0 min-w-[34px] min-h-[34px] p-1.5 rounded-xl border border-slate-200 dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[#0B3D2E] dark:text-[#E8C55A] hover:bg-slate-50 dark:hover:bg-[#132B23] cursor-pointer disabled:opacity-50 flex items-center justify-center"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${loadingOptions ? 'animate-spin' : ''}`} />
                   </button>
@@ -869,7 +898,7 @@ export function PortalLogin({
                       <div>
                         <label
                           htmlFor="onb-daerah"
-                          className="block text-xs font-semibold text-slate-700 mb-1.5"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                         >
                           Daerah / Asrama
                         </label>
@@ -896,7 +925,7 @@ export function PortalLogin({
                       <div>
                         <label
                           htmlFor="onb-kamar"
-                          className="block text-xs font-semibold text-slate-700 mb-1.5"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                         >
                           Kamar
                         </label>
@@ -924,7 +953,7 @@ export function PortalLogin({
                       <div>
                         <label
                           htmlFor="onb-santri"
-                          className="block text-xs font-semibold text-slate-700 mb-1.5"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                         >
                           Nama Santri
                         </label>
@@ -955,7 +984,7 @@ export function PortalLogin({
                       <div>
                         <label
                           htmlFor="onb-nis"
-                          className="block text-xs font-semibold text-slate-700 mb-1.5"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                         >
                           NIS Santri
                         </label>
@@ -988,14 +1017,14 @@ export function PortalLogin({
                   </form>
                 ) : (
                   <form onSubmit={handleCompleteOnboarding} className="space-y-3.5">
-                    <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2.5">
+                    <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="text-[11px] font-semibold text-[#0B3D2E]">
+                          <div className="text-[11px] font-semibold text-[#0B3D2E] dark:text-emerald-300">
                             Terverifikasi · {verifiedSantri.santri.asrama} Kamar{' '}
                             {verifiedSantri.santri.kamar}
                           </div>
-                          <div className="text-sm font-bold text-[#0B3D2E] mt-0.5 truncate">
+                          <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-100 mt-0.5 truncate">
                             {verifiedSantri.santri.nama}
                           </div>
                         </div>
@@ -1008,29 +1037,29 @@ export function PortalLogin({
                             setError(null);
                             setInfo(null);
                           }}
-                          className="text-xs font-semibold text-slate-600 hover:text-[#0B3D2E] underline cursor-pointer shrink-0"
+                          className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] underline cursor-pointer shrink-0"
                         >
                           Ganti
                         </button>
                       </div>
 
-                      <div className="p-2.5 rounded-xl bg-white border border-emerald-200 flex items-center justify-between gap-2">
+                      <div className="p-2.5 rounded-xl bg-white dark:bg-[#0A1914] border border-emerald-200 dark:border-[#214237] flex items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="text-[11px] font-medium text-slate-500">
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                             Username 2 Kata Anda:
                           </div>
-                          <div className="text-sm font-bold text-[#0B3D2E] truncate">
+                          <div className="text-sm font-bold text-[#0B3D2E] dark:text-[#E8C55A] truncate">
                             {verifiedSantri.suggestedUsername}
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => void handleCopyUsername(verifiedSantri.suggestedUsername)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-[#0B3D2E] cursor-pointer shrink-0"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl border border-slate-200 dark:border-[#214237] bg-slate-50 dark:bg-[#132B23] hover:bg-slate-100 dark:hover:bg-[#1B3D32] text-xs font-semibold text-[#0B3D2E] dark:text-emerald-100 cursor-pointer shrink-0"
                         >
                           {copiedUsername ? (
                             <>
-                              <Check className="w-3.5 h-3.5 text-emerald-700" />
+                              <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                               <span>Tersalin</span>
                             </>
                           ) : (
@@ -1047,7 +1076,7 @@ export function PortalLogin({
                       <div>
                         <label
                           htmlFor="onb-pass1"
-                          className="block text-xs font-semibold text-slate-700 mb-1.5"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                         >
                           Buat Kata Sandi
                         </label>
@@ -1072,7 +1101,7 @@ export function PortalLogin({
                             aria-label={
                               showOnboardingPass1 ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'
                             }
-                            className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] cursor-pointer"
+                            className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer"
                           >
                             {showOnboardingPass1 ? (
                               <EyeOff className="w-4 h-4" />
@@ -1086,7 +1115,7 @@ export function PortalLogin({
                       <div>
                         <label
                           htmlFor="onb-pass2"
-                          className="block text-xs font-semibold text-slate-700 mb-1.5"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                         >
                           Ulangi Kata Sandi
                         </label>
@@ -1113,7 +1142,7 @@ export function PortalLogin({
                                 ? 'Sembunyikan konfirmasi kata sandi'
                                 : 'Lihat konfirmasi kata sandi'
                             }
-                            className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] cursor-pointer"
+                            className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer"
                           >
                             {showOnboardingPass2 ? (
                               <EyeOff className="w-4 h-4" />
@@ -1126,12 +1155,12 @@ export function PortalLogin({
                     </div>
 
                     {passwordsEntered && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#0A1914] border border-slate-200 dark:border-[#1E3B31]">
                         <span
                           className={
                             onboardingPass.length >= 8
-                              ? 'text-emerald-700 font-medium'
-                              : 'text-amber-700'
+                              ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                              : 'text-amber-700 dark:text-amber-400'
                           }
                         >
                           {onboardingPass.length >= 8
@@ -1141,7 +1170,9 @@ export function PortalLogin({
                         {onboardingConfirmPass.length > 0 && (
                           <span
                             className={`inline-flex items-center gap-1 font-semibold ${
-                              passwordsMatch ? 'text-emerald-700' : 'text-red-700'
+                              passwordsMatch
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-red-700 dark:text-rose-400'
                             }`}
                           >
                             {passwordsMatch && <CheckCircle2 className="w-3.5 h-3.5" />}
@@ -1183,7 +1214,7 @@ export function PortalLogin({
                 <div>
                   <label
                     htmlFor="wali-identifier"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                   >
                     Username Wali atau NIS Anak
                   </label>
@@ -1206,7 +1237,7 @@ export function PortalLogin({
                 <div>
                   <label
                     htmlFor="wali-password"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                   >
                     Kata Sandi
                   </label>
@@ -1229,7 +1260,7 @@ export function PortalLogin({
                       aria-label={
                         showWaliLoginPass ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'
                       }
-                      className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] cursor-pointer"
+                      className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer"
                     >
                       {showWaliLoginPass ? (
                         <EyeOff className="w-4 h-4" />
@@ -1249,12 +1280,12 @@ export function PortalLogin({
                   <ArrowRight className="w-4 h-4 text-[#E8C55A] shrink-0" />
                 </button>
 
-                <div className="pt-1 text-center text-xs text-slate-600">
+                <div className="pt-1 text-center text-xs text-slate-600 dark:text-slate-300">
                   Wali santri belum punya akun?{' '}
                   <button
                     type="button"
                     onClick={() => switchWaliMode('buat_akun')}
-                    className="font-bold text-[#0B3D2E] hover:text-[#155742] hover:underline cursor-pointer"
+                    className="font-bold text-[#0B3D2E] dark:text-[#E8C55A] hover:text-[#155742] dark:hover:text-[#F1D57A] hover:underline cursor-pointer"
                   >
                     Buat Akun Wali →
                   </button>
@@ -1268,14 +1299,14 @@ export function PortalLogin({
                   <button
                     type="button"
                     onClick={() => switchWaliMode('masuk')}
-                    className="inline-flex items-center gap-1.5 font-semibold text-[#0B3D2E] hover:underline cursor-pointer"
+                    className="inline-flex items-center gap-1.5 font-semibold text-[#0B3D2E] dark:text-[#E8C55A] hover:underline cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Sudah punya akun wali? Masuk di sini</span>
                   </button>
                 </div>
 
-                <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-[11px] text-[#0B3D2E] leading-relaxed">
+                <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-[11px] text-[#0B3D2E] dark:text-emerald-200 leading-relaxed">
                   Masukkan <span className="font-semibold">NIS</span> dan{' '}
                   <span className="font-semibold">Nama Lengkap Anak</span> sesuai Data Master pondok
                   untuk menautkan akun wali secara aman.
@@ -1285,7 +1316,7 @@ export function PortalLogin({
                   <div>
                     <label
                       htmlFor="reg-wali-nis"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                     >
                       NIS Anak
                     </label>
@@ -1308,7 +1339,7 @@ export function PortalLogin({
                   <div>
                     <label
                       htmlFor="reg-wali-nama-anak"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                     >
                       Nama Lengkap Anak
                     </label>
@@ -1333,7 +1364,7 @@ export function PortalLogin({
                   <div>
                     <label
                       htmlFor="reg-wali-nama"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                     >
                       Nama Lengkap Wali
                     </label>
@@ -1356,7 +1387,7 @@ export function PortalLogin({
                   <div>
                     <label
                       htmlFor="reg-wali-wa"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                     >
                       No. WhatsApp <span className="font-normal text-slate-400">(Opsional)</span>
                     </label>
@@ -1376,12 +1407,12 @@ export function PortalLogin({
                   </div>
                 </div>
 
-                <div className="p-3 rounded-2xl bg-gradient-to-br from-emerald-50/70 to-amber-50/60 border border-emerald-200/80 flex items-center justify-between gap-2">
+                <div className="p-3 rounded-2xl bg-gradient-to-br from-emerald-50/70 to-amber-50/60 dark:from-emerald-950/50 dark:to-amber-950/30 border border-emerald-200/80 dark:border-emerald-800/70 flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-[11px] font-semibold text-slate-500">
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                       Preview Username Pribadi 2 Kata:
                     </div>
-                    <div className="text-sm font-bold text-[#0B3D2E] truncate mt-0.5">
+                    <div className="text-sm font-bold text-[#0B3D2E] dark:text-[#E8C55A] truncate mt-0.5">
                       {waliUsernamePreview || 'Ketik nama lengkap wali di atas'}
                     </div>
                   </div>
@@ -1397,11 +1428,11 @@ export function PortalLogin({
                           setCopiedWaliUser(false);
                         }
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-emerald-200 text-[11px] font-semibold text-[#0B3D2E] hover:bg-emerald-50 cursor-pointer shrink-0"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#0A1914] border border-emerald-200 dark:border-[#214237] text-[11px] font-semibold text-[#0B3D2E] dark:text-emerald-100 hover:bg-emerald-50 dark:hover:bg-[#132B23] cursor-pointer shrink-0"
                     >
                       {copiedWaliUser ? (
                         <>
-                          <Check className="w-3.5 h-3.5 text-emerald-700" />
+                          <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                           <span>Disalin</span>
                         </>
                       ) : (
@@ -1418,7 +1449,7 @@ export function PortalLogin({
                   <div>
                     <label
                       htmlFor="reg-wali-pass1"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                     >
                       Buat Kata Sandi
                     </label>
@@ -1443,7 +1474,7 @@ export function PortalLogin({
                         aria-label={
                           showRegWaliPass1 ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'
                         }
-                        className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] cursor-pointer"
+                        className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer"
                       >
                         {showRegWaliPass1 ? (
                           <EyeOff className="w-4 h-4" />
@@ -1457,7 +1488,7 @@ export function PortalLogin({
                   <div>
                     <label
                       htmlFor="reg-wali-pass2"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                     >
                       Konfirmasi Sandi
                     </label>
@@ -1484,7 +1515,7 @@ export function PortalLogin({
                             ? 'Sembunyikan konfirmasi kata sandi'
                             : 'Lihat konfirmasi kata sandi'
                         }
-                        className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] cursor-pointer"
+                        className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer"
                       >
                         {showRegWaliPass2 ? (
                           <EyeOff className="w-4 h-4" />
@@ -1500,7 +1531,9 @@ export function PortalLogin({
                   <div className="flex items-center justify-between text-[11px] px-1">
                     <span
                       className={
-                        regWaliPass.length >= 8 ? 'text-emerald-700 font-medium' : 'text-slate-500'
+                        regWaliPass.length >= 8
+                          ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                          : 'text-slate-500 dark:text-slate-400'
                       }
                     >
                       {regWaliPass.length >= 8
@@ -1510,7 +1543,9 @@ export function PortalLogin({
                     {regWaliConfirmPass.length > 0 && (
                       <span
                         className={`inline-flex items-center gap-1 font-semibold ${
-                          waliPasswordsMatch ? 'text-emerald-700' : 'text-red-700'
+                          waliPasswordsMatch
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-red-700 dark:text-rose-400'
                         }`}
                       >
                         {waliPasswordsMatch && <CheckCircle2 className="w-3.5 h-3.5" />}
@@ -1536,12 +1571,12 @@ export function PortalLogin({
                   <ArrowRight className="w-4 h-4 text-[#E8C55A] shrink-0" />
                 </button>
 
-                <div className="pt-0.5 text-center text-xs text-slate-600">
+                <div className="pt-0.5 text-center text-xs text-slate-600 dark:text-slate-300">
                   Sudah punya akun wali?{' '}
                   <button
                     type="button"
                     onClick={() => switchWaliMode('masuk')}
-                    className="font-bold text-[#0B3D2E] hover:text-[#155742] hover:underline cursor-pointer"
+                    className="font-bold text-[#0B3D2E] dark:text-[#E8C55A] hover:text-[#155742] dark:hover:text-[#F1D57A] hover:underline cursor-pointer"
                   >
                     Masuk di sini
                   </button>
@@ -1560,7 +1595,7 @@ export function PortalLogin({
               <div>
                 <label
                   htmlFor="staf-identifier"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                 >
                   Username atau ID Staf
                 </label>
@@ -1583,7 +1618,7 @@ export function PortalLogin({
               <div>
                 <label
                   htmlFor="staf-password"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                 >
                   Kata Sandi
                 </label>
@@ -1604,7 +1639,7 @@ export function PortalLogin({
                     type="button"
                     onClick={() => setShowStafPass((v) => !v)}
                     aria-label={showStafPass ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
-                    className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] cursor-pointer"
+                    className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer"
                   >
                     {showStafPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -1620,12 +1655,12 @@ export function PortalLogin({
                 <ArrowRight className="w-4 h-4 text-[#E8C55A] shrink-0" />
               </button>
 
-              <div className="pt-1 text-center text-xs text-slate-600">
+              <div className="pt-1 text-center text-xs text-slate-600 dark:text-slate-300">
                 Belum punya akun staf?{' '}
                 <button
                   type="button"
                   onClick={() => switchStafMode('aktivasi_staf')}
-                  className="font-bold text-[#0B3D2E] hover:text-[#155742] hover:underline cursor-pointer"
+                  className="font-bold text-[#0B3D2E] dark:text-[#E8C55A] hover:text-[#155742] dark:hover:text-[#F1D57A] hover:underline cursor-pointer"
                 >
                   Aktivasi Akun Mandiri →
                 </button>
@@ -1636,19 +1671,19 @@ export function PortalLogin({
 
         {activeTab === 'staf' && stafMode === 'aktivasi_staf' && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-[#19332A]">
               <div>
-                <h2 className="text-sm font-bold text-[#0B3D2E]">
+                <h2 className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-100">
                   Aktivasi Akun Mandiri Staf Pesantren
                 </h2>
-                <p className="text-[11px] text-slate-500 mt-0.5">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                   Pilih ranah dan nama Anda dari Master SDM.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => switchStafMode('masuk')}
-                className="inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-[#0B3D2E] cursor-pointer"
+                className="inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-[#132B23] hover:bg-slate-200 dark:hover:bg-[#1B3D32] text-xs font-semibold text-[#0B3D2E] dark:text-emerald-100 cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Masuk</span>
@@ -1656,10 +1691,10 @@ export function PortalLogin({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
                 1. Pilih Ranah Kepengurusan / Tugas
               </label>
-              <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl">
+              <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 dark:bg-[#081611] rounded-xl">
                 {(
                   [
                     { id: 'dewan_pengasuh', label: 'Pengasuh' },
@@ -1678,8 +1713,8 @@ export function PortalLogin({
                     }}
                     className={`min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                       staffRanah === item.id
-                        ? 'bg-[#0B3D2E] text-white shadow-xs'
-                        : 'text-slate-600 hover:text-[#0B3D2E]'
+                        ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-[#0B3D2E] dark:hover:text-emerald-200'
                     }`}
                   >
                     {item.label}
@@ -1692,14 +1727,14 @@ export function PortalLogin({
               <div className="flex items-center justify-between mb-1.5">
                 <label
                   htmlFor="staff-select-sdm"
-                  className="block text-xs font-semibold text-slate-700"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
                 >
                   2. Pilih Nama Anda (Master SDM)
                 </label>
                 <button
                   type="button"
                   onClick={() => void loadStaffOptions()}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B3D2E] hover:text-[#9A721A] cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B3D2E] dark:text-[#E8C55A] hover:text-[#9A721A] cursor-pointer"
                 >
                   <RefreshCw className={`w-3 h-3 ${loadingStaffOptions ? 'animate-spin' : ''}`} />
                   <span>Muat Ulang</span>
@@ -1724,7 +1759,7 @@ export function PortalLogin({
                 }))}
               />
               {!loadingStaffOptions && filteredStaffOptions.length === 0 && (
-                <p className="text-[11px] text-[#9A721A] mt-1.5">
+                <p className="text-[11px] text-[#9A721A] dark:text-amber-400 mt-1.5">
                   Belum ada SDM menunggu aktivasi pada ranah ini. Hubungi Superadmin jika nama
                   Anda belum terdaftar.
                 </p>
@@ -1732,35 +1767,35 @@ export function PortalLogin({
             </div>
 
             {loadingStaffPreview && (
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#0A1914] border border-slate-200 dark:border-[#1E3B31] text-xs text-slate-500 dark:text-slate-400">
                 Mempersiapkan profil &amp; username 2 kata otomatis...
               </div>
             )}
 
             {staffPreview && (
               <form onSubmit={handleCompleteStaffActivation} className="space-y-3.5">
-                <div className="p-3.5 rounded-2xl bg-gradient-to-br from-emerald-50/70 to-amber-50/60 border border-emerald-200 space-y-2">
+                <div className="p-3.5 rounded-2xl bg-gradient-to-br from-emerald-50/70 to-amber-50/60 dark:from-emerald-950/50 dark:to-amber-950/30 border border-emerald-200 dark:border-emerald-800/70 space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-[11px] font-semibold text-[#0B3D2E]">
+                      <div className="text-[11px] font-semibold text-[#0B3D2E] dark:text-emerald-300">
                         Identitas Terverifikasi
                       </div>
-                      <div className="text-sm font-bold text-[#0B3D2E] truncate">
+                      <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-100 truncate">
                         {staffPreview.staff.nama}
                       </div>
-                      <div className="text-[11px] text-slate-600">
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300">
                         ID {staffPreview.staff.nip} · {staffPreview.staff.jabatan}
                       </div>
                     </div>
-                    <UserCheck className="w-5 h-5 text-emerald-700 shrink-0" />
+                    <UserCheck className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
                   </div>
 
-                  <div className="pt-2 border-t border-emerald-200/70 flex items-center justify-between gap-2">
+                  <div className="pt-2 border-t border-emerald-200/70 dark:border-emerald-800/60 flex items-center justify-between gap-2">
                     <div>
-                      <div className="text-[11px] font-semibold text-slate-500">
+                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                         Username Otomatis (2 Kata):
                       </div>
-                      <div className="text-sm font-bold text-[#0B3D2E]">
+                      <div className="text-sm font-bold text-[#0B3D2E] dark:text-[#E8C55A]">
                         {staffPreview.suggestedUsername}
                       </div>
                     </div>
@@ -1775,11 +1810,11 @@ export function PortalLogin({
                           setCopiedStaffUser(false);
                         }
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-emerald-200 text-[11px] font-semibold text-[#0B3D2E] hover:bg-emerald-50 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#0A1914] border border-emerald-200 dark:border-[#214237] text-[11px] font-semibold text-[#0B3D2E] dark:text-emerald-100 hover:bg-emerald-50 dark:hover:bg-[#132B23] cursor-pointer"
                     >
                       {copiedStaffUser ? (
                         <>
-                          <Check className="w-3.5 h-3.5 text-emerald-700" />
+                          <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                           <span>Disalin</span>
                         </>
                       ) : (
@@ -1797,7 +1832,7 @@ export function PortalLogin({
                     <div>
                       <label
                         htmlFor="staff-bidang-select"
-                        className="block text-xs font-semibold text-slate-700 mb-1.5"
+                        className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                       >
                         3. Pilih Bidang Kepengurusan
                       </label>
@@ -1820,7 +1855,7 @@ export function PortalLogin({
                       <div>
                         <label
                           htmlFor="staff-bidang-manual"
-                          className="block text-xs font-semibold text-slate-700 mb-1.5"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                         >
                           Nama Bidang Kepengurusan Manual
                         </label>
@@ -1844,7 +1879,7 @@ export function PortalLogin({
                   <div>
                     <label
                       htmlFor="staff-pass1"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                     >
                       Buat Kata Sandi
                     </label>
@@ -1867,7 +1902,7 @@ export function PortalLogin({
                         type="button"
                         onClick={() => setShowStaffPass1((v) => !v)}
                         aria-label="Tampilkan kata sandi"
-                        className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] cursor-pointer"
+                        className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer"
                       >
                         {showStaffPass1 ? (
                           <EyeOff className="w-4 h-4" />
@@ -1880,7 +1915,7 @@ export function PortalLogin({
                   <div>
                     <label
                       htmlFor="staff-pass2"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                     >
                       Konfirmasi Sandi
                     </label>
@@ -1903,7 +1938,7 @@ export function PortalLogin({
                         type="button"
                         onClick={() => setShowStaffPass2((v) => !v)}
                         aria-label="Tampilkan konfirmasi kata sandi"
-                        className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] cursor-pointer"
+                        className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer"
                       >
                         {showStaffPass2 ? (
                           <EyeOff className="w-4 h-4" />
@@ -1919,7 +1954,9 @@ export function PortalLogin({
                   <div className="flex items-center justify-between text-[11px] px-1">
                     <span
                       className={
-                        staffNewPass.length >= 8 ? 'text-emerald-700 font-medium' : 'text-slate-500'
+                        staffNewPass.length >= 8
+                          ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                          : 'text-slate-500 dark:text-slate-400'
                       }
                     >
                       {staffNewPass.length >= 8
@@ -1929,7 +1966,9 @@ export function PortalLogin({
                     {staffConfirmPass.length > 0 && (
                       <span
                         className={`inline-flex items-center gap-1 font-semibold ${
-                          staffPasswordsMatch ? 'text-emerald-700' : 'text-red-700'
+                          staffPasswordsMatch
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-red-700 dark:text-rose-400'
                         }`}
                       >
                         {staffPasswordsMatch && <CheckCircle2 className="w-3.5 h-3.5" />}
@@ -1963,14 +2002,14 @@ export function PortalLogin({
         {activeTab === 'aktivasi' && (
           <form onSubmit={handleActivate} className="space-y-3.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="inline-flex p-1 bg-slate-100 rounded-xl">
+              <div className="inline-flex p-1 bg-slate-100 dark:bg-[#081611] rounded-xl">
                 <button
                   type="button"
                   onClick={() => setAktivasiJenis('santri')}
                   className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg cursor-pointer ${
                     aktivasiJenis === 'santri'
-                      ? 'bg-[#0B3D2E] text-white shadow-xs'
-                      : 'text-slate-600'
+                      ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300'
                   }`}
                 >
                   Santri
@@ -1980,8 +2019,8 @@ export function PortalLogin({
                   onClick={() => setAktivasiJenis('wali_santri')}
                   className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg cursor-pointer ${
                     aktivasiJenis === 'wali_santri'
-                      ? 'bg-[#0B3D2E] text-white shadow-xs'
-                      : 'text-slate-600'
+                      ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300'
                   }`}
                 >
                   Wali Santri
@@ -1990,7 +2029,7 @@ export function PortalLogin({
               <button
                 type="button"
                 onClick={() => switchTab('staf')}
-                className="text-xs font-semibold text-slate-600 hover:text-[#0B3D2E] underline cursor-pointer"
+                className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] underline cursor-pointer"
               >
                 Kembali ke Staf
               </button>
@@ -1999,7 +2038,7 @@ export function PortalLogin({
             {aktivasiJenis === 'santri' ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
                     Nama Lengkap Santri
                   </label>
                   <input
@@ -2012,7 +2051,7 @@ export function PortalLogin({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
                     NIS Santri
                   </label>
                   <input
@@ -2028,7 +2067,7 @@ export function PortalLogin({
             ) : (
               <div className="space-y-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
                     Nama Lengkap Wali
                   </label>
                   <input
@@ -2042,7 +2081,7 @@ export function PortalLogin({
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
                       Nama Lengkap Anak
                     </label>
                     <input
@@ -2055,7 +2094,7 @@ export function PortalLogin({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
                       NIS Anak
                     </label>
                     <input
@@ -2072,7 +2111,7 @@ export function PortalLogin({
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
                 Kode Aktivasi dari Pengurus
               </label>
               <div className="relative">
@@ -2092,7 +2131,7 @@ export function PortalLogin({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
                   Buat Kata Sandi
                 </label>
                 <div className="relative">
@@ -2113,14 +2152,14 @@ export function PortalLogin({
                     type="button"
                     onClick={() => setShowAktPass1((v) => !v)}
                     aria-label="Tampilkan kata sandi"
-                    className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] cursor-pointer"
+                    className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer"
                   >
                     {showAktPass1 ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
                   Konfirmasi Sandi
                 </label>
                 <div className="relative">
@@ -2141,7 +2180,7 @@ export function PortalLogin({
                     type="button"
                     onClick={() => setShowAktPass2((v) => !v)}
                     aria-label="Tampilkan konfirmasi kata sandi"
-                    className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] cursor-pointer"
+                    className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer"
                   >
                     {showAktPass2 ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -2164,23 +2203,23 @@ export function PortalLogin({
 
         {/* Footer Ringkas di Paling Bawah (Disembunyikan pada tab Santri & Wali) */}
         {(activeTab === 'staf' || activeTab === 'aktivasi') && (
-          <div className="mt-4 pt-3 border-t border-slate-100">
+          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-[#19332A]">
             {activeTab === 'staf' ? (
-              <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] text-slate-500">
+              <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
                 <button
                   type="button"
                   onClick={() => switchTab('aktivasi')}
-                  className="inline-flex items-center gap-1 py-1 font-semibold text-slate-500 hover:text-[#0B3D2E] cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1 py-1 font-semibold text-slate-500 dark:text-slate-300 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer transition-colors"
                 >
                   <span>Aktivasi Kode Pengurus</span>
                 </button>
-                <span aria-hidden="true" className="text-slate-300">
+                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
                   ·
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowDemoGuide((v) => !v)}
-                  className="inline-flex items-center gap-1 py-1 font-medium text-slate-500 hover:text-[#0B3D2E] cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1 py-1 font-medium text-slate-500 dark:text-slate-300 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer transition-colors"
                 >
                   <span>Panduan Simulasi</span>
                   {passcodeConfigured === false && (
@@ -2201,7 +2240,7 @@ export function PortalLogin({
                 <button
                   type="button"
                   onClick={() => switchTab('staf')}
-                  className="inline-flex items-center gap-1.5 min-h-[34px] font-semibold text-[#9A721A] hover:text-[#0B3D2E] cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1.5 min-h-[34px] font-semibold text-[#9A721A] dark:text-[#E8C55A] hover:text-[#0B3D2E] dark:hover:text-emerald-200 cursor-pointer transition-colors"
                 >
                   <KeyRound className="w-3.5 h-3.5 shrink-0" />
                   <span>Kembali ke Masuk Staf</span>
@@ -2210,14 +2249,14 @@ export function PortalLogin({
             )}
 
             {activeTab === 'staf' && showDemoGuide && (
-            <div className="mt-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-3">
+            <div className="mt-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-[#0A1914] border border-slate-200 dark:border-[#1E3B31] text-xs text-slate-600 dark:text-slate-300 space-y-3">
               {passcodeConfigured === false && (
                 <form
                   onSubmit={handleSetupPasscode}
-                  className="p-3 rounded-xl bg-white border border-emerald-200 space-y-2.5"
+                  className="p-3 rounded-xl bg-white dark:bg-[#0D201A] border border-emerald-200 dark:border-emerald-800/70 space-y-2.5"
                 >
-                  <div className="text-xs text-slate-700 leading-relaxed">
-                    <span className="font-semibold text-[#0B3D2E]">
+                  <div className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+                    <span className="font-semibold text-[#0B3D2E] dark:text-[#E8C55A]">
                       Atur Kata Sandi Awal Simulasi:
                     </span>{' '}
                     Tentukan sandi awal (min. 8 karakter) untuk akun staf, santri, dan wali aktif.
@@ -2231,7 +2270,7 @@ export function PortalLogin({
                       value={newPasscode}
                       onChange={(e) => setNewPasscode(e.target.value)}
                       placeholder="Minimal 8 karakter"
-                      className="flex-1 h-10 px-3 text-xs rounded-xl border border-slate-200 bg-slate-50 text-slate-800 focus:bg-white focus:outline-none focus:border-[#0B3D2E]"
+                      className="flex-1 h-10 px-3 text-xs rounded-xl border border-slate-200 dark:border-[#214237] bg-slate-50 dark:bg-[#081611] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:bg-white dark:focus:bg-[#0D201A] focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37]"
                     />
                     <button
                       type="submit"
@@ -2245,7 +2284,7 @@ export function PortalLogin({
               )}
 
               <div>
-                <div className="font-semibold text-[#0B3D2E] mb-1">
+                <div className="font-semibold text-[#0B3D2E] dark:text-emerald-200 mb-1">
                   Staf — klik untuk isi ID &amp; Username:
                 </div>
                 <div className="space-y-1">
@@ -2259,13 +2298,15 @@ export function PortalLogin({
                         setStafIdentifier(item.id);
                         setError(null);
                       }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-emerald-50 flex items-center justify-between gap-2 cursor-pointer text-[11px]"
+                      className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-emerald-50 dark:hover:bg-[#132B23] flex items-center justify-between gap-2 cursor-pointer text-[11px]"
                     >
                       <span className="truncate">
-                        <span className="font-semibold text-slate-800">{item.role}</span> ·{' '}
-                        {item.nama}
+                        <span className="font-semibold text-slate-800 dark:text-slate-100">
+                          {item.role}
+                        </span>{' '}
+                        · {item.nama}
                       </span>
-                      <span className="text-[#0B3D2E] font-medium shrink-0">
+                      <span className="text-[#0B3D2E] dark:text-[#E8C55A] font-medium shrink-0">
                         {item.id} / {item.username}
                       </span>
                     </button>
@@ -2273,8 +2314,8 @@ export function PortalLogin({
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-slate-200">
-                <div className="font-semibold text-[#0B3D2E] mb-1">
+              <div className="pt-2 border-t border-slate-200 dark:border-[#1E3B31]">
+                <div className="font-semibold text-[#0B3D2E] dark:text-emerald-200 mb-1">
                   Akun Santri &amp; Wali Aktif:
                 </div>
                 <div className="space-y-1">
@@ -2286,10 +2327,12 @@ export function PortalLogin({
                       setSantriIdentifier('202401018');
                       setError(null);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-emerald-50 flex items-center justify-between gap-2 cursor-pointer text-[11px]"
+                    className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-emerald-50 dark:hover:bg-[#132B23] flex items-center justify-between gap-2 cursor-pointer text-[11px]"
                   >
                     <span className="truncate">Santri: Muhammad Farhan Al-Ayyubi</span>
-                    <span className="text-[#0B3D2E] font-medium shrink-0">NIS 202401018</span>
+                    <span className="text-[#0B3D2E] dark:text-[#E8C55A] font-medium shrink-0">
+                      NIS 202401018
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -2299,18 +2342,18 @@ export function PortalLogin({
                       setWaliIdentifier('wali.bambang');
                       setError(null);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-emerald-50 flex items-center justify-between gap-2 cursor-pointer text-[11px]"
+                    className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-emerald-50 dark:hover:bg-[#132B23] flex items-center justify-between gap-2 cursor-pointer text-[11px]"
                   >
                     <span className="truncate">Wali: Bapak Ir. H. Bambang Hidayat</span>
-                    <span className="text-[#0B3D2E] font-medium shrink-0">
+                    <span className="text-[#0B3D2E] dark:text-[#E8C55A] font-medium shrink-0">
                       wali.bambang / 202401018
                     </span>
                   </button>
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-slate-200">
-                <div className="font-semibold text-[#9A721A] mb-1">
+              <div className="pt-2 border-t border-slate-200 dark:border-[#1E3B31]">
+                <div className="font-semibold text-[#9A721A] dark:text-[#E8C55A] mb-1">
                   Uji Aktivasi Kode Pengurus:
                 </div>
                 <div className="space-y-1">
@@ -2324,10 +2367,12 @@ export function PortalLogin({
                       setKodeAktivasi('AKT-SNT-7421');
                       setError(null);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-amber-50 flex items-center justify-between gap-2 cursor-pointer text-[11px]"
+                    className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-amber-50 dark:hover:bg-amber-950/40 flex items-center justify-between gap-2 cursor-pointer text-[11px]"
                   >
                     <span className="truncate">Santri Baru: Ahmad Zaki Pratama</span>
-                    <span className="text-[#9A721A] font-medium shrink-0">AKT-SNT-7421</span>
+                    <span className="text-[#9A721A] dark:text-[#E8C55A] font-medium shrink-0">
+                      AKT-SNT-7421
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -2340,14 +2385,69 @@ export function PortalLogin({
                       setKodeAktivasi('AKT-WLI-8932');
                       setError(null);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-amber-50 flex items-center justify-between gap-2 cursor-pointer text-[11px]"
+                    className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-amber-50 dark:hover:bg-amber-950/40 flex items-center justify-between gap-2 cursor-pointer text-[11px]"
                   >
                     <span className="truncate">Wali: Ibu Dra. Hj. Rahmawati Hidayat</span>
-                    <span className="text-[#9A721A] font-medium shrink-0">AKT-WLI-8932</span>
+                    <span className="text-[#9A721A] dark:text-[#E8C55A] font-medium shrink-0">
+                      AKT-WLI-8932
+                    </span>
                   </button>
                 </div>
               </div>
             </div>
+            )}
+          </div>
+        )}
+
+        {/* Banner Mungil Pasang Aplikasi Android / iOS (Hanya tampil jika tersedia & belum standalone) */}
+        {!isInstalled && (isInstallable || isIOS) && (
+          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-[#19332A]">
+            {isInstallable ? (
+              <button
+                type="button"
+                onClick={() => void install()}
+                className="w-full py-2.5 px-3.5 rounded-xl bg-gradient-to-r from-[#0B3D2E]/10 via-[#16634B]/10 to-[#D4AF37]/15 dark:from-[#14533E]/60 dark:to-[#132B23] hover:from-[#0B3D2E]/15 hover:to-[#D4AF37]/25 border border-[#0B3D2E]/20 dark:border-[#D4AF37]/40 flex items-center justify-between gap-2.5 text-left transition cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] text-[#E8C55A] flex items-center justify-center shrink-0">
+                    <Smartphone className="w-4 h-4" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
+                      Pasang Aplikasi di HP Android
+                    </span>
+                    <span className="block text-[10.5px] text-slate-500 dark:text-slate-300 truncate">
+                      Akses cepat langsung dari layar utama HP
+                    </span>
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B3D2E] dark:bg-[#D4AF37] text-white dark:text-[#06211A] text-[11px] font-semibold shrink-0">
+                  <Download className="w-3 h-3" />
+                  <span>Pasang</span>
+                </span>
+              </button>
+            ) : (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setShowIOSInstallGuide((v) => !v)}
+                  className="w-full py-2 px-3 rounded-xl bg-slate-50 dark:bg-[#081611] border border-slate-200 dark:border-[#1E3B31] flex items-center justify-between gap-2 text-xs font-semibold text-[#0B3D2E] dark:text-emerald-200 cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Smartphone className="w-3.5 h-3.5 text-[#C99A2E] dark:text-[#E8C55A]" />
+                    <span>Pasang di Layar Utama iPhone / iPad</span>
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {showIOSInstallGuide ? 'Tutup' : 'Panduan'}
+                  </span>
+                </button>
+                {showIOSInstallGuide && (
+                  <p className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#081611] border border-slate-200 dark:border-[#1E3B31] text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Ketuk ikon <strong>Bagikan (Share)</strong> pada Safari, lalu pilih{' '}
+                    <strong>Tambah ke Layar Utama (Add to Home Screen)</strong>.
+                  </p>
+                )}
+              </div>
             )}
           </div>
         )}

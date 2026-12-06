@@ -100,8 +100,14 @@ export function AlHikamEmblem({
 export function GeometricDivider({ className = '' }: { className?: string }) {
   return (
     <div className={`flex items-center gap-3 ${className}`} aria-hidden="true">
-      <div className="h-px flex-1 bg-gradient-to-r from-transparent via-[#D1A133]/45 to-[#0C3B2E]/20" />
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+      <div className="h-px flex-1 bg-gradient-to-r from-transparent via-[#D1A133]/45 to-[#0C3B2E]/20 dark:to-emerald-400/25" />
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        className="text-[#0C3B2E] dark:text-emerald-300"
+      >
         <rect
           x="6"
           y="6"
@@ -116,12 +122,12 @@ export function GeometricDivider({ className = '' }: { className?: string }) {
           width="12"
           height="12"
           transform="rotate(45 12 12)"
-          stroke="#0C3B2E"
+          stroke="currentColor"
           strokeWidth="1.4"
         />
         <circle cx="12" cy="12" r="2" fill="#B88A24" />
       </svg>
-      <div className="h-px flex-1 bg-gradient-to-l from-transparent via-[#D1A133]/45 to-[#0C3B2E]/20" />
+      <div className="h-px flex-1 bg-gradient-to-l from-transparent via-[#D1A133]/45 to-[#0C3B2E]/20 dark:to-emerald-400/25" />
     </div>
   );
 }

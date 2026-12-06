@@ -47,8 +47,9 @@ export function formatVerificationMethod(method: VerificationMethod | null): str
   switch (method) {
     case 'qr_code':
       return 'QR Code';
+    case 'face_recognition':
     case 'face_recognition_sim':
-      return 'Face Recognition (Simulasi)';
+      return 'Face Recognition';
     case 'manual':
       return 'Verifikasi Manual Petugas';
   }

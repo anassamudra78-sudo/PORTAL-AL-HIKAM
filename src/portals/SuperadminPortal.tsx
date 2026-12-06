@@ -15,6 +15,8 @@ import {
   Plus,
   Pencil,
   UserCog,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import {
   PENGURUS_BIDANG_OPTIONS,
@@ -25,6 +27,7 @@ import {
   type UserRole,
 } from '../shared/types';
 import { apiRequest } from '../lib/api';
+import { useTheme } from '../lib/theme';
 import { Modal } from '../components/ui/Primitives';
 
 type TargetPortalRole = Exclude<UserRole, 'superadmin'>;
@@ -86,6 +89,9 @@ export function SuperadminPortal({
   onLogout,
   onRefreshSantri,
 }: SuperadminPortalProps) {
+  const [theme, setTheme] = useTheme();
+  const isDark = theme === 'dark';
+
   const [accounts, setAccounts] = useState<AdminAccountView[]>([]);
   const [sdmList, setSdmList] = useState<StaffRecord[]>([]);
   const [sdmFilterRanah, setSdmFilterRanah] = useState<
@@ -356,9 +362,9 @@ export function SuperadminPortal({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 pb-12">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#071410] text-slate-900 dark:text-slate-100 pb-12 transition-colors duration-200">
       {/* Header */}
-      <header className="bg-[#0B3D2E] text-white border-b border-[#D4AF37]/30 px-4 sm:px-6 py-4">
+      <header className="bg-[#0B3D2E] dark:bg-[#051B14] text-white border-b border-[#D4AF37]/30 px-4 sm:px-6 py-4">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/20 border border-[#D4AF37]/50 flex items-center justify-center text-[#D4AF37]">
@@ -380,8 +386,18 @@ export function SuperadminPortal({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={() => setTheme(isDark ? 'light' : 'dark')}
+              aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
+              title={isDark ? 'Mode Terang' : 'Mode Gelap'}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-[#E8C55A] text-xs font-medium transition cursor-pointer"
+            >
+              {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{isDark ? 'Terang' : 'Gelap'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => void loadAuditOverview()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium transition"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium transition cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               Segarkan Data
@@ -389,7 +405,7 @@ export function SuperadminPortal({
             <button
               type="button"
               onClick={onLogout}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-600/90 hover:bg-rose-600 text-xs font-medium transition"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-600/90 hover:bg-rose-600 text-xs font-medium transition cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               Keluar
@@ -403,24 +419,26 @@ export function SuperadminPortal({
           <div
             className={`p-4 rounded-xl border flex items-start gap-3 text-sm ${
               feedback.type === 'ok'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-rose-50 border-rose-200 text-rose-900'
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-700/60 text-emerald-900 dark:text-emerald-200'
+                : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/60 text-rose-900 dark:text-rose-200'
             }`}
           >
             {feedback.type === 'ok' ? (
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
             ) : (
-              <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+              <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
             )}
             <span>{feedback.text}</span>
           </div>
         )}
 
         {/* Live Database Metrics */}
-        <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <section className="bg-white dark:bg-[#0D201A] rounded-2xl border border-slate-200 dark:border-[#1E3B31] p-5 shadow-sm">
           <div className="flex items-center gap-2 mb-4">
-            <Database className="w-5 h-5 text-[#0B3D2E]" />
-            <h2 className="font-bold text-slate-900">Status Koleksi Data Aktif (Tersinkron ke Supabase)</h2>
+            <Database className="w-5 h-5 text-[#0B3D2E] dark:text-[#E8C55A]" />
+            <h2 className="font-bold text-slate-900 dark:text-emerald-100">
+              Status Koleksi Data Aktif (Tersinkron ke Supabase)
+            </h2>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {[
@@ -431,37 +449,44 @@ export function SuperadminPortal({
               { label: 'Setoran Hafalan', val: stats.hafalan },
               { label: 'Jejak Audit Log', val: stats.auditLogs },
             ].map((item) => (
-              <div key={item.label} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-                <p className="text-xs text-slate-500">{item.label}</p>
-                <p className="text-2xl font-bold text-[#0B3D2E] mt-1">{item.val}</p>
+              <div
+                key={item.label}
+                className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0A1914] border border-slate-200/80 dark:border-[#1E3B31]"
+              >
+                <p className="text-xs text-slate-500 dark:text-slate-400">{item.label}</p>
+                <p className="text-2xl font-bold text-[#0B3D2E] dark:text-[#E8C55A] mt-1">
+                  {item.val}
+                </p>
               </div>
             ))}
           </div>
         </section>
 
         {/* 5 Realms Quick Audit Launcher */}
-        <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <section className="bg-white dark:bg-[#0D201A] rounded-2xl border border-slate-200 dark:border-[#1E3B31] p-5 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Layers className="w-5 h-5 text-[#0B3D2E]" />
+              <Layers className="w-5 h-5 text-[#0B3D2E] dark:text-[#E8C55A]" />
               <div>
-                <h2 className="font-bold text-slate-900">Masuk & Audit Semua Ranah Portal</h2>
-                <p className="text-xs text-slate-500">
+                <h2 className="font-bold text-slate-900 dark:text-emerald-100">
+                  Masuk & Audit Semua Ranah Portal
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-300">
                   Klik salah satu portal di bawah untuk menguji seluruh fitur di dalamnya tanpa perlu keluar akun.
                 </p>
               </div>
             </div>
 
             {santriList.length > 0 && (
-              <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
-                <UserCheck className="w-4 h-4 text-[#0B3D2E] shrink-0" />
-                <label className="text-xs font-medium text-[#0B3D2E] whitespace-nowrap">
+              <div className="flex items-center gap-2 bg-emerald-50 dark:bg-[#0A1914] border border-emerald-200 dark:border-[#214237] px-3 py-2 rounded-xl">
+                <UserCheck className="w-4 h-4 text-[#0B3D2E] dark:text-[#E8C55A] shrink-0" />
+                <label className="text-xs font-medium text-[#0B3D2E] dark:text-emerald-200 whitespace-nowrap">
                   Profil Tinjauan Santri/Wali:
                 </label>
                 <select
                   value={selectedSantriId}
                   onChange={(e) => onSelectSantriId(e.target.value)}
-                  className="text-xs bg-white border border-emerald-300 rounded-lg px-2 py-1 text-slate-800 font-medium"
+                  className="text-xs bg-white dark:bg-[#0D201A] border border-emerald-300 dark:border-[#214237] rounded-lg px-2 py-1 text-slate-800 dark:text-slate-100 font-medium"
                 >
                   {santriList.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -477,22 +502,26 @@ export function SuperadminPortal({
             {REALM_CARDS.map((card) => (
               <div
                 key={card.role}
-                className="rounded-xl border border-slate-200 p-4 flex flex-col justify-between hover:border-[#0B3D2E]/50 transition bg-slate-50/50"
+                className="rounded-xl border border-slate-200 dark:border-[#1E3B31] p-4 flex flex-col justify-between hover:border-[#0B3D2E]/50 dark:hover:border-[#D4AF37]/50 transition bg-slate-50/50 dark:bg-[#0A1914]"
               >
                 <div>
-                  <span className="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-[#0B3D2E]">
+                  <span className="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-[#0B3D2E] dark:text-emerald-300">
                     {card.badge}
                   </span>
-                  <h3 className="font-bold text-base text-slate-900 mt-2">{card.title}</h3>
-                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">{card.description}</p>
+                  <h3 className="font-bold text-base text-slate-900 dark:text-emerald-100 mt-2">
+                    {card.title}
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                    {card.description}
+                  </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onEnterRealm(card.role)}
-                  className="mt-4 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0B3D2E] hover:bg-[#0B3D2E]/90 text-white text-xs font-semibold transition"
+                  className="mt-4 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#0B3D2E]/90 dark:hover:bg-[#19664C] text-white text-xs font-semibold transition cursor-pointer"
                 >
                   Buka {card.title}
-                  <ArrowRight className="w-4 h-4" />
+                  <ArrowRight className="w-4 h-4 text-[#E8C55A]" />
                 </button>
               </div>
             ))}
@@ -500,15 +529,15 @@ export function SuperadminPortal({
         </section>
 
         {/* Master Data SDM Pesantren */}
-        <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <section className="bg-white dark:bg-[#0D201A] rounded-2xl border border-slate-200 dark:border-[#1E3B31] p-5 shadow-sm space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-2">
-              <UserCog className="w-5 h-5 text-[#0B3D2E]" />
+              <UserCog className="w-5 h-5 text-[#0B3D2E] dark:text-[#E8C55A]" />
               <div>
-                <h2 className="font-bold text-slate-900">
+                <h2 className="font-bold text-slate-900 dark:text-emerald-100">
                   Master Data SDM Pesantren (Dewan Pengasuh, Pengurus & Asatidz)
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-300">
                   Daftarkan nama resmi staf agar bisa mengaktifkan akun mandiri di halaman login tanpa perlu kode aktivasi manual.
                 </p>
               </div>
@@ -516,7 +545,7 @@ export function SuperadminPortal({
             <button
               type="button"
               onClick={openCreateSdmModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B3D2E] hover:bg-[#155742] text-white text-xs font-semibold transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-xs font-semibold transition cursor-pointer"
             >
               <Plus className="w-4 h-4 text-[#D4AF37]" />
               Tambah Master SDM
@@ -524,7 +553,7 @@ export function SuperadminPortal({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex flex-wrap p-1 bg-slate-100 rounded-xl gap-1">
+            <div className="inline-flex flex-wrap p-1 bg-slate-100 dark:bg-[#081611] rounded-xl gap-1">
               {(
                 [
                   { id: 'semua', label: `Semua (${sdmList.length})` },
@@ -560,8 +589,8 @@ export function SuperadminPortal({
                   onClick={() => setSdmFilterRanah(tab.id)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                     sdmFilterRanah === tab.id
-                      ? 'bg-[#0B3D2E] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {tab.label}
@@ -570,10 +599,10 @@ export function SuperadminPortal({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-              <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+              <span className="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70">
                 Aktif: {sdmList.filter((s) => s.isActivated).length}
               </span>
-              <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+              <span className="px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70">
                 Menunggu Aktivasi: {sdmList.filter((s) => !s.isActivated).length}
               </span>
             </div>
@@ -612,18 +641,18 @@ export function SuperadminPortal({
                 return (
                   <div
                     key={`m-sdm-${st.id}`}
-                    className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-sm"
+                    className="rounded-2xl bg-white dark:bg-[#0A1914] border border-slate-200/80 dark:border-[#1E3B31] p-4 shadow-sm"
                   >
                     <div className="flex items-start justify-between gap-2.5">
                       <div className="flex items-start gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200/80 text-[#0B3D2E] font-display text-xs font-bold flex items-center justify-center shrink-0">
+                        <div className="w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200/80 dark:border-emerald-800/70 text-[#0B3D2E] dark:text-[#E8C55A] font-display text-xs font-bold flex items-center justify-center shrink-0">
                           {initials}
                         </div>
                         <div className="min-w-0">
-                          <div className="font-semibold text-sm text-slate-900 leading-snug">
+                          <div className="font-semibold text-sm text-slate-900 dark:text-slate-100 leading-snug">
                             {st.nama}
                           </div>
-                          <div className="font-mono text-[11px] text-slate-500 mt-0.5">
+                          <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                             {st.nip} ·{' '}
                             {ranah === 'dewan_pengasuh'
                               ? 'Dewan Pengasuh'
@@ -636,34 +665,40 @@ export function SuperadminPortal({
                       <span
                         className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                           st.isActivated
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-amber-50 text-amber-800 border border-amber-200'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70'
+                            : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70'
                         }`}
                       >
                         {st.isActivated ? 'Aktif' : 'Menunggu'}
                       </span>
                     </div>
 
-                    <div className="mt-3 pt-3 border-t border-slate-100 space-y-1 text-xs text-slate-600">
+                    <div className="mt-3 pt-3 border-t border-slate-100 dark:border-[#19332A] space-y-1 text-xs text-slate-600 dark:text-slate-300">
                       <div>
-                        <span className="font-semibold text-slate-700">Jabatan:</span> {st.jabatan}
+                        <span className="font-semibold text-slate-700 dark:text-slate-200">
+                          Jabatan:
+                        </span>{' '}
+                        {st.jabatan}
                       </div>
                       <div>
-                        <span className="font-semibold text-slate-700">Bidang:</span> {st.bidang}
+                        <span className="font-semibold text-slate-700 dark:text-slate-200">
+                          Bidang:
+                        </span>{' '}
+                        {st.bidang}
                         {st.kelasDiampu ? ` · ${st.kelasDiampu}` : ''}
                       </div>
                       {ranah === 'pengurus' && (
-                        <div className="text-[11px] font-semibold text-[#9A721A]">
+                        <div className="text-[11px] font-semibold text-[#9A721A] dark:text-[#E8C55A]">
                           RBAC: {st.bidangPengurus || 'Pilih saat aktivasi'}
                         </div>
                       )}
                     </div>
 
-                    <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-end gap-2">
+                    <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-[#19332A] flex items-center justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => openEditSdmModal(st)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-medium transition cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#132B23] hover:bg-slate-200 dark:hover:bg-[#1B3D32] text-xs text-slate-700 dark:text-slate-200 font-medium transition cursor-pointer"
                       >
                         <Pencil className="w-3 h-3" />
                         Edit
@@ -671,7 +706,7 @@ export function SuperadminPortal({
                       <button
                         type="button"
                         onClick={() => void handleDeleteSdm(st)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-xs text-rose-700 font-medium transition cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-xs text-rose-700 dark:text-rose-300 font-medium transition cursor-pointer"
                       >
                         <Trash2 className="w-3 h-3" />
                         Hapus
@@ -686,7 +721,7 @@ export function SuperadminPortal({
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-200 text-slate-500 bg-slate-50">
+                <tr className="border-b border-slate-200 dark:border-[#1E3B31] text-slate-500 dark:text-slate-300 bg-slate-50 dark:bg-[#0A1914]">
                   <th className="py-2.5 px-3 font-semibold">Nama & NIP</th>
                   <th className="py-2.5 px-3 font-semibold">Ranah & Jabatan</th>
                   <th className="py-2.5 px-3 font-semibold">Bidang / Hak Akses</th>
@@ -695,7 +730,7 @@ export function SuperadminPortal({
                   <th className="py-2.5 px-3 font-semibold text-right">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-[#19332A]">
                 {sdmList
                   .filter((st) => {
                     if (sdmFilterRanah === 'semua') return true;
@@ -717,47 +752,55 @@ export function SuperadminPortal({
                         ? 'asatidz'
                         : 'pengurus');
                     return (
-                      <tr key={st.id} className="hover:bg-slate-50/80">
+                      <tr key={st.id} className="hover:bg-slate-50/80 dark:hover:bg-[#122921]">
                         <td className="py-2.5 px-3">
-                          <div className="font-semibold text-slate-900">{st.nama}</div>
-                          <div className="font-mono text-[11px] text-slate-500">{st.nip}</div>
+                          <div className="font-semibold text-slate-900 dark:text-slate-100">
+                            {st.nama}
+                          </div>
+                          <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                            {st.nip}
+                          </div>
                         </td>
                         <td className="py-2.5 px-3">
-                          <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 text-[#0B3D2E] font-semibold text-[11px]">
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/70 text-[#0B3D2E] dark:text-emerald-300 font-semibold text-[11px]">
                             {ranah === 'dewan_pengasuh'
                               ? 'Dewan Pengasuh'
                               : ranah === 'pengurus'
                               ? 'Pengurus'
                               : 'Asatidz'}
                           </span>
-                          <div className="text-slate-700 mt-0.5">{st.jabatan}</div>
+                          <div className="text-slate-700 dark:text-slate-300 mt-0.5">{st.jabatan}</div>
                         </td>
                         <td className="py-2.5 px-3">
-                          <div className="text-slate-800">{st.bidang}</div>
+                          <div className="text-slate-800 dark:text-slate-200">{st.bidang}</div>
                           {ranah === 'pengurus' && (
-                            <div className="text-[11px] font-semibold text-[#9A721A] mt-0.5">
+                            <div className="text-[11px] font-semibold text-[#9A721A] dark:text-[#E8C55A] mt-0.5">
                               RBAC: {st.bidangPengurus || 'Pilih saat aktivasi'}
                             </div>
                           )}
                           {st.kelasDiampu && (
-                            <div className="text-[11px] text-slate-500 mt-0.5">
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                               {st.kelasDiampu}
                             </div>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 text-slate-700">{st.komplek || 'Semua'}</td>
+                        <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">
+                          {st.komplek || 'Semua'}
+                        </td>
                         <td className="py-2.5 px-3">
                           {st.isActivated ? (
                             <div>
-                              <span className="text-emerald-700 font-semibold">Aktif</span>
+                              <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                                Aktif
+                              </span>
                               {st.username && (
-                                <div className="font-mono text-[11px] text-slate-500">
+                                <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                                   @{st.username}
                                 </div>
                               )}
                             </div>
                           ) : (
-                            <span className="inline-block px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-medium text-[11px]">
+                            <span className="inline-block px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70 font-medium text-[11px]">
                               Menunggu Aktivasi Mandiri
                             </span>
                           )}
@@ -766,7 +809,7 @@ export function SuperadminPortal({
                           <button
                             type="button"
                             onClick={() => openEditSdmModal(st)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-[#132B23] hover:bg-slate-200 dark:hover:bg-[#1B3D32] text-slate-700 dark:text-slate-200 font-medium transition cursor-pointer"
                           >
                             <Pencil className="w-3 h-3" />
                             Edit
@@ -774,7 +817,7 @@ export function SuperadminPortal({
                           <button
                             type="button"
                             onClick={() => void handleDeleteSdm(st)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium transition cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 font-medium transition cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
                             Hapus
@@ -789,12 +832,14 @@ export function SuperadminPortal({
         </section>
 
         {/* Accounts Audit & Cleanup */}
-        <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <section className="bg-white dark:bg-[#0D201A] rounded-2xl border border-slate-200 dark:border-[#1E3B31] p-5 shadow-sm space-y-4">
           <div className="flex items-center gap-2">
-            <Users className="w-5 h-5 text-[#0B3D2E]" />
+            <Users className="w-5 h-5 text-[#0B3D2E] dark:text-[#E8C55A]" />
             <div>
-              <h2 className="font-bold text-slate-900">Daftar Akun Terdaftar & Pembersihan Akun Uji Coba</h2>
-              <p className="text-xs text-slate-500">
+              <h2 className="font-bold text-slate-900 dark:text-emerald-100">
+                Daftar Akun Terdaftar & Pembersihan Akun Uji Coba
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-300">
                 Pantau kode aktivasi akun baru hasil pengujian dan hapus akun uji coba yang tidak diperlukan.
               </p>
             </div>
@@ -803,7 +848,7 @@ export function SuperadminPortal({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-200 text-slate-500 bg-slate-50">
+                <tr className="border-b border-slate-200 dark:border-[#1E3B31] text-slate-500 dark:text-slate-300 bg-slate-50 dark:bg-[#0A1914]">
                   <th className="py-2.5 px-3 font-semibold">Nama Pengguna</th>
                   <th className="py-2.5 px-3 font-semibold">Role</th>
                   <th className="py-2.5 px-3 font-semibold">ID / NIS</th>
@@ -812,22 +857,30 @@ export function SuperadminPortal({
                   <th className="py-2.5 px-3 font-semibold text-right">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-[#19332A]">
                 {accounts.map((acc) => (
-                  <tr key={acc.id} className="hover:bg-slate-50/80">
-                    <td className="py-2.5 px-3 font-medium text-slate-900">{acc.nama}</td>
+                  <tr key={acc.id} className="hover:bg-slate-50/80 dark:hover:bg-[#122921]">
+                    <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-slate-100">
+                      {acc.nama}
+                    </td>
                     <td className="py-2.5 px-3">
-                      <span className="px-2 py-0.5 rounded-md bg-slate-100 font-medium text-slate-700">
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#132B23] font-medium text-slate-700 dark:text-slate-200">
                         {acc.role}
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-slate-700">{acc.kodeIdentitas}</td>
-                    <td className="py-2.5 px-3 font-mono text-slate-600">{acc.username}</td>
+                    <td className="py-2.5 px-3 font-mono text-slate-700 dark:text-slate-300">
+                      {acc.kodeIdentitas}
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-slate-600 dark:text-slate-300">
+                      {acc.username}
+                    </td>
                     <td className="py-2.5 px-3">
                       {acc.isActivated ? (
-                        <span className="text-emerald-700 font-semibold">Aktif</span>
+                        <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                          Aktif
+                        </span>
                       ) : (
-                        <span className="text-amber-700 font-mono font-semibold">
+                        <span className="text-amber-700 dark:text-amber-400 font-mono font-semibold">
                           Belum Aktivasi ({acc.activationCode})
                         </span>
                       )}
@@ -837,13 +890,15 @@ export function SuperadminPortal({
                         <button
                           type="button"
                           onClick={() => void handleDeleteAccount(acc)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium transition"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 font-medium transition cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           Hapus
                         </button>
                       ) : (
-                        <span className="text-[11px] text-slate-400">Akun Induk</span>
+                        <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                          Akun Induk
+                        </span>
                       )}
                     </td>
                   </tr>
@@ -856,17 +911,19 @@ export function SuperadminPortal({
         {/* Bottom Grid: Change Password & Wipe Simulation Data */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Security: Update Superadmin Password */}
-          <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <section className="bg-white dark:bg-[#0D201A] rounded-2xl border border-slate-200 dark:border-[#1E3B31] p-5 shadow-sm">
             <div className="flex items-center gap-2 mb-3">
-              <KeyRound className="w-5 h-5 text-[#0B3D2E]" />
-              <h2 className="font-bold text-slate-900">Keamanan Akun Superadmin</h2>
+              <KeyRound className="w-5 h-5 text-[#0B3D2E] dark:text-[#E8C55A]" />
+              <h2 className="font-bold text-slate-900 dark:text-emerald-100">
+                Keamanan Akun Superadmin
+              </h2>
             </div>
-            <p className="text-xs text-slate-600 mb-4">
+            <p className="text-xs text-slate-600 dark:text-slate-300 mb-4">
               Ganti kata sandi akun induk <strong>{user.kodeIdentitas}</strong> dengan kata sandi pribadi yang kuat.
             </p>
             <form onSubmit={handleChangeOwnPassword} className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
                   Password Saat Ini
                 </label>
                 <input
@@ -874,12 +931,12 @@ export function SuperadminPortal({
                   required
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm"
                   placeholder="Masukkan password saat ini"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
                   Password Baru (Minimal 8 Karakter)
                 </label>
                 <input
@@ -888,14 +945,14 @@ export function SuperadminPortal({
                   minLength={8}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm"
                   placeholder="Minimal 8 karakter"
                 />
               </div>
               <button
                 type="submit"
                 disabled={savingPass}
-                className="px-4 py-2.5 rounded-xl bg-[#0B3D2E] hover:bg-[#0B3D2E]/90 text-white text-xs font-semibold disabled:opacity-50"
+                className="px-4 py-2.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#0B3D2E]/90 dark:hover:bg-[#19664C] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {savingPass ? 'Menyimpan...' : 'Simpan Password Baru'}
               </button>
@@ -903,26 +960,28 @@ export function SuperadminPortal({
           </section>
 
           {/* Wipe Simulation Data */}
-          <section className="bg-white rounded-2xl border border-rose-200 p-5 shadow-sm">
+          <section className="bg-white dark:bg-[#0D201A] rounded-2xl border border-rose-200 dark:border-rose-900/60 p-5 shadow-sm">
             <div className="flex items-center gap-2 mb-3">
-              <AlertTriangle className="w-5 h-5 text-rose-600" />
-              <h2 className="font-bold text-rose-950">Buang Data Simulasi (Persiapan Data Asli)</h2>
+              <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400" />
+              <h2 className="font-bold text-rose-950 dark:text-rose-200">
+                Buang Data Simulasi (Persiapan Data Asli)
+              </h2>
             </div>
-            <p className="text-xs text-slate-600 leading-relaxed mb-4">
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed mb-4">
               Setelah selesai menguji semua portal dan memasukkan akun uji coba, gunakan tombol di bawah untuk
               membersihkan seluruh data contoh dari memori dan database Supabase. Akun induk{' '}
               <strong>Superadmin (SA-001)</strong> tetap dipertahankan.
             </p>
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
                   Konfirmasi Password Superadmin
                 </label>
                 <input
                   type="password"
                   value={resetPassword}
                   onChange={(e) => setResetPassword(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm"
                   placeholder="Ketik password Superadmin untuk konfirmasi"
                 />
               </div>
@@ -931,7 +990,7 @@ export function SuperadminPortal({
                   type="button"
                   disabled={resetting}
                   onClick={() => void handleResetSimulation('clear')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
                   {resetting ? 'Memproses...' : 'Buang Semua Data Simulasi'}
@@ -940,7 +999,7 @@ export function SuperadminPortal({
                   type="button"
                   disabled={resetting}
                   onClick={() => void handleResetSimulation('reseed')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-[#132B23] hover:bg-slate-200 dark:hover:bg-[#1B3D32] text-slate-800 dark:text-slate-100 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   <RefreshCw className="w-4 h-4" />
                   Pulihkan Data Contoh
@@ -960,7 +1019,7 @@ export function SuperadminPortal({
         <form onSubmit={handleSaveSdm} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                 Ranah Portal
               </label>
               <select
@@ -968,7 +1027,7 @@ export function SuperadminPortal({
                 onChange={(e) =>
                   setSdmRanah(e.target.value as 'dewan_pengasuh' | 'pengurus' | 'asatidz')
                 }
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] text-sm bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100"
               >
                 <option value="dewan_pengasuh">Dewan Pengasuh</option>
                 <option value="pengurus">Pengurus</option>
@@ -976,7 +1035,7 @@ export function SuperadminPortal({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                 NIP / Kode Staf (Opsional saat tambah)
               </label>
               <input
@@ -984,13 +1043,13 @@ export function SuperadminPortal({
                 value={sdmNip}
                 onChange={(e) => setSdmNip(e.target.value)}
                 placeholder="Otomatis jika dikosongkan"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 text-sm font-mono"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
               Nama Lengkap & Gelar
             </label>
             <input
@@ -999,29 +1058,31 @@ export function SuperadminPortal({
               value={sdmNama}
               onChange={(e) => setSdmNama(e.target.value)}
               placeholder="Contoh: Ust. Muhammad Syafi'i, S.Pd.I"
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 text-sm"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Jabatan</label>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                Jabatan
+              </label>
               <input
                 type="text"
                 value={sdmJabatan}
                 onChange={(e) => setSdmJabatan(e.target.value)}
                 placeholder="Contoh: Bendahara Utama"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 text-sm"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                 Komplek Binaan
               </label>
               <select
                 value={sdmKomplek}
                 onChange={(e) => setSdmKomplek(e.target.value as 'Semua' | 'Putra' | 'Putri')}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] text-sm bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100"
               >
                 <option value="Semua">Semua Komplek</option>
                 <option value="Putra">Putra</option>
@@ -1031,7 +1092,7 @@ export function SuperadminPortal({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
               Bidang Tugas
             </label>
             <input
@@ -1039,19 +1100,19 @@ export function SuperadminPortal({
               value={sdmBidang}
               onChange={(e) => setSdmBidang(e.target.value)}
               placeholder="Contoh: Keuangan Pondok / Tahfidz Al-Qur'an"
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 text-sm"
             />
           </div>
 
           {sdmRanah === 'pengurus' && (
-            <div className="space-y-2 p-3 rounded-xl bg-amber-50/70 border border-amber-200">
-              <label className="block text-xs font-semibold text-slate-800">
+            <div className="space-y-2 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60">
+              <label className="block text-xs font-semibold text-slate-800 dark:text-amber-200">
                 Bidang Kepengurusan (Hak Akses Menu Pengurus)
               </label>
               <select
                 value={sdmBidangPengurus}
                 onChange={(e) => setSdmBidangPengurus(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-amber-300 text-sm bg-white"
+                className="w-full px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-700/60 text-sm bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100"
               >
                 <option value="">Biarkan Staf Memilih Saat Aktivasi Mandiri</option>
                 {PENGURUS_BIDANG_OPTIONS.map((opt) => (
@@ -1068,7 +1129,7 @@ export function SuperadminPortal({
                   value={sdmBidangPengurusManual}
                   onChange={(e) => setSdmBidangPengurusManual(e.target.value)}
                   placeholder="Tulis nama bidang kepengurusan..."
-                  className="w-full px-3 py-2 rounded-xl border border-amber-300 text-sm bg-white"
+                  className="w-full px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-700/60 text-sm bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100"
                 />
               )}
             </div>
@@ -1076,7 +1137,7 @@ export function SuperadminPortal({
 
           {sdmRanah === 'asatidz' && (
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                 Kelas / Halaqah Diampu (Opsional)
               </label>
               <input
@@ -1084,7 +1145,7 @@ export function SuperadminPortal({
                 value={sdmKelasDiampu}
                 onChange={(e) => setSdmKelasDiampu(e.target.value)}
                 placeholder="Contoh: Halaqah Tahfidz Juz 1–10"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 text-sm"
               />
             </div>
           )}
@@ -1093,14 +1154,14 @@ export function SuperadminPortal({
             <button
               type="button"
               onClick={() => setSdmModalOpen(false)}
-              className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 cursor-pointer"
+              className="px-4 py-2 rounded-xl border border-slate-300 dark:border-[#214237] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#132B23] cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={savingSdm}
-              className="px-4 py-2 rounded-xl bg-[#0B3D2E] hover:bg-[#155742] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
             >
               {savingSdm ? 'Menyimpan...' : editingSdm ? 'Simpan Perubahan' : 'Tambah ke Master SDM'}
             </button>

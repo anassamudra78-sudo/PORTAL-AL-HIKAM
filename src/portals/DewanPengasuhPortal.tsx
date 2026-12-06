@@ -577,12 +577,12 @@ export function DewanPengasuhPortal({
       onDismissWarning={onDismissWarning}
     >
       {notice && (
-        <div className="mb-6 p-3.5 rounded-lg bg-[#E5F3EC] border border-[#BBDCC9] text-xs font-medium text-[#0C3B2E]">
+        <div className="mb-6 p-3.5 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200">
           {notice}
         </div>
       )}
       {error && (
-        <div className="mb-6 p-4 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-sm text-[#991B1B]">
+        <div className="mb-6 p-4 rounded-lg bg-[#FEF2F2] dark:bg-rose-950/50 border border-[#FECACA] dark:border-rose-800/60 text-sm text-[#991B1B] dark:text-rose-300">
           {error}
         </div>
       )}
@@ -666,25 +666,25 @@ export function DewanPengasuhPortal({
                 </section>
 
                 {/* Floating White Summary Card */}
-                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-white shadow-md border border-emerald-900/5 p-3 sm:px-5 sm:py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-white dark:bg-[#0D201A] shadow-md border border-emerald-900/5 dark:border-[#1E3B31] p-3 sm:px-5 sm:py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                   <div className="grid grid-cols-2 sm:flex sm:items-center gap-4 sm:gap-8">
                     <div>
-                      <div className="text-[11px] font-medium text-[#597067]">
+                      <div className="text-[11px] font-medium text-[#597067] dark:text-slate-300">
                         Santri di Pondok
                       </div>
-                      <div className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] tabular-nums mt-0.5">
+                      <div className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums mt-0.5">
                         {scopedPemantauanPulang?.diPesantren ??
                           scopedSantri.filter((s) => s.status === 'aktif').length}{' '}
                         Santri
                       </div>
                     </div>
                     <div className="sm:border-l sm:border-slate-200 sm:pl-6">
-                      <div className="text-[11px] font-medium text-[#597067]">
+                      <div className="text-[11px] font-medium text-[#597067] dark:text-slate-300">
                         {kasUtamaVisible
                           ? 'Kepatuhan Syahriah'
                           : `Kas Santri (${kasSantriPeriode})`}
                       </div>
-                      <div className="font-display text-base sm:text-lg font-bold text-[#9A721A] tabular-nums mt-0.5">
+                      <div className="font-display text-base sm:text-lg font-bold text-[#9A721A] dark:text-[#E8C55A] tabular-nums mt-0.5">
                         {kasUtamaVisible
                           ? `${kepatuhanSpp}% (${lunasCount}/${scopedTagihan.length})`
                           : `${kasSantriData?.summary.lunasCount ?? 0}/${kasSantriData?.summary.totalSantriAktif ?? 0} Lunas`}
@@ -693,7 +693,7 @@ export function DewanPengasuhPortal({
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
-                    <div className="inline-flex rounded-xl bg-[#EDF3F0] p-1">
+                    <div className="inline-flex rounded-xl bg-[#EDF3F0] dark:bg-[#10261F] p-1">
                       {(['Semua', 'Putra', 'Putri'] as const).map((mode) => (
                         <button
                           key={mode}
@@ -701,8 +701,8 @@ export function DewanPengasuhPortal({
                           onClick={() => setSelectedKomplek(mode)}
                           className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                             selectedKomplek === mode
-                              ? 'bg-[#0B3D2E] text-white shadow-xs'
-                              : 'text-[#526B61] hover:text-[#0B3D2E]'
+                              ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-xs'
+                              : 'text-[#526B61] dark:text-slate-300 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A]'
                           }`}
                         >
                           {mode === 'Semua' ? 'Semua' : mode}
@@ -713,7 +713,7 @@ export function DewanPengasuhPortal({
                     <button
                       type="button"
                       onClick={() => setSection('rekap_santri')}
-                      className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-2xl bg-[#0B3D2E] hover:bg-[#155742] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+                      className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-2xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
                     >
                       <ClipboardList className="w-4 h-4 text-[#D4AF37] shrink-0" />
                       <span>Rekap Per Santri</span>
@@ -731,37 +731,37 @@ export function DewanPengasuhPortal({
                   {
                     label: 'Pulang',
                     icon: Home,
-                    tint: 'bg-orange-50 text-orange-700 ring-1 ring-orange-200/70',
+                    tint: 'bg-orange-50 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 ring-1 ring-orange-200/70 dark:ring-orange-800/50',
                     target: 'pemantauan_pulang',
                   },
                   {
                     label: 'Liburan',
                     icon: CalendarRange,
-                    tint: 'bg-amber-50 text-[#9A721A] ring-1 ring-amber-200/70',
+                    tint: 'bg-amber-50 dark:bg-amber-950/40 text-[#9A721A] dark:text-[#E8C55A] ring-1 ring-amber-200/70',
                     target: 'mode_liburan',
                   },
                   {
                     label: 'Rekap Santri',
                     icon: ClipboardList,
-                    tint: 'bg-emerald-50 text-[#0B3D2E] ring-1 ring-emerald-200/70',
+                    tint: 'bg-emerald-50 dark:bg-emerald-950/50 text-[#0B3D2E] dark:text-emerald-200 ring-1 ring-emerald-200/70',
                     target: 'rekap_santri',
                   },
                   {
                     label: 'Santri & SDM',
                     icon: Users,
-                    tint: 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/70',
+                    tint: 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 ring-1 ring-indigo-200/70',
                     target: 'monitoring',
                   },
                   {
                     label: 'Laporan',
                     icon: BarChart3,
-                    tint: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200/70',
+                    tint: 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 ring-1 ring-sky-200/70',
                     target: 'laporan',
                   },
                   {
                     label: 'Kebijakan',
                     icon: FileCheck2,
-                    tint: 'bg-purple-50 text-purple-700 ring-1 ring-purple-200/70',
+                    tint: 'bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 ring-1 ring-purple-200/70',
                     target: 'kebijakan',
                   },
                 ].map((shortcut) => {
@@ -771,14 +771,14 @@ export function DewanPengasuhPortal({
                       key={shortcut.label}
                       type="button"
                       onClick={() => setSection(shortcut.target)}
-                      className="min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white border border-slate-200/80 py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/35 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+                      className="min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/35 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer"
                     >
                       <div
                         className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${shortcut.tint}`}
                       >
                         <Icon className="w-[18px] h-[18px]" />
                       </div>
-                      <span className="text-[11px] sm:text-xs font-semibold text-[#14241E] leading-tight">
+                      <span className="text-[11px] sm:text-xs font-semibold text-[#14241E] dark:text-slate-100 leading-tight">
                         {shortcut.label}
                       </span>
                     </button>
@@ -846,8 +846,8 @@ export function DewanPengasuhPortal({
               {(liburanData?.config.statusEfektif === 'aktif' ||
                 (scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0) > 0 ||
                 kebijakan.some((k) => k.status === 'dalam_tinjauan')) && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/90 to-emerald-50/60 px-4 py-3">
-                  <div className="text-xs font-medium text-[#14241E]">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/80 dark:border-amber-800/60 bg-gradient-to-r from-amber-50/90 dark:from-amber-950/40 to-emerald-50/60 dark:to-emerald-950/40 px-4 py-3">
+                  <div className="text-xs font-medium text-[#14241E] dark:text-slate-100">
                     {scopedPemantauanPulang &&
                     scopedPemantauanPulang.belumKembaliSesuaiJadwal > 0
                       ? `${scopedPemantauanPulang.belumKembaliSesuaiJadwal} santri belum kembali sesuai jadwal izin.`
@@ -867,7 +867,7 @@ export function DewanPengasuhPortal({
                           : 'mode_liburan'
                       )
                     }
-                    className="text-xs font-bold text-[#0B3D2E] hover:text-[#9A721A] cursor-pointer whitespace-nowrap"
+                    className="text-xs font-bold text-[#0B3D2E] dark:text-emerald-200 hover:text-[#9A721A] dark:hover:text-[#E8C55A] cursor-pointer whitespace-nowrap"
                   >
                     Tindak Lanjut →
                   </button>
@@ -916,7 +916,7 @@ export function DewanPengasuhPortal({
                 subtitle="Pemantauan data aktif warga pesantren beserta capaian tahfidz, kedisiplinan, dan status tugas SDM."
                 action={
                   monitorTab === 'santri' ? (
-                    <div className="inline-flex rounded-lg bg-[#EDF3F0] p-1">
+                    <div className="inline-flex rounded-lg bg-[#EDF3F0] dark:bg-[#10261F] p-1">
                       {(['Semua', 'Putra', 'Putri'] as const).map((mode) => (
                         <button
                           key={mode}
@@ -924,8 +924,8 @@ export function DewanPengasuhPortal({
                           onClick={() => setSelectedKomplek(mode)}
                           className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                             selectedKomplek === mode
-                              ? 'bg-[#0C3B2E] text-white'
-                              : 'text-[#526B61] hover:text-[#0C3B2E]'
+                              ? 'bg-[#0C3B2E] dark:bg-[#14533E] text-white'
+                              : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                           }`}
                         >
                           {mode === 'Semua' ? 'Semua' : `Santri ${mode}`}
@@ -937,7 +937,7 @@ export function DewanPengasuhPortal({
               />
 
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div className="inline-flex max-w-full overflow-x-auto md:overflow-visible p-1 bg-[#EDF3F0] rounded-lg self-start">
+                <div className="inline-flex max-w-full overflow-x-auto md:overflow-visible p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg self-start">
                   {[
                     { id: 'santri' as const, label: `Santri (${scopedSantri.length})` },
                     {
@@ -955,8 +955,8 @@ export function DewanPengasuhPortal({
                       onClick={() => setMonitorTab(tab.id)}
                       className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         monitorTab === tab.id
-                          ? 'bg-white text-[#0C3B2E] shadow-xs'
-                          : 'text-[#526B61] hover:text-[#0C3B2E]'
+                          ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                          : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                       }`}
                     >
                       {tab.label}
@@ -965,13 +965,13 @@ export function DewanPengasuhPortal({
                 </div>
 
                 <div className="relative w-full sm:w-72">
-                  <Search className="w-4 h-4 text-[#647D73] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-4 h-4 text-[#647D73] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Cari nama, NIS, atau bidang..."
-                    className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white focus:outline-none focus:border-[#0C3B2E]"
+                    className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
                   />
                 </div>
               </div>
@@ -983,18 +983,18 @@ export function DewanPengasuhPortal({
                     {filteredSantri.map((s) => (
                       <div
                         key={`m-santri-${s.id}`}
-                        className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-sm"
+                        className="rounded-2xl bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] p-4 shadow-sm"
                       >
                         <div className="flex items-start justify-between gap-2.5">
                           <div className="flex items-start gap-3 min-w-0">
-                            <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200/80 text-[#0B3D2E] font-display text-xs font-bold flex items-center justify-center shrink-0">
+                            <div className="w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/70 text-[#0B3D2E] dark:text-emerald-200 font-display text-xs font-bold flex items-center justify-center shrink-0">
                               {getInitials(s.nama)}
                             </div>
                             <div className="min-w-0">
-                              <div className="font-semibold text-sm text-[#0C3B2E] leading-snug">
+                              <div className="font-semibold text-sm text-[#0C3B2E] dark:text-emerald-200 leading-snug">
                                 {s.nama}
                               </div>
-                              <div className="text-[11px] text-[#597067] mt-0.5 leading-snug">
+                              <div className="text-[11px] text-[#597067] dark:text-slate-300 mt-0.5 leading-snug">
                                 NIS {s.nis} · {s.asrama} · {s.jenjang}
                               </div>
                             </div>
@@ -1002,10 +1002,10 @@ export function DewanPengasuhPortal({
                           <span
                             className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                               s.status === 'aktif'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70'
                                 : s.status === 'pendaftar_baru'
-                                ? 'bg-sky-50 text-sky-700 border border-sky-200'
-                                : 'bg-amber-50 text-amber-800 border border-amber-200'
+                                ? 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/60'
+                                : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60'
                             }`}
                           >
                             {s.status === 'aktif'
@@ -1016,20 +1016,20 @@ export function DewanPengasuhPortal({
                           </span>
                         </div>
 
-                        <div className="mt-3 pt-3 border-t border-slate-100 space-y-1 text-xs text-slate-600">
+                        <div className="mt-3 pt-3 border-t border-slate-100 dark:border-[#19332A] space-y-1 text-xs text-slate-600 dark:text-slate-300">
                           <div className="truncate">
-                            <span className="font-semibold text-slate-700">Wali:</span> {s.namaWali}{' '}
+                            <span className="font-semibold text-slate-700 dark:text-slate-200">Wali:</span> {s.namaWali}{' '}
                             ({s.kontakWali})
                           </div>
                           <div>
-                            <span className="font-semibold text-slate-700">Tahfidz:</span>{' '}
-                            <span className="font-mono font-semibold text-[#0C3B2E] tabular-nums">
+                            <span className="font-semibold text-slate-700 dark:text-slate-200">Tahfidz:</span>{' '}
+                            <span className="font-mono font-semibold text-[#0C3B2E] dark:text-emerald-200 tabular-nums">
                               {s.capaianJuz} / {s.targetJuz} Juz
                             </span>
                           </div>
                           <div>
-                            <span className="font-semibold text-slate-700">Poin Disiplin:</span>{' '}
-                            <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                            <span className="font-semibold text-slate-700 dark:text-slate-200">Poin Disiplin:</span>{' '}
+                            <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                               {s.poinKedisiplinan}
                             </span>
                           </div>
@@ -1044,7 +1044,7 @@ export function DewanPengasuhPortal({
                       <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse">
                           <thead>
-                            <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                            <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                               <th className="py-3 px-4">Santri & NIS</th>
                               <th className="py-3 px-4">Asrama & Kelas</th>
                               <th className="py-3 px-4">Wali Santri</th>
@@ -1053,28 +1053,28 @@ export function DewanPengasuhPortal({
                               <th className="py-3 px-4">Status</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                          <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                             {filteredSantri.map((s) => (
-                              <tr key={s.id} className="hover:bg-[#FAFDFB]">
+                              <tr key={s.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
                                 <td className="py-3.5 px-4">
-                                  <div className="font-semibold text-[#0C3B2E]">{s.nama}</div>
-                                  <div className="text-[11px] font-mono text-[#647D73] tabular-nums">
+                                  <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{s.nama}</div>
+                                  <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 tabular-nums">
                                     NIS {s.nis} · {s.jenisKelamin} · {s.kotaAsal}
                                   </div>
                                 </td>
                                 <td className="py-3.5 px-4">
-                                  <div className="text-[#14241E]">
+                                  <div className="text-[#14241E] dark:text-slate-100">
                                     {s.asrama} · Kamar {s.kamar}
                                   </div>
-                                  <div className="text-[11px] text-[#597067]">
+                                  <div className="text-[11px] text-[#597067] dark:text-slate-300">
                                     {s.jenjang} · {s.namaKelas}
                                   </div>
                                 </td>
                                 <td className="py-3.5 px-4">
-                                  <div className="text-[#14241E]">{s.namaWali}</div>
-                                  <div className="text-[11px] text-[#647D73]">{s.kontakWali}</div>
+                                  <div className="text-[#14241E] dark:text-slate-100">{s.namaWali}</div>
+                                  <div className="text-[11px] text-[#647D73] dark:text-slate-400">{s.kontakWali}</div>
                                 </td>
-                                <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#0C3B2E] font-semibold">
+                                <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#0C3B2E] dark:text-emerald-200 font-semibold">
                                   {s.capaianJuz} / {s.targetJuz} Juz
                                 </td>
                                 <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold">
@@ -1113,18 +1113,18 @@ export function DewanPengasuhPortal({
                     {filteredStaff.map((st) => (
                       <div
                         key={`m-staff-${st.id}`}
-                        className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-sm"
+                        className="rounded-2xl bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] p-4 shadow-sm"
                       >
                         <div className="flex items-start justify-between gap-2.5">
                           <div className="flex items-start gap-3 min-w-0">
-                            <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200/80 text-[#0B3D2E] font-display text-xs font-bold flex items-center justify-center shrink-0">
+                            <div className="w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/70 text-[#0B3D2E] dark:text-emerald-200 font-display text-xs font-bold flex items-center justify-center shrink-0">
                               {getInitials(st.nama)}
                             </div>
                             <div className="min-w-0">
-                              <div className="font-semibold text-sm text-[#0C3B2E] leading-snug">
+                              <div className="font-semibold text-sm text-[#0C3B2E] dark:text-emerald-200 leading-snug">
                                 {st.nama}
                               </div>
-                              <div className="font-mono text-[11px] text-[#647D73] mt-0.5">
+                              <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
                                 {st.nip}
                               </div>
                             </div>
@@ -1132,10 +1132,10 @@ export function DewanPengasuhPortal({
                           <span
                             className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                               st.statusKehadiran === 'hadir'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70'
                                 : st.statusKehadiran === 'tugas_luar'
-                                ? 'bg-sky-50 text-sky-700 border border-sky-200'
-                                : 'bg-amber-50 text-amber-800 border border-amber-200'
+                                ? 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/60'
+                                : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60'
                             }`}
                           >
                             {st.statusKehadiran === 'hadir'
@@ -1146,12 +1146,12 @@ export function DewanPengasuhPortal({
                           </span>
                         </div>
 
-                        <div className="mt-3 pt-3 border-t border-slate-100 space-y-1 text-xs text-slate-600">
+                        <div className="mt-3 pt-3 border-t border-slate-100 dark:border-[#19332A] space-y-1 text-xs text-slate-600 dark:text-slate-300">
                           <div>
-                            <span className="font-semibold text-slate-700">Jabatan:</span> {st.jabatan}
+                            <span className="font-semibold text-slate-700 dark:text-slate-200">Jabatan:</span> {st.jabatan}
                           </div>
                           <div>
-                            <span className="font-semibold text-slate-700">
+                            <span className="font-semibold text-slate-700 dark:text-slate-200">
                               Bidang / Kelas Diampu:
                             </span>{' '}
                             {st.bidang}
@@ -1168,27 +1168,27 @@ export function DewanPengasuhPortal({
                       <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse">
                           <thead>
-                            <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                            <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                               <th className="py-3 px-4">Nama & NIP</th>
                               <th className="py-3 px-4">Jabatan</th>
                               <th className="py-3 px-4">Bidang / Kelas Diampu</th>
                               <th className="py-3 px-4">Status Hari Ini</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                          <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                             {filteredStaff.map((st) => (
-                              <tr key={st.id} className="hover:bg-[#FAFDFB]">
+                              <tr key={st.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
                                 <td className="py-3.5 px-4">
-                                  <div className="font-semibold text-[#0C3B2E]">{st.nama}</div>
-                                  <div className="text-[11px] font-mono text-[#647D73]">{st.nip}</div>
+                                  <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{st.nama}</div>
+                                  <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400">{st.nip}</div>
                                 </td>
-                                <td className="py-3.5 px-4 text-[#14241E] font-medium">
+                                <td className="py-3.5 px-4 text-[#14241E] dark:text-slate-100 font-medium">
                                   {st.jabatan}
                                 </td>
-                                <td className="py-3.5 px-4 text-[#4C635A]">
+                                <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">
                                   <div>{st.bidang}</div>
                                   {st.kelasDiampu && (
-                                    <div className="text-[11px] text-[#647D73] mt-0.5">
+                                    <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
                                       {st.kelasDiampu}
                                     </div>
                                   )}
@@ -1234,7 +1234,7 @@ export function DewanPengasuhPortal({
                     <button
                       type="button"
                       onClick={handleExportReportCsv}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#0C3B2E] bg-white hover:bg-[#E5F3EC] text-[#0C3B2E] text-xs font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#0C3B2E] dark:border-[#D4AF37]/70 bg-white dark:bg-[#0D201A] hover:bg-[#E5F3EC] dark:hover:bg-[#1B3D32] text-[#0C3B2E] dark:text-emerald-200 text-xs font-semibold cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>Unduh Excel (.csv)</span>
@@ -1242,7 +1242,7 @@ export function DewanPengasuhPortal({
                     <button
                       type="button"
                       onClick={() => window.print()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer"
                     >
                       <Printer className="w-3.5 h-3.5 text-[#E3BA54]" />
                       <span>Cetak / Simpan PDF</span>
@@ -1251,7 +1251,7 @@ export function DewanPengasuhPortal({
                 }
               />
 
-              <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg">
+              <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg">
                 {[
                   { id: 'pendidikan' as const, label: 'Laporan Pendidikan' },
                   { id: 'keamanan' as const, label: 'Laporan Keamanan' },
@@ -1263,8 +1263,8 @@ export function DewanPengasuhPortal({
                     onClick={() => setReportTab(tab.id)}
                     className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                       reportTab === tab.id
-                        ? 'bg-white text-[#0C3B2E] shadow-xs'
-                        : 'text-[#526B61] hover:text-[#0C3B2E]'
+                        ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                        : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                     }`}
                   >
                     {tab.label}
@@ -1360,26 +1360,26 @@ export function DewanPengasuhPortal({
                       subtitle="Materi ajar, kehadiran kelas, kendala, dan rekomendasi tindak lanjut."
                       noPadding
                     >
-                    <div className="divide-y divide-[#EBF1EE]">
+                    <div className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                       {laporanBelajar.map((lp) => (
                         <div key={lp.id} className="p-5 space-y-2">
                           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
-                            <div className="font-display text-sm font-bold text-[#0C3B2E]">
+                            <div className="font-display text-sm font-bold text-[#0C3B2E] dark:text-emerald-200">
                               {lp.namaKelas} — {lp.materi}
                             </div>
-                            <div className="text-xs text-[#597067] font-mono tabular-nums">
+                            <div className="text-xs text-[#597067] dark:text-slate-300 font-mono tabular-nums">
                               {formatDateId(lp.tanggal)} · Hadir {lp.jumlahHadir}/{lp.totalSantri}
                             </div>
                           </div>
-                          <div className="text-xs text-[#4C635A]">
-                            <span className="font-semibold text-[#14241E]">Kendala:</span>{' '}
+                          <div className="text-xs text-[#4C635A] dark:text-slate-300">
+                            <span className="font-semibold text-[#14241E] dark:text-slate-100">Kendala:</span>{' '}
                             {lp.kendala}
                           </div>
-                          <div className="text-xs text-[#4C635A]">
-                            <span className="font-semibold text-[#0C3B2E]">Rekomendasi:</span>{' '}
+                          <div className="text-xs text-[#4C635A] dark:text-slate-300">
+                            <span className="font-semibold text-[#0C3B2E] dark:text-emerald-200">Rekomendasi:</span>{' '}
                             {lp.rekomendasi}
                           </div>
-                          <div className="text-[11px] text-[#647D73]">
+                          <div className="text-[11px] text-[#647D73] dark:text-slate-400">
                             Pengajar: {lp.ustadzNama}
                           </div>
                         </div>
@@ -1426,24 +1426,24 @@ export function DewanPengasuhPortal({
                       title="Log Kedisiplinan & Apresiasi Santri"
                       noPadding
                     >
-                      <div className="divide-y divide-[#EBF1EE] text-xs">
+                      <div className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                         {scopedKedisiplinan.map((d) => (
                           <div
                             key={d.id}
                             className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
                           >
                             <div>
-                              <div className="font-semibold text-[#0C3B2E]">
+                              <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">
                                 {d.namaSantri} · {d.kategori}
                               </div>
-                              <div className="text-[#4C635A] mt-0.5">{d.keterangan}</div>
-                              <div className="text-[11px] text-[#647D73] mt-0.5">
+                              <div className="text-[#4C635A] dark:text-slate-300 mt-0.5">{d.keterangan}</div>
+                              <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
                                 {formatDateId(d.tanggal)} · Petugas: {d.petugas}
                               </div>
                             </div>
                             <div
                               className={`font-mono font-bold tabular-nums shrink-0 ${
-                                d.poin >= 0 ? 'text-[#157347]' : 'text-[#B91C1C]'
+                                d.poin >= 0 ? 'text-[#157347] dark:text-emerald-300' : 'text-[#B91C1C] dark:text-rose-300'
                               }`}
                             >
                               {d.poin > 0 ? `+${d.poin}` : d.poin} poin
@@ -1496,9 +1496,9 @@ export function DewanPengasuhPortal({
                               const next = e.target.value;
                               if (/^\d{4}-\d{2}$/.test(next)) setKasSantriPeriode(next);
                             }}
-                            className="px-2.5 py-1.5 text-xs font-mono rounded-lg border border-[#CBD7D1] bg-white"
+                            className="px-2.5 py-1.5 text-xs font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
                           />
-                          <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                          <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
                             {(
                               [
                                 { id: 'semua', label: 'Semua' },
@@ -1512,8 +1512,8 @@ export function DewanPengasuhPortal({
                                 onClick={() => setKasSantriFilter(f.id)}
                                 className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
                                   kasSantriFilter === f.id
-                                    ? 'bg-white text-[#0C3B2E] shadow-xs'
-                                    : 'text-[#526B61] hover:text-[#0C3B2E]'
+                                    ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                                    : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                                 }`}
                               >
                                 {f.label}
@@ -1524,15 +1524,15 @@ export function DewanPengasuhPortal({
                       }
                       noPadding
                     >
-                      <div className="p-3 border-b border-slate-100">
+                      <div className="p-3 border-b border-slate-100 dark:border-[#19332A]">
                         <div className="relative max-w-sm">
-                          <Search className="w-4 h-4 text-[#647D73] absolute left-3 top-1/2 -translate-y-1/2" />
+                          <Search className="w-4 h-4 text-[#647D73] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                           <input
                             type="search"
                             value={kasSantriSearch}
                             onChange={(e) => setKasSantriSearch(e.target.value)}
                             placeholder="Cari nama, NIS, atau asrama santri..."
-                            className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+                            className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
                           />
                         </div>
                       </div>
@@ -1540,7 +1540,7 @@ export function DewanPengasuhPortal({
                       <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse text-xs">
                           <thead>
-                            <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                            <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                               <th className="py-3 px-4">Santri &amp; NIS</th>
                               <th className="py-3 px-4">Asrama</th>
                               <th className="py-3 px-4 text-right">Nominal</th>
@@ -1548,7 +1548,7 @@ export function DewanPengasuhPortal({
                               <th className="py-3 px-4">Tanggal &amp; Pencatat</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[#EBF1EE]">
+                          <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                             {(kasSantriData?.records ?? [])
                               .filter((rec) => {
                                 if (selectedKomplek !== 'Semua' && !scopedSantriIds.has(rec.santriId)) {
@@ -1566,15 +1566,15 @@ export function DewanPengasuhPortal({
                                 );
                               })
                               .map((rec) => (
-                                <tr key={rec.santriId} className="hover:bg-[#FAFDFB]">
+                                <tr key={rec.santriId} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
                                   <td className="py-3 px-4">
-                                    <div className="font-semibold text-[#0C3B2E]">{rec.namaSantri}</div>
-                                    <div className="font-mono text-[11px] text-[#647D73]">
+                                    <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{rec.namaSantri}</div>
+                                    <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400">
                                       NIS {rec.nisSantri}
                                     </div>
                                   </td>
-                                  <td className="py-3 px-4 text-[#4C635A]">{rec.asrama}</td>
-                                  <td className="py-3 px-4 text-right font-mono font-semibold text-[#0C3B2E]">
+                                  <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">{rec.asrama}</td>
+                                  <td className="py-3 px-4 text-right font-mono font-semibold text-[#0C3B2E] dark:text-emerald-200">
                                     {formatRupiah(rec.nominal)}
                                   </td>
                                   <td className="py-3 px-4">
@@ -1583,7 +1583,7 @@ export function DewanPengasuhPortal({
                                       tone={rec.status === 'lunas' ? 'success' : 'warning'}
                                     />
                                   </td>
-                                  <td className="py-3 px-4 text-[#597067]">
+                                  <td className="py-3 px-4 text-[#597067] dark:text-slate-300">
                                     {rec.tanggalSetor
                                       ? `${formatDateId(rec.tanggalSetor)} · ${rec.dicatatOleh ?? '-'}`
                                       : '—'}
@@ -1648,7 +1648,7 @@ export function DewanPengasuhPortal({
                         <DataPanel
                           title="Mutasi Arus Kas Utama Pesantren"
                           action={
-                            <div className="inline-flex p-1 bg-[#EDF3F0] rounded-lg gap-1">
+                            <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
                               {(
                                 [
                                   { id: 'semua', label: 'Semua' },
@@ -1662,8 +1662,8 @@ export function DewanPengasuhPortal({
                                   onClick={() => setKeuanganKasFilter(f.id)}
                                   className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
                                     keuanganKasFilter === f.id
-                                      ? 'bg-white text-[#0C3B2E] shadow-xs'
-                                      : 'text-[#526B61] hover:text-[#0C3B2E]'
+                                      ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                                      : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
                                   }`}
                                 >
                                   {f.label}
@@ -1676,14 +1676,14 @@ export function DewanPengasuhPortal({
                           <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse">
                               <thead>
-                                <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                                <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                                   <th className="py-3 px-4">Tanggal</th>
                                   <th className="py-3 px-4">Kategori & Keterangan</th>
                                   <th className="py-3 px-4">Dicatat Oleh</th>
                                   <th className="py-3 px-4 text-right">Nominal</th>
                                 </tr>
                               </thead>
-                              <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                              <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                                 {kas
                                   .filter((k) =>
                                     keuanganKasFilter === 'semua'
@@ -1692,19 +1692,19 @@ export function DewanPengasuhPortal({
                                   )
                                   .map((k) => (
                                     <tr key={k.id}>
-                                      <td className="py-3 px-4 font-mono text-[11px] text-[#597067] whitespace-nowrap">
+                                      <td className="py-3 px-4 font-mono text-[11px] text-[#597067] dark:text-slate-300 whitespace-nowrap">
                                         {formatDateId(k.tanggal)}
                                       </td>
                                       <td className="py-3 px-4">
-                                        <div className="font-semibold text-[#14241E]">{k.kategori}</div>
-                                        <div className="text-[#597067]">{k.keterangan}</div>
+                                        <div className="font-semibold text-[#14241E] dark:text-slate-100">{k.kategori}</div>
+                                        <div className="text-[#597067] dark:text-slate-300">{k.keterangan}</div>
                                       </td>
-                                      <td className="py-3 px-4 text-[#4C635A]">{k.dicatatOleh}</td>
+                                      <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">{k.dicatatOleh}</td>
                                       <td
                                         className={`py-3 px-4 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
                                           k.jenis === 'pemasukan'
-                                            ? 'text-[#157347]'
-                                            : 'text-[#B91C1C]'
+                                            ? 'text-[#157347] dark:text-emerald-300'
+                                            : 'text-[#B91C1C] dark:text-rose-300'
                                         }`}
                                       >
                                         {k.jenis === 'pemasukan' ? '+' : '-'} {formatRupiah(k.nominal)}
@@ -1719,12 +1719,12 @@ export function DewanPengasuhPortal({
                     </>
                   ) : (
                     <DataPanel title="Rincian Kas Utama & Syahriah Diprivasi">
-                      <div className="flex items-start gap-3 text-xs text-[#4C635A]">
-                        <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-[#9A721A] flex items-center justify-center shrink-0">
+                      <div className="flex items-start gap-3 text-xs text-[#4C635A] dark:text-slate-300">
+                        <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-[#9A721A] dark:text-[#E8C55A] flex items-center justify-center shrink-0">
                           <EyeOff className="w-5 h-5" />
                         </div>
                         <div className="space-y-1">
-                          <div className="font-bold text-[#0B3D2E] text-sm">
+                          <div className="font-bold text-[#0B3D2E] dark:text-emerald-200 text-sm">
                             Laporan Kas Utama Pesantren saat ini diprivasi oleh Bendahara Utama.
                           </div>
                           <p className="leading-relaxed">
@@ -1775,7 +1775,7 @@ export function DewanPengasuhPortal({
               >
                 <form onSubmit={handleAddJadwal} className="grid grid-cols-1 sm:grid-cols-6 gap-3">
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                    <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
                       Jam Mulai
                     </label>
                     <input
@@ -1783,11 +1783,11 @@ export function DewanPengasuhPortal({
                       required
                       value={waktuMulai}
                       onChange={(e) => setWaktuMulai(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1]"
+                      className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                    <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
                       Jam Selesai
                     </label>
                     <input
@@ -1795,11 +1795,11 @@ export function DewanPengasuhPortal({
                       required
                       value={waktuSelesai}
                       onChange={(e) => setWaktuSelesai(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1]"
+                      className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                     />
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                    <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
                       Nama Kegiatan
                     </label>
                     <input
@@ -1808,17 +1808,17 @@ export function DewanPengasuhPortal({
                       value={kegiatan}
                       onChange={(e) => setKegiatan(e.target.value)}
                       placeholder="Contoh: Kajian Kitab Kuning & Sorogan"
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1]"
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                    <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
                       Sesi Waktu
                     </label>
                     <select
                       value={bagian}
                       onChange={(e) => setBagian(e.target.value as JadwalHarianItem['bagian'])}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] bg-white"
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
                     >
                       <option value="Pagi">Pagi</option>
                       <option value="Siang">Siang</option>
@@ -1830,32 +1830,32 @@ export function DewanPengasuhPortal({
                     <button
                       type="submit"
                       disabled={savingJadwal}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
                     >
                       <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
                       <span>{savingJadwal ? 'Menyimpan...' : 'Simpan'}</span>
                     </button>
                   </div>
                   <div className="sm:col-span-3">
-                    <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                    <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
                       Lokasi Kegiatan
                     </label>
                     <input
                       type="text"
                       value={lokasi}
                       onChange={(e) => setLokasi(e.target.value)}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1]"
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                     />
                   </div>
                   <div className="sm:col-span-3">
-                    <label className="block text-[11px] font-semibold text-[#4C635A] mb-1">
+                    <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
                       Penanggung Jawab
                     </label>
                     <input
                       type="text"
                       value={pj}
                       onChange={(e) => setPj(e.target.value)}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1]"
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
                     />
                   </div>
                 </form>
@@ -1865,7 +1865,7 @@ export function DewanPengasuhPortal({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                      <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                         <th className="py-3 px-4">Waktu (WIB)</th>
                         <th className="py-3 px-4">Sesi</th>
                         <th className="py-3 px-4">Agenda Kegiatan</th>
@@ -1873,26 +1873,26 @@ export function DewanPengasuhPortal({
                         <th className="py-3 px-4 text-right">Aksi</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#EBF1EE]">
+                    <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                       {jadwalHarian.map((j) => (
-                        <tr key={j.id} className="hover:bg-[#FAFDFB]">
-                          <td className="py-3 px-4 font-mono font-bold text-[#0C3B2E] whitespace-nowrap">
+                        <tr key={j.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
+                          <td className="py-3 px-4 font-mono font-bold text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
                             {j.waktuMulai} – {j.waktuSelesai}
                           </td>
                           <td className="py-3 px-4">
-                            <span className="px-2 py-0.5 rounded-full bg-[#EDF3F0] text-[#0C3B2E] font-semibold text-[11px]">
+                            <span className="px-2 py-0.5 rounded-full bg-[#EDF3F0] dark:bg-[#10261F] text-[#0C3B2E] dark:text-emerald-200 font-semibold text-[11px]">
                               {j.bagian}
                             </span>
                           </td>
-                          <td className="py-3 px-4 font-semibold text-[#14241E]">{j.kegiatan}</td>
-                          <td className="py-3 px-4 text-[#4C635A]">
-                            {j.lokasi} · <span className="text-[#647D73]">{j.penanggungJawab}</span>
+                          <td className="py-3 px-4 font-semibold text-[#14241E] dark:text-slate-100">{j.kegiatan}</td>
+                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">
+                            {j.lokasi} · <span className="text-[#647D73] dark:text-slate-400">{j.penanggungJawab}</span>
                           </td>
                           <td className="py-3 px-4 text-right">
                             <button
                               type="button"
                               onClick={() => handleDeleteJadwal(j.id)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#E5C5C5] text-[#B91C1C] hover:bg-[#FEF2F2] text-[11px] font-medium cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#E5C5C5] dark:border-rose-800/60 text-[#B91C1C] dark:text-rose-300 hover:bg-[#FEF2F2] dark:hover:bg-rose-950/60 text-[11px] font-medium cursor-pointer"
                             >
                               <Trash2 className="w-3 h-3" />
                               Hapus
@@ -1917,7 +1917,7 @@ export function DewanPengasuhPortal({
                   <button
                     type="button"
                     onClick={() => setPolicyModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
                     <span>Terbitkan Kebijakan</span>
@@ -1932,23 +1932,23 @@ export function DewanPengasuhPortal({
                     description="Terbitkan pedoman kebijakan pesantren baru untuk mengawasi pelaksanaan operasional."
                   />
                 ) : (
-                  <div className="divide-y divide-[#EBF1EE]">
+                  <div className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                     {kebijakan.map((kb) => (
                       <div
                         key={kb.id}
                         className="p-5 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4"
                       >
                         <div className="space-y-1.5 max-w-3xl">
-                          <div className="text-xs text-[#597067] font-mono">
+                          <div className="text-xs text-[#597067] dark:text-slate-300 font-mono">
                             {kb.nomorSurat} · {kb.bidang} · Efektif {formatDateId(kb.tanggalEfektif)}
                           </div>
-                          <h3 className="font-display text-base font-bold text-[#0C3B2E]">
+                          <h3 className="font-display text-base font-bold text-[#0C3B2E] dark:text-emerald-200">
                             {kb.judul}
                           </h3>
-                          <p className="text-xs sm:text-sm text-[#4C635A] leading-relaxed">
+                          <p className="text-xs sm:text-sm text-[#4C635A] dark:text-slate-300 leading-relaxed">
                             {kb.ringkasan}
                           </p>
-                          <div className="text-[11px] text-[#647D73]">
+                          <div className="text-[11px] text-[#647D73] dark:text-slate-400">
                             Disahkan oleh: {kb.disahkanOleh}
                           </div>
                         </div>
@@ -1975,7 +1975,7 @@ export function DewanPengasuhPortal({
                               <button
                                 type="button"
                                 onClick={() => handleTogglePolicyStatus(kb.id, 'berlaku')}
-                                className="px-3 py-1.5 rounded-md bg-[#0C3B2E] text-white text-[11px] font-semibold hover:bg-[#134E3D] cursor-pointer"
+                                className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] text-white text-[11px] font-semibold hover:bg-[#134E3D] cursor-pointer"
                               >
                                 Sahkan Berlaku
                               </button>
@@ -1986,7 +1986,7 @@ export function DewanPengasuhPortal({
                                 onClick={() =>
                                   handleTogglePolicyStatus(kb.id, 'dalam_tinjauan')
                                 }
-                                className="px-3 py-1.5 rounded-md border border-[#CBD7D1] text-[#4C635A] text-[11px] font-medium hover:bg-[#F3FAF6] cursor-pointer"
+                                className="px-3 py-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[#4C635A] dark:text-slate-300 text-[11px] font-medium hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
                               >
                                 Tinjau Ulang
                               </button>
@@ -2023,7 +2023,7 @@ export function DewanPengasuhPortal({
       >
         <form onSubmit={handleCreatePolicy} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
               Judul Kebijakan
             </label>
             <input
@@ -2032,12 +2032,12 @@ export function DewanPengasuhPortal({
               value={policyJudul}
               onChange={(e) => setPolicyJudul(e.target.value)}
               placeholder="Contoh: Pedoman Penjemputan Santri Libur Semester"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Bidang Kebijakan
               </label>
               <select
@@ -2045,7 +2045,7 @@ export function DewanPengasuhPortal({
                 onChange={(e) =>
                   setPolicyBidang(e.target.value as KebijakanRecord['bidang'])
                 }
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               >
                 <option value="Pendidikan">Pendidikan</option>
                 <option value="Keamanan & Perizinan">Keamanan & Perizinan</option>
@@ -2054,7 +2054,7 @@ export function DewanPengasuhPortal({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                 Status Awal
               </label>
               <select
@@ -2062,7 +2062,7 @@ export function DewanPengasuhPortal({
                 onChange={(e) =>
                   setPolicyStatus(e.target.value as KebijakanRecord['status'])
                 }
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] bg-white"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               >
                 <option value="berlaku">Langsung Berlaku</option>
                 <option value="dalam_tinjauan">Dalam Tinjauan</option>
@@ -2070,7 +2070,7 @@ export function DewanPengasuhPortal({
             </div>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
               Ringkasan & Ketentuan Pokok
             </label>
             <textarea
@@ -2079,21 +2079,21 @@ export function DewanPengasuhPortal({
               value={policyRingkasan}
               onChange={(e) => setPolicyRingkasan(e.target.value)}
               placeholder="Tuliskan inti kebijakan dan ruang lingkup pengawasannya..."
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
               onClick={() => setPolicyModalOpen(false)}
-              className="px-4 py-2 rounded-lg border border-[#CBD7D1] text-xs font-semibold text-[#4C635A] cursor-pointer"
+              className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold text-[#4C635A] dark:text-slate-300 cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={savingPolicy}
-              className="px-4 py-2 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold hover:bg-[#134E3D] cursor-pointer disabled:opacity-60"
+              className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold hover:bg-[#134E3D] cursor-pointer disabled:opacity-60"
             >
               {savingPolicy ? 'Menyimpan...' : 'Simpan Kebijakan'}
             </button>

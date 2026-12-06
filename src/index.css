@@ -33,6 +33,10 @@
     color: #14241E;
   }
 
+  .dark {
+    color-scheme: dark;
+  }
+
   .dark body {
     background-color: #071410;
     color: #E2E8F0;

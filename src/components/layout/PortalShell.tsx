@@ -3,10 +3,13 @@ import {
   AlertTriangle,
   LogOut,
   Menu,
+  Moon,
+  Sun,
   X,
 } from 'lucide-react';
 import type { UserAccount } from '../../shared/types';
 import { getRoleDisplayLabel } from '../../lib/format';
+import { useTheme } from '../../lib/theme';
 import { AlHikamEmblem } from '../ornaments/IslamicPattern';
 import { resetBodyScrollLock, useBodyScrollLock } from '../ui/Primitives';
 
@@ -44,6 +47,8 @@ export function PortalShell({
   children: React.ReactNode;
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [theme, setTheme] = useTheme();
+  const isDark = theme === 'dark';
 
   const activeNav = navItems.find((item) => item.id === activeSection) ?? navItems[0];
   const mobileBottomItems = navItems.slice(0, 5);
@@ -176,9 +181,9 @@ export function PortalShell({
   );
 
   return (
-    <div className="h-full min-h-0 flex-1 overflow-hidden flex flex-col md:flex-row bg-[#F3F6F4] text-[#14241E]">
+    <div className="h-full min-h-0 flex-1 overflow-hidden flex flex-col md:flex-row bg-[#F3F6F4] dark:bg-[#071410] text-[#14241E] dark:text-slate-100 transition-colors duration-200">
       {/* Tablet & Desktop Fixed Emerald Sidebar (w-64) */}
-      <aside className="hidden md:block w-64 shrink-0 h-full overflow-y-auto overscroll-contain">
+      <aside className="hidden md:block w-64 shrink-0 h-full overflow-y-auto overscroll-contain border-r border-transparent dark:border-[#19332A]">
         {renderSidebarContent(false)}
       </aside>
 
@@ -191,7 +196,7 @@ export function PortalShell({
           aria-label="Menu Navigasi Portal"
         >
           <div
-            className="fixed inset-0 bg-[#06211A]/60 backdrop-blur-[2px]"
+            className="fixed inset-0 bg-[#06211A]/60 dark:bg-black/70 backdrop-blur-[2px]"
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
@@ -204,12 +209,12 @@ export function PortalShell({
       {/* Main Workspace Area */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full overflow-hidden">
         {/* Mobile Top App Bar (< 768px) terpisah di luar area <main> agar selalu menempel di atas */}
-        <header className="md:hidden shrink-0 h-14 bg-white border-b border-slate-200/80 px-3 flex items-center justify-between gap-2 z-30">
+        <header className="md:hidden shrink-0 h-14 bg-white dark:bg-[#0D201A] border-b border-slate-200/80 dark:border-[#1E3B31] px-3 flex items-center justify-between gap-2 z-30">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="min-w-[36px] min-h-[36px] -ml-1 rounded-xl text-[#0B3D2E] hover:bg-[#EDF4F0] cursor-pointer flex items-center justify-center shrink-0"
+              className="min-w-[36px] min-h-[36px] -ml-1 rounded-xl text-[#0B3D2E] dark:text-emerald-200 hover:bg-[#EDF4F0] dark:hover:bg-[#143027] cursor-pointer flex items-center justify-center shrink-0"
               aria-label="Buka semua menu navigasi"
             >
               <Menu className="w-5 h-5" />
@@ -218,48 +223,70 @@ export function PortalShell({
               <AlHikamEmblem size={26} variant="gold-on-dark" />
             </div>
             <div className="min-w-0">
-              <div className="font-display text-[13px] font-bold text-[#0B3D2E] truncate leading-tight">
+              <div className="font-display text-[13px] font-bold text-[#0B3D2E] dark:text-emerald-100 truncate leading-tight">
                 Portal {getRoleDisplayLabel(user.role)}
               </div>
-              <div className="text-[11px] text-[#526B61] truncate leading-tight">
+              <div className="text-[11px] text-[#526B61] dark:text-slate-300 truncate leading-tight">
                 {activeNav?.label ?? 'Beranda'}
               </div>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              void onLogout();
-            }}
-            className="inline-flex items-center justify-center gap-1 min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-[#0B3D2E] bg-[#E5F3EC] hover:bg-[#D5ECDF] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <LogOut className="w-3.5 h-3.5 shrink-0" />
-            <span>Keluar</span>
-          </button>
-        </header>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setTheme(isDark ? 'light' : 'dark')}
+              aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
+              title={isDark ? 'Mode Terang' : 'Mode Gelap'}
+              className="min-w-[36px] min-h-[36px] p-1.5 rounded-xl bg-slate-100 dark:bg-[#132B23] text-[#0B3D2E] dark:text-[#E8C55A] hover:bg-slate-200 dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer flex items-center justify-center shrink-0"
+            >
+              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
 
-        {/* Tablet & Desktop Title Header (h-16) */}
-        <header className="hidden md:flex shrink-0 z-20 h-16 bg-white border-b border-slate-200/80 px-6 lg:px-8 items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <h2 className="font-display text-lg font-bold text-[#0B3D2E] truncate">
-              {activeNav?.label ?? getRoleDisplayLabel(user.role)}
-            </h2>
-            <span className="text-xs font-medium px-2.5 py-1 rounded-xl bg-[#EFF5F2] text-[#4F685E] whitespace-nowrap">
-              {getRoleDisplayLabel(user.role)}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="hidden lg:inline text-xs text-[#597067] whitespace-nowrap">
-              {user.unit}
-            </span>
             <button
               type="button"
               onClick={() => {
                 void onLogout();
               }}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold text-[#0B3D2E] bg-[#E5F3EC] hover:bg-[#D5ECDF] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1 min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-[#0B3D2E] dark:text-emerald-100 bg-[#E5F3EC] dark:bg-[#132B23] hover:bg-[#D5ECDF] dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span>Keluar</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Tablet & Desktop Title Header (h-16) */}
+        <header className="hidden md:flex shrink-0 z-20 h-16 bg-white dark:bg-[#0D201A] border-b border-slate-200/80 dark:border-[#1E3B31] px-6 lg:px-8 items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <h2 className="font-display text-lg font-bold text-[#0B3D2E] dark:text-emerald-100 truncate">
+              {activeNav?.label ?? getRoleDisplayLabel(user.role)}
+            </h2>
+            <span className="text-xs font-medium px-2.5 py-1 rounded-xl bg-[#EFF5F2] dark:bg-[#132B23] text-[#4F685E] dark:text-emerald-200 whitespace-nowrap">
+              {getRoleDisplayLabel(user.role)}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="hidden lg:inline text-xs text-[#597067] dark:text-slate-300 whitespace-nowrap">
+              {user.unit}
+            </span>
+            <button
+              type="button"
+              onClick={() => setTheme(isDark ? 'light' : 'dark')}
+              aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
+              title={isDark ? 'Mode Terang' : 'Mode Gelap'}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-[#132B23] text-[#0B3D2E] dark:text-[#E8C55A] hover:bg-slate-200 dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {isDark ? <Sun className="w-4 h-4 shrink-0" /> : <Moon className="w-4 h-4 shrink-0" />}
+              <span className="hidden xl:inline">{isDark ? 'Mode Terang' : 'Mode Gelap'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void onLogout();
+              }}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold text-[#0B3D2E] dark:text-emerald-100 bg-[#E5F3EC] dark:bg-[#132B23] hover:bg-[#D5ECDF] dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <LogOut className="w-4 h-4 shrink-0" />
               <span>Keluar</span>
@@ -276,17 +303,17 @@ export function PortalShell({
             {accessWarning && (
               <div
                 role="alert"
-                className="mb-5 p-4 rounded-2xl bg-[#FEF3C7] border border-[#F59E0B]/40 text-sm text-[#92400E] flex items-center justify-between gap-3"
+                className="mb-5 p-4 rounded-2xl bg-[#FEF3C7] dark:bg-amber-950/60 border border-[#F59E0B]/40 dark:border-amber-700/60 text-sm text-[#92400E] dark:text-amber-200 flex items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <AlertTriangle className="w-5 h-5 shrink-0 text-[#B45309]" />
+                  <AlertTriangle className="w-5 h-5 shrink-0 text-[#B45309] dark:text-amber-400" />
                   <span>{accessWarning}</span>
                 </div>
                 {onDismissWarning && (
                   <button
                     type="button"
                     onClick={onDismissWarning}
-                    className="min-h-[44px] px-2 text-xs font-semibold text-[#92400E] hover:underline cursor-pointer shrink-0"
+                    className="min-h-[44px] px-2 text-xs font-semibold text-[#92400E] dark:text-amber-200 hover:underline cursor-pointer shrink-0"
                   >
                     Tutup
                   </button>
@@ -301,7 +328,7 @@ export function PortalShell({
       {/* Anchored Clean Mobile Bottom Navigation Bar (< 768px, max 5 primary icons, 1-word labels) */}
       <nav
         aria-label="Menu Utama Ponsel"
-        className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200/80 h-16 z-40"
+        className="md:hidden fixed bottom-0 inset-x-0 bg-white dark:bg-[#0D201A] border-t border-slate-200/80 dark:border-[#1E3B31] h-16 z-40"
       >
         <div
           className="grid h-full px-1 items-center"
@@ -317,7 +344,9 @@ export function PortalShell({
                 type="button"
                 onClick={() => handleNavClick(item.id)}
                 className={`relative h-full min-h-[44px] px-1 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer min-w-0 ${
-                  isActive ? 'text-[#0B3D2E]' : 'text-[#597067] hover:text-[#0B3D2E]'
+                  isActive
+                    ? 'text-[#0B3D2E] dark:text-[#E8C55A]'
+                    : 'text-[#597067] dark:text-slate-400 hover:text-[#0B3D2E] dark:hover:text-emerald-200'
                 }`}
               >
                 {isActive && (
@@ -329,7 +358,9 @@ export function PortalShell({
                 <div className="relative flex items-center justify-center">
                   <Icon
                     className={`w-5 h-5 shrink-0 ${
-                      isActive ? 'text-[#0B3D2E]' : 'text-[#597067]'
+                      isActive
+                        ? 'text-[#0B3D2E] dark:text-[#E8C55A]'
+                        : 'text-[#597067] dark:text-slate-400'
                     }`}
                   />
                   {typeof item.badgeCount === 'number' && item.badgeCount > 0 && (
@@ -340,7 +371,9 @@ export function PortalShell({
                 </div>
                 <span
                   className={`text-[11px] leading-none whitespace-nowrap ${
-                    isActive ? 'font-bold text-[#0B3D2E]' : 'font-medium text-[#526B61]'
+                    isActive
+                      ? 'font-bold text-[#0B3D2E] dark:text-[#E8C55A]'
+                      : 'font-medium text-[#526B61] dark:text-slate-400'
                   }`}
                 >
                   {shortLabel}

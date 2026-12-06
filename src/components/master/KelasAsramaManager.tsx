@@ -692,24 +692,24 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   return (
     <div className="space-y-6">
       {/* Header & Switcher Tab */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-5 shadow-sm">
         <div>
-          <h2 className="text-base font-bold text-slate-900">
+          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
             Master Data Akademik, Asrama & Jadwal Pesantren
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Kelola kelas/halaqah, daerah & kamar asrama, jenjang pendidikan, kitab/materi, dan jadwal pelajaran
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+        <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 dark:bg-[#132B23] p-1">
           <button
             type="button"
             onClick={() => setActiveTab('kelas')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
               activeTab === 'kelas'
-                ? 'bg-[#0B3D2E] text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-[#E8C55A]'
             }`}
           >
             <GraduationCap className="h-4 w-4 text-[#D4AF37]" />
@@ -720,8 +720,8 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
             onClick={() => setActiveTab('asrama')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
               activeTab === 'asrama'
-                ? 'bg-[#0B3D2E] text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-[#E8C55A]'
             }`}
           >
             <Building2 className="h-4 w-4 text-[#D4AF37]" />
@@ -732,8 +732,8 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
             onClick={() => setActiveTab('jenjang')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
               activeTab === 'jenjang'
-                ? 'bg-[#0B3D2E] text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-[#E8C55A]'
             }`}
           >
             <Layers className="h-4 w-4 text-[#D4AF37]" />
@@ -744,8 +744,8 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
             onClick={() => setActiveTab('mapel')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
               activeTab === 'mapel'
-                ? 'bg-[#0B3D2E] text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-[#E8C55A]'
             }`}
           >
             <BookOpen className="h-4 w-4 text-[#D4AF37]" />
@@ -756,8 +756,8 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
             onClick={() => setActiveTab('jadwal')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
               activeTab === 'jadwal'
-                ? 'bg-[#0B3D2E] text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-[#E8C55A]'
             }`}
           >
             <CalendarClock className="h-4 w-4 text-[#D4AF37]" />
@@ -767,7 +767,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       </div>
 
       {errorMsg && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+        <div className="rounded-xl border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/50 px-4 py-3 text-xs font-medium text-rose-700 dark:text-rose-300">
           {errorMsg}
         </div>
       )}
@@ -780,15 +780,15 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           {canManage && (
             <form
               onSubmit={handleAddKelas}
-              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+              className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm"
             >
-              <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-[#0B3D2E]">
+              <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
                 <Plus className="h-4 w-4" />
                 Tambah Kelas / Halaqah Baru
               </h3>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
                 <div className="lg:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Nama Kelas / Halaqah *
                   </label>
                   <input
@@ -797,17 +797,17 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     value={namaKelas}
                     onChange={(e) => setNamaKelas(e.target.value)}
                     placeholder="Contoh: Halaqah Tahfidz Al-Jazari / Kelas VII-A"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Program
                   </label>
                   <select
                     value={program}
                     onChange={(e) => setProgram(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   >
                     <option value="Madrasah Diniyah">Madrasah Diniyah</option>
                     <option value="Tahfidz Al-Qur'an">Tahfidz Al-Qur'an</option>
@@ -816,7 +816,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Wali Kelas / Pengampu
                   </label>
                   <input
@@ -824,11 +824,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     value={ustadzNama}
                     onChange={(e) => setUstadzNama(e.target.value)}
                     placeholder="Nama Ustadz / Ustadzah"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Ruang / Lokasi
                   </label>
                   <input
@@ -836,11 +836,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     value={ruang}
                     onChange={(e) => setRuang(e.target.value)}
                     placeholder="Gedung Utama Lt. 2"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Kapasitas
                   </label>
                   <input
@@ -849,7 +849,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     max={200}
                     value={kapasitasKelas}
                     onChange={(e) => setKapasitasKelas(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
               </div>
@@ -859,12 +859,12 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                   value={jadwal}
                   onChange={(e) => setJadwal(e.target.value)}
                   placeholder="Jadwal belajar (contoh: Senin–Sabtu · 07.30–12.00)"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none sm:w-96"
+                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none sm:w-96"
                 />
                 <button
                   type="submit"
                   disabled={busy}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B3D2E] px-4 py-2 text-xs font-bold text-white hover:bg-[#082c21] disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] px-4 py-2 text-xs font-bold text-white hover:bg-[#082c21] disabled:opacity-60"
                 >
                   <Plus className="h-4 w-4 text-[#D4AF37]" />
                   Simpan Kelas / Halaqah
@@ -874,9 +874,9 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           )}
 
           {/* Daftar Kelas */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm">
             {kelasList.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-500">
+              <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#1E3B31] py-10 text-center text-xs text-slate-500 dark:text-slate-400">
                 Belum ada kelas atau halaqah yang dibuat. Gunakan formulir di atas untuk menambahkan.
               </div>
             ) : (
@@ -888,7 +888,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                   return (
                     <div
                       key={kls.id}
-                      className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50/60 p-4"
+                      className="flex flex-col justify-between rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-slate-50/60 dark:bg-[#0A1914] p-4"
                     >
                       {isEditing ? (
                         <div className="space-y-2">
@@ -898,7 +898,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                             onChange={(e) =>
                               setEditKelasData({ ...editKelasData, namaKelas: e.target.value })
                             }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                            className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs font-semibold"
                           />
                           <input
                             type="text"
@@ -906,7 +906,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                             onChange={(e) =>
                               setEditKelasData({ ...editKelasData, program: e.target.value })
                             }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
                           />
                           <input
                             type="text"
@@ -915,7 +915,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                               setEditKelasData({ ...editKelasData, ustadzNama: e.target.value })
                             }
                             placeholder="Pengampu"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
                           />
                           <div className="grid grid-cols-2 gap-2">
                             <input
@@ -925,7 +925,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                 setEditKelasData({ ...editKelasData, ruang: e.target.value })
                               }
                               placeholder="Ruang"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                              className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
                             />
                             <input
                               type="number"
@@ -936,21 +936,21 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                   kapasitas: Number(e.target.value) || 25,
                                 })
                               }
-                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                              className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
                             />
                           </div>
                           <div className="flex justify-end gap-1.5 pt-1">
                             <button
                               type="button"
                               onClick={() => setEditingKelasId(null)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600"
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300"
                             >
                               <X className="h-3 w-3" /> Batal
                             </button>
                             <button
                               type="button"
                               onClick={() => handleSaveEditKelas(kls.id)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#0B3D2E] px-2.5 py-1 text-[11px] font-semibold text-white"
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] px-2.5 py-1 text-[11px] font-semibold text-white"
                             >
                               <Check className="h-3 w-3" /> Simpan
                             </button>
@@ -960,7 +960,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                         <>
                           <div>
                             <div className="flex items-start justify-between gap-2">
-                              <span className="rounded-md bg-[#0B3D2E]/10 px-2 py-0.5 text-[10px] font-bold text-[#0B3D2E]">
+                              <span className="rounded-md bg-[#0B3D2E]/10 dark:bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-[#0B3D2E] dark:text-emerald-200">
                                 {kls.program}
                               </span>
                               {canManage && (
@@ -978,7 +978,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                         kapasitas: kls.kapasitas,
                                       });
                                     }}
-                                    className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-[#0B3D2E]"
+                                    className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#132B23] hover:text-[#0B3D2E] dark:hover:text-[#E8C55A]"
                                     title="Edit Kelas"
                                   >
                                     <Edit3 className="h-3.5 w-3.5" />
@@ -986,7 +986,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => handleRemoveKelas(kls.id, kls.namaKelas)}
-                                    className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-rose-600"
+                                    className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#132B23] hover:text-rose-600 dark:hover:text-rose-400"
                                     title="Hapus Kelas"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
@@ -994,19 +994,19 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                 </div>
                               )}
                             </div>
-                            <h4 className="mt-2 text-sm font-bold text-slate-900">
+                            <h4 className="mt-2 text-sm font-bold text-slate-900 dark:text-slate-100">
                               {kls.namaKelas}
                             </h4>
-                            <p className="mt-1 text-xs text-slate-600">
+                            <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                               Pengampu: <strong>{kls.ustadzNama}</strong>
                             </p>
-                            <p className="text-[11px] text-slate-500">
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
                               {kls.ruang} · {kls.jadwal}
                             </p>
                           </div>
 
-                          <div className="mt-4 flex items-center justify-between border-t border-slate-200/80 pt-2.5 text-[11px]">
-                            <span className="inline-flex items-center gap-1 font-semibold text-[#0B3D2E]">
+                          <div className="mt-4 flex items-center justify-between border-t border-slate-200/80 dark:border-[#1E3B31] pt-2.5 text-[11px]">
+                            <span className="inline-flex items-center gap-1 font-semibold text-[#0B3D2E] dark:text-emerald-200">
                               <Users className="h-3.5 w-3.5" />
                               {jumlahSantri} / {kls.kapasitas} Santri
                             </span>
@@ -1028,18 +1028,18 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       {activeTab === 'asrama' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* KOLOM KIRI: DAERAH / ASRAMA */}
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-5">
-            <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-              <Building2 className="h-4 w-4 text-[#0B3D2E]" />
-              <h3 className="text-sm font-bold text-slate-900">
+          <div className="space-y-4 rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-5 shadow-sm lg:col-span-5">
+            <div className="flex items-center gap-2 border-b border-slate-100 dark:border-[#19332A] pb-3">
+              <Building2 className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200" />
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 1. Daftar Daerah / Asrama ({daerahList.length})
               </h3>
             </div>
 
             {canManage && (
-              <form onSubmit={handleAddDaerah} className="space-y-2.5 rounded-xl bg-slate-50 p-3.5">
+              <form onSubmit={handleAddDaerah} className="space-y-2.5 rounded-xl bg-slate-50 dark:bg-[#0A1914] p-3.5">
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                     Nama Daerah / Asrama *
                   </label>
                   <input
@@ -1048,25 +1048,25 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     value={namaDaerah}
                     onChange={(e) => setNamaDaerah(e.target.value)}
                     placeholder="Contoh: Daerah A / Asrama Al-Ghazali"
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                       Komplek
                     </label>
                     <select
                       value={komplek}
                       onChange={(e) => setKomplek(e.target.value as 'Putra' | 'Putri')}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                      className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                     >
                       <option value="Putra">Komplek Putra</option>
                       <option value="Putri">Komplek Putri</option>
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                       Ketua / Pembina Daerah
                     </label>
                     <input
@@ -1074,14 +1074,14 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                       value={pembinaDaerah}
                       onChange={(e) => setPembinaDaerah(e.target.value)}
                       placeholder="Nama Musyrif/ah"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                      className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                     />
                   </div>
                 </div>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0B3D2E] px-3 py-2 text-xs font-bold text-white hover:bg-[#082c21] disabled:opacity-60"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] px-3 py-2 text-xs font-bold text-white hover:bg-[#082c21] disabled:opacity-60"
                 >
                   <Plus className="h-3.5 w-3.5 text-[#D4AF37]" />
                   Tambah Daerah / Asrama
@@ -1090,7 +1090,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
             )}
 
             {daerahList.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-xs text-slate-500">
+              <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#1E3B31] py-8 text-center text-xs text-slate-500 dark:text-slate-400">
                 Belum ada Daerah / Asrama. Tambahkan di form atas.
               </div>
             ) : (
@@ -1106,8 +1106,8 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                       onClick={() => !isEditing && setSelectedDaerahId(d.id)}
                       className={`cursor-pointer rounded-xl border p-3 transition ${
                         isSelected
-                          ? 'border-[#0B3D2E] bg-[#0B3D2E]/5'
-                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                          ? 'border-[#0B3D2E] dark:border-[#D4AF37]/70 bg-[#0B3D2E]/5 dark:bg-emerald-950/60'
+                          : 'border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] hover:bg-slate-50 dark:hover:bg-[#132B23]'
                       }`}
                     >
                       {isEditing ? (
@@ -1121,7 +1121,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                 namaDaerah: e.target.value,
                               })
                             }
-                            className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold"
+                            className="w-full rounded-lg border border-slate-300 dark:border-[#214237] px-2.5 py-1.5 text-xs font-semibold"
                           />
                           <div className="grid grid-cols-2 gap-2">
                             <select
@@ -1132,7 +1132,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                   komplek: e.target.value as 'Putra' | 'Putri',
                                 })
                               }
-                              className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs"
+                              className="rounded-lg border border-slate-300 dark:border-[#214237] px-2 py-1.5 text-xs"
                             >
                               <option value="Putra">Putra</option>
                               <option value="Putri">Putri</option>
@@ -1146,21 +1146,21 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                   pembinaDaerah: e.target.value,
                                 })
                               }
-                              className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                              className="rounded-lg border border-slate-300 dark:border-[#214237] px-2.5 py-1.5 text-xs"
                             />
                           </div>
                           <div className="flex justify-end gap-1.5">
                             <button
                               type="button"
                               onClick={() => setEditingDaerahId(null)}
-                              className="rounded-lg border border-slate-300 px-2 py-1 text-[11px]"
+                              className="rounded-lg border border-slate-300 dark:border-[#214237] px-2 py-1 text-[11px]"
                             >
                               Batal
                             </button>
                             <button
                               type="button"
                               onClick={() => handleSaveEditDaerah(d.id)}
-                              className="rounded-lg bg-[#0B3D2E] px-2.5 py-1 text-[11px] font-semibold text-white"
+                              className="rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] px-2.5 py-1 text-[11px] font-semibold text-white"
                             >
                               Simpan
                             </button>
@@ -1170,20 +1170,20 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                         <div className="flex items-center justify-between gap-2">
                           <div>
                             <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-slate-900">
+                              <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
                                 {d.namaDaerah}
                               </span>
                               <span
                                 className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                                   d.komplek === 'Putri'
-                                    ? 'bg-pink-50 text-pink-700'
-                                    : 'bg-sky-50 text-sky-700'
+                                    ? 'bg-pink-50 dark:bg-pink-950/50 text-pink-700 dark:text-pink-300'
+                                    : 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300'
                                 }`}
                               >
                                 {d.komplek}
                               </span>
                             </div>
-                            <div className="mt-0.5 text-[11px] text-slate-500">
+                            <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                               Pembina: {d.pembinaDaerah} · {totalKamar} Kamar
                             </div>
                           </div>
@@ -1203,14 +1203,14 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                     pembinaDaerah: d.pembinaDaerah,
                                   });
                                 }}
-                                className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-[#0B3D2E]"
+                                className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#132B23] hover:text-[#0B3D2E] dark:hover:text-[#E8C55A]"
                               >
                                 <Edit3 className="h-3.5 w-3.5" />
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleRemoveDaerah(d.id, d.namaDaerah)}
-                                className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-rose-600"
+                                className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#132B23] hover:text-rose-600 dark:hover:text-rose-400"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -1226,11 +1226,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           </div>
 
           {/* KOLOM KANAN: NAMA KAMAR PADA DAERAH TERPILIH */}
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-7">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="space-y-4 rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-5 shadow-sm lg:col-span-7">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#19332A] pb-3">
               <div className="flex items-center gap-2">
-                <DoorOpen className="h-4 w-4 text-[#0B3D2E]" />
-                <h3 className="text-sm font-bold text-slate-900">
+                <DoorOpen className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200" />
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   2. Daftar Nama Kamar{' '}
                   {selectedDaerahId
                     ? `— ${
@@ -1239,13 +1239,13 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     : ''}
                 </h3>
               </div>
-              <span className="text-xs font-semibold text-slate-500">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                 {kamarForSelectedDaerah.length} Kamar
               </span>
             </div>
 
             {!selectedDaerahId ? (
-              <div className="rounded-xl border border-dashed border-slate-200 py-12 text-center text-xs text-slate-500">
+              <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#1E3B31] py-12 text-center text-xs text-slate-500 dark:text-slate-400">
                 Buat dan pilih salah satu <strong>Daerah / Asrama</strong> di panel kiri untuk
                 mengelola nama-nama kamarnya.
               </div>
@@ -1254,10 +1254,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                 {canManage && (
                   <form
                     onSubmit={handleAddKamar}
-                    className="grid grid-cols-1 gap-3 rounded-xl bg-slate-50 p-3.5 sm:grid-cols-12"
+                    className="grid grid-cols-1 gap-3 rounded-xl bg-slate-50 dark:bg-[#0A1914] p-3.5 sm:grid-cols-12"
                   >
                     <div className="sm:col-span-6">
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                         Nama / Nomor Kamar *
                       </label>
                       <input
@@ -1266,11 +1266,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                         value={namaKamar}
                         onChange={(e) => setNamaKamar(e.target.value)}
                         placeholder="Contoh: Kamar 01 / Kamar Abu Bakar"
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                        className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                       />
                     </div>
                     <div className="sm:col-span-3">
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                         Kapasitas Santri
                       </label>
                       <input
@@ -1279,14 +1279,14 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                         max={100}
                         value={kapasitasKamar}
                         onChange={(e) => setKapasitasKamar(Number(e.target.value))}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                        className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                       />
                     </div>
                     <div className="flex items-end sm:col-span-3">
                       <button
                         type="submit"
                         disabled={busy}
-                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0B3D2E] px-3 py-2 text-xs font-bold text-white hover:bg-[#082c21] disabled:opacity-60"
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] px-3 py-2 text-xs font-bold text-white hover:bg-[#082c21] disabled:opacity-60"
                       >
                         <Plus className="h-3.5 w-3.5 text-[#D4AF37]" />
                         Tambah Kamar
@@ -1296,7 +1296,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                 )}
 
                 {kamarForSelectedDaerah.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-500">
+                  <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#1E3B31] py-10 text-center text-xs text-slate-500 dark:text-slate-400">
                     Belum ada nama kamar di daerah ini. Tambahkan kamar pertama di atas.
                   </div>
                 ) : (
@@ -1312,7 +1312,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                       return (
                         <div
                           key={km.id}
-                          className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5"
+                          className="rounded-xl border border-slate-200 dark:border-[#1E3B31] bg-slate-50/60 dark:bg-[#0A1914] p-3.5"
                         >
                           {isEditing ? (
                             <div className="space-y-2">
@@ -1325,7 +1325,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                     namaKamar: e.target.value,
                                   })
                                 }
-                                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                                className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs font-semibold"
                               />
                               <input
                                 type="number"
@@ -1336,20 +1336,20 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                     kapasitas: Number(e.target.value) || 12,
                                   })
                                 }
-                                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                                className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
                               />
                               <div className="flex justify-end gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => setEditingKamarId(null)}
-                                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px]"
+                                  className="rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2 py-1 text-[11px]"
                                 >
                                   Batal
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleSaveEditKamar(km.id)}
-                                  className="rounded-lg bg-[#0B3D2E] px-2.5 py-1 text-[11px] font-semibold text-white"
+                                  className="rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] px-2.5 py-1 text-[11px] font-semibold text-white"
                                 >
                                   Simpan
                                 </button>
@@ -1358,10 +1358,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                           ) : (
                             <div className="flex items-center justify-between gap-2">
                               <div>
-                                <div className="text-xs font-bold text-slate-900">
+                                <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
                                   {km.namaKamar}
                                 </div>
-                                <div className="mt-0.5 text-[11px] text-slate-500">
+                                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                                   Terisi {penghuni} / {km.kapasitas} santri
                                 </div>
                               </div>
@@ -1376,14 +1376,14 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                         kapasitas: km.kapasitas,
                                       });
                                     }}
-                                    className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-[#0B3D2E]"
+                                    className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#132B23] hover:text-[#0B3D2E] dark:hover:text-[#E8C55A]"
                                   >
                                     <Edit3 className="h-3.5 w-3.5" />
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => handleRemoveKamar(km.id, km.namaKamar)}
-                                    className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-rose-600"
+                                    className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#132B23] hover:text-rose-600 dark:hover:text-rose-400"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </button>
@@ -1410,15 +1410,15 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           {canManage && onCreateJenjang && (
             <form
               onSubmit={handleAddJenjang}
-              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+              className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm"
             >
-              <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-[#0B3D2E]">
+              <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
                 <Plus className="h-4 w-4" />
                 Tambah Jenjang Pendidikan
               </h3>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12">
                 <div className="lg:col-span-5">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Nama Jenjang Pendidikan *
                   </label>
                   <input
@@ -1427,11 +1427,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     value={namaJenjang}
                     onChange={(e) => setNamaJenjang(e.target.value)}
                     placeholder="Contoh: Tsanawiyah / VII atau Ma'had Aly"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div className="lg:col-span-3">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Kode Singkat
                   </label>
                   <input
@@ -1439,11 +1439,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     value={kodeJenjang}
                     onChange={(e) => setKodeJenjang(e.target.value.toUpperCase())}
                     placeholder="Contoh: MTS-7"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs uppercase text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 font-mono text-xs uppercase text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div className="lg:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Urutan Tampil
                   </label>
                   <input
@@ -1452,17 +1452,17 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     max={99}
                     value={urutanJenjang}
                     onChange={(e) => setUrutanJenjang(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div className="lg:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Status di PSB
                   </label>
                   <select
                     value={aktifJenjang ? 'aktif' : 'nonaktif'}
                     onChange={(e) => setAktifJenjang(e.target.value === 'aktif')}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   >
                     <option value="aktif">Aktif</option>
                     <option value="nonaktif">Nonaktif</option>
@@ -1473,7 +1473,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                 <button
                   type="submit"
                   disabled={busy}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B3D2E] px-4 py-2 text-xs font-bold text-white hover:bg-[#082c21] disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] px-4 py-2 text-xs font-bold text-white hover:bg-[#082c21] disabled:opacity-60"
                 >
                   <Plus className="h-4 w-4 text-[#D4AF37]" />
                   Simpan Jenjang Pendidikan
@@ -1482,16 +1482,16 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
             </form>
           )}
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm">
             {sortedJenjang.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-500">
+              <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#1E3B31] py-10 text-center text-xs text-slate-500 dark:text-slate-400">
                 Belum ada master Jenjang Pendidikan. Tambahkan melalui formulir di atas agar tampil di PSB.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    <tr className="border-b border-slate-200 dark:border-[#1E3B31] bg-slate-50 dark:bg-[#0A1914] text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                       <th className="px-3.5 py-3">Urutan</th>
                       <th className="px-3.5 py-3">Kode</th>
                       <th className="px-3.5 py-3">Nama Jenjang Pendidikan</th>
@@ -1499,11 +1499,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                       {canManage && <th className="px-3.5 py-3 text-right">Aksi</th>}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100 dark:divide-[#19332A]">
                     {sortedJenjang.map((j) => {
                       const isEditing = editingJenjangId === j.id;
                       return (
-                        <tr key={j.id} className="hover:bg-slate-50/70">
+                        <tr key={j.id} className="hover:bg-slate-50/70 dark:hover:bg-[#132B23]">
                           {isEditing ? (
                             <>
                               <td className="px-3.5 py-2.5">
@@ -1517,7 +1517,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       urutan: Number(e.target.value) || 1,
                                     })
                                   }
-                                  className="w-16 rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                                  className="w-16 rounded-lg border border-slate-300 dark:border-[#214237] px-2 py-1 text-xs"
                                 />
                               </td>
                               <td className="px-3.5 py-2.5">
@@ -1530,7 +1530,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       kode: e.target.value.toUpperCase(),
                                     })
                                   }
-                                  className="w-28 rounded-lg border border-slate-300 px-2 py-1 font-mono text-xs uppercase"
+                                  className="w-28 rounded-lg border border-slate-300 dark:border-[#214237] px-2 py-1 font-mono text-xs uppercase"
                                 />
                               </td>
                               <td className="px-3.5 py-2.5">
@@ -1543,7 +1543,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       namaJenjang: e.target.value,
                                     })
                                   }
-                                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold"
+                                  className="w-full rounded-lg border border-slate-300 dark:border-[#214237] px-2.5 py-1 text-xs font-semibold"
                                 />
                               </td>
                               <td className="px-3.5 py-2.5">
@@ -1555,7 +1555,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       aktif: e.target.value === 'aktif',
                                     })
                                   }
-                                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
+                                  className="rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2 py-1 text-xs"
                                 >
                                   <option value="aktif">Aktif</option>
                                   <option value="nonaktif">Nonaktif</option>
@@ -1566,14 +1566,14 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => setEditingJenjangId(null)}
-                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300"
                                   >
                                     <X className="h-3 w-3" /> Batal
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => handleSaveEditJenjang(j.id)}
-                                    className="inline-flex items-center gap-1 rounded-lg bg-[#0B3D2E] px-2.5 py-1 text-[11px] font-semibold text-white"
+                                    className="inline-flex items-center gap-1 rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] px-2.5 py-1 text-[11px] font-semibold text-white"
                                   >
                                     <Check className="h-3 w-3" /> Simpan
                                   </button>
@@ -1582,23 +1582,23 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                             </>
                           ) : (
                             <>
-                              <td className="px-3.5 py-3 font-mono font-semibold text-slate-600">
+                              <td className="px-3.5 py-3 font-mono font-semibold text-slate-600 dark:text-slate-300">
                                 #{j.urutan}
                               </td>
                               <td className="px-3.5 py-3">
-                                <span className="rounded-md bg-[#0B3D2E]/10 px-2 py-0.5 font-mono text-[11px] font-bold text-[#0B3D2E]">
+                                <span className="rounded-md bg-[#0B3D2E]/10 dark:bg-emerald-950/60 px-2 py-0.5 font-mono text-[11px] font-bold text-[#0B3D2E] dark:text-emerald-200">
                                   {j.kode}
                                 </span>
                               </td>
-                              <td className="px-3.5 py-3 font-semibold text-slate-900">
+                              <td className="px-3.5 py-3 font-semibold text-slate-900 dark:text-slate-100">
                                 {j.namaJenjang}
                               </td>
                               <td className="px-3.5 py-3">
                                 <span
                                   className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                                     j.aktif
-                                      ? 'bg-emerald-50 text-emerald-700'
-                                      : 'bg-slate-100 text-slate-500'
+                                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                      : 'bg-slate-100 dark:bg-[#132B23] text-slate-500 dark:text-slate-400'
                                   }`}
                                 >
                                   {j.aktif ? 'Aktif' : 'Nonaktif'}
@@ -1618,7 +1618,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => setConfirmDeleteJenjangId(null)}
-                                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-600"
+                                        className="rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2 py-1 text-[11px] text-slate-600 dark:text-slate-300"
                                       >
                                         Batal
                                       </button>
@@ -1636,7 +1636,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                             aktif: j.aktif,
                                           });
                                         }}
-                                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#0B3D2E]"
+                                        className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#1B3D32] hover:text-[#0B3D2E] dark:hover:text-[#E8C55A]"
                                         title="Edit Jenjang"
                                       >
                                         <Edit3 className="h-3.5 w-3.5" />
@@ -1644,7 +1644,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => setConfirmDeleteJenjangId(j.id)}
-                                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-rose-600"
+                                        className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#1B3D32] hover:text-rose-600 dark:hover:text-rose-400"
                                         title="Hapus Jenjang"
                                       >
                                         <Trash2 className="h-3.5 w-3.5" />
@@ -1674,15 +1674,15 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           {canManage && onCreateMapel && (
             <form
               onSubmit={handleAddMapel}
-              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+              className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm"
             >
-              <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-[#0B3D2E]">
+              <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
                 <Plus className="h-4 w-4" />
                 Tambah Kitab & Mata Pelajaran
               </h3>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12">
                 <div className="lg:col-span-4">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Nama Mata Pelajaran / Materi *
                   </label>
                   <input
@@ -1691,11 +1691,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     value={namaPelajaran}
                     onChange={(e) => setNamaPelajaran(e.target.value)}
                     placeholder="Contoh: Fiqih Ibadah & Muamalah"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div className="lg:col-span-3">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Kitab Rujukan *
                   </label>
                   <input
@@ -1704,11 +1704,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     value={kitabRujukan}
                     onChange={(e) => setKitabRujukan(e.target.value)}
                     placeholder="Contoh: Fathul Qarib Al-Mujib"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div className="lg:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Kategori
                   </label>
                   <select
@@ -1716,7 +1716,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     onChange={(e) =>
                       setKategoriMapel(e.target.value as MataPelajaranRecord['kategori'])
                     }
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   >
                     {KATEGORI_MAPEL.map((kat) => (
                       <option key={kat} value={kat}>
@@ -1726,13 +1726,13 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                   </select>
                 </div>
                 <div className="lg:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Jenjang Sasaran
                   </label>
                   <select
                     value={jenjangMapel}
                     onChange={(e) => setJenjangMapel(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   >
                     <option value="">Semua Jenjang</option>
                     {sortedJenjang.map((j) => (
@@ -1743,13 +1743,13 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                   </select>
                 </div>
                 <div className="lg:col-span-1">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Status
                   </label>
                   <select
                     value={aktifMapel ? 'aktif' : 'nonaktif'}
                     onChange={(e) => setAktifMapel(e.target.value === 'aktif')}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   >
                     <option value="aktif">Aktif</option>
                     <option value="nonaktif">Nonaktif</option>
@@ -1760,7 +1760,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                 <button
                   type="submit"
                   disabled={busy}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B3D2E] px-4 py-2 text-xs font-bold text-white hover:bg-[#082c21] disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] px-4 py-2 text-xs font-bold text-white hover:bg-[#082c21] disabled:opacity-60"
                 >
                   <Plus className="h-4 w-4 text-[#D4AF37]" />
                   Simpan Kitab & Materi
@@ -1769,9 +1769,9 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
             </form>
           )}
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm">
             {mataPelajaranList.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-500">
+              <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#1E3B31] py-10 text-center text-xs text-slate-500 dark:text-slate-400">
                 Belum ada master Kitab & Mata Pelajaran. Tambahkan melalui formulir di atas.
               </div>
             ) : (
@@ -1781,7 +1781,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                   return (
                     <div
                       key={mp.id}
-                      className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50/60 p-4"
+                      className="flex flex-col justify-between rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-slate-50/60 dark:bg-[#0A1914] p-4"
                     >
                       {isEditing ? (
                         <div className="space-y-2">
@@ -1795,7 +1795,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                               })
                             }
                             placeholder="Nama Mata Pelajaran"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                            className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs font-semibold"
                           />
                           <input
                             type="text"
@@ -1804,7 +1804,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                               setEditMapelData({ ...editMapelData, kitab: e.target.value })
                             }
                             placeholder="Kitab Rujukan"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
                           />
                           <div className="grid grid-cols-2 gap-2">
                             <select
@@ -1815,7 +1815,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                   kategori: e.target.value as MataPelajaranRecord['kategori'],
                                 })
                               }
-                              className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                              className="rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2 py-1.5 text-xs"
                             >
                               {KATEGORI_MAPEL.map((kat) => (
                                 <option key={kat} value={kat}>
@@ -1831,7 +1831,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                   aktif: e.target.value === 'aktif',
                                 })
                               }
-                              className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                              className="rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2 py-1.5 text-xs"
                             >
                               <option value="aktif">Aktif</option>
                               <option value="nonaktif">Nonaktif</option>
@@ -1845,7 +1845,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                 jenjangNama: e.target.value,
                               })
                             }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                            className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2 py-1.5 text-xs"
                           >
                             <option value="">Semua Jenjang</option>
                             {sortedJenjang.map((j) => (
@@ -1858,14 +1858,14 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                             <button
                               type="button"
                               onClick={() => setEditingMapelId(null)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600"
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300"
                             >
                               <X className="h-3 w-3" /> Batal
                             </button>
                             <button
                               type="button"
                               onClick={() => handleSaveEditMapel(mp.id)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#0B3D2E] px-2.5 py-1 text-[11px] font-semibold text-white"
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] px-2.5 py-1 text-[11px] font-semibold text-white"
                             >
                               <Check className="h-3 w-3" /> Simpan
                             </button>
@@ -1876,14 +1876,14 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                           <div>
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="rounded-md bg-[#0B3D2E]/10 px-2 py-0.5 text-[10px] font-bold text-[#0B3D2E]">
+                                <span className="rounded-md bg-[#0B3D2E]/10 dark:bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-[#0B3D2E] dark:text-emerald-200">
                                   {mp.kategori}
                                 </span>
                                 <span
                                   className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                                     mp.aktif
-                                      ? 'bg-emerald-50 text-emerald-700'
-                                      : 'bg-slate-200 text-slate-600'
+                                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                      : 'bg-slate-200 dark:bg-[#1B3D32] text-slate-600 dark:text-slate-300'
                                   }`}
                                 >
                                   {mp.aktif ? 'Aktif' : 'Nonaktif'}
@@ -1903,7 +1903,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => setConfirmDeleteMapelId(null)}
-                                        className="rounded-md border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] text-slate-600"
+                                        className="rounded-md border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-1.5 py-0.5 text-[10px] text-slate-600 dark:text-slate-300"
                                       >
                                         Batal
                                       </button>
@@ -1922,7 +1922,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                             aktif: mp.aktif,
                                           });
                                         }}
-                                        className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-[#0B3D2E]"
+                                        className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#132B23] hover:text-[#0B3D2E] dark:hover:text-[#E8C55A]"
                                         title="Edit Materi"
                                       >
                                         <Edit3 className="h-3.5 w-3.5" />
@@ -1930,7 +1930,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => setConfirmDeleteMapelId(mp.id)}
-                                        className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-rose-600"
+                                        className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#132B23] hover:text-rose-600 dark:hover:text-rose-400"
                                         title="Hapus Materi"
                                       >
                                         <Trash2 className="h-3.5 w-3.5" />
@@ -1940,14 +1940,14 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                 </div>
                               )}
                             </div>
-                            <h4 className="mt-2 text-sm font-bold text-slate-900">
+                            <h4 className="mt-2 text-sm font-bold text-slate-900 dark:text-slate-100">
                               {mp.namaPelajaran}
                             </h4>
-                            <p className="mt-1 text-xs text-slate-600">
+                            <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                               Kitab: <strong>{mp.kitab}</strong>
                             </p>
                           </div>
-                          <div className="mt-3 border-t border-slate-200/80 pt-2 text-[11px] text-slate-500">
+                          <div className="mt-3 border-t border-slate-200/80 dark:border-[#1E3B31] pt-2 text-[11px] text-slate-500 dark:text-slate-400">
                             Sasaran: {mp.jenjangNama || 'Semua Jenjang'}
                           </div>
                         </>
@@ -1969,15 +1969,15 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           {canManage && onCreateJadwal && (
             <form
               onSubmit={handleAddJadwal}
-              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+              className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm"
             >
-              <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-[#0B3D2E]">
+              <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
                 <Plus className="h-4 w-4" />
                 Tambah Jadwal Pelajaran / KBM
               </h3>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12">
                 <div className="lg:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Hari *
                   </label>
                   <select
@@ -1985,7 +1985,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     onChange={(e) =>
                       setJadwalHari(e.target.value as JadwalPelajaranItem['hari'])
                     }
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   >
                     {HARI_LIST.map((h) => (
                       <option key={h} value={h}>
@@ -1995,7 +1995,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                   </select>
                 </div>
                 <div className="lg:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Waktu *
                   </label>
                   <input
@@ -2004,11 +2004,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     value={jadwalWaktu}
                     onChange={(e) => setJadwalWaktu(e.target.value)}
                     placeholder="07.30 – 09.00 WIB"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div className="lg:col-span-4">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Kelas / Halaqah *
                   </label>
                   <select
@@ -2023,7 +2023,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                         setJadwalRuang(kRef.ruang);
                       }
                     }}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   >
                     <option value="">-- Pilih Kelas / Halaqah --</option>
                     {kelasList.map((k) => (
@@ -2034,13 +2034,13 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                   </select>
                 </div>
                 <div className="lg:col-span-4">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Pilih dari Master Kitab & Materi
                   </label>
                   <select
                     value={jadwalMapelId}
                     onChange={(e) => handleSelectMasterMapelForJadwal(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   >
                     <option value="">-- Pilih Master Kitab / Ketik Manual --</option>
                     {mataPelajaranList
@@ -2054,7 +2054,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                 </div>
 
                 <div className="lg:col-span-3">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Nama Mata Pelajaran *
                   </label>
                   <input
@@ -2063,11 +2063,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     value={jadwalMapelNama}
                     onChange={(e) => setJadwalMapelNama(e.target.value)}
                     placeholder="Nama pelajaran"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div className="lg:col-span-3">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Kitab Rujukan
                   </label>
                   <input
@@ -2075,11 +2075,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     value={jadwalKitab}
                     onChange={(e) => setJadwalKitab(e.target.value)}
                     placeholder="Nama kitab"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div className="lg:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Kategori
                   </label>
                   <select
@@ -2087,7 +2087,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     onChange={(e) =>
                       setJadwalKategori(e.target.value as JadwalPelajaranItem['kategori'])
                     }
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   >
                     {KATEGORI_MAPEL.map((kat) => (
                       <option key={kat} value={kat}>
@@ -2097,7 +2097,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                   </select>
                 </div>
                 <div className="lg:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Ustadz Pengampu
                   </label>
                   <input
@@ -2105,11 +2105,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     value={jadwalUstadz}
                     onChange={(e) => setJadwalUstadz(e.target.value)}
                     placeholder="Nama Pengampu"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div className="lg:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Ruang Belajar
                   </label>
                   <input
@@ -2117,7 +2117,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     value={jadwalRuang}
                     onChange={(e) => setJadwalRuang(e.target.value)}
                     placeholder="Lokasi / Ruang"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#0B3D2E] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
               </div>
@@ -2125,7 +2125,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                 <button
                   type="submit"
                   disabled={busy || kelasList.length === 0}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B3D2E] px-4 py-2 text-xs font-bold text-white hover:bg-[#082c21] disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] px-4 py-2 text-xs font-bold text-white hover:bg-[#082c21] disabled:opacity-60"
                 >
                   <Plus className="h-4 w-4 text-[#D4AF37]" />
                   Simpan Jadwal Pelajaran
@@ -2134,12 +2134,12 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
             </form>
           )}
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h3 className="text-sm font-bold text-slate-900">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 Daftar Jadwal Pelajaran Terintegrasi ({filteredJadwalList.length})
               </h3>
-              <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+              <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 dark:bg-[#132B23] p-1">
                 {['Semua', ...HARI_LIST].map((h) => (
                   <button
                     key={h}
@@ -2147,8 +2147,8 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     onClick={() => setFilterHariJadwal(h)}
                     className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
                       filterHariJadwal === h
-                        ? 'bg-[#0B3D2E] text-white'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-[#E8C55A]'
                     }`}
                   >
                     {h}
@@ -2158,14 +2158,14 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
             </div>
 
             {filteredJadwalList.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-500">
+              <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#1E3B31] py-10 text-center text-xs text-slate-500 dark:text-slate-400">
                 Belum ada jadwal pelajaran untuk filter hari ini.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    <tr className="border-b border-slate-200 dark:border-[#1E3B31] bg-slate-50 dark:bg-[#0A1914] text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                       <th className="px-3.5 py-3">Hari & Waktu</th>
                       <th className="px-3.5 py-3">Mata Pelajaran & Kitab</th>
                       <th className="px-3.5 py-3">Kelas / Halaqah</th>
@@ -2173,13 +2173,13 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                       {canManage && <th className="px-3.5 py-3 text-right">Aksi</th>}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100 dark:divide-[#19332A]">
                     {filteredJadwalList.map((jp) => {
                       const isEditing = editingJadwalId === jp.id;
                       return (
-                        <tr key={jp.id} className="hover:bg-slate-50/70">
+                        <tr key={jp.id} className="hover:bg-slate-50/70 dark:hover:bg-[#132B23]">
                           {isEditing ? (
-                            <td colSpan={canManage ? 5 : 4} className="bg-slate-50 p-3.5">
+                            <td colSpan={canManage ? 5 : 4} className="bg-slate-50 dark:bg-[#0A1914] p-3.5">
                               <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
                                 <select
                                   value={editJadwalData.hari}
@@ -2189,7 +2189,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       hari: e.target.value as JadwalPelajaranItem['hari'],
                                     })
                                   }
-                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                                  className="rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
                                 >
                                   {HARI_LIST.map((h) => (
                                     <option key={h} value={h}>
@@ -2207,7 +2207,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                     })
                                   }
                                   placeholder="Waktu"
-                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                                  className="rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
                                 />
                                 <select
                                   value={editJadwalData.kelasId}
@@ -2217,7 +2217,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       kelasId: e.target.value,
                                     })
                                   }
-                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                                  className="rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
                                 >
                                   {kelasList.map((k) => (
                                     <option key={k.id} value={k.id}>
@@ -2233,7 +2233,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       kategori: e.target.value as JadwalPelajaranItem['kategori'],
                                     })
                                   }
-                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                                  className="rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
                                 >
                                   {KATEGORI_MAPEL.map((kat) => (
                                     <option key={kat} value={kat}>
@@ -2251,7 +2251,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                     })
                                   }
                                   placeholder="Mata Pelajaran"
-                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                                  className="rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs font-semibold"
                                 />
                                 <input
                                   type="text"
@@ -2263,7 +2263,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                     })
                                   }
                                   placeholder="Kitab"
-                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                                  className="rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
                                 />
                                 <input
                                   type="text"
@@ -2275,7 +2275,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                     })
                                   }
                                   placeholder="Ustadz Pengampu"
-                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                                  className="rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
                                 />
                                 <input
                                   type="text"
@@ -2287,21 +2287,21 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                     })
                                   }
                                   placeholder="Ruang"
-                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                                  className="rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
                                 />
                               </div>
                               <div className="mt-2.5 flex justify-end gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => setEditingJadwalId(null)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300"
                                 >
                                   <X className="h-3 w-3" /> Batal
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleSaveEditJadwal(jp.id)}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-[#0B3D2E] px-2.5 py-1 text-[11px] font-semibold text-white"
+                                  className="inline-flex items-center gap-1 rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] px-2.5 py-1 text-[11px] font-semibold text-white"
                                 >
                                   <Check className="h-3 w-3" /> Simpan Perubahan
                                 </button>
@@ -2310,28 +2310,28 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                           ) : (
                             <>
                               <td className="px-3.5 py-3 whitespace-nowrap">
-                                <div className="font-bold text-[#0B3D2E]">{jp.hari}</div>
-                                <div className="font-mono text-[11px] text-slate-500">
+                                <div className="font-bold text-[#0B3D2E] dark:text-emerald-200">{jp.hari}</div>
+                                <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                                   {jp.waktu}
                                 </div>
                               </td>
                               <td className="px-3.5 py-3">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="font-semibold text-slate-900">
+                                  <span className="font-semibold text-slate-900 dark:text-slate-100">
                                     {jp.mataPelajaran}
                                   </span>
-                                  <span className="rounded-md bg-[#0B3D2E]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#0B3D2E]">
+                                  <span className="rounded-md bg-[#0B3D2E]/10 dark:bg-emerald-950/60 px-1.5 py-0.5 text-[10px] font-bold text-[#0B3D2E] dark:text-emerald-200">
                                     {jp.kategori}
                                   </span>
                                 </div>
-                                <div className="text-[11px] text-slate-500">Kitab: {jp.kitab}</div>
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400">Kitab: {jp.kitab}</div>
                               </td>
-                              <td className="px-3.5 py-3 font-medium text-slate-800">
+                              <td className="px-3.5 py-3 font-medium text-slate-800 dark:text-slate-100">
                                 {jp.namaKelas}
                               </td>
                               <td className="px-3.5 py-3">
-                                <div className="font-medium text-slate-800">{jp.ustadzNama}</div>
-                                <div className="text-[11px] text-slate-500">{jp.ruang}</div>
+                                <div className="font-medium text-slate-800 dark:text-slate-100">{jp.ustadzNama}</div>
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400">{jp.ruang}</div>
                               </td>
                               {canManage && (
                                 <td className="px-3.5 py-3 text-right whitespace-nowrap">
@@ -2347,7 +2347,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => setConfirmDeleteJadwalId(null)}
-                                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-600"
+                                        className="rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2 py-1 text-[11px] text-slate-600 dark:text-slate-300"
                                       >
                                         Batal
                                       </button>
@@ -2369,7 +2369,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                             kategori: jp.kategori,
                                           });
                                         }}
-                                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#0B3D2E]"
+                                        className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#1B3D32] hover:text-[#0B3D2E] dark:hover:text-[#E8C55A]"
                                         title="Edit Jadwal"
                                       >
                                         <Edit3 className="h-3.5 w-3.5" />
@@ -2377,7 +2377,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => setConfirmDeleteJadwalId(jp.id)}
-                                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-rose-600"
+                                        className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#1B3D32] hover:text-rose-600 dark:hover:text-rose-400"
                                         title="Hapus Jadwal"
                                       >
                                         <Trash2 className="h-3.5 w-3.5" />

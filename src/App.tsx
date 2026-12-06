@@ -246,9 +246,9 @@ export default function App() {
   };
 
   return (
-    <div className="h-dvh overflow-hidden flex flex-col bg-[#F3F6F4]">
+    <div className="h-dvh overflow-hidden flex flex-col bg-[#F3F6F4] dark:bg-[#071410] dark:text-slate-100 transition-colors duration-200">
       {isSuperadmin && (
-        <div className="shrink-0 z-50 bg-[#082B20] text-white border-b border-[#D4AF37]/40 px-3 py-2 shadow-md">
+        <div className="shrink-0 z-50 bg-[#082B20] dark:bg-[#051B14] text-white border-b border-[#D4AF37]/40 px-3 py-2 shadow-md">
           <div className="max-w-7xl mx-auto w-full min-w-0 flex flex-wrap items-center justify-between gap-2">
             <div className="w-full md:w-auto min-w-0 flex items-center gap-1.5 overflow-x-auto md:overflow-visible flex-nowrap py-0.5">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37] mr-1 whitespace-nowrap shrink-0">

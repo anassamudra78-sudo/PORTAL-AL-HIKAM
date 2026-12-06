@@ -116,7 +116,7 @@ export function SantriCountDrilldownCard({
       <button
         type="button"
         onClick={handleOpenModal}
-        className="group w-full text-left bg-gradient-to-br from-[#0B3D2E] to-[#155742] text-white rounded-2xl border border-[#0B3D2E] p-3.5 shadow-sm hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-200 cursor-pointer flex flex-col justify-between gap-1.5"
+        className="group w-full text-left bg-gradient-to-br from-[#0B3D2E] to-[#155742] text-white rounded-2xl border border-[#0B3D2E] dark:border-[#D4AF37]/70 p-3.5 shadow-sm hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-200 cursor-pointer flex flex-col justify-between gap-1.5"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="text-[11px] sm:text-xs font-semibold text-emerald-100/90 leading-snug">
@@ -156,8 +156,8 @@ export function SantriCountDrilldownCard({
             if (e.target === e.currentTarget) setIsOpen(false);
           }}
         >
-          <div className="bg-white w-full max-w-3xl rounded-2xl border border-slate-200 shadow-2xl max-h-[85dvh] flex flex-col overflow-hidden">
-            <div className="shrink-0 bg-[#0B3D2E] text-white px-5 py-4 flex items-center justify-between gap-3">
+          <div className="bg-white dark:bg-[#0D201A] w-full max-w-3xl rounded-2xl border border-slate-200 dark:border-[#1E3B31] shadow-2xl max-h-[85dvh] flex flex-col overflow-hidden">
+            <div className="shrink-0 bg-[#0B3D2E] dark:bg-[#14533E] text-white px-5 py-4 flex items-center justify-between gap-3">
               <div>
                 <h3 className="font-bold text-base">
                   Rincian Jumlah Santri {selectedKomplek === 'Semua' ? 'Putra & Putri' : selectedKomplek}
@@ -180,11 +180,11 @@ export function SantriCountDrilldownCard({
               className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y"
               style={{ WebkitOverflowScrolling: 'touch' }}
             >
-              <div className="p-4 bg-slate-50 border-b border-slate-200 space-y-3">
+              <div className="p-4 bg-slate-50 dark:bg-[#0A1914] border-b border-slate-200 dark:border-[#1E3B31] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-600">Mode Komplek Santri:</span>
+                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Mode Komplek Santri:</span>
                   {canSwitchAll ? (
-                    <div className="inline-flex rounded-xl bg-white border border-slate-200 p-1">
+                    <div className="inline-flex rounded-xl bg-white dark:bg-[#0D201A] border border-slate-200 dark:border-[#1E3B31] p-1">
                     {(['Semua', 'Putra', 'Putri'] as const).map((mode) => (
                       <button
                         key={mode}
@@ -196,8 +196,8 @@ export function SantriCountDrilldownCard({
                         }}
                         className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
                           selectedKomplek === mode
-                            ? 'bg-[#0B3D2E] text-white'
-                            : 'text-slate-600 hover:bg-slate-100'
+                            ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B3D32]'
                         }`}
                       >
                         {mode === 'Semua' ? 'Semua (Putra & Putri)' : `Santri ${mode}`}
@@ -205,7 +205,7 @@ export function SantriCountDrilldownCard({
                     ))}
                   </div>
                 ) : (
-                  <span className="px-3 py-1 rounded-lg bg-emerald-100 text-[#0B3D2E] text-xs font-bold">
+                  <span className="px-3 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/70 text-[#0B3D2E] dark:text-emerald-200 text-xs font-bold">
                     Khusus Komplek Santri {selectedKomplek}
                   </span>
                 )}
@@ -213,8 +213,8 @@ export function SantriCountDrilldownCard({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
-                    <GraduationCap className="w-4 h-4 text-[#0B3D2E]" />
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                    <GraduationCap className="w-4 h-4 text-[#0B3D2E] dark:text-emerald-200" />
                     Filter Kelas
                   </label>
                   <select
@@ -223,7 +223,7 @@ export function SantriCountDrilldownCard({
                       setSelectedKelas(e.target.value);
                       setSelectedKamar('SEMUA');
                     }}
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-xs font-medium text-slate-800"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#0D201A] border border-slate-300 dark:border-[#214237] text-xs font-medium text-slate-800 dark:text-slate-100"
                   >
                     <option value="SEMUA">Semua Kelas ({santriByKomplek.length} santri)</option>
                     {kelasOptions.map((kls) => {
@@ -238,14 +238,14 @@ export function SantriCountDrilldownCard({
                 </div>
 
                 <div>
-                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
-                    <Building2 className="w-4 h-4 text-[#0B3D2E]" />
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                    <Building2 className="w-4 h-4 text-[#0B3D2E] dark:text-emerald-200" />
                     Filter Kamar
                   </label>
                   <select
                     value={selectedKamar}
                     onChange={(e) => setSelectedKamar(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-xs font-medium text-slate-800"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#0D201A] border border-slate-300 dark:border-[#214237] text-xs font-medium text-slate-800 dark:text-slate-100"
                   >
                     <option value="SEMUA">Semua Kamar</option>
                     {kamarOptions.map((kmr) => {
@@ -264,13 +264,13 @@ export function SantriCountDrilldownCard({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2 text-xs">
-                <span className="text-emerald-900 font-medium">
+              <div className="flex items-center justify-between bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 rounded-xl px-3.5 py-2 text-xs">
+                <span className="text-emerald-900 dark:text-emerald-200 font-medium">
                   Hasil Filter:{' '}
                   <strong>{selectedKelas === 'SEMUA' ? 'Semua Kelas' : selectedKelas}</strong> ·{' '}
                   <strong>{selectedKamar === 'SEMUA' ? 'Semua Kamar' : selectedKamar}</strong>
                 </span>
-                <span className="font-bold text-[#0B3D2E] text-sm">
+                <span className="font-bold text-[#0B3D2E] dark:text-emerald-200 text-sm">
                   {filteredSantri.length} Santri
                 </span>
               </div>
@@ -278,13 +278,13 @@ export function SantriCountDrilldownCard({
 
               <div className="p-4 overflow-x-auto">
                 {filteredSantri.length === 0 ? (
-                  <p className="text-center text-xs text-slate-500 py-8">
+                  <p className="text-center text-xs text-slate-500 dark:text-slate-400 py-8">
                     Tidak ada data santri pada kombinasi kelas dan kamar yang dipilih.
                   </p>
                 ) : (
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="border-b border-slate-200 text-slate-500 bg-slate-50">
+                      <tr className="border-b border-slate-200 dark:border-[#1E3B31] text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-[#0A1914]">
                         <th className="py-2 px-3 font-semibold">No</th>
                         <th className="py-2 px-3 font-semibold">NIS</th>
                         <th className="py-2 px-3 font-semibold">Nama Santri</th>
@@ -293,26 +293,26 @@ export function SantriCountDrilldownCard({
                         <th className="py-2 px-3 font-semibold">Kamar / Asrama</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-slate-100 dark:divide-[#19332A]">
                       {filteredSantri.map((s, idx) => (
-                        <tr key={s.id} className="hover:bg-slate-50">
-                          <td className="py-2 px-3 text-slate-500">{idx + 1}</td>
-                          <td className="py-2 px-3 font-mono text-slate-700">{s.nis}</td>
-                          <td className="py-2 px-3 font-semibold text-slate-900">{s.nama}</td>
+                        <tr key={s.id} className="hover:bg-slate-50 dark:hover:bg-[#132B23]">
+                          <td className="py-2 px-3 text-slate-500 dark:text-slate-400">{idx + 1}</td>
+                          <td className="py-2 px-3 font-mono text-slate-700 dark:text-slate-200">{s.nis}</td>
+                          <td className="py-2 px-3 font-semibold text-slate-900 dark:text-slate-100">{s.nama}</td>
                           <td className="py-2 px-3">
                             <span
                               className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                                 s.jenisKelamin === 'Putra'
-                                  ? 'bg-sky-50 text-sky-700'
-                                  : 'bg-pink-50 text-pink-700'
+                                  ? 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300'
+                                  : 'bg-pink-50 dark:bg-pink-950/50 text-pink-700 dark:text-pink-300'
                               }`}
                             >
                               {s.jenisKelamin}
                             </span>
                           </td>
-                          <td className="py-2 px-3 text-slate-700">{s.namaKelas}</td>
-                          <td className="py-2 px-3 text-slate-700">
-                            {s.kamar} <span className="text-slate-400">({s.asrama})</span>
+                          <td className="py-2 px-3 text-slate-700 dark:text-slate-200">{s.namaKelas}</td>
+                          <td className="py-2 px-3 text-slate-700 dark:text-slate-200">
+                            {s.kamar} <span className="text-slate-400 dark:text-slate-400">({s.asrama})</span>
                           </td>
                         </tr>
                       ))}

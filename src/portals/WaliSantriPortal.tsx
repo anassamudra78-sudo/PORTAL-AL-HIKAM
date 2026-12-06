@@ -553,8 +553,8 @@ export function WaliSantriPortal({
 
           {/* Pilihan Anak jika Wali memiliki lebih dari satu anak */}
           {allowedAnakList.length > 1 && section !== 'pengumuman' && section !== 'perizinan' && (
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-[#DCE5E0] rounded-2xl px-4 py-3 shadow-xs">
-              <div className="text-xs font-semibold text-[#0B3D2E]">
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#0D201A] border border-[#DCE5E0] dark:border-[#1E3B31] rounded-2xl px-4 py-3 shadow-xs">
+              <div className="text-xs font-semibold text-[#0B3D2E] dark:text-emerald-200">
                 Menampilkan data ananda ({allowedAnakList.length} santri tertaut):
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -565,8 +565,8 @@ export function WaliSantriPortal({
                     onClick={() => setSelectedChildId(child.id)}
                     className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                       activeChild?.id === child.id
-                        ? 'bg-[#0B3D2E] text-white shadow-xs'
-                        : 'bg-[#EFF5F2] text-[#0B3D2E] hover:bg-[#DFECE6]'
+                        ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-xs'
+                        : 'bg-[#EFF5F2] dark:bg-[#10261F] text-[#0B3D2E] dark:text-emerald-200 hover:bg-[#DFECE6] dark:hover:bg-[#1B3D32]'
                     }`}
                   >
                     {child.nama} ({child.jenjang})
@@ -656,21 +656,21 @@ export function WaliSantriPortal({
                 </section>
 
                 {/* Floating White Summary Card */}
-                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-white shadow-md border border-emerald-900/5 p-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-white dark:bg-[#0D201A] shadow-md border border-emerald-900/5 dark:border-[#1E3B31] p-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div className="grid grid-cols-2 sm:flex sm:items-center gap-4 sm:gap-8">
                     <div>
-                      <div className="text-[11px] font-medium text-[#597067]">
+                      <div className="text-[11px] font-medium text-[#597067] dark:text-slate-300">
                         Capaian Hafalan Ananda
                       </div>
-                      <div className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] tabular-nums mt-0.5">
+                      <div className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums mt-0.5">
                         {activeChild.capaianJuz} / {activeChild.targetJuz} Juz
                       </div>
                     </div>
                     <div className="sm:border-l sm:border-slate-200 sm:pl-6">
-                      <div className="text-[11px] font-medium text-[#597067]">
+                      <div className="text-[11px] font-medium text-[#597067] dark:text-slate-300">
                         Akademik &amp; Tagihan
                       </div>
-                      <div className="font-display text-base sm:text-lg font-bold text-[#9A721A] tabular-nums mt-0.5">
+                      <div className="font-display text-base sm:text-lg font-bold text-[#9A721A] dark:text-[#E8C55A] tabular-nums mt-0.5">
                         {rataNilaiAnak ? `Nilai ${rataNilaiAnak}` : 'Nilai —'} · {unpaidBills.length} Tagihan
                       </div>
                     </div>
@@ -679,7 +679,7 @@ export function WaliSantriPortal({
                   <button
                     type="button"
                     onClick={() => setSection('perizinan')}
-                    className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-[#0B3D2E] hover:bg-[#155742] text-white text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+                    className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
                   >
                     <DoorOpen className="w-4 h-4 text-[#D4AF37] shrink-0" />
                     <span>Ajukan Izin Pulang</span>
@@ -696,37 +696,37 @@ export function WaliSantriPortal({
                   {
                     label: 'Absensi',
                     icon: CalendarCheck2,
-                    tint: 'bg-teal-100/80 text-teal-800',
+                    tint: 'bg-teal-100/80 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300',
                     target: 'absensi',
                   },
                   {
                     label: 'Nilai & Hafalan',
                     icon: BookOpenCheck,
-                    tint: 'bg-sky-100/80 text-sky-700',
+                    tint: 'bg-sky-100/80 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300',
                     target: 'hafalan_nilai',
                   },
                   {
                     label: 'Perizinan',
                     icon: DoorOpen,
-                    tint: 'bg-orange-100/80 text-orange-700',
+                    tint: 'bg-orange-100/80 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300',
                     target: 'perizinan',
                   },
                   {
                     label: 'Tagihan',
                     icon: Wallet,
-                    tint: 'bg-amber-100/80 text-[#9A6700]',
+                    tint: 'bg-amber-100/80 dark:bg-amber-950/60 text-[#9A6700] dark:text-amber-300',
                     target: 'keuangan',
                   },
                   {
                     label: 'Aktivitas',
                     icon: GraduationCap,
-                    tint: 'bg-emerald-100/80 text-[#0B3D2E]',
+                    tint: 'bg-emerald-100/80 dark:bg-emerald-950/70 text-[#0B3D2E] dark:text-emerald-200',
                     target: 'profil_ananda',
                   },
                   {
                     label: 'Pengumuman',
                     icon: Bell,
-                    tint: 'bg-purple-100/80 text-purple-700',
+                    tint: 'bg-purple-100/80 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300',
                     target: 'pengumuman',
                   },
                 ].map((shortcut) => {
@@ -736,14 +736,14 @@ export function WaliSantriPortal({
                       key={shortcut.label}
                       type="button"
                       onClick={() => setSection(shortcut.target)}
-                      className="min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white border border-slate-200/80 py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/30 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+                      className="min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/30 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer"
                     >
                       <div
                         className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${shortcut.tint}`}
                       >
                         <Icon className="w-[18px] h-[18px]" />
                       </div>
-                      <span className="text-[11px] sm:text-xs font-semibold text-[#14241E] leading-tight">
+                      <span className="text-[11px] sm:text-xs font-semibold text-[#14241E] dark:text-slate-100 leading-tight">
                         {shortcut.label}
                       </span>
                     </button>
@@ -797,27 +797,27 @@ export function WaliSantriPortal({
                 <button
                   type="button"
                   onClick={() => setSection('profil_ananda')}
-                  className="w-full text-left bg-gradient-to-r from-emerald-50 to-sky-50/70 border border-emerald-200/80 rounded-2xl p-3.5 flex items-center justify-between gap-3 hover:shadow-sm transition-all cursor-pointer"
+                  className="w-full text-left bg-gradient-to-r from-emerald-50 dark:from-emerald-950/50 to-sky-50/70 dark:to-sky-950/40 border border-emerald-200/80 dark:border-emerald-800/70 rounded-2xl p-3.5 flex items-center justify-between gap-3 hover:shadow-sm transition-all cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-emerald-600/15 text-[#0B3D2E] flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-full bg-emerald-600/15 text-[#0B3D2E] dark:text-emerald-200 flex items-center justify-center shrink-0">
                       <Activity className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[11px] font-bold text-[#0B3D2E]">
+                        <span className="text-[11px] font-bold text-[#0B3D2E] dark:text-emerald-200">
                           Aktivitas Ananda Sekarang
                         </span>
-                        <span className="text-[11px] font-mono text-[#9A6700]">
+                        <span className="text-[11px] font-mono text-[#9A6700] dark:text-amber-300">
                           {liveActivity.clockLabel}
                         </span>
                       </div>
-                      <div className="text-xs sm:text-sm font-semibold text-[#14241E] truncate mt-0.5">
+                      <div className="text-xs sm:text-sm font-semibold text-[#14241E] dark:text-slate-100 truncate mt-0.5">
                         {liveActivity.title}
                       </div>
                     </div>
                   </div>
-                  <span className="text-xs font-semibold text-[#0B3D2E] whitespace-nowrap shrink-0">
+                  <span className="text-xs font-semibold text-[#0B3D2E] dark:text-emerald-200 whitespace-nowrap shrink-0">
                     Detail &amp; Profil →
                   </span>
                 </button>
@@ -835,10 +835,10 @@ export function WaliSantriPortal({
 
               {/* KARTU AKTIVITAS ANANDA SAAT INI (REAL-TIME BERBASIS JAM) */}
               {liveActivity && (
-                <div className="bg-white border-2 border-[#0C3B2E]/20 rounded-2xl p-5 shadow-xs space-y-3">
+                <div className="bg-white dark:bg-[#0D201A] border-2 border-[#0C3B2E]/20 dark:border-[#D4AF37]/40 rounded-2xl p-5 shadow-xs space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E5F3EC] text-[#0C3B2E] text-xs font-bold">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E5F3EC] dark:bg-[#132B23] text-[#0C3B2E] dark:text-emerald-200 text-xs font-bold">
                         <Activity className="w-3.5 h-3.5" />
                         Aktivitas Ananda Sekarang
                       </span>
@@ -851,15 +851,15 @@ export function WaliSantriPortal({
                     </div>
 
                     <div className="flex items-center gap-2 text-xs">
-                      <span className="inline-flex items-center gap-1 font-mono font-semibold text-[#0C3B2E] bg-[#F4F8F6] px-2.5 py-1 rounded-md">
-                        <Clock className="w-3.5 h-3.5 text-[#9A721A]" />
+                      <span className="inline-flex items-center gap-1 font-mono font-semibold text-[#0C3B2E] dark:text-emerald-200 bg-[#F4F8F6] dark:bg-[#10261F] px-2.5 py-1 rounded-md">
+                        <Clock className="w-3.5 h-3.5 text-[#9A721A] dark:text-[#E8C55A]" />
                         {liveActivity.hariIni}, {liveActivity.clockLabel}
                       </span>
                       <select
                         aria-label="Simulasi Jam Aktivitas"
                         value={simTime}
                         onChange={(e) => setSimTime(e.target.value)}
-                        className="px-2 py-1 rounded-md border border-[#CBD7D1] bg-white text-[11px] font-medium text-[#4C635A]"
+                        className="px-2 py-1 rounded-md border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[11px] font-medium text-[#4C635A] dark:text-slate-300"
                       >
                         <option value="LIVE">Waktu Aktual</option>
                         <option value="07:30">Cek Jam 07.30 (Sekolah)</option>
@@ -871,20 +871,20 @@ export function WaliSantriPortal({
                   </div>
 
                   <div>
-                    <h2 className="font-display text-base sm:text-lg font-bold text-[#0C3B2E]">
+                    <h2 className="font-display text-base sm:text-lg font-bold text-[#0C3B2E] dark:text-emerald-200">
                       {liveActivity.title}
                     </h2>
-                    <p className="text-xs sm:text-sm text-[#384E45] mt-1">
+                    <p className="text-xs sm:text-sm text-[#384E45] dark:text-slate-200 mt-1">
                       {liveActivity.detail}
                     </p>
-                    <p className="text-xs font-mono font-semibold text-[#9A721A] mt-1">
+                    <p className="text-xs font-mono font-semibold text-[#9A721A] dark:text-[#E8C55A] mt-1">
                       {liveActivity.timeRange}
                     </p>
                   </div>
 
-                  <div className="pt-2.5 border-t border-[#EDF3F0] flex flex-wrap items-center justify-between gap-2 text-xs text-[#526B61]">
+                  <div className="pt-2.5 border-t border-[#EDF3F0] dark:border-[#19332A] flex flex-wrap items-center justify-between gap-2 text-xs text-[#526B61] dark:text-slate-300">
                     <span>{liveActivity.nextInfo}</span>
-                    <span className="font-medium text-[#0C3B2E]">
+                    <span className="font-medium text-[#0C3B2E] dark:text-emerald-200">
                       Kondisi: {activeChild.status === 'aktif' ? 'Santri Aktif Sehat' : activeChild.status}
                     </span>
                   </div>
@@ -898,7 +898,7 @@ export function WaliSantriPortal({
                     title="Catatan Kedisiplinan & Pembinaan Privat Ananda"
                     subtitle="Bersifat rahasia: hanya dikirim dan tampil khusus pada akun Wali Santri ananda."
                     action={
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0C3B2E] bg-[#E5F3EC] px-2.5 py-1 rounded-full">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0C3B2E] dark:text-emerald-200 bg-[#E5F3EC] dark:bg-[#132B23] px-2.5 py-1 rounded-full">
                         <Lock className="w-3 h-3" />
                         Privat Wali
                       </span>
@@ -911,7 +911,7 @@ export function WaliSantriPortal({
                         description="Ananda tidak memiliki catatan pelanggaran tata tertib asrama."
                       />
                     ) : (
-                      <div className="divide-y divide-[#EBF1EE] text-xs">
+                      <div className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                         {childKedisiplinan.slice(0, 4).map((d) => (
                           <div
                             key={d.id}
@@ -920,21 +920,21 @@ export function WaliSantriPortal({
                             <div className="space-y-0.5">
                               <div className="flex items-center gap-2">
                                 {d.jenis === 'pelanggaran' && (
-                                  <ShieldAlert className="w-3.5 h-3.5 text-[#B91C1C] shrink-0" />
+                                  <ShieldAlert className="w-3.5 h-3.5 text-[#B91C1C] dark:text-rose-300 shrink-0" />
                                 )}
-                                <span className="font-semibold text-[#0C3B2E]">
+                                <span className="font-semibold text-[#0C3B2E] dark:text-emerald-200">
                                   {d.jenis === 'pelanggaran' ? 'Catatan Pelanggaran' : 'Apresiasi'}:{' '}
                                   {d.kategori}
                                 </span>
                               </div>
-                              <div className="text-[#4C635A]">{d.keterangan}</div>
-                              <div className="text-[11px] text-[#647D73]">
+                              <div className="text-[#4C635A] dark:text-slate-300">{d.keterangan}</div>
+                              <div className="text-[11px] text-[#647D73] dark:text-slate-400">
                                 {formatDateId(d.tanggal)} · Dicatat oleh {d.petugas}
                               </div>
                             </div>
                             <span
                               className={`font-mono font-bold tabular-nums shrink-0 ${
-                                d.poin >= 0 ? 'text-[#157347]' : 'text-[#B91C1C]'
+                                d.poin >= 0 ? 'text-[#157347] dark:text-emerald-300' : 'text-[#B91C1C] dark:text-rose-300'
                               }`}
                             >
                               {d.poin > 0 ? `+${d.poin}` : d.poin} poin
@@ -952,7 +952,7 @@ export function WaliSantriPortal({
                       <button
                         type="button"
                         onClick={() => setSection('hafalan_nilai')}
-                        className="text-xs font-semibold text-[#0C3B2E] hover:text-[#9A721A] cursor-pointer"
+                        className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200 hover:text-[#9A721A] dark:hover:text-[#E8C55A] cursor-pointer"
                       >
                         Rincian Nilai & Hafalan →
                       </button>
@@ -965,23 +965,23 @@ export function WaliSantriPortal({
                         description="Nilai diniyah, kitab kuning, dan tahfidz akan tampil setelah diinput Asatidz."
                       />
                     ) : (
-                      <div className="divide-y divide-[#EBF1EE] text-xs">
+                      <div className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                         {childNilai.slice(0, 4).map((n) => (
                           <div
                             key={n.id}
                             className="px-5 py-3.5 flex items-center justify-between gap-3"
                           >
                             <div>
-                              <div className="font-semibold text-[#0C3B2E]">{n.mataPelajaran}</div>
-                              <div className="text-[11px] text-[#597067]">
+                              <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{n.mataPelajaran}</div>
+                              <div className="text-[11px] text-[#597067] dark:text-slate-300">
                                 {n.kategori} · {n.ustadzNama}
                               </div>
                             </div>
                             <div className="text-right shrink-0">
-                              <span className="font-mono font-bold text-sm text-[#0C3B2E]">
+                              <span className="font-mono font-bold text-sm text-[#0C3B2E] dark:text-emerald-200">
                                 {n.nilaiAkhir}
                               </span>
-                              <span className="ml-1.5 px-2 py-0.5 rounded-full bg-amber-50 text-[#9A721A] font-bold text-[11px]">
+                              <span className="ml-1.5 px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/40 text-[#9A721A] dark:text-[#E8C55A] font-bold text-[11px]">
                                 {n.predikat}
                               </span>
                             </div>
@@ -1016,32 +1016,32 @@ export function WaliSantriPortal({
                   <DataPanel title="Profil & Kondisi Resmi Ananda">
                     <div className="grid grid-cols-2 gap-y-2.5 gap-x-3 text-xs">
                       <div>
-                        <div className="text-[11px] text-[#647D73]">Nomor Induk Santri</div>
-                        <div className="font-mono font-semibold text-[#0C3B2E]">{activeChild.nis}</div>
+                        <div className="text-[11px] text-[#647D73] dark:text-slate-400">Nomor Induk Santri</div>
+                        <div className="font-mono font-semibold text-[#0C3B2E] dark:text-emerald-200">{activeChild.nis}</div>
                       </div>
                       <div>
-                        <div className="text-[11px] text-[#647D73]">Jenjang / Kelas</div>
-                        <div className="font-semibold text-[#14241E]">{activeChild.jenjang}</div>
+                        <div className="text-[11px] text-[#647D73] dark:text-slate-400">Jenjang / Kelas</div>
+                        <div className="font-semibold text-[#14241E] dark:text-slate-100">{activeChild.jenjang}</div>
                       </div>
                       <div>
-                        <div className="text-[11px] text-[#647D73]">Asrama &amp; Kamar</div>
-                        <div className="font-medium text-[#14241E]">
+                        <div className="text-[11px] text-[#647D73] dark:text-slate-400">Asrama &amp; Kamar</div>
+                        <div className="font-medium text-[#14241E] dark:text-slate-100">
                           {activeChild.asrama} · Km. {activeChild.kamar}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[11px] text-[#647D73]">Halaqah / Diniyah</div>
-                        <div className="font-medium text-[#14241E]">{activeChild.namaKelas}</div>
+                        <div className="text-[11px] text-[#647D73] dark:text-slate-400">Halaqah / Diniyah</div>
+                        <div className="font-medium text-[#14241E] dark:text-slate-100">{activeChild.namaKelas}</div>
                       </div>
                       <div>
-                        <div className="text-[11px] text-[#647D73]">Kota Asal / Masuk</div>
-                        <div className="font-medium text-[#14241E]">
+                        <div className="text-[11px] text-[#647D73] dark:text-slate-400">Kota Asal / Masuk</div>
+                        <div className="font-medium text-[#14241E] dark:text-slate-100">
                           {activeChild.kotaAsal} ({activeChild.tahunMasuk})
                         </div>
                       </div>
                       <div>
-                        <div className="text-[11px] text-[#647D73]">Akun Wali Aktif</div>
-                        <div className="font-medium text-[#0C3B2E]">
+                        <div className="text-[11px] text-[#647D73] dark:text-slate-400">Akun Wali Aktif</div>
+                        <div className="font-medium text-[#0C3B2E] dark:text-emerald-200">
                           {user.nama} ({user.hubunganWali ?? 'Wali'}) ·{' '}
                           <span className="font-mono">@{user.username}</span>
                         </div>
@@ -1070,21 +1070,21 @@ export function WaliSantriPortal({
                 ) : (
                   <>
                     {/* Tampilan Mobile: Card List Absensi */}
-                    <div className="md:hidden divide-y divide-slate-100">
+                    <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                       {childAbsensi.map((a) => (
                         <div key={`m-${a.id}`} className="p-4 flex items-center justify-between gap-3">
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-10 h-10 rounded-2xl bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
+                            <div className="w-10 h-10 rounded-2xl bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
                               <CalendarCheck2 className="w-5 h-5" />
                             </div>
                             <div className="min-w-0">
-                              <div className="text-sm font-bold text-[#0B3D2E] truncate">
+                              <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
                                 {a.namaKelas}
                               </div>
-                              <div className="text-xs text-[#597067] mt-0.5">
+                              <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
                                 {formatDateId(a.tanggal)} · {a.sesi}
                               </div>
-                              <div className="text-[11px] text-[#647D73] mt-0.5 truncate">
+                              <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5 truncate">
                                 {a.keterangan || `Oleh ${a.dicatatOleh}`}
                               </div>
                             </div>
@@ -1109,22 +1109,22 @@ export function WaliSantriPortal({
                     <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                          <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                             <th className="py-3 px-4">Tanggal</th>
                             <th className="py-3 px-4">Kelas & Sesi</th>
                             <th className="py-3 px-4">Status</th>
                             <th className="py-3 px-4">Keterangan & Pencatat</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                        <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                           {childAbsensi.map((a) => (
                             <tr key={a.id}>
                               <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
                                 {formatDateId(a.tanggal)}
                               </td>
                               <td className="py-3 px-4">
-                                <div className="font-semibold text-[#0C3B2E]">{a.namaKelas}</div>
-                                <div className="text-[#597067]">{a.sesi}</div>
+                                <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{a.namaKelas}</div>
+                                <div className="text-[#597067] dark:text-slate-300">{a.sesi}</div>
                               </td>
                               <td className="py-3 px-4">
                                 <StatusIndicator
@@ -1138,9 +1138,9 @@ export function WaliSantriPortal({
                                   }
                                 />
                               </td>
-                              <td className="py-3 px-4 text-[#4C635A]">
+                              <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">
                                 <div>{a.keterangan}</div>
-                                <div className="text-[11px] text-[#647D73]">
+                                <div className="text-[11px] text-[#647D73] dark:text-slate-400">
                                   Oleh {a.dicatatOleh}
                                 </div>
                               </td>
@@ -1164,24 +1164,24 @@ export function WaliSantriPortal({
                     description="Apresiasi prestasi maupun catatan pelanggaran ananda akan ditampilkan secara privat di sini."
                   />
                 ) : (
-                  <div className="divide-y divide-[#EBF1EE] text-xs">
+                  <div className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                     {childKedisiplinan.map((d) => (
                       <div
                         key={d.id}
                         className="px-5 py-3.5 flex items-center justify-between gap-4"
                       >
                         <div>
-                          <div className="font-semibold text-[#0C3B2E]">
+                          <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">
                             {d.jenis === 'pelanggaran' ? '[Pelanggaran]' : '[Apresiasi]'} {d.kategori}
                           </div>
-                          <div className="text-[#4C635A]">{d.keterangan}</div>
-                          <div className="text-[11px] text-[#647D73]">
+                          <div className="text-[#4C635A] dark:text-slate-300">{d.keterangan}</div>
+                          <div className="text-[11px] text-[#647D73] dark:text-slate-400">
                             {formatDateId(d.tanggal)} · {d.petugas}
                           </div>
                         </div>
                         <div
                           className={`font-mono font-bold tabular-nums ${
-                            d.poin >= 0 ? 'text-[#157347]' : 'text-[#B91C1C]'
+                            d.poin >= 0 ? 'text-[#157347] dark:text-emerald-300' : 'text-[#B91C1C] dark:text-rose-300'
                           }`}
                         >
                           {d.poin > 0 ? `+${d.poin}` : d.poin} poin
@@ -1204,22 +1204,22 @@ export function WaliSantriPortal({
 
               <DataPanel title="Riwayat Setoran Hafalan Al-Qur'an" noPadding>
                 {/* Tampilan Mobile: Card List Hafalan */}
-                <div className="md:hidden divide-y divide-slate-100">
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                   {childHafalan.map((h) => (
                     <div key={`m-${h.id}`} className="p-4 flex items-start justify-between gap-3">
                       <div className="flex items-start gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-[#0B3D2E] flex items-center justify-center shrink-0">
+                        <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-[#0B3D2E] dark:text-emerald-200 flex items-center justify-center shrink-0">
                           <BookOpenCheck className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-sm font-bold text-[#0B3D2E]">
+                          <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
                             Juz {h.juz} · {h.surah} ({h.ayatMulai}–{h.ayatSelesai})
                           </div>
-                          <div className="text-xs text-[#597067] mt-0.5">
+                          <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
                             {formatDateId(h.tanggal)} · {h.jenisSetoran} · {h.ustadzPenguji}
                           </div>
                           {h.catatan && (
-                            <div className="text-[11px] text-[#647D73] mt-0.5">{h.catatan}</div>
+                            <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">{h.catatan}</div>
                           )}
                         </div>
                       </div>
@@ -1237,7 +1237,7 @@ export function WaliSantriPortal({
                 <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                      <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                         <th className="py-3 px-4">Tanggal</th>
                         <th className="py-3 px-4">Juz & Surah</th>
                         <th className="py-3 px-4">Jenis</th>
@@ -1246,17 +1246,17 @@ export function WaliSantriPortal({
                         <th className="py-3 px-4">Catatan Ustadz</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                    <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                       {childHafalan.map((h) => (
                         <tr key={h.id}>
                           <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
                             {formatDateId(h.tanggal)}
                           </td>
-                          <td className="py-3 px-4 font-semibold text-[#0C3B2E]">
+                          <td className="py-3 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200">
                             Juz {h.juz} · {h.surah} ({h.ayatMulai}–{h.ayatSelesai})
                           </td>
-                          <td className="py-3 px-4 text-[#4C635A]">{h.jenisSetoran}</td>
-                          <td className="py-3 px-4 text-[#4C635A]">{h.ustadzPenguji}</td>
+                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">{h.jenisSetoran}</td>
+                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">{h.ustadzPenguji}</td>
                           <td className="py-3 px-4">
                             <StatusIndicator
                               label={h.predikat}
@@ -1265,7 +1265,7 @@ export function WaliSantriPortal({
                               }
                             />
                           </td>
-                          <td className="py-3 px-4 text-[#597067]">{h.catatan}</td>
+                          <td className="py-3 px-4 text-[#597067] dark:text-slate-300">{h.catatan}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1275,32 +1275,32 @@ export function WaliSantriPortal({
 
               <DataPanel title="Daftar Nilai Akademik & Diniyah" noPadding>
                 {/* Tampilan Mobile: Card List Nilai */}
-                <div className="md:hidden divide-y divide-slate-100">
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                   {childNilai.map((n) => (
                     <div key={`m-${n.id}`} className="p-4 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-11 h-11 rounded-2xl bg-purple-50 text-purple-700 flex items-center justify-center shrink-0">
+                        <div className="w-11 h-11 rounded-2xl bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 flex items-center justify-center shrink-0">
                           <GraduationCap className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-sm font-bold text-[#0B3D2E] truncate">
+                          <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
                             {n.mataPelajaran}
                           </div>
-                          <div className="text-xs text-[#597067] mt-0.5">
+                          <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
                             {n.kategori} · Tugas {n.nilaiTugas} · Ujian {n.nilaiUjian}
                           </div>
                           {n.catatan && (
-                            <div className="text-[11px] text-[#647D73] mt-0.5 truncate">
+                            <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5 truncate">
                               {n.catatan}
                             </div>
                           )}
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        <div className="font-display text-lg font-bold text-[#0B3D2E] tabular-nums">
+                        <div className="font-display text-lg font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums">
                           {n.nilaiAkhir}
                         </div>
-                        <div className="text-[11px] font-bold text-[#9A721A]">
+                        <div className="text-[11px] font-bold text-[#9A721A] dark:text-[#E8C55A]">
                           {n.predikat}
                         </div>
                       </div>
@@ -1312,7 +1312,7 @@ export function WaliSantriPortal({
                 <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                      <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                         <th className="py-3 px-4">Mata Pelajaran</th>
                         <th className="py-3 px-4">Kategori</th>
                         <th className="py-3 px-4 text-right">Tugas</th>
@@ -1322,26 +1322,26 @@ export function WaliSantriPortal({
                         <th className="py-3 px-4">Catatan</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                    <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                       {childNilai.map((n) => (
                         <tr key={n.id}>
-                          <td className="py-3 px-4 font-semibold text-[#0C3B2E]">
+                          <td className="py-3 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200">
                             {n.mataPelajaran}
                           </td>
-                          <td className="py-3 px-4 text-[#597067]">{n.kategori}</td>
+                          <td className="py-3 px-4 text-[#597067] dark:text-slate-300">{n.kategori}</td>
                           <td className="py-3 px-4 text-right font-mono tabular-nums">
                             {n.nilaiTugas}
                           </td>
                           <td className="py-3 px-4 text-right font-mono tabular-nums">
                             {n.nilaiUjian}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#0C3B2E]">
+                          <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#0C3B2E] dark:text-emerald-200">
                             {n.nilaiAkhir}
                           </td>
-                          <td className="py-3 px-4 font-semibold text-[#9A721A]">
+                          <td className="py-3 px-4 font-semibold text-[#9A721A] dark:text-[#E8C55A]">
                             {n.predikat}
                           </td>
-                          <td className="py-3 px-4 text-[#4C635A]">{n.catatan}</td>
+                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">{n.catatan}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1360,35 +1360,35 @@ export function WaliSantriPortal({
               />
 
               {payNotice && (
-                <div className="p-3.5 rounded-lg bg-[#E5F3EC] border border-[#BBDCC9] text-xs font-medium text-[#0C3B2E]">
+                <div className="p-3.5 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200">
                   {payNotice}
                 </div>
               )}
 
               <DataPanel title="Daftar Tagihan Ananda" noPadding>
                 {/* Tampilan Mobile: Card List Tagihan */}
-                <div className="md:hidden divide-y divide-slate-100">
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                   {childTagihan.map((t) => (
                     <div key={`m-${t.id}`} className="p-4 space-y-3">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-2xl bg-amber-50 text-[#9A721A] flex items-center justify-center shrink-0">
+                          <div className="w-10 h-10 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-[#9A721A] dark:text-[#E8C55A] flex items-center justify-center shrink-0">
                             <Wallet className="w-5 h-5" />
                           </div>
                           <div className="min-w-0">
-                            <div className="text-sm font-bold text-[#0B3D2E] truncate">
+                            <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
                               {t.periode} · {t.jenisTagihan}
                             </div>
-                            <div className="text-xs text-[#597067] mt-0.5 truncate">
+                            <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5 truncate">
                               {t.namaSantri} · {t.kodeTagihan}
                             </div>
-                            <div className="font-mono text-[11px] text-[#647D73] mt-0.5">
+                            <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
                               Jatuh tempo {formatDateId(t.jatuhTempo)}
                             </div>
                           </div>
                         </div>
                         <div className="text-right shrink-0">
-                          <div className="font-display text-sm font-bold text-[#0B3D2E] tabular-nums">
+                          <div className="font-display text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums">
                             {formatRupiah(t.nominal)}
                           </div>
                         </div>
@@ -1414,12 +1414,12 @@ export function WaliSantriPortal({
                           <button
                             type="button"
                             onClick={() => handleConfirmPayment(t.id)}
-                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0B3D2E] hover:bg-[#155742] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                           >
                             Konfirmasi Bayar
                           </button>
                         ) : (
-                          <span className="text-[11px] text-[#647D73]">
+                          <span className="text-[11px] text-[#647D73] dark:text-slate-400">
                             {t.tanggalBayar ? formatDateId(t.tanggalBayar) : '—'}
                           </span>
                         )}
@@ -1432,7 +1432,7 @@ export function WaliSantriPortal({
                 <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                      <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                         <th className="py-3 px-4">Kode & Santri</th>
                         <th className="py-3 px-4">Periode & Jenis</th>
                         <th className="py-3 px-4">Jatuh Tempo</th>
@@ -1441,23 +1441,23 @@ export function WaliSantriPortal({
                         <th className="py-3 px-4 text-right">Aksi</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                    <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                       {childTagihan.map((t) => (
                         <tr key={t.id}>
                           <td className="py-3.5 px-4">
-                            <div className="font-semibold text-[#0C3B2E]">{t.namaSantri}</div>
-                            <div className="font-mono text-[11px] text-[#647D73]">
+                            <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{t.namaSantri}</div>
+                            <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400">
                               {t.kodeTagihan}
                             </div>
                           </td>
                           <td className="py-3.5 px-4">
-                            <div className="font-medium text-[#14241E]">{t.periode}</div>
-                            <div className="text-[#597067]">{t.jenisTagihan}</div>
+                            <div className="font-medium text-[#14241E] dark:text-slate-100">{t.periode}</div>
+                            <div className="text-[#597067] dark:text-slate-300">{t.jenisTagihan}</div>
                           </td>
                           <td className="py-3.5 px-4 font-mono text-[11px] whitespace-nowrap">
                             {formatDateId(t.jatuhTempo)}
                           </td>
-                          <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#14241E]">
+                          <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#14241E] dark:text-slate-100">
                             {formatRupiah(t.nominal)}
                           </td>
                           <td className="py-3.5 px-4">
@@ -1483,12 +1483,12 @@ export function WaliSantriPortal({
                               <button
                                 type="button"
                                 onClick={() => handleConfirmPayment(t.id)}
-                                className="px-3 py-1.5 rounded-md bg-[#0C3B2E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                                className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                               >
                                 Konfirmasi Bayar (Simulasi)
                               </button>
                             ) : (
-                              <span className="text-[11px] text-[#647D73]">
+                              <span className="text-[11px] text-[#647D73] dark:text-slate-400">
                                 {t.tanggalBayar ? formatDateId(t.tanggalBayar) : '—'}
                               </span>
                             )}
@@ -1513,20 +1513,20 @@ export function WaliSantriPortal({
                 ) : (
                   <>
                     {/* Tampilan Mobile: Card List Pembayaran Lunas */}
-                    <div className="md:hidden divide-y divide-slate-100">
+                    <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
                       {childTagihan
                         .filter((t) => t.status === 'lunas')
                         .map((t) => (
                           <div key={`m-paid-${t.id}`} className="p-4 flex items-center justify-between gap-3">
                             <div className="min-w-0">
-                              <div className="text-sm font-bold text-[#0B3D2E] truncate">
+                              <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
                                 {t.periode} · {t.namaSantri}
                               </div>
-                              <div className="text-xs text-[#597067] mt-0.5">
+                              <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
                                 {formatDateId(t.tanggalBayar)} · {t.metodeBayar ?? 'Transfer Bank'}
                               </div>
                             </div>
-                            <div className="font-mono text-sm font-bold text-[#157347] tabular-nums shrink-0">
+                            <div className="font-mono text-sm font-bold text-[#157347] dark:text-emerald-300 tabular-nums shrink-0">
                               {formatRupiah(t.nominal)}
                             </div>
                           </div>
@@ -1537,14 +1537,14 @@ export function WaliSantriPortal({
                     <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="border-b border-[#E3EAE6] bg-[#F9FBFA] text-[11px] font-semibold text-[#526B61]">
+                          <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                             <th className="py-3 px-4">Tanggal Bayar</th>
                             <th className="py-3 px-4">Santri &amp; Periode</th>
                             <th className="py-3 px-4">Metode &amp; Catatan</th>
                             <th className="py-3 px-4 text-right">Nominal Lunas</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#EBF1EE] text-xs">
+                        <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                           {childTagihan
                             .filter((t) => t.status === 'lunas')
                             .map((t) => (
@@ -1553,18 +1553,18 @@ export function WaliSantriPortal({
                                   {formatDateId(t.tanggalBayar)}
                                 </td>
                                 <td className="py-3 px-4">
-                                  <div className="font-semibold text-[#0C3B2E]">{t.namaSantri}</div>
-                                  <div className="text-[11px] text-[#597067]">
+                                  <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{t.namaSantri}</div>
+                                  <div className="text-[11px] text-[#597067] dark:text-slate-300">
                                     {t.periode} · {t.kodeTagihan}
                                   </div>
                                 </td>
-                                <td className="py-3 px-4 text-[#4C635A]">
+                                <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">
                                   <div>{t.metodeBayar ?? 'Transfer Bank'}</div>
                                   {t.catatan && (
-                                    <div className="text-[11px] text-[#647D73]">{t.catatan}</div>
+                                    <div className="text-[11px] text-[#647D73] dark:text-slate-400">{t.catatan}</div>
                                   )}
                                 </td>
-                                <td className="py-3 px-4 text-right font-mono font-bold text-[#157347] tabular-nums whitespace-nowrap">
+                                <td className="py-3 px-4 text-right font-mono font-bold text-[#157347] dark:text-emerald-300 tabular-nums whitespace-nowrap">
                                   {formatRupiah(t.nominal)}
                                 </td>
                               </tr>
@@ -1605,7 +1605,7 @@ export function WaliSantriPortal({
               <div className="space-y-4">
                 {pengumuman.map((p) => (
                   <DataPanel key={p.id}>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#597067] mb-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#597067] dark:text-slate-300 mb-2">
                       <span>
                         {p.kategori} · {formatDateId(p.tanggalPublikasi)}
                       </span>
@@ -1613,9 +1613,9 @@ export function WaliSantriPortal({
                         <StatusIndicator label="Prioritas Penting" tone="warning" />
                       )}
                     </div>
-                    <h3 className="font-display text-base font-bold text-[#0C3B2E]">{p.judul}</h3>
-                    <p className="mt-2 text-sm text-[#384E45] leading-relaxed">{p.isi}</p>
-                    <div className="mt-3 pt-3 border-t border-[#EDF3F0] text-xs text-[#647D73]">
+                    <h3 className="font-display text-base font-bold text-[#0C3B2E] dark:text-emerald-200">{p.judul}</h3>
+                    <p className="mt-2 text-sm text-[#384E45] dark:text-slate-200 leading-relaxed">{p.isi}</p>
+                    <div className="mt-3 pt-3 border-t border-[#EDF3F0] dark:border-[#19332A] text-xs text-[#647D73] dark:text-slate-400">
                       {p.penulis} · {p.jabatanPenulis}
                     </div>
                   </DataPanel>

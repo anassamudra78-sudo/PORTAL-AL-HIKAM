@@ -97,6 +97,10 @@ export interface SantriRecord {
   namaAyah?: string;
   namaIbu?: string;
   fotoUrl?: string;
+  faceEnrolled?: boolean;
+  faceDescriptor?: number[];
+  faceThumbnail?: string;
+  faceEnrolledAt?: string;
   qrCodeToken: string;
   poinKedisiplinan: number;
   targetJuz: number;
@@ -121,7 +125,7 @@ export interface StaffRecord {
   username?: string | null;
 }
 
-export type VerificationMethod = 'qr_code' | 'face_recognition_sim' | 'manual';
+export type VerificationMethod = 'qr_code' | 'face_recognition' | 'face_recognition_sim' | 'manual';
 
 export type PerizinanStatus =
   | 'menunggu_persetujuan'
