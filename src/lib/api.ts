@@ -54,10 +54,10 @@ export async function apiRequest<T>(
   return data as T;
 }
 
-export async function loginStaf(kodeIdentitas: string, username: string, password: string) {
-  const res = await apiRequest<{ token: string; user: UserAccount }>('/api/auth/login/staf', {
+export async function loginStaf(identifier: string, password: string) {
+  const res = await apiRequest<{ token: string; user: UserAccount }>('/api/auth/login', {
     method: 'POST',
-    body: { kodeIdentitas, username, password },
+    body: { ranah: 'staf', identifier, password },
   });
   setAuthToken(res.token);
   return res.user;

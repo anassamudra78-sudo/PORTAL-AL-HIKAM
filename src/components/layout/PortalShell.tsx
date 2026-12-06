@@ -204,21 +204,21 @@ export function PortalShell({
       {/* Main Workspace Area */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full overflow-hidden">
         {/* Mobile Top App Bar (< 768px) terpisah di luar area <main> agar selalu menempel di atas */}
-        <header className="md:hidden shrink-0 h-14 bg-white border-b border-slate-200/80 px-4 flex items-center justify-between gap-2 z-30">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="md:hidden shrink-0 h-14 bg-white border-b border-slate-200/80 px-3 flex items-center justify-between gap-2 z-30">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="min-w-[40px] min-h-[40px] -ml-1.5 rounded-xl text-[#0B3D2E] hover:bg-[#EDF4F0] cursor-pointer flex items-center justify-center shrink-0"
+              className="min-w-[36px] min-h-[36px] -ml-1 rounded-xl text-[#0B3D2E] hover:bg-[#EDF4F0] cursor-pointer flex items-center justify-center shrink-0"
               aria-label="Buka semua menu navigasi"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="shrink-0">
-              <AlHikamEmblem size={28} variant="gold-on-dark" />
+              <AlHikamEmblem size={26} variant="gold-on-dark" />
             </div>
             <div className="min-w-0">
-              <div className="font-display text-sm font-bold text-[#0B3D2E] truncate leading-tight">
+              <div className="font-display text-[13px] font-bold text-[#0B3D2E] truncate leading-tight">
                 Portal {getRoleDisplayLabel(user.role)}
               </div>
               <div className="text-[11px] text-[#526B61] truncate leading-tight">
@@ -232,9 +232,9 @@ export function PortalShell({
             onClick={() => {
               void onLogout();
             }}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold text-[#0B3D2E] bg-[#E5F3EC] hover:bg-[#D5ECDF] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-1 min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-[#0B3D2E] bg-[#E5F3EC] hover:bg-[#D5ECDF] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            <LogOut className="w-4 h-4 shrink-0" />
+            <LogOut className="w-3.5 h-3.5 shrink-0" />
             <span>Keluar</span>
           </button>
         </header>

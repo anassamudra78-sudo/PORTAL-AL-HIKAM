@@ -367,7 +367,7 @@ export function SuperadminPortal({
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-lg font-bold tracking-tight">PUSAT KENDALI SUPERADMIN</h1>
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#D4AF37] text-[#0B3D2E]">
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#D4AF37] text-[#0B3D2E] whitespace-nowrap shrink-0">
                   {user.kodeIdentitas}
                 </span>
               </div>

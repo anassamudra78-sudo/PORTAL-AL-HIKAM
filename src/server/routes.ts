@@ -359,19 +359,23 @@ export function createApiRouter(): Router {
     res.status(201).json({ ok: true });
   });
 
-  router.post('/auth/login/staf', (req, res) => {
+  const handleStafLoginRoute = (req: import('express').Request, res: import('express').Response) => {
+    const identifier = cleanStr(
+      req.body?.identifier || req.body?.usernameOrId || req.body?.username || req.body?.kodeIdentitas,
+      80
+    );
     const kodeIdentitas = cleanStr(req.body?.kodeIdentitas, 40);
     const username = cleanStr(req.body?.username, 80);
     const password = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
 
-    if (!kodeIdentitas || !username || !password) {
+    if (!identifier || !password) {
       res.status(400).json({
-        error: 'ID Pengguna, Username, dan Password wajib diisi.',
+        error: 'Username atau ID Staf dan Kata Sandi wajib diisi.',
       });
       return;
     }
 
-    const rateKey = `staf:${getClientIp(req)}:${username.toLowerCase()}`;
+    const rateKey = `staf:${getClientIp(req)}:${identifier.toLowerCase()}`;
     const limit = checkLoginRateLimit(rateKey);
     if (!limit.allowed) {
       const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
@@ -379,9 +383,9 @@ export function createApiRouter(): Router {
         aksi: 'LOGIN_DIBATASI',
         kategori: 'Autentikasi',
         aktorId: 'anonim',
-        aktorNama: username,
+        aktorNama: identifier,
         aktorRole: 'anonim',
-        target: `Staf (${kodeIdentitas})`,
+        target: `Staf (${identifier})`,
         detail: `Percobaan login melebihi batas. Diblokir sementara ${mins} menit.`,
         status: 'ditolak',
       });
@@ -391,23 +395,32 @@ export function createApiRouter(): Router {
       return;
     }
 
-    const found = store.findStoredStaffUser(kodeIdentitas, username);
+    const hasLegacyPair =
+      Boolean(kodeIdentitas) &&
+      Boolean(username) &&
+      kodeIdentitas.toLowerCase() !== username.toLowerCase() &&
+      !req.body?.identifier;
+
+    const found = hasLegacyPair
+      ? store.findStoredStaffUser(kodeIdentitas, username)
+      : store.findStoredStaffByIdentifier(identifier);
+
     if (!found) {
       const fail = recordFailedLogin(rateKey);
       store.addAuditLog({
         aksi: 'LOGIN_GAGAL',
         kategori: 'Autentikasi',
         aktorId: 'anonim',
-        aktorNama: username,
+        aktorNama: identifier,
         aktorRole: 'anonim',
-        target: `ID ${kodeIdentitas}`,
-        detail: 'Kombinasi ID Pengguna dan Username staf tidak ditemukan.',
+        target: `Staf ${identifier}`,
+        detail: 'Username atau ID Staf tidak ditemukan.',
         status: 'ditolak',
       });
       res.status(fail.locked ? 429 : 401).json({
         error: fail.locked
           ? 'Terlalu banyak percobaan gagal. Akses dibatasi selama 10 menit.'
-          : `ID Pengguna, Username, atau Password tidak sesuai. Sisa percobaan: ${fail.remainingAttempts}.`,
+          : `Username/ID Staf atau Kata Sandi tidak sesuai. Sisa percobaan: ${fail.remainingAttempts}.`,
       });
       return;
     }
@@ -422,7 +435,7 @@ export function createApiRouter(): Router {
     const effectiveHash = store.getEffectivePasscodeHash(found);
     if (!effectiveHash) {
       res.status(400).json({
-        error: 'Kata sandi awal portal belum diatur. Atur terlebih dahulu pada formulir inisialisasi.',
+        error: 'Kata sandi awal portal belum diatur. Silakan atur terlebih dahulu pada Panduan Simulasi di bawah.',
       });
       return;
     }
@@ -442,7 +455,7 @@ export function createApiRouter(): Router {
       res.status(fail.locked ? 429 : 401).json({
         error: fail.locked
           ? 'Terlalu banyak percobaan gagal. Akses dibatasi selama 10 menit.'
-          : `ID Pengguna, Username, atau Password tidak sesuai. Sisa percobaan: ${fail.remainingAttempts}.`,
+          : `Username/ID Staf atau Kata Sandi tidak sesuai. Sisa percobaan: ${fail.remainingAttempts}.`,
       });
       return;
     }
@@ -458,11 +471,13 @@ export function createApiRouter(): Router {
       aktorNama: found.nama,
       aktorRole: found.role,
       target: `Portal ${found.role}`,
-      detail: `Login staf terverifikasi melalui ID ${found.kodeIdentitas} & username ${found.username}.`,
+      detail: `Login staf terverifikasi melalui ${found.kodeIdentitas} (${found.username}).`,
       status: 'berhasil',
     });
     res.json({ token, user: publicUser });
-  });
+  };
+
+  router.post('/auth/login/staf', handleStafLoginRoute);
 
   router.post('/auth/login/santri', (req, res) => {
     const namaLengkap = cleanStr(req.body?.namaLengkap, 120);
@@ -1444,6 +1459,10 @@ export function createApiRouter(): Router {
 
   router.post('/auth/login', (req, res) => {
     const ranah = cleanStr(req.body?.ranah || req.body?.role, 30).toLowerCase();
+    if (ranah === 'staf') {
+      handleStafLoginRoute(req, res);
+      return;
+    }
     if (!ranah || ranah === 'wali' || ranah === 'wali_santri') {
       handleWaliLoginRoute(req, res);
       return;

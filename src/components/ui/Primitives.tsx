@@ -1,11 +1,13 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
   Award,
   BarChart3,
+  Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Clock,
   Info,
@@ -558,3 +560,122 @@ export function DeterministicQR({
     </svg>
   );
 }
+
+export interface CustomSelectOption {
+  value: string;
+  label: string;
+}
+
+export function CustomSelect({
+  id,
+  value,
+  onChange,
+  options,
+  placeholder = 'Pilih opsi',
+  disabled = false,
+  ariaLabel,
+}: {
+  id?: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: CustomSelectOption[];
+  placeholder?: string;
+  disabled?: boolean;
+  ariaLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const selectedOption = options.find((opt) => opt.value === value);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const handleOutside = (event: MouseEvent | TouchEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (disabled && open) {
+      setOpen(false);
+    }
+  }, [disabled, open]);
+
+  return (
+    <div ref={containerRef} className="relative w-full">
+      <button
+        id={id}
+        type="button"
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        onClick={() => setOpen((prev) => !prev)}
+        className="w-full h-11 rounded-xl bg-white border border-slate-200 px-3.5 text-sm text-left flex items-center justify-between gap-2 transition-all cursor-pointer focus:outline-none focus:border-[#0B3D2E] focus:ring-4 focus:ring-[#0B3D2E]/10 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+      >
+        <span className={`truncate ${selectedOption ? 'text-slate-800' : 'text-slate-400'}`}>
+          {selectedOption ? selectedOption.label : placeholder}
+        </span>
+        <ChevronDown
+          className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
+            open ? 'rotate-180 text-[#0B3D2E]' : 'text-slate-400'
+          }`}
+          aria-hidden="true"
+        />
+      </button>
+
+      {open && !disabled && (
+        <ul
+          role="listbox"
+          className="absolute left-0 right-0 mt-1.5 z-50 max-h-56 overflow-y-auto rounded-xl bg-white border border-slate-200 shadow-xl py-1 text-sm text-slate-800"
+        >
+          {options.length === 0 ? (
+            <li className="px-3.5 py-2.5 text-xs text-slate-400">{placeholder}</li>
+          ) : (
+            options.map((opt) => {
+              const isSelected = opt.value === value;
+              return (
+                <li key={opt.value} role="option" aria-selected={isSelected}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange(opt.value);
+                      setOpen(false);
+                    }}
+                    className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-emerald-50/80 font-semibold text-[#0B3D2E]'
+                        : 'text-slate-800 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span className="leading-snug line-clamp-2">{opt.label}</span>
+                    {isSelected && (
+                      <Check className="w-4 h-4 text-[#0B3D2E] shrink-0" aria-hidden="true" />
+                    )}
+                  </button>
+                </li>
+              );
+            })
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+

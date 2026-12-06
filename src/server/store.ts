@@ -2207,6 +2207,26 @@ export class PesantrenStore {
     );
   }
 
+  public findStoredStaffByIdentifier(identifier: string): StoredUserRecord | undefined {
+    const cleanRaw = identifier.trim().toLowerCase();
+    const normalizeId = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, '');
+    const cleanNormalized = normalizeId(identifier);
+    if (!cleanRaw) return undefined;
+    const staffRoles: UserAccount['role'][] = [
+      'superadmin',
+      'dewan_pengasuh',
+      'pengurus',
+      'asatidz',
+    ];
+    return this.users.find(
+      (u) =>
+        staffRoles.includes(u.role) &&
+        (u.username.trim().toLowerCase() === cleanRaw ||
+          u.id.trim().toLowerCase() === cleanRaw ||
+          normalizeId(u.kodeIdentitas) === cleanNormalized)
+    );
+  }
+
   public async resetSimulationData(actor: UserAccount): Promise<void> {
     this.users = this.users.filter((u) => u.role === 'superadmin');
     this.ensureSuperadminExists();
