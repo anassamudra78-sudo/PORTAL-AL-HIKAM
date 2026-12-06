@@ -5,7 +5,6 @@ import {
   Menu,
   Moon,
   Sun,
-  X,
 } from 'lucide-react';
 import type { UserAccount } from '../../shared/types';
 import { getRoleDisplayLabel } from '../../lib/format';
@@ -79,38 +78,25 @@ export function PortalShell({
     setMobileMenuOpen(false);
   };
 
-  const renderSidebarContent = (isDrawer = false) => (
+  const renderSidebarContent = () => (
     <div className="flex flex-col h-full bg-[#0B3D2E] text-[#F3FAF6] select-none">
       {/* Top Institutional Header */}
       <div className="islamic-geo-dark border-b border-[#185643] px-5 pt-5 pb-4">
-        <div className="flex items-start justify-between gap-2.5">
-          <div className="flex items-start gap-3 min-w-0">
-            <div className="mt-0.5 shrink-0">
-              <AlHikamEmblem size={42} variant="gold-on-dark" />
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="mt-0.5 shrink-0">
+            <AlHikamEmblem size={42} variant="gold-on-dark" />
+          </div>
+          <div className="min-w-0">
+            <div className="font-display brand-title text-sm font-bold text-white leading-snug">
+              PORTAL AL-HIKAM
             </div>
-            <div className="min-w-0">
-              <div className="font-display brand-title text-sm font-bold text-white leading-snug">
-                PORTAL AL-HIKAM
-              </div>
-              <div className="text-xs text-[#D4AF37] font-medium leading-snug">
-                Pondok Pesantren Al-Hikam Kemayoran
-              </div>
-              <div className="text-[11px] text-[#B7D6C8] leading-snug mt-0.5">
-                Sistem Informasi Pesantren
-              </div>
+            <div className="text-xs text-[#D4AF37] font-medium leading-snug">
+              Pondok Pesantren Al-Hikam Kemayoran
+            </div>
+            <div className="text-[11px] text-[#B7D6C8] leading-snug mt-0.5">
+              Sistem Informasi Pesantren
             </div>
           </div>
-
-          {isDrawer && (
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(false)}
-              className="md:hidden min-w-[44px] min-h-[44px] -mr-2 rounded-xl text-[#CBE4D8] hover:bg-[#14533E] flex items-center justify-center cursor-pointer shrink-0"
-              aria-label="Tutup menu navigasi"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          )}
         </div>
       </div>
 
@@ -184,7 +170,7 @@ export function PortalShell({
     <div className="h-full min-h-0 flex-1 overflow-hidden flex flex-col md:flex-row bg-[#F3F6F4] dark:bg-[#071410] text-[#14241E] dark:text-slate-100 transition-colors duration-200">
       {/* Tablet & Desktop Fixed Emerald Sidebar (w-64) */}
       <aside className="hidden md:block w-64 shrink-0 h-full overflow-y-auto overscroll-contain border-r border-transparent dark:border-[#19332A]">
-        {renderSidebarContent(false)}
+        {renderSidebarContent()}
       </aside>
 
       {/* Mobile Drawer (< 768px) for Full Menu Access */}
@@ -201,7 +187,7 @@ export function PortalShell({
             aria-hidden="true"
           />
           <aside className="relative z-50 w-[280px] max-w-[85vw] h-full max-h-dvh overflow-hidden shadow-2xl">
-            {renderSidebarContent(true)}
+            {renderSidebarContent()}
           </aside>
         </div>
       )}

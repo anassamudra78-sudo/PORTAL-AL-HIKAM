@@ -5,6 +5,7 @@ import {
   ClipboardCheck,
   DoorOpen,
   Home,
+  Lock,
   QrCode,
   ScanFace,
   ShieldAlert,
@@ -125,12 +126,14 @@ export function PerizinanSecurityModule({
   perizinanList,
   santriList,
   canVerify,
+  securityRestrictionLabel,
   onReload,
 }: {
   user: UserAccount;
   perizinanList: PerizinanRecord[];
   santriList: SantriRecord[];
   canVerify: boolean;
+  securityRestrictionLabel?: string;
   onReload: () => Promise<void>;
 }) {
   const [categoryFilter, setCategoryFilter] = useState<'semua' | 'izin_keluar' | 'izin_pulang'>(
@@ -402,7 +405,7 @@ export function PerizinanSecurityModule({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {canVerify && (
+          {canVerify ? (
             <button
               type="button"
               onClick={() => setPosGerbangOpen(true)}
@@ -411,6 +414,16 @@ export function PerizinanSecurityModule({
               <ScanFace className="w-3.5 h-3.5" />
               <span>Pos Gerbang Wajah</span>
             </button>
+          ) : (
+            securityRestrictionLabel && (
+              <span
+                aria-disabled="true"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-300/80 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-xs font-semibold cursor-not-allowed whitespace-nowrap"
+              >
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>{securityRestrictionLabel}</span>
+              </span>
+            )
           )}
           <button
             type="button"
@@ -588,11 +601,11 @@ export function PerizinanSecurityModule({
                 const activePetugas = izin.metodeVerifikasiKembali
                   ? izin.petugasKembali
                   : izin.petugasKeluar;
-                const hasGateActions =
-                  canVerify &&
-                  (izin.status === 'menunggu_persetujuan' ||
-                    izin.status === 'disetujui' ||
-                    izin.status === 'sedang_keluar');
+                const hasPendingOrGatePhase =
+                  izin.status === 'menunggu_persetujuan' ||
+                  izin.status === 'disetujui' ||
+                  izin.status === 'sedang_keluar';
+                const hasGateActions = canVerify && hasPendingOrGatePhase;
 
                 return (
                   <div
@@ -756,6 +769,17 @@ export function PerizinanSecurityModule({
                         )}
                       </div>
                     )}
+                    {!canVerify && securityRestrictionLabel && hasPendingOrGatePhase && (
+                      <div className="pt-2 border-t border-slate-100 dark:border-emerald-900/50 flex items-center justify-end">
+                        <span
+                          aria-disabled="true"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 text-[11px] font-semibold cursor-not-allowed"
+                        >
+                          <Lock className="w-3 h-3 shrink-0" />
+                          <span>{securityRestrictionLabel}</span>
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -771,7 +795,9 @@ export function PerizinanSecurityModule({
                     <th className="py-3 px-4">Keluar / Batas / Kembali</th>
                     <th className="py-3 px-4">Verifikasi & Petugas</th>
                     <th className="py-3 px-4">Status & Keterlambatan</th>
-                    {canVerify && <th className="py-3 px-4 text-right">Aksi Gerbang</th>}
+                    {(canVerify || Boolean(securityRestrictionLabel)) && (
+                      <th className="py-3 px-4 text-right">Aksi Gerbang</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
@@ -903,7 +929,7 @@ export function PerizinanSecurityModule({
                           )}
                         </td>
 
-                        {canVerify && (
+                        {canVerify ? (
                           <td className="py-3.5 px-4 text-right whitespace-nowrap">
                             <div className="inline-flex flex-col sm:flex-row items-end sm:items-center gap-1.5">
                               {izin.status === 'menunggu_persetujuan' && (
@@ -944,6 +970,26 @@ export function PerizinanSecurityModule({
                               )}
                             </div>
                           </td>
+                        ) : (
+                          securityRestrictionLabel && (
+                            <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                              {izin.status === 'menunggu_persetujuan' ||
+                              izin.status === 'disetujui' ||
+                              izin.status === 'sedang_keluar' ? (
+                                <span
+                                  aria-disabled="true"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 text-[11px] font-semibold cursor-not-allowed"
+                                >
+                                  <Lock className="w-3 h-3 shrink-0" />
+                                  <span>{securityRestrictionLabel}</span>
+                                </span>
+                              ) : (
+                                <span className="text-[11px] text-[#647D73] dark:text-slate-400">
+                                  Selesai
+                                </span>
+                              )}
+                            </td>
+                          )
                         )}
                       </tr>
                     );

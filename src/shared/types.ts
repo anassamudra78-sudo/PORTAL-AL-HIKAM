@@ -14,6 +14,72 @@ export const PENGURUS_BIDANG_OPTIONS = [
   'Kesehatan & Kerumahtanggaan',
 ] as const;
 
+export type PengurusTask =
+  | 'keamanan_gerbang'
+  | 'keuangan_bendahara'
+  | 'kesantrian_asrama'
+  | 'sekretaris_psb';
+
+export const PENGURUS_TASK_OPTIONS: readonly PengurusTask[] = [
+  'keamanan_gerbang',
+  'keuangan_bendahara',
+  'kesantrian_asrama',
+  'sekretaris_psb',
+] as const;
+
+export const PENGURUS_TASK_LABELS: Record<PengurusTask, string> = {
+  keamanan_gerbang: 'Keamanan & Gerbang',
+  keuangan_bendahara: 'Keuangan & Bendahara',
+  kesantrian_asrama: 'Kesantrian & Asrama',
+  sekretaris_psb: 'Sekretaris & PSB',
+};
+
+export const PENGURUS_TASK_DESCRIPTIONS: Record<PengurusTask, string> = {
+  keamanan_gerbang: 'Verifikasi Izin 3 Lapis, Gateway Pemindai, Mode Liburan, Poin Disiplin',
+  keuangan_bendahara: 'Tagihan SPP & Kas Pesantren',
+  kesantrian_asrama: 'Rekomendasi Izin & Pembinaan Santri',
+  sekretaris_psb: 'Pendaftaran PSB, Data Santri, & Kode Aktivasi Akun',
+};
+
+export function isPengurusTask(value: unknown): value is PengurusTask {
+  return (
+    value === 'keamanan_gerbang' ||
+    value === 'keuangan_bendahara' ||
+    value === 'kesantrian_asrama' ||
+    value === 'sekretaris_psb'
+  );
+}
+
+export function extractValidPengurusTasks(input: unknown): PengurusTask[] {
+  const rawList: string[] = Array.isArray(input)
+    ? input.filter((item): item is string => typeof item === 'string')
+    : typeof input === 'string' && input.trim()
+    ? input
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+
+  const deduped: PengurusTask[] = [];
+  for (const item of rawList) {
+    const slug = item.trim().toLowerCase().replace(/\s+/g, '_');
+    const normalized =
+      slug === 'keamanan_gerbang' || slug === 'keamanan'
+        ? 'keamanan_gerbang'
+        : slug === 'keuangan_bendahara' || slug === 'keuangan' || slug === 'bendahara'
+        ? 'keuangan_bendahara'
+        : slug === 'kesantrian_asrama' || slug === 'kesantrian'
+        ? 'kesantrian_asrama'
+        : slug === 'sekretaris_psb' || slug === 'sekretaris' || slug === 'psb'
+        ? 'sekretaris_psb'
+        : '';
+    if (isPengurusTask(normalized) && !deduped.includes(normalized)) {
+      deduped.push(normalized);
+    }
+  }
+  return deduped;
+}
+
 export type StaffRanah = 'dewan_pengasuh' | 'pengurus' | 'asatidz';
 export const STAFF_RANAH_OPTIONS: readonly StaffRanah[] = [
   'dewan_pengasuh',
@@ -129,6 +195,7 @@ export interface UserAccount {
   jabatan: string;
   unit: string;
   bidangPengurus?: string;
+  pengurusTasks?: PengurusTask[];
   komplek?: KomplekSantri | 'Semua';
   kodeIdentitas: string;
   santriId?: string;
@@ -225,6 +292,7 @@ export interface StaffRecord {
   jabatan: string;
   bidang: string;
   bidangPengurus?: string;
+  pengurusTasks?: PengurusTask[];
   statusKehadiran: 'hadir' | 'tugas_luar' | 'izin';
   kelasDiampu?: string;
   komplek?: KomplekSantri | 'Semua';

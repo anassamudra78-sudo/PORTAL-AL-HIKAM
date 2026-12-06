@@ -1,4 +1,4 @@
-import type { UserAccount } from '../shared/types';
+import type { PengurusTask, UserAccount } from '../shared/types';
 import { BackendHttpError, dispatchPortalRequest } from './portalBackend';
 
 // Session token is strictly stored in volatile JS memory (never localStorage/sessionStorage)
@@ -220,6 +220,7 @@ export interface StaffOnboardingOptionItem {
   jabatan: string;
   bidang: string;
   bidangPengurus: string;
+  pengurusTasks?: PengurusTask[];
 }
 
 export interface StaffOnboardingOptionsResponse {

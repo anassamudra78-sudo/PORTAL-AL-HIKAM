@@ -57,6 +57,7 @@ export function LaporanJadwalTerpaduModule({
   kas,
   jadwalHarian,
   canEditJadwal,
+  canViewKeuangan = true,
   onReload,
 }: {
   user: UserAccount;
@@ -70,10 +71,11 @@ export function LaporanJadwalTerpaduModule({
   kas: KasRecord[];
   jadwalHarian: JadwalHarianItem[];
   canEditJadwal: boolean;
+  canViewKeuangan?: boolean;
   onReload: () => Promise<void>;
 }) {
   const [subTab, setSubTab] = useState<'laporan_keuangan' | 'laporan_santri' | 'jadwal_harian'>(
-    'laporan_keuangan'
+    canViewKeuangan ? 'laporan_keuangan' : 'laporan_santri'
   );
   const [kasJenisFilter, setKasJenisFilter] = useState<'semua' | 'pemasukan' | 'pengeluaran'>(
     'semua'
@@ -239,7 +241,9 @@ export function LaporanJadwalTerpaduModule({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
           {[
-            { id: 'laporan_keuangan', label: 'Laporan Keuangan & Kas', Icon: Wallet },
+            ...(canViewKeuangan
+              ? [{ id: 'laporan_keuangan', label: 'Laporan Keuangan & Kas', Icon: Wallet }]
+              : []),
             { id: 'laporan_santri', label: 'Rekap Santri, Izin & Disiplin', Icon: FileSpreadsheet },
             { id: 'jadwal_harian', label: 'Manajemen Jadwal Harian', Icon: CalendarClock },
           ].map(({ id, label, Icon }) => (

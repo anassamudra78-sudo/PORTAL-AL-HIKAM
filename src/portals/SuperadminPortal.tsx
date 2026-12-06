@@ -21,11 +21,16 @@ import {
 } from 'lucide-react';
 import {
   PENGURUS_BIDANG_OPTIONS,
+  PENGURUS_TASK_DESCRIPTIONS,
+  PENGURUS_TASK_LABELS,
+  PENGURUS_TASK_OPTIONS,
   STAFF_RANAH_LABELS,
   STAFF_RANAH_OPTIONS,
+  extractValidPengurusTasks,
   getStaffRanahList,
   getUserRoles,
   type AdminAccountView,
+  type PengurusTask,
   type SantriRecord,
   type StaffRanah,
   type StaffRecord,
@@ -113,6 +118,7 @@ export function SuperadminPortal({
   const [sdmBidang, setSdmBidang] = useState('');
   const [sdmBidangPengurus, setSdmBidangPengurus] = useState('');
   const [sdmBidangPengurusManual, setSdmBidangPengurusManual] = useState('');
+  const [sdmPengurusTasks, setSdmPengurusTasks] = useState<PengurusTask[]>([]);
   const [sdmKomplek, setSdmKomplek] = useState<'Semua' | 'Putra' | 'Putri'>('Semua');
   const [sdmKelasDiampu, setSdmKelasDiampu] = useState('');
   const [savingSdm, setSavingSdm] = useState(false);
@@ -182,6 +188,7 @@ export function SuperadminPortal({
     setSdmBidang('');
     setSdmBidangPengurus('');
     setSdmBidangPengurusManual('');
+    setSdmPengurusTasks([]);
     setSdmKomplek('Semua');
     setSdmKelasDiampu('');
     setSdmModalOpen(true);
@@ -200,9 +207,20 @@ export function SuperadminPortal({
     setSdmBidang(item.bidang);
     setSdmBidangPengurus(!bp ? '' : isPreset ? bp : 'LAINNYA');
     setSdmBidangPengurusManual(!bp || isPreset ? '' : bp);
+    setSdmPengurusTasks(extractValidPengurusTasks(item.pengurusTasks));
     setSdmKomplek(item.komplek ?? 'Semua');
     setSdmKelasDiampu(item.kelasDiampu ?? '');
     setSdmModalOpen(true);
+  };
+
+  const toggleSdmPengurusTask = (task: PengurusTask) => {
+    setSdmPengurusTasks((prev) => {
+      if (prev.includes(task)) {
+        return prev.filter((t) => t !== task);
+      }
+      const combined = [...prev, task];
+      return PENGURUS_TASK_OPTIONS.filter((t) => combined.includes(t));
+    });
   };
 
   const toggleSdmRanah = (target: StaffRanah) => {
@@ -254,6 +272,7 @@ export function SuperadminPortal({
         jabatan: sdmJabatan.trim(),
         bidang: sdmBidang.trim(),
         bidangPengurus: resolvedBidangPengurus,
+        pengurusTasks: hasPengurus ? sdmPengurusTasks : [],
         komplek: sdmKomplek,
         kelasDiampu: hasAsatidz ? sdmKelasDiampu.trim() : '',
       };
@@ -704,8 +723,26 @@ export function SuperadminPortal({
                         {st.kelasDiampu ? ` · ${st.kelasDiampu}` : ''}
                       </div>
                       {ranahList.includes('pengurus') && (
-                        <div className="text-[11px] font-semibold text-[#9A721A] dark:text-[#E8C55A]">
-                          RBAC: {st.bidangPengurus || 'Pilih saat aktivasi'}
+                        <div className="space-y-1">
+                          <div className="text-[11px] font-semibold text-[#9A721A] dark:text-[#E8C55A]">
+                            RBAC: {st.bidangPengurus || 'Pilih saat aktivasi'}
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {extractValidPengurusTasks(st.pengurusTasks).length > 0 ? (
+                              extractValidPengurusTasks(st.pengurusTasks).map((task) => (
+                                <span
+                                  key={task}
+                                  className="inline-block px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-[10px] font-semibold"
+                                >
+                                  {PENGURUS_TASK_LABELS[task]}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="inline-block px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#132B23] text-slate-600 dark:text-slate-300 text-[10px] font-medium">
+                                Wewenang: Akses Penuh Default
+                              </span>
+                            )}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -780,8 +817,26 @@ export function SuperadminPortal({
                         <td className="py-2.5 px-3">
                           <div className="text-slate-800 dark:text-slate-200">{st.bidang}</div>
                           {ranahList.includes('pengurus') && (
-                            <div className="text-[11px] font-semibold text-[#9A721A] dark:text-[#E8C55A] mt-0.5">
-                              RBAC: {st.bidangPengurus || 'Pilih saat aktivasi'}
+                            <div className="mt-0.5 space-y-1">
+                              <div className="text-[11px] font-semibold text-[#9A721A] dark:text-[#E8C55A]">
+                                RBAC: {st.bidangPengurus || 'Pilih saat aktivasi'}
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {extractValidPengurusTasks(st.pengurusTasks).length > 0 ? (
+                                  extractValidPengurusTasks(st.pengurusTasks).map((task) => (
+                                    <span
+                                      key={task}
+                                      className="inline-block px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-[10px] font-semibold"
+                                    >
+                                      {PENGURUS_TASK_LABELS[task]}
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span className="inline-block px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-[#132B23] text-slate-600 dark:text-slate-300 text-[10px] font-medium">
+                                    Akses Penuh Default
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           )}
                           {st.kelasDiampu && (
@@ -1142,33 +1197,85 @@ export function SuperadminPortal({
           </div>
 
           {sdmRanahList.includes('pengurus') && (
-            <div className="space-y-2 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60">
-              <label className="block text-xs font-semibold text-slate-800 dark:text-amber-200">
-                Bidang Kepengurusan (Hak Akses Menu Pengurus)
-              </label>
-              <select
-                value={sdmBidangPengurus}
-                onChange={(e) => setSdmBidangPengurus(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-700/60 text-sm bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100"
-              >
-                <option value="">Biarkan Staf Memilih Saat Aktivasi Mandiri</option>
-                {PENGURUS_BIDANG_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-                <option value="LAINNYA">Lainnya (Tulis Bidang Manual)</option>
-              </select>
-              {sdmBidangPengurus === 'LAINNYA' && (
-                <input
-                  type="text"
-                  required
-                  value={sdmBidangPengurusManual}
-                  onChange={(e) => setSdmBidangPengurusManual(e.target.value)}
-                  placeholder="Tulis nama bidang kepengurusan..."
+            <div className="space-y-3 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60">
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-slate-800 dark:text-amber-200">
+                  Bidang Kepengurusan (Label Divisi)
+                </label>
+                <select
+                  value={sdmBidangPengurus}
+                  onChange={(e) => setSdmBidangPengurus(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-700/60 text-sm bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100"
-                />
-              )}
+                >
+                  <option value="">Biarkan Staf Memilih Saat Aktivasi Mandiri</option>
+                  {PENGURUS_BIDANG_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                  <option value="LAINNYA">Lainnya (Tulis Bidang Manual)</option>
+                </select>
+                {sdmBidangPengurus === 'LAINNYA' && (
+                  <input
+                    type="text"
+                    required
+                    value={sdmBidangPengurusManual}
+                    onChange={(e) => setSdmBidangPengurusManual(e.target.value)}
+                    placeholder="Tulis nama bidang kepengurusan..."
+                    className="w-full px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-700/60 text-sm bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100"
+                  />
+                )}
+              </div>
+
+              <div className="pt-2 border-t border-amber-200/80 dark:border-amber-800/50 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-slate-800 dark:text-amber-200">
+                    Wewenang Tugas Pengurus (Pilih Satu atau Lebih)
+                  </label>
+                  {sdmPengurusTasks.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSdmPengurusTasks([])}
+                      className="text-[11px] font-medium text-amber-800 dark:text-amber-300 hover:underline cursor-pointer"
+                    >
+                      Reset ke Default Penuh
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {PENGURUS_TASK_OPTIONS.map((task) => {
+                    const checked = sdmPengurusTasks.includes(task);
+                    return (
+                      <label
+                        key={task}
+                        className={`flex items-start gap-2.5 p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                          checked
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 border-[#0B3D2E] dark:border-emerald-600'
+                            : 'bg-white dark:bg-[#0A1914] border-amber-200/90 dark:border-[#214237] hover:border-amber-400'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleSdmPengurusTask(task)}
+                          className="mt-0.5 w-4 h-4 rounded accent-[#0B3D2E] shrink-0 cursor-pointer"
+                        />
+                        <span className="min-w-0">
+                          <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            {PENGURUS_TASK_LABELS[task]}
+                          </span>
+                          <span className="block text-[11px] text-slate-600 dark:text-slate-300 leading-snug mt-0.5">
+                            {PENGURUS_TASK_DESCRIPTIONS[task]}
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-amber-200/80 leading-snug">
+                  Jika belum ada tugas yang dicentang, akun Pengurus tetap mendapat akses penuh default (kompatibilitas mundur). Centang satu atau lebih tugas untuk membatasi menu &amp; aksi sesuai divisi.
+                </p>
+              </div>
             </div>
           )}
 

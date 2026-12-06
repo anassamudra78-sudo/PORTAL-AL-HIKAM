@@ -38,6 +38,7 @@ export interface SantriComprehensiveReportProps {
   kedisiplinan: KedisiplinanRecord[];
   liburanData?: MonitoringLiburanResponse | null;
   canRecordDisiplin?: boolean;
+  securityRestrictionLabel?: string;
   onReload?: () => Promise<void>;
   defaultSantriId?: string;
 }
@@ -70,6 +71,7 @@ export function SantriComprehensiveReport({
   kedisiplinan,
   liburanData,
   canRecordDisiplin = false,
+  securityRestrictionLabel,
   onReload,
   defaultSantriId,
 }: SantriComprehensiveReportProps) {
@@ -916,6 +918,12 @@ export function SantriComprehensiveReport({
                     </>
                   )}
                 </div>
+
+                {securityRestrictionLabel && (
+                  <div className="px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                    Verifikasi Gerbang &amp; Persetujuan Izin: {securityRestrictionLabel}
+                  </div>
+                )}
 
                 {santriDisiplin.length === 0 && santriAbsensi.length === 0 && period === 'harian' && (
                   <p className="text-[11px] text-[#647D73] dark:text-slate-400 flex items-center gap-1.5">

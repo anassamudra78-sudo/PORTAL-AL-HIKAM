@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {
+  extractValidPengurusTasks,
   getStaffRanahList,
   getUserRoles,
   type AbsensiRecord,
@@ -205,6 +206,7 @@ export class PesantrenStore {
         jabatan: 'Koordinator Kesantrian & Keamanan',
         unit: 'Kesekretariatan & Pengurus',
         bidangPengurus: 'Keamanan & Ketertiban',
+        pengurusTasks: ['keamanan_gerbang', 'kesantrian_asrama'],
         kodeIdentitas: 'PG-014',
         passwordHash: initialHash,
         activationCode: null,
@@ -658,6 +660,7 @@ export class PesantrenStore {
         jabatan: 'Koordinator Kesantrian & Keamanan',
         bidang: 'Keamanan & Perizinan',
         bidangPengurus: 'Keamanan & Ketertiban',
+        pengurusTasks: ['keamanan_gerbang', 'kesantrian_asrama'],
         statusKehadiran: 'hadir',
         komplek: 'Semua',
         linkedUserId: 'usr-pengurus-01',
@@ -673,6 +676,7 @@ export class PesantrenStore {
         jabatan: 'Bendahara Utama Pondok',
         bidang: 'Keuangan Syahriah & Kas Utama',
         bidangPengurus: 'Bendahara Utama (Syahriah & Kas Pondok)',
+        pengurusTasks: ['keuangan_bendahara'],
         statusKehadiran: 'tugas_luar',
         komplek: 'Semua',
         linkedUserId: null,
@@ -688,6 +692,7 @@ export class PesantrenStore {
         jabatan: 'Bendahara Kas Santri',
         bidang: 'Iuran Kas Santri Bulanan',
         bidangPengurus: 'Bendahara Kas Santri',
+        pengurusTasks: ['keuangan_bendahara'],
         statusKehadiran: 'hadir',
         komplek: 'Semua',
         linkedUserId: null,
@@ -703,6 +708,7 @@ export class PesantrenStore {
         jabatan: 'Sekretariat & Panitia PSB',
         bidang: 'Kesekretariatan & PSB',
         bidangPengurus: 'Kesekretariatan & PSB',
+        pengurusTasks: ['sekretaris_psb'],
         statusKehadiran: 'hadir',
         komplek: 'Putri',
         linkedUserId: null,
@@ -2117,11 +2123,11 @@ export class PesantrenStore {
       ...publicUser
     } = u;
     let roles = getUserRoles(publicUser);
+    let pengurusTasks = extractValidPengurusTasks(publicUser.pengurusTasks);
     if (
-      (!Array.isArray(publicUser.roles) || publicUser.roles.length === 0) &&
-      (publicUser.role === 'dewan_pengasuh' ||
-        publicUser.role === 'pengurus' ||
-        publicUser.role === 'asatidz')
+      roles.some((r) => r === 'dewan_pengasuh' || r === 'pengurus' || r === 'asatidz') &&
+      ((!Array.isArray(publicUser.roles) || publicUser.roles.length === 0) ||
+        pengurusTasks.length === 0)
     ) {
       const normalizeId = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, '');
       const matchedStaff = this.staff.find(
@@ -2130,12 +2136,18 @@ export class PesantrenStore {
           normalizeId(st.nip) === normalizeId(publicUser.kodeIdentitas)
       );
       if (matchedStaff) {
-        roles = getStaffRanahList(matchedStaff);
+        if (!Array.isArray(publicUser.roles) || publicUser.roles.length === 0) {
+          roles = getStaffRanahList(matchedStaff);
+        }
+        if (pengurusTasks.length === 0) {
+          pengurusTasks = extractValidPengurusTasks(matchedStaff.pengurusTasks);
+        }
       }
     }
     return {
       ...publicUser,
       roles,
+      ...(pengurusTasks.length > 0 ? { pengurusTasks } : {}),
     };
   }
 
@@ -2445,11 +2457,17 @@ export class PesantrenStore {
               (r) => r === 'dewan_pengasuh' || r === 'pengurus' || r === 'asatidz'
             ) && normalizeId(u.kodeIdentitas) === normalizeId(st.nip)
         );
+      const matchedTasks = matchedUser
+        ? extractValidPengurusTasks(matchedUser.pengurusTasks)
+        : [];
+      const staffTasks = extractValidPengurusTasks(st.pengurusTasks);
+      const resolvedTasks = matchedTasks.length > 0 ? matchedTasks : staffTasks;
       return {
         ...st,
         ranah,
         ranahList,
         bidangPengurus: matchedUser?.bidangPengurus ?? st.bidangPengurus,
+        ...(resolvedTasks.length > 0 ? { pengurusTasks: resolvedTasks } : { pengurusTasks: undefined }),
         linkedUserId: matchedUser?.id ?? st.linkedUserId ?? null,
         isActivated: Boolean(matchedUser && matchedUser.isActivated),
         username: matchedUser?.username ?? st.username ?? null,

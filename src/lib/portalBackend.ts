@@ -10,6 +10,7 @@ import {
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 import {
   PENGURUS_BIDANG_OPTIONS,
+  extractValidPengurusTasks,
   extractValidStaffRanahList,
   getStaffRanahList,
   getUserRoles,
@@ -468,12 +469,12 @@ function toPublicUser(u: StoredUserRecord, state?: PortalStoreState): UserAccoun
     ...publicUser
   } = u;
   let roles = getUserRoles(publicUser);
+  let pengurusTasks = extractValidPengurusTasks(publicUser.pengurusTasks);
   if (
     state &&
-    (!Array.isArray(publicUser.roles) || publicUser.roles.length === 0) &&
-    (publicUser.role === 'dewan_pengasuh' ||
-      publicUser.role === 'pengurus' ||
-      publicUser.role === 'asatidz')
+    roles.some((r) => r === 'dewan_pengasuh' || r === 'pengurus' || r === 'asatidz') &&
+    ((!Array.isArray(publicUser.roles) || publicUser.roles.length === 0) ||
+      pengurusTasks.length === 0)
   ) {
     const normalizeId = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, '');
     const matchedStaff = state.staff.find(
@@ -482,12 +483,18 @@ function toPublicUser(u: StoredUserRecord, state?: PortalStoreState): UserAccoun
         normalizeId(st.nip) === normalizeId(publicUser.kodeIdentitas)
     );
     if (matchedStaff) {
-      roles = getStaffRanahList(matchedStaff);
+      if (!Array.isArray(publicUser.roles) || publicUser.roles.length === 0) {
+        roles = getStaffRanahList(matchedStaff);
+      }
+      if (pengurusTasks.length === 0) {
+        pengurusTasks = extractValidPengurusTasks(matchedStaff.pengurusTasks);
+      }
     }
   }
   return {
     ...publicUser,
     roles,
+    ...(pengurusTasks.length > 0 ? { pengurusTasks } : {}),
   };
 }
 
@@ -648,11 +655,17 @@ function getEnrichedStaffList(state: PortalStoreState): StaffRecord[] {
             (r) => r === 'dewan_pengasuh' || r === 'pengurus' || r === 'asatidz'
           ) && normalizeId(u.kodeIdentitas) === normalizeId(st.nip)
       );
+    const matchedTasks = matchedUser
+      ? extractValidPengurusTasks(matchedUser.pengurusTasks)
+      : [];
+    const staffTasks = extractValidPengurusTasks(st.pengurusTasks);
+    const resolvedTasks = matchedTasks.length > 0 ? matchedTasks : staffTasks;
     return {
       ...st,
       ranah,
       ranahList,
       bidangPengurus: matchedUser?.bidangPengurus ?? st.bidangPengurus,
+      ...(resolvedTasks.length > 0 ? { pengurusTasks: resolvedTasks } : { pengurusTasks: undefined }),
       linkedUserId: matchedUser?.id ?? st.linkedUserId ?? null,
       isActivated: Boolean(matchedUser && matchedUser.isActivated),
       username: matchedUser?.username ?? st.username ?? null,
@@ -877,9 +890,13 @@ function generateWaliUsername(
 
 type PengurusCapability =
   | 'keamanan_izin'
+  | 'rekomendasi_izin'
+  | 'poin_disiplin'
+  | 'mode_liburan'
   | 'kas_utama'
   | 'kas_santri'
   | 'psb_admin'
+  | 'manajemen_akun'
   | 'umum';
 
 function resolvePengurusCapabilities(user: UserAccount): Set<PengurusCapability> | null {
@@ -891,33 +908,63 @@ function resolvePengurusCapabilities(user: UserAccount): Set<PengurusCapability>
   ) {
     return null;
   }
-  const bidang = (user.bidangPengurus || '').trim().toLowerCase();
-  if (!bidang) {
-    return new Set(['keamanan_izin', 'kas_utama', 'kas_santri', 'psb_admin', 'umum']);
+  const tasks = extractValidPengurusTasks(user.pengurusTasks);
+  // Kompatibilitas mundur: akun Pengurus lama tanpa pengurusTasks memperoleh akses penuh default
+  if (tasks.length === 0) {
+    return new Set([
+      'keamanan_izin',
+      'rekomendasi_izin',
+      'poin_disiplin',
+      'mode_liburan',
+      'kas_utama',
+      'kas_santri',
+      'psb_admin',
+      'manajemen_akun',
+      'umum',
+    ]);
   }
-  if (bidang.includes('keamanan') || bidang.includes('ketertiban')) {
-    return new Set(['keamanan_izin', 'umum']);
+  const caps = new Set<PengurusCapability>(['umum']);
+  if (tasks.includes('keamanan_gerbang')) {
+    caps.add('keamanan_izin');
+    caps.add('rekomendasi_izin');
+    caps.add('poin_disiplin');
+    caps.add('mode_liburan');
   }
-  if (
-    bidang.includes('bendahara utama') ||
-    bidang.includes('syahriah') ||
-    bidang.includes('kas pondok')
-  ) {
-    return new Set(['kas_utama', 'kas_santri', 'umum']);
+  if (tasks.includes('keuangan_bendahara')) {
+    const bidang = (user.bidangPengurus || '').trim().toLowerCase();
+    caps.add('kas_santri');
+    if (!(bidang.includes('kas santri') && !bidang.includes('utama'))) {
+      caps.add('kas_utama');
+    }
   }
-  if (bidang.includes('kas santri')) {
-    return new Set(['kas_santri', 'umum']);
+  if (tasks.includes('kesantrian_asrama')) {
+    caps.add('rekomendasi_izin');
+    caps.add('poin_disiplin');
   }
-  if (bidang.includes('kesekretariatan') || bidang.includes('psb')) {
-    return new Set(['psb_admin', 'umum']);
+  if (tasks.includes('sekretaris_psb')) {
+    caps.add('psb_admin');
+    caps.add('manajemen_akun');
   }
-  return new Set(['umum']);
+  return caps;
 }
 
 function hasPengurusCapability(user: UserAccount, cap: PengurusCapability): boolean {
   const caps = resolvePengurusCapabilities(user);
   if (caps === null) return true;
   return caps.has(cap);
+}
+
+function canApproveOrVerifyIzin(user: UserAccount): boolean {
+  if (userHasRole(user, 'superadmin') || userHasRole(user, 'dewan_pengasuh')) {
+    return true;
+  }
+  return userHasRole(user, 'pengurus') && hasPengurusCapability(user, 'keamanan_izin');
+}
+
+function formatApproverIdentity(user: UserAccount): string {
+  return user.jabatan
+    ? `${user.nama} — ${user.jabatan} (${user.kodeIdentitas})`
+    : `${user.nama} (${user.kodeIdentitas})`;
 }
 
 function isAllowedFotoUrl(value: string): boolean {
@@ -1749,6 +1796,7 @@ export async function dispatchPortalRequest<T>(
           jabatan: st.jabatan,
           bidang: st.bidang,
           bidangPengurus: st.bidangPengurus ?? '',
+          ...(st.pengurusTasks?.length ? { pengurusTasks: st.pengurusTasks } : {}),
         };
       });
 
@@ -1804,6 +1852,7 @@ export async function dispatchPortalRequest<T>(
         jabatan: found.jabatan,
         bidang: found.bidang,
         bidangPengurus: found.bidangPengurus ?? '',
+        ...(found.pengurusTasks?.length ? { pengurusTasks: found.pengurusTasks } : {}),
       },
       suggestedUsername,
     } as T;
@@ -1886,6 +1935,10 @@ export async function dispatchPortalRequest<T>(
         ? 'Bidang Pendidikan & Diniyah'
         : finalBidangPengurus || 'Kesekretariatan & Pengurus';
 
+    const assignedPengurusTasks = assignedRanahList.includes('pengurus')
+      ? extractValidPengurusTasks(rawStaff.pengurusTasks)
+      : [];
+
     let targetUser: StoredUserRecord;
     if (existingLinked) {
       existingLinked.username = generatedUsername;
@@ -1897,6 +1950,8 @@ export async function dispatchPortalRequest<T>(
       if (finalBidangPengurus) {
         existingLinked.bidangPengurus = finalBidangPengurus;
       }
+      existingLinked.pengurusTasks =
+        assignedPengurusTasks.length > 0 ? assignedPengurusTasks : undefined;
       existingLinked.komplek = rawStaff.komplek ?? 'Semua';
       existingLinked.kodeIdentitas = rawStaff.nip;
       existingLinked.passwordHash = hashed;
@@ -1916,6 +1971,7 @@ export async function dispatchPortalRequest<T>(
         jabatan: rawStaff.jabatan,
         unit: defaultUnit,
         bidangPengurus: finalBidangPengurus,
+        ...(assignedPengurusTasks.length > 0 ? { pengurusTasks: assignedPengurusTasks } : {}),
         komplek: rawStaff.komplek ?? 'Semua',
         kodeIdentitas: rawStaff.nip,
         passwordHash: hashed,
@@ -2755,6 +2811,19 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'POST' && route === '/perizinan') {
     requireRole(user, ['wali_santri', 'pengurus', 'dewan_pengasuh']);
+    if (
+      userHasRole(user, 'pengurus') &&
+      !userHasRole(user, 'dewan_pengasuh') &&
+      !userHasRole(user, 'superadmin') &&
+      !hasPengurusCapability(user, 'keamanan_izin') &&
+      !hasPengurusCapability(user, 'rekomendasi_izin')
+    ) {
+      throw new BackendHttpError(
+        'Akses ditolak: Anda tidak memiliki wewenang pengajuan atau rekomendasi izin.',
+        403
+      );
+    }
+
     const santriId = cleanStr(body.santriId, 60);
     const jenisIzinRaw = cleanStr(body.jenisIzin, 50);
     const tujuan = cleanStr(body.tujuan, 160) || 'Kediaman Orang Tua / Wali';
@@ -2799,10 +2868,8 @@ export async function dispatchPortalRequest<T>(
     }
 
     const kodeIzin = `IZN-2026-${String(845 + store.perizinan.length).padStart(4, '0')}`;
-    const autoApproved =
-      userHasRole(user, 'pengurus') ||
-      userHasRole(user, 'dewan_pengasuh') ||
-      userHasRole(user, 'superadmin');
+    const autoApproved = canApproveOrVerifyIzin(user);
+    const approverIdentity = formatApproverIdentity(user);
     const record: PerizinanRecord = {
       id: genId('izn'),
       kodeIzin,
@@ -2814,8 +2881,8 @@ export async function dispatchPortalRequest<T>(
       tujuan,
       alasan,
       penjemput,
-      diajukanOleh: user.nama,
-      disetujuiOleh: autoApproved ? `${user.nama} (${user.kodeIdentitas})` : null,
+      diajukanOleh: user.jabatan ? `${user.nama} (${user.jabatan})` : user.nama,
+      disetujuiOleh: autoApproved ? approverIdentity : null,
       tanggalPengajuan: getJakartaNowIso(),
       waktuKeluarRencana,
       batasKembali,
@@ -2833,7 +2900,19 @@ export async function dispatchPortalRequest<T>(
     };
 
     store.perizinan.unshift(record);
-    await persistChanges(store, ['perizinan']);
+    if (autoApproved) {
+      addAuditLog(store, {
+        aksi: 'PENGAJUAN_DAN_PERSETUJUAN_IZIN',
+        kategori: 'Perizinan',
+        aktorId: user.id,
+        aktorNama: user.jabatan ? `${user.nama} (${user.jabatan})` : user.nama,
+        aktorRole: user.role,
+        target: `${record.kodeIzin} · ${record.namaSantri}`,
+        detail: `Izin dibuat dan langsung disetujui oleh ${user.nama} (Jabatan: ${user.jabatan || '-'} · ID ${user.kodeIdentitas}).`,
+        status: 'berhasil',
+      });
+    }
+    await persistChanges(store, autoApproved ? ['perizinan', 'auditLogs'] : ['perizinan']);
     return { data: record } as T;
   }
 
@@ -2846,16 +2925,33 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Data perizinan tidak ditemukan.', 404);
     }
 
+    if (!canApproveOrVerifyIzin(user)) {
+      addAuditLog(store, {
+        aksi: 'AKSES_DITOLAK_PERSETUJUAN_IZIN',
+        kategori: 'Perizinan',
+        aktorId: user.id,
+        aktorNama: user.jabatan ? `${user.nama} (${user.jabatan})` : user.nama,
+        aktorRole: user.role,
+        target: `${izin.kodeIzin} · ${izin.namaSantri}`,
+        detail: `Percobaan persetujuan/penolakan izin ditolak (Akses Khusus Divisi Keamanan).`,
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
+      throw new BackendHttpError(
+        'Akses Khusus Divisi Keamanan: Persetujuan atau penolakan izin hanya dapat dilakukan oleh Dewan Pengasuh atau Pengurus Keamanan & Gerbang.',
+        403
+      );
+    }
+
     const decision = cleanStr(body.decision, 20);
     const catatan = cleanStr(body.catatan, 240);
     if (decision !== 'disetujui' && decision !== 'ditolak') {
       throw new BackendHttpError('Keputusan harus disetujui atau ditolak.', 400);
     }
 
+    const approverIdentity = formatApproverIdentity(user);
     izin.status = decision;
-    if (decision === 'disetujui') {
-      izin.disetujuiOleh = `${user.nama} (${user.kodeIdentitas})`;
-    }
+    izin.disetujuiOleh = approverIdentity;
     if (catatan) {
       izin.catatanPetugas = catatan;
     }
@@ -2863,10 +2959,10 @@ export async function dispatchPortalRequest<T>(
       aksi: decision === 'disetujui' ? 'PERSETUJUAN_IZIN' : 'PENOLAKAN_IZIN',
       kategori: 'Perizinan',
       aktorId: user.id,
-      aktorNama: user.nama,
+      aktorNama: user.jabatan ? `${user.nama} (${user.jabatan})` : user.nama,
       aktorRole: user.role,
       target: `${izin.kodeIzin} · ${izin.namaSantri}`,
-      detail: `Status permohonan izin diubah menjadi ${decision}.`,
+      detail: `Status permohonan izin diubah menjadi ${decision} oleh ${user.nama} (Jabatan: ${user.jabatan || '-'} · ID ${user.kodeIdentitas}).`,
       status: 'berhasil',
     });
     await persistChanges(store, ['perizinan', 'auditLogs']);
@@ -2881,14 +2977,19 @@ export async function dispatchPortalRequest<T>(
     if (!izin) {
       throw new BackendHttpError('Data perizinan tidak ditemukan.', 404);
     }
+    if (!canApproveOrVerifyIzin(user)) {
+      throw new BackendHttpError(
+        'Akses Khusus Divisi Keamanan: Verifikasi keluar gerbang hanya dapat dilakukan oleh Dewan Pengasuh atau Pengurus Keamanan & Gerbang.',
+        403
+      );
+    }
     if (izin.status !== 'disetujui' && izin.status !== 'menunggu_persetujuan') {
       throw new BackendHttpError('Status izin ini tidak dapat diverifikasi keluar.', 400);
     }
 
     const metode = cleanStr(body.metode, 30) as VerificationMethod;
     const qrTokenInput = cleanStr(body.qrToken, 100);
-    const petugasNama =
-      cleanStr(body.petugasIdentitas, 120) || `${user.nama} (${user.kodeIdentitas})`;
+    const petugasNama = cleanStr(body.petugasIdentitas, 120) || formatApproverIdentity(user);
     const alasanManual = cleanStr(body.alasanManual, 250);
     const waktuAktual = cleanStr(body.waktuAktual, 40) || new Date().toISOString().slice(0, 19);
 
@@ -2964,6 +3065,12 @@ export async function dispatchPortalRequest<T>(
     if (!izin) {
       throw new BackendHttpError('Data perizinan tidak ditemukan.', 404);
     }
+    if (!canApproveOrVerifyIzin(user)) {
+      throw new BackendHttpError(
+        'Akses Khusus Divisi Keamanan: Verifikasi kembali gerbang hanya dapat dilakukan oleh Dewan Pengasuh atau Pengurus Keamanan & Gerbang.',
+        403
+      );
+    }
     if (izin.status !== 'sedang_keluar') {
       throw new BackendHttpError(
         'Hanya santri dengan status sedang keluar yang dapat diverifikasi kembali.',
@@ -2973,8 +3080,7 @@ export async function dispatchPortalRequest<T>(
 
     const metode = cleanStr(body.metode, 30) as VerificationMethod;
     const qrTokenInput = cleanStr(body.qrToken, 100);
-    const petugasNama =
-      cleanStr(body.petugasIdentitas, 120) || `${user.nama} (${user.kodeIdentitas})`;
+    const petugasNama = cleanStr(body.petugasIdentitas, 120) || formatApproverIdentity(user);
     const alasanManual = cleanStr(body.alasanManual, 250);
     const catatanPetugas = cleanStr(body.catatanPetugas, 250);
     const waktuAktual = cleanStr(body.waktuAktual, 40) || new Date().toISOString().slice(0, 19);
@@ -4140,6 +4246,17 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'POST' && route === '/kedisiplinan') {
     requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    if (
+      userHasRole(user, 'pengurus') &&
+      !userHasRole(user, 'dewan_pengasuh') &&
+      !userHasRole(user, 'asatidz') &&
+      !hasPengurusCapability(user, 'poin_disiplin')
+    ) {
+      throw new BackendHttpError(
+        'Akses ditolak: Pencatatan poin kedisiplinan hanya untuk divisi Keamanan & Gerbang atau Kesantrian & Asrama.',
+        403
+      );
+    }
     const santriId = cleanStr(body.santriId, 60);
     const jenis = body.jenis === 'apresiasi' ? 'apresiasi' : 'pelanggaran';
     const kategori = cleanStr(body.kategori, 80);
@@ -4838,6 +4955,12 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'PATCH' && route === '/liburan/config') {
     requireRole(user, ['pengurus']);
+    if (!hasPengurusCapability(user, 'mode_liburan')) {
+      throw new BackendHttpError(
+        'Akses Khusus Divisi Keamanan: Pengelolaan Mode Liburan hanya untuk wewenang Keamanan & Gerbang.',
+        403
+      );
+    }
     const namaPeriode = cleanStr(body.namaPeriode, 160);
     const tanggalMulai = cleanStr(body.tanggalMulai, 10);
     const tanggalBerakhir = cleanStr(body.tanggalBerakhir, 10);
@@ -4919,6 +5042,12 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'POST' && route === '/liburan/kegiatan') {
     requireRole(user, ['pengurus']);
+    if (!hasPengurusCapability(user, 'mode_liburan')) {
+      throw new BackendHttpError(
+        'Akses Khusus Divisi Keamanan: Pengelolaan checklist liburan hanya untuk wewenang Keamanan & Gerbang.',
+        403
+      );
+    }
     const nama = cleanStr(body.nama, 120);
     const jadwalWaktu = cleanStr(body.jadwalWaktu, 60) || 'Fleksibel Harian';
     const target = cleanStr(body.target, 160) || 'Dilaksanakan rutin setiap hari';
@@ -4961,6 +5090,12 @@ export async function dispatchPortalRequest<T>(
   const liburanKegiatanMatch = route.match(/^\/liburan\/kegiatan\/([^/]+)$/);
   if (method === 'PATCH' && liburanKegiatanMatch) {
     requireRole(user, ['pengurus']);
+    if (!hasPengurusCapability(user, 'mode_liburan')) {
+      throw new BackendHttpError(
+        'Akses Khusus Divisi Keamanan: Pengelolaan checklist liburan hanya untuk wewenang Keamanan & Gerbang.',
+        403
+      );
+    }
     const id = decodeURIComponent(liburanKegiatanMatch[1]);
     const item = store.kegiatanRumahMaster.find((k) => k.id === id);
     if (!item) {
@@ -4986,6 +5121,12 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'DELETE' && liburanKegiatanMatch) {
     requireRole(user, ['pengurus']);
+    if (!hasPengurusCapability(user, 'mode_liburan')) {
+      throw new BackendHttpError(
+        'Akses Khusus Divisi Keamanan: Pengelolaan checklist liburan hanya untuk wewenang Keamanan & Gerbang.',
+        403
+      );
+    }
     const id = decodeURIComponent(liburanKegiatanMatch[1]);
     const idx = store.kegiatanRumahMaster.findIndex((k) => k.id === id);
     if (idx === -1) {
@@ -5102,6 +5243,16 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'POST' && route === '/admin/accounts') {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (
+      userHasRole(user, 'pengurus') &&
+      !userHasRole(user, 'dewan_pengasuh') &&
+      !hasPengurusCapability(user, 'manajemen_akun')
+    ) {
+      throw new BackendHttpError(
+        'Akses ditolak: Pembuatan akun dan kode aktivasi hanya untuk wewenang Sekretaris & PSB.',
+        403
+      );
+    }
     const role = cleanStr(body.role, 30) as UserRole;
     const validRoles: UserRole[] = [
       'dewan_pengasuh',
@@ -5291,6 +5442,16 @@ export async function dispatchPortalRequest<T>(
   const resetPassMatch = route.match(/^\/admin\/accounts\/([^/]+)\/reset-password$/);
   if (method === 'POST' && resetPassMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (
+      userHasRole(user, 'pengurus') &&
+      !userHasRole(user, 'dewan_pengasuh') &&
+      !hasPengurusCapability(user, 'manajemen_akun')
+    ) {
+      throw new BackendHttpError(
+        'Akses ditolak: Pengaturan ulang kata sandi akun hanya untuk wewenang Sekretaris & PSB.',
+        403
+      );
+    }
     const id = decodeURIComponent(resetPassMatch[1]);
     const target = store.users.find((u) => u.id === id);
     if (!target) {
@@ -5345,6 +5506,16 @@ export async function dispatchPortalRequest<T>(
   const linkWaliMatch = route.match(/^\/admin\/accounts\/([^/]+)\/link-wali$/);
   if (method === 'PATCH' && linkWaliMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (
+      userHasRole(user, 'pengurus') &&
+      !userHasRole(user, 'dewan_pengasuh') &&
+      !hasPengurusCapability(user, 'manajemen_akun')
+    ) {
+      throw new BackendHttpError(
+        'Akses ditolak: Penautan akun wali hanya untuk wewenang Sekretaris & PSB.',
+        403
+      );
+    }
     const id = decodeURIComponent(linkWaliMatch[1]);
     const target = store.users.find((u) => u.id === id);
     if (!target || target.role !== 'wali_santri') {
@@ -5384,6 +5555,16 @@ export async function dispatchPortalRequest<T>(
   const statusAccountMatch = route.match(/^\/admin\/accounts\/([^/]+)\/status$/);
   if (method === 'PATCH' && statusAccountMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (
+      userHasRole(user, 'pengurus') &&
+      !userHasRole(user, 'dewan_pengasuh') &&
+      !hasPengurusCapability(user, 'manajemen_akun')
+    ) {
+      throw new BackendHttpError(
+        'Akses ditolak: Perubahan status akun hanya untuk wewenang Sekretaris & PSB.',
+        403
+      );
+    }
     const id = decodeURIComponent(statusAccountMatch[1]);
     const target = store.users.find((u) => u.id === id);
     if (!target) {
@@ -5621,6 +5802,9 @@ export async function dispatchPortalRequest<T>(
     const jabatan = cleanStr(body.jabatan, 100);
     const bidang = cleanStr(body.bidang, 100);
     const bidangPengurus = cleanStr(body.bidangPengurus, 100);
+    const pengurusTasks = ranahList.includes('pengurus')
+      ? extractValidPengurusTasks(body.pengurusTasks)
+      : [];
     const kelasDiampu = cleanStr(body.kelasDiampu, 140);
     const komplekRaw = cleanStr(body.komplek, 20);
     const komplek: StaffRecord['komplek'] =
@@ -5672,6 +5856,7 @@ export async function dispatchPortalRequest<T>(
           ? 'Pendidikan & Tahfidz'
           : 'Kesekretariatan & Operasional'),
       bidangPengurus: ranahList.includes('pengurus') ? bidangPengurus || undefined : undefined,
+      ...(pengurusTasks.length > 0 ? { pengurusTasks } : {}),
       statusKehadiran: 'hadir',
       kelasDiampu: ranahList.includes('asatidz') ? kelasDiampu || undefined : undefined,
       komplek,
@@ -5733,6 +5918,7 @@ export async function dispatchPortalRequest<T>(
           : 'pengurus';
       if (!nextRanahList.includes('pengurus')) {
         target.bidangPengurus = undefined;
+        target.pengurusTasks = undefined;
       }
       if (!nextRanahList.includes('asatidz')) {
         target.kelasDiampu = undefined;
@@ -5748,6 +5934,12 @@ export async function dispatchPortalRequest<T>(
       target.bidangPengurus = getStaffRanahList(target).includes('pengurus')
         ? cleanStr(body.bidangPengurus, 100) || undefined
         : undefined;
+    }
+    if (body.pengurusTasks !== undefined) {
+      const nextTasks = getStaffRanahList(target).includes('pengurus')
+        ? extractValidPengurusTasks(body.pengurusTasks)
+        : [];
+      target.pengurusTasks = nextTasks.length > 0 ? nextTasks : undefined;
     }
     if (typeof body.kelasDiampu === 'string') {
       target.kelasDiampu = getStaffRanahList(target).includes('asatidz')
@@ -5783,6 +5975,10 @@ export async function dispatchPortalRequest<T>(
       linked.bidangPengurus = finalRanahList.includes('pengurus')
         ? target.bidangPengurus
         : undefined;
+      linked.pengurusTasks =
+        finalRanahList.includes('pengurus') && target.pengurusTasks?.length
+          ? extractValidPengurusTasks(target.pengurusTasks)
+          : undefined;
       if (target.komplek) linked.komplek = target.komplek;
       target.linkedUserId = linked.id;
       dirty.push('users');

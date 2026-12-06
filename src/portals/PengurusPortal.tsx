@@ -20,31 +20,36 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import type {
-  AbsensiRecord,
-  AdminAccountView,
-  AuditLogRecord,
-  DaerahAsramaRecord,
-  HafalanRecord,
-  JadwalHarianItem,
-  JadwalPelajaranItem,
-  JenjangRecord,
-  KamarAsramaRecord,
-  KasRecord,
-  KasSantriRecord,
-  KedisiplinanRecord,
-  KelasRecord,
-  KeuanganPrivacyConfig,
-  MataPelajaranRecord,
-  MonitoringLiburanResponse,
-  NilaiRecord,
-  PemantauanPulangSummary,
-  PengumumanRecord,
-  PerizinanRecord,
-  SantriRecord,
-  StaffRecord,
-  TagihanRecord,
-  UserAccount,
+import {
+  PENGURUS_TASK_LABELS,
+  PENGURUS_TASK_OPTIONS,
+  extractValidPengurusTasks,
+  userHasRole,
+  type AbsensiRecord,
+  type AdminAccountView,
+  type AuditLogRecord,
+  type DaerahAsramaRecord,
+  type HafalanRecord,
+  type JadwalHarianItem,
+  type JadwalPelajaranItem,
+  type JenjangRecord,
+  type KamarAsramaRecord,
+  type KasRecord,
+  type KasSantriRecord,
+  type KedisiplinanRecord,
+  type KelasRecord,
+  type KeuanganPrivacyConfig,
+  type MataPelajaranRecord,
+  type MonitoringLiburanResponse,
+  type NilaiRecord,
+  type PemantauanPulangSummary,
+  type PengumumanRecord,
+  type PengurusTask,
+  type PerizinanRecord,
+  type SantriRecord,
+  type StaffRecord,
+  type TagihanRecord,
+  type UserAccount,
 } from '../shared/types';
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatRupiah } from '../lib/format';
@@ -98,14 +103,23 @@ function getJakartaPeriodeNow(): string {
 
 function resolvePengurusRbac(user: UserAccount) {
   const isSuperadminPreview =
-    user.kodeIdentitas === 'SA-001' || user.id === 'usr-superadmin-01';
+    userHasRole(user, 'superadmin') ||
+    user.kodeIdentitas === 'SA-001' ||
+    user.id === 'usr-superadmin-01';
   const bp = (user.bidangPengurus || '').trim().toLowerCase();
+  const explicitTasks = extractValidPengurusTasks(user.pengurusTasks);
 
-  if (isSuperadminPreview || !bp) {
+  // Kompatibilitas mundur: akun Pengurus lama yang belum diatur pengurusTasks mendapat akses penuh default
+  if (isSuperadminPreview || explicitTasks.length === 0) {
     return {
       isSuperadminPreview,
-      bidangLabel: user.bidangPengurus || (isSuperadminPreview ? 'Akses Penuh Superadmin' : 'Pengurus Umum'),
+      isDefaultFullAccess: !isSuperadminPreview,
+      activeTasks: [...PENGURUS_TASK_OPTIONS] as PengurusTask[],
+      bidangLabel:
+        user.bidangPengurus ||
+        (isSuperadminPreview ? 'Akses Penuh Superadmin' : 'Pengurus Umum (Akses Penuh Default)'),
       canKeamanan: true,
+      canKesantrian: true,
       canKasUtama: true,
       canKasSantri: true,
       canPsbAdmin: true,
@@ -127,98 +141,53 @@ function resolvePengurusRbac(user: UserAccount) {
     };
   }
 
-  if (bp.includes('keamanan') || bp.includes('ketertiban')) {
-    return {
-      isSuperadminPreview: false,
-      bidangLabel: user.bidangPengurus!,
-      canKeamanan: true,
-      canKasUtama: false,
-      canKasSantri: false,
-      canPsbAdmin: false,
-      canUmum: true,
-      allowedSections: new Set([
-        'ringkasan',
-        'pemantauan_pulang',
-        'mode_liburan',
-        'perizinan',
-        'keamanan',
-        'rekap_santri',
-        'laporan_jadwal',
-        'pengumuman',
-      ]),
-    };
-  }
+  const canKeamanan = explicitTasks.includes('keamanan_gerbang');
+  const canKesantrian = explicitTasks.includes('kesantrian_asrama');
+  const hasKeuangan = explicitTasks.includes('keuangan_bendahara');
+  const canKasSantri = hasKeuangan;
+  const canKasUtama = hasKeuangan && !(bp.includes('kas santri') && !bp.includes('utama'));
+  const canPsbAdmin = explicitTasks.includes('sekretaris_psb');
 
-  if (bp.includes('bendahara utama') || bp.includes('syahriah') || bp.includes('kas pondok')) {
-    return {
-      isSuperadminPreview: false,
-      bidangLabel: user.bidangPengurus!,
-      canKeamanan: false,
-      canKasUtama: true,
-      canKasSantri: true,
-      canPsbAdmin: false,
-      canUmum: true,
-      allowedSections: new Set([
-        'ringkasan',
-        'keuangan',
-        'rekap_santri',
-        'laporan_jadwal',
-        'pengumuman',
-      ]),
-    };
+  const allowedSections = new Set<string>([
+    'ringkasan',
+    'rekap_santri',
+    'laporan_jadwal',
+    'pengumuman',
+  ]);
+  if (canKeamanan) {
+    allowedSections.add('pemantauan_pulang');
+    allowedSections.add('mode_liburan');
+    allowedSections.add('perizinan');
+    allowedSections.add('keamanan');
   }
-
-  if (bp.includes('kas santri')) {
-    return {
-      isSuperadminPreview: false,
-      bidangLabel: user.bidangPengurus!,
-      canKeamanan: false,
-      canKasUtama: false,
-      canKasSantri: true,
-      canPsbAdmin: false,
-      canUmum: true,
-      allowedSections: new Set(['ringkasan', 'keuangan', 'rekap_santri', 'pengumuman']),
-    };
+  if (canKesantrian) {
+    allowedSections.add('pemantauan_pulang');
+    allowedSections.add('perizinan');
+    allowedSections.add('keamanan');
   }
-
-  if (bp.includes('kesekretariatan') || bp.includes('psb')) {
-    return {
-      isSuperadminPreview: false,
-      bidangLabel: user.bidangPengurus!,
-      canKeamanan: false,
-      canKasUtama: false,
-      canKasSantri: false,
-      canPsbAdmin: true,
-      canUmum: true,
-      allowedSections: new Set([
-        'ringkasan',
-        'santri',
-        'psb',
-        'manajemen_akun',
-        'rekap_santri',
-        'laporan_jadwal',
-        'pengumuman',
-      ]),
-    };
+  if (hasKeuangan) {
+    allowedSections.add('keuangan');
+  }
+  if (canPsbAdmin) {
+    allowedSections.add('santri');
+    allowedSections.add('psb');
+    allowedSections.add('manajemen_akun');
   }
 
   return {
     isSuperadminPreview: false,
-    bidangLabel: user.bidangPengurus!,
-    canKeamanan: false,
-    canKasUtama: false,
-    canKasSantri: false,
-    canPsbAdmin: false,
+    isDefaultFullAccess: false,
+    activeTasks: explicitTasks,
+    bidangLabel:
+      user.bidangPengurus ||
+      explicitTasks.map((t) => PENGURUS_TASK_LABELS[t]).join(' · '),
+    canKeamanan,
+    canKesantrian,
+    canKasUtama,
+    canKasSantri,
+    canPsbAdmin,
     canUmum: true,
-    allowedSections: new Set([
-      'ringkasan',
-      'pemantauan_pulang',
-      'mode_liburan',
-      'keamanan',
-      'rekap_santri',
-      'laporan_jadwal',
-      'pengumuman',
-    ]),
+    allowedSections,
   };
 }
 
@@ -982,6 +951,16 @@ export function PengurusPortal({
                           <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#FCEBA8] text-[11px] font-semibold">
                             {rbac.bidangLabel}
                           </span>
+                          {!rbac.isSuperadminPreview &&
+                            !rbac.isDefaultFullAccess &&
+                            rbac.activeTasks.map((task) => (
+                              <span
+                                key={task}
+                                className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/10 border border-white/15 text-[#E5F3EC] text-[10px] font-semibold"
+                              >
+                                {PENGURUS_TASK_LABELS[task]}
+                              </span>
+                            ))}
                         </div>
                         <div className="text-xs font-medium text-[#D4AF37]">
                           Assalamu&apos;alaikum,{' '}
@@ -1049,7 +1028,7 @@ export function PengurusPortal({
                     type="button"
                     onClick={() =>
                       setSection(
-                        rbac.canKeamanan
+                        rbac.canKeamanan || rbac.canKesantrian
                           ? 'perizinan'
                           : rbac.canKasUtama || rbac.canKasSantri
                           ? 'keuangan'
@@ -1064,6 +1043,8 @@ export function PengurusPortal({
                     <span>
                       {rbac.canKeamanan
                         ? 'Pos Perizinan'
+                        : rbac.canKesantrian
+                        ? 'Rekomendasi Izin'
                         : rbac.canKasUtama || rbac.canKasSantri
                         ? 'Kelola Keuangan'
                         : rbac.canPsbAdmin
@@ -1258,78 +1239,105 @@ export function PengurusPortal({
           )}
 
           {/* PEMANTAUAN SANTRI PULANG */}
-          {section === 'pemantauan_pulang' && pemantauanPulang && (
-            <div className="space-y-6">
-              <PageHeader
-                title="Dashboard Pemantauan Santri Pulang"
-                subtitle="Pantau keberadaan santri di Pondok Pesantren Al-Hikam Kemayoran, santri sedang pulang, izin keluar, dan keterlambatan kembali."
-                action={
-                  <button
-                    type="button"
-                    onClick={() => setSection('perizinan')}
-                    className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-                  >
-                    Kelola Verifikasi Gerbang
-                  </button>
-                }
-              />
-              <PemantauanSantriPulangModule data={pemantauanPulang} />
-            </div>
-          )}
+          {section === 'pemantauan_pulang' &&
+            rbac.allowedSections.has('pemantauan_pulang') &&
+            pemantauanPulang && (
+              <div className="space-y-6">
+                <PageHeader
+                  title="Dashboard Pemantauan Santri Pulang"
+                  subtitle="Pantau keberadaan santri di Pondok Pesantren Al-Hikam Kemayoran, santri sedang pulang, izin keluar, dan keterlambatan kembali."
+                  action={
+                    rbac.canKeamanan ? (
+                      <button
+                        type="button"
+                        onClick={() => setSection('perizinan')}
+                        className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        Kelola Verifikasi Gerbang
+                      </button>
+                    ) : (
+                      <span
+                        aria-disabled="true"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-300/80 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-xs font-semibold cursor-not-allowed whitespace-nowrap"
+                      >
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span>Akses Khusus Divisi Keamanan</span>
+                      </span>
+                    )
+                  }
+                />
+                <PemantauanSantriPulangModule data={pemantauanPulang} />
+              </div>
+            )}
 
           {/* MODE LIBURAN & MONITORING KEGIATAN SANTRI DI RUMAH */}
-          {section === 'mode_liburan' && liburanData && (
-            <div className="space-y-6">
-              <PageHeader
-                title="Mode Liburan & Kegiatan Santri di Rumah"
-                subtitle="Aktifkan masa liburan resmi, tetapkan kelompok santri, atur daftar kegiatan harian, dan pantau laporan seluruh santri."
-              />
-              <MonitoringLiburanModule
-                data={liburanData}
-                santriAll={santri}
-                canManage={true}
-                selectedDate={selectedLiburanDate || liburanData.tanggalTerpilih}
-                onChangeDate={(tgl) => {
-                  setSelectedLiburanDate(tgl);
-                  void reloadLiburan(tgl);
-                }}
-                onReload={reloadLiburan}
-              />
-            </div>
-          )}
+          {section === 'mode_liburan' &&
+            rbac.allowedSections.has('mode_liburan') &&
+            liburanData && (
+              <div className="space-y-6">
+                <PageHeader
+                  title="Mode Liburan & Kegiatan Santri di Rumah"
+                  subtitle="Aktifkan masa liburan resmi, tetapkan kelompok santri, atur daftar kegiatan harian, dan pantau laporan seluruh santri."
+                />
+                <MonitoringLiburanModule
+                  data={liburanData}
+                  santriAll={santri}
+                  canManage={rbac.canKeamanan}
+                  selectedDate={selectedLiburanDate || liburanData.tanggalTerpilih}
+                  onChangeDate={(tgl) => {
+                    setSelectedLiburanDate(tgl);
+                    void reloadLiburan(tgl);
+                  }}
+                  onReload={reloadLiburan}
+                />
+              </div>
+            )}
 
           {/* PERIZINAN KELUAR & KEMBALI (3 METODE VERIFIKASI) */}
-          {section === 'perizinan' && (
+          {section === 'perizinan' && rbac.allowedSections.has('perizinan') && (
             <div className="space-y-6">
               <PageHeader
-                title="Perizinan Keluar & Kembali (3 Metode Verifikasi)"
-                subtitle="Verifikasi gerbang melalui QR Code, Face Recognition kamera pos gerbang, atau Verifikasi Manual Petugas dengan alasan dan pencatatan keterlambatan."
+                title={
+                  rbac.canKeamanan
+                    ? 'Perizinan Keluar & Kembali (3 Metode Verifikasi)'
+                    : 'Rekomendasi Izin & Pemantauan Santri'
+                }
+                subtitle={
+                  rbac.canKeamanan
+                    ? 'Verifikasi gerbang melalui QR Code, Face Recognition kamera pos gerbang, atau Verifikasi Manual Petugas dengan alasan dan pencatatan keterlambatan.'
+                    : 'Ajukan rekomendasi izin santri untuk ditindaklanjuti oleh Dewan Pengasuh atau Pengurus Keamanan & Gerbang.'
+                }
               />
               <PerizinanSecurityModule
                 user={user}
                 perizinanList={scopedPerizinan}
                 santriList={scopedSantri}
-                canVerify={true}
+                canVerify={rbac.canKeamanan}
+                securityRestrictionLabel={
+                  !rbac.canKeamanan ? 'Akses Khusus Divisi Keamanan' : undefined
+                }
                 onReload={loadData}
               />
             </div>
           )}
 
           {/* ADMINISTRASI DATA TERPADU (SANTRI, STAF, WALI, KELAS & KAMAR) */}
-          {section === 'santri' && (
+          {section === 'santri' && rbac.allowedSections.has('santri') && (
             <div className="space-y-6">
               <PageHeader
                 title="Administrasi Data Pesantren"
                 subtitle="Data induk santri, asatidz & pengurus, wali santri, serta kelas & kamar terhubung dalam satu sumber data."
                 action={
-                  <button
-                    type="button"
-                    onClick={() => setSection('psb')}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-                  >
-                    <UserPlus className="w-3.5 h-3.5 text-[#E3BA54]" />
-                    <span>Daftarkan Santri Baru</span>
-                  </button>
+                  rbac.canPsbAdmin ? (
+                    <button
+                      type="button"
+                      onClick={() => setSection('psb')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      <UserPlus className="w-3.5 h-3.5 text-[#E3BA54]" />
+                      <span>Daftarkan Santri Baru</span>
+                    </button>
+                  ) : undefined
                 }
               />
 
@@ -1740,7 +1748,7 @@ export function PengurusPortal({
           )}
 
           {/* PENDAFTARAN SANTRI BARU (PSB 2 KOLOM LENGKAP) */}
-          {section === 'psb' && (
+          {section === 'psb' && rbac.allowedSections.has('psb') && (
             <div className="space-y-6">
               <PageHeader
                 title="Pendaftaran Santri Baru (PSB)"
@@ -1753,7 +1761,7 @@ export function PengurusPortal({
                 daerahList={daerahAsrama}
                 kamarList={kamarAsrama}
                 jenjangList={jenjangList}
-                canManage={true}
+                canManage={rbac.canPsbAdmin}
                 onCreateSantri={handleCreateSantriPsb}
                 onUpdateSantriStatus={handleActivateSantri}
                 onOpenMasterSetup={(tab) => {
@@ -1766,7 +1774,7 @@ export function PengurusPortal({
           )}
 
           {/* KEAMANAN & KEDISIPLINAN */}
-          {section === 'keamanan' && (
+          {section === 'keamanan' && rbac.allowedSections.has('keamanan') && (
             <div className="space-y-6">
               <PageHeader
                 title="Keamanan & Kedisiplinan Santri"
@@ -2494,7 +2502,7 @@ export function PengurusPortal({
           )}
 
           {/* REKAP LAPORAN TERPADU PER SANTRI */}
-          {section === 'rekap_santri' && (
+          {section === 'rekap_santri' && rbac.allowedSections.has('rekap_santri') && (
             <div className="space-y-6">
               <PageHeader
                 title="Rekap Laporan Terpadu Per Santri"
@@ -2509,7 +2517,14 @@ export function PengurusPortal({
                 perizinan={scopedPerizinan}
                 kedisiplinan={kedisiplinan}
                 liburanData={liburanData}
-                canRecordDisiplin={rbac.canKeamanan || rbac.isSuperadminPreview}
+                canRecordDisiplin={
+                  rbac.canKeamanan || rbac.canKesantrian || rbac.isSuperadminPreview
+                }
+                securityRestrictionLabel={
+                  !rbac.canKeamanan && !rbac.isSuperadminPreview
+                    ? 'Akses Khusus Divisi Keamanan'
+                    : undefined
+                }
                 onReload={loadData}
               />
             </div>
@@ -2521,8 +2536,17 @@ export function PengurusPortal({
                 <Lock className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <div className="space-y-2">
                   <p>
-                    Menu ini tidak termasuk dalam lingkup bidang kepengurusan{' '}
+                    Menu ini tidak termasuk dalam lingkup wewenang tugas{' '}
                     <strong>{rbac.bidangLabel}</strong>.
+                    {(section === 'perizinan' ||
+                      section === 'mode_liburan' ||
+                      section === 'pemantauan_pulang' ||
+                      section === 'keamanan') &&
+                      !rbac.canKeamanan && (
+                        <span className="block mt-1 font-semibold text-amber-800 dark:text-amber-300">
+                          Akses Khusus Divisi Keamanan
+                        </span>
+                      )}
                   </p>
                   <button
                     type="button"
@@ -2537,7 +2561,7 @@ export function PengurusPortal({
           )}
 
           {/* MANAJEMEN AKUN & AUDIT LOG KEAMANAN */}
-          {section === 'manajemen_akun' && (
+          {section === 'manajemen_akun' && rbac.allowedSections.has('manajemen_akun') && (
             <div className="space-y-6">
               <PageHeader
                 title="Manajemen Akun Pengguna & Audit Log Keamanan"
@@ -2554,7 +2578,7 @@ export function PengurusPortal({
           )}
 
           {/* LAPORAN TERPADU, EKSPOR EXCEL/PDF & JADWAL HARIAN */}
-          {section === 'laporan_jadwal' && (
+          {section === 'laporan_jadwal' && rbac.allowedSections.has('laporan_jadwal') && (
             <div className="space-y-6">
               <PageHeader
                 title="Laporan Terpadu & Manajemen Jadwal Harian"
@@ -2571,14 +2595,22 @@ export function PengurusPortal({
                 tagihan={scopedTagihan}
                 kas={kas}
                 jadwalHarian={jadwalHarian}
-                canEditJadwal={true}
+                canEditJadwal={
+                  rbac.canKeamanan ||
+                  rbac.canKesantrian ||
+                  rbac.canPsbAdmin ||
+                  rbac.isSuperadminPreview
+                }
+                canViewKeuangan={
+                  rbac.canKasUtama || rbac.canKasSantri || rbac.isSuperadminPreview
+                }
                 onReload={loadData}
               />
             </div>
           )}
 
           {/* PENGUMUMAN PESANTREN */}
-          {section === 'pengumuman' && (
+          {section === 'pengumuman' && rbac.allowedSections.has('pengumuman') && (
             <div className="space-y-6">
               <PageHeader
                 title="Pengumuman Pesantren"
