@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 export function AlHikamEmblem({
   size = 40,
@@ -7,17 +7,7 @@ export function AlHikamEmblem({
   size?: number;
   variant?: 'gold-on-dark' | 'emerald-on-light';
 }) {
-  const [logoVersion, setLogoVersion] = useState<number>(() => Date.now());
   const [useFallback, setUseFallback] = useState<boolean>(false);
-
-  useEffect(() => {
-    const onLogoUpdated = () => {
-      setUseFallback(false);
-      setLogoVersion(Date.now());
-    };
-    window.addEventListener('alhikam-logo-updated', onLogoUpdated);
-    return () => window.removeEventListener('alhikam-logo-updated', onLogoUpdated);
-  }, []);
 
   if (!useFallback) {
     const frameClass =
@@ -30,7 +20,7 @@ export function AlHikamEmblem({
         className={`shrink-0 rounded-xl p-1 flex items-center justify-center overflow-hidden ${frameClass}`}
       >
         <img
-          src={`/api/branding/logo?v=${logoVersion}`}
+          src="/logo-alhikam.png"
           alt="Logo Resmi Pondok Pesantren Al-Hikam Kemayoran"
           onError={() => setUseFallback(true)}
           className="w-full h-full object-contain"

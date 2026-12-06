@@ -3,6 +3,7 @@ const APP_SHELL_URLS = [
   './',
   './index.html',
   './manifest.json',
+  './logo-alhikam.png',
   './icon.svg',
   './pwa-192x192.png',
   './pwa-512x512.png',

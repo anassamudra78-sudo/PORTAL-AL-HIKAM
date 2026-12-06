@@ -1,4 +1,5 @@
 import type { UserAccount } from '../shared/types';
+import { BackendHttpError, dispatchPortalRequest } from './portalBackend';
 
 // Session token is strictly stored in volatile JS memory (never localStorage/sessionStorage)
 let authToken: string | null = null;
@@ -26,32 +27,22 @@ export async function apiRequest<T>(
     body?: Record<string, unknown>;
   } = {}
 ): Promise<T> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-  };
-  if (options.body) {
-    headers['Content-Type'] = 'application/json';
+  try {
+    return await dispatchPortalRequest<T>(path, {
+      method: options.method ?? 'GET',
+      body: options.body,
+      token: authToken,
+    });
+  } catch (err) {
+    if (err instanceof BackendHttpError) {
+      throw new ApiError(err.message, err.status);
+    }
+    const message =
+      err instanceof Error && err.message
+        ? err.message
+        : 'Terjadi kesalahan saat memproses permintaan.';
+    throw new ApiError(message, 500);
   }
-  if (authToken) {
-    headers['Authorization'] = `Bearer ${authToken}`;
-  }
-
-  const res = await fetch(path, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body ? JSON.stringify(options.body) : undefined,
-  });
-
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg =
-      typeof data?.error === 'string'
-        ? data.error
-        : `Permintaan gagal (kode ${res.status}).`;
-    throw new ApiError(msg, res.status);
-  }
-
-  return data as T;
 }
 
 export async function loginStaf(identifier: string, password: string) {

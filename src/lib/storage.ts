@@ -4,8 +4,8 @@
  * sehingga kuota database PostgreSQL 500 MB tetap bersih dari data biner/base64.
  */
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+import { getSupabaseClient } from './supabaseClient';
+
 const SANTRI_BUCKET = 'foto-santri';
 
 export async function compressImageToJpegBlob(
@@ -62,29 +62,26 @@ export async function uploadSantriPhoto(
   const sizeKb = Math.max(1, Math.round(blob.size / 1024));
 
   // Jika kredensial Supabase tersedia, unggah ke Storage (kuota 1 GB terpisah dari DB 500 MB)
-  if (SUPABASE_URL && SUPABASE_ANON_KEY) {
-    const cleanBase = SUPABASE_URL.replace(/\/+$/, '');
+  const supabase = getSupabaseClient();
+  if (supabase) {
     const safePrefix = (identifierHint || 'santri')
       .toLowerCase()
       .replace(/[^a-z0-9_-]/g, '');
     const objectPath = `${safePrefix}-${Date.now()}.jpg`;
-    const uploadEndpoint = `${cleanBase}/storage/v1/object/${SANTRI_BUCKET}/${objectPath}`;
 
     try {
-      const response = await fetch(uploadEndpoint, {
-        method: 'POST',
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-          'Content-Type': 'image/jpeg',
-          'x-upsert': 'true',
-        },
-        body: blob,
-      });
+      const { error } = await supabase.storage
+        .from(SANTRI_BUCKET)
+        .upload(objectPath, blob, {
+          contentType: 'image/jpeg',
+          upsert: true,
+        });
 
-      if (response.ok) {
-        const publicUrl = `${cleanBase}/storage/v1/object/public/${SANTRI_BUCKET}/${objectPath}`;
-        return { url: publicUrl, storageMode: 'supabase', sizeKb };
+      if (!error) {
+        const { data } = supabase.storage.from(SANTRI_BUCKET).getPublicUrl(objectPath);
+        if (data?.publicUrl) {
+          return { url: data.publicUrl, storageMode: 'supabase', sizeKb };
+        }
       }
     } catch {
       // Jatuh ke mode terkompresi lokal jika bucket belum dibuat / offline

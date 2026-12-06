@@ -1,0 +1,5725 @@
+import { hashPasswordBrowser, verifyPasswordBrowser } from './clientCrypto';
+import {
+  COLLECTION_KEYS,
+  createDefaultSeedData,
+  getJakartaNowIso,
+  getJakartaTodayDate,
+  type PortalStoreState,
+  type StoredUserRecord,
+} from './defaultSeedData';
+import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
+import {
+  PENGURUS_BIDANG_OPTIONS,
+  type AbsensiRecord,
+  type AdminAccountView,
+  type AuditLogRecord,
+  type HafalanRecord,
+  type JadwalPelajaranItem,
+  type JenjangRecord,
+  type KasRecord,
+  type KasSantriRecord,
+  type KebijakanRecord,
+  type KedisiplinanRecord,
+  type KegiatanRumahItem,
+  type KelasRecord,
+  type KelompokLiburanTipe,
+  type LaporanPembelajaranRecord,
+  type MataPelajaranRecord,
+  type ModeLiburanConfig,
+  type MonitoringLiburanResponse,
+  type NilaiRecord,
+  type PemantauanPulangSummary,
+  type PemantauanSantriPulangRow,
+  type PengumumanRecord,
+  type PerizinanRecord,
+  type SantriKegiatanMonitorRow,
+  type SantriRecord,
+  type StaffRecord,
+  type TagihanRecord,
+  type UserAccount,
+  type UserRole,
+  type VerificationMethod,
+} from '../shared/types';
+
+export class BackendHttpError extends Error {
+  public status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const LOCAL_STORAGE_STORE_KEY = 'alhikam_portal_store_v1';
+
+// =========================================================================
+// VOLATILE IN-MEMORY SESSION & RATE-LIMIT STATE (NEVER PERSISTED IN STORAGE)
+// =========================================================================
+
+const TOKEN_TTL_MS = 1000 * 60 * 60 * 8; // 8 hours
+const IDLE_TIMEOUT_MS = 1000 * 60 * 60 * 2; // 2 hours idle timeout
+const RATE_LIMIT_WINDOW_MS = 1000 * 60 * 10; // 10 minutes
+const MAX_LOGIN_ATTEMPTS = 5;
+
+const revokedTokens = new Set<string>();
+const activeSessions = new Map<
+  string,
+  {
+    token: string;
+    userId: string;
+    role: UserRole;
+    issuedAt: number;
+    lastSeenAt: number;
+    exp: number;
+  }
+>();
+
+interface AttemptBucket {
+  count: number;
+  firstAttemptAt: number;
+  blockedUntil: number;
+}
+const loginAttempts = new Map<string, AttemptBucket>();
+const publicReadRateMap = new Map<string, { count: number; resetAt: number }>();
+
+function randomHex(byteCount: number): string {
+  const bytes = new Uint8Array(byteCount);
+  if (typeof globalThis.crypto !== 'undefined' && globalThis.crypto.getRandomValues) {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function genId(prefix: string): string {
+  return `${prefix}-${randomHex(4)}`;
+}
+
+function cleanStr(val: unknown, maxLen = 400): string {
+  if (typeof val !== 'string') return '';
+  return val.trim().slice(0, maxLen);
+}
+
+function checkLoginRateLimit(key: string): {
+  allowed: boolean;
+  retryAfterSeconds: number;
+  remainingAttempts: number;
+} {
+  const now = Date.now();
+  const bucket = loginAttempts.get(key);
+  if (!bucket) {
+    return { allowed: true, retryAfterSeconds: 0, remainingAttempts: MAX_LOGIN_ATTEMPTS };
+  }
+  if (bucket.blockedUntil > now) {
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.ceil((bucket.blockedUntil - now) / 1000),
+      remainingAttempts: 0,
+    };
+  }
+  if (now - bucket.firstAttemptAt > RATE_LIMIT_WINDOW_MS) {
+    loginAttempts.delete(key);
+    return { allowed: true, retryAfterSeconds: 0, remainingAttempts: MAX_LOGIN_ATTEMPTS };
+  }
+  return {
+    allowed: true,
+    retryAfterSeconds: 0,
+    remainingAttempts: Math.max(0, MAX_LOGIN_ATTEMPTS - bucket.count),
+  };
+}
+
+function recordFailedLogin(key: string): {
+  locked: boolean;
+  remainingAttempts: number;
+  retryAfterSeconds: number;
+} {
+  const now = Date.now();
+  const existing = loginAttempts.get(key);
+  let bucket: AttemptBucket;
+  if (!existing || now - existing.firstAttemptAt > RATE_LIMIT_WINDOW_MS) {
+    bucket = { count: 1, firstAttemptAt: now, blockedUntil: 0 };
+  } else {
+    bucket = { ...existing, count: existing.count + 1 };
+  }
+
+  if (bucket.count >= MAX_LOGIN_ATTEMPTS) {
+    bucket.blockedUntil = now + RATE_LIMIT_WINDOW_MS;
+    loginAttempts.set(key, bucket);
+    return {
+      locked: true,
+      remainingAttempts: 0,
+      retryAfterSeconds: Math.ceil(RATE_LIMIT_WINDOW_MS / 1000),
+    };
+  }
+
+  loginAttempts.set(key, bucket);
+  return {
+    locked: false,
+    remainingAttempts: MAX_LOGIN_ATTEMPTS - bucket.count,
+    retryAfterSeconds: 0,
+  };
+}
+
+function clearFailedLogins(key: string): void {
+  loginAttempts.delete(key);
+}
+
+function checkPublicReadRateLimit(key: string, maxRequests = 60, windowMs = 60_000): boolean {
+  const now = Date.now();
+  const entry = publicReadRateMap.get(key);
+  if (!entry || now > entry.resetAt) {
+    publicReadRateMap.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (entry.count >= maxRequests) {
+    return false;
+  }
+  entry.count += 1;
+  return true;
+}
+
+function createSessionToken(user: UserAccount): string {
+  const now = Date.now();
+  const jti = randomHex(16);
+  const token = `ahks.${jti}.${randomHex(16)}`;
+  activeSessions.set(token, {
+    token,
+    userId: user.id,
+    role: user.role,
+    issuedAt: now,
+    lastSeenAt: now,
+    exp: now + TOKEN_TTL_MS,
+  });
+  return token;
+}
+
+function verifySessionToken(token: string | null | undefined): {
+  userId: string;
+  role: UserRole;
+} | null {
+  if (!token || revokedTokens.has(token)) return null;
+  const session = activeSessions.get(token);
+  if (!session) return null;
+  const now = Date.now();
+  if (now > session.exp) {
+    activeSessions.delete(token);
+    return null;
+  }
+  if (now - session.lastSeenAt > IDLE_TIMEOUT_MS) {
+    activeSessions.delete(token);
+    return null;
+  }
+  session.lastSeenAt = now;
+  return { userId: session.userId, role: session.role };
+}
+
+function revokeSessionToken(token: string | null | undefined): void {
+  if (!token) return;
+  revokedTokens.add(token);
+  activeSessions.delete(token);
+}
+
+function revokeAllUserSessions(userId: string): void {
+  for (const [tok, session] of activeSessions.entries()) {
+    if (session.userId === userId) {
+      revokedTokens.add(tok);
+      activeSessions.delete(tok);
+    }
+  }
+}
+
+// =========================================================================
+// STORE HYDRATION & PERSISTENCE (SUPABASE + LOCALSTORAGE FALLBACK)
+// =========================================================================
+
+let storeState: PortalStoreState | null = null;
+let initPromise: Promise<PortalStoreState> | null = null;
+
+function readStateFromLocalStorage(): PortalStoreState | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_STORAGE_STORE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PortalStoreState>;
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.users)) {
+      return null;
+    }
+    const base = createDefaultSeedData();
+    const merged: PortalStoreState = {
+      ...base,
+      claimedPasscodeHash:
+        typeof parsed.claimedPasscodeHash === 'string'
+          ? parsed.claimedPasscodeHash
+          : base.claimedPasscodeHash,
+    };
+    for (const key of COLLECTION_KEYS) {
+      if (parsed[key] !== undefined && parsed[key] !== null) {
+        (merged as unknown as Record<string, unknown>)[key] = parsed[key];
+      }
+    }
+    return merged;
+  } catch {
+    return null;
+  }
+}
+
+function writeStateToLocalStorage(state: PortalStoreState): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(LOCAL_STORAGE_STORE_KEY, JSON.stringify(state));
+  } catch {
+    // Abaikan jika kuota localStorage penuh
+  }
+}
+
+async function syncKeysToSupabase(
+  state: PortalStoreState,
+  keys: Iterable<string>
+): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) return;
+
+  const uniqueKeys = Array.from(new Set(keys));
+  if (uniqueKeys.length === 0) return;
+
+  const nowIso = new Date().toISOString();
+  const payload = uniqueKeys.map((key) => ({
+    key,
+    data:
+      key === 'system_meta'
+        ? { claimedPasscodeHash: state.claimedPasscodeHash }
+        : (state as unknown as Record<string, unknown>)[key],
+    updated_at: nowIso,
+  }));
+
+  try {
+    const { error } = await client
+      .from('portal_collections')
+      .upsert(payload, { onConflict: 'key' });
+    if (error) {
+      console.warn('[Supabase] Menyimpan ke cache lokal (upsert dilewati):', error.message);
+    }
+  } catch (err) {
+    console.warn('[Supabase] Koneksi tidak tersedia, perubahan tersimpan di localStorage:', err);
+  }
+}
+
+function pruneCollectionsForStorageQuota(
+  state: PortalStoreState,
+  dirtyKeys: Set<string>
+): void {
+  const nowMs = Date.now();
+  const daysToMs = (d: number) => d * 86_400_000;
+
+  if (Array.isArray(state.auditLogs) && state.auditLogs.length > 200) {
+    state.auditLogs.length = 200;
+    dirtyKeys.add('auditLogs');
+  }
+
+  if (Array.isArray(state.laporanKegiatanRumah) && state.laporanKegiatanRumah.length > 0) {
+    const cutoffLiburan = new Date(nowMs - daysToMs(90)).toISOString().slice(0, 10);
+    const prunedLiburan = state.laporanKegiatanRumah.filter((r) => r.tanggal >= cutoffLiburan);
+    if (prunedLiburan.length !== state.laporanKegiatanRumah.length) {
+      state.laporanKegiatanRumah = prunedLiburan;
+      dirtyKeys.add('laporanKegiatanRumah');
+    }
+  }
+
+  if (Array.isArray(state.absensi) && state.absensi.length > 0) {
+    const cutoffAbsensi = new Date(nowMs - daysToMs(365)).toISOString().slice(0, 10);
+    const prunedAbsensi = state.absensi.filter((a) => a.tanggal >= cutoffAbsensi);
+    if (prunedAbsensi.length !== state.absensi.length) {
+      state.absensi = prunedAbsensi;
+      dirtyKeys.add('absensi');
+    }
+  }
+
+  if (Array.isArray(state.perizinan) && state.perizinan.length > 500) {
+    const aktif = state.perizinan.filter(
+      (p) => p.status === 'menunggu_persetujuan' || p.status === 'sedang_keluar'
+    );
+    const arsip = state.perizinan
+      .filter((p) => p.status !== 'menunggu_persetujuan' && p.status !== 'sedang_keluar')
+      .slice(0, Math.max(0, 500 - aktif.length));
+    state.perizinan = [...aktif, ...arsip];
+    dirtyKeys.add('perizinan');
+  }
+}
+
+function ensureSuperadminExists(state: PortalStoreState): boolean {
+  if (state.users.some((u) => u.role === 'superadmin')) {
+    return false;
+  }
+  state.users.unshift({
+    id: 'usr-superadmin-01',
+    username: 'superadmin',
+    nama: 'Superadmin Sistem Al-Hikam',
+    role: 'superadmin',
+    jabatan: 'Administrator Induk Sistem',
+    unit: 'Pusat Kendali IT & Manajemen Portal',
+    kodeIdentitas: 'SA-001',
+    passwordHash: state.claimedPasscodeHash || '',
+    activationCode: null,
+    isActivated: true,
+    isActive: true,
+    mustChangePassword: false,
+    lastLoginAt: null,
+  });
+  return true;
+}
+
+async function persistChanges(
+  state: PortalStoreState,
+  keys: Iterable<string>
+): Promise<void> {
+  const dirty = new Set(keys);
+  pruneCollectionsForStorageQuota(state, dirty);
+  writeStateToLocalStorage(state);
+  await syncKeysToSupabase(state, dirty);
+}
+
+async function initializeStore(): Promise<PortalStoreState> {
+  const localCached = readStateFromLocalStorage();
+  const base = createDefaultSeedData();
+  const client = getSupabaseClient();
+
+  if (client && isSupabaseConfigured()) {
+    try {
+      const { data: rows, error } = await client
+        .from('portal_collections')
+        .select('key, data');
+
+      if (!error && Array.isArray(rows) && rows.length > 0) {
+        const hydrated: PortalStoreState = { ...base };
+        for (const row of rows as Array<{ key: string; data: unknown }>) {
+          if (row.key === 'system_meta' && row.data && typeof row.data === 'object') {
+            const meta = row.data as { claimedPasscodeHash?: string | null };
+            if (meta.claimedPasscodeHash) {
+              hydrated.claimedPasscodeHash = meta.claimedPasscodeHash;
+            }
+          } else if ((COLLECTION_KEYS as readonly string[]).includes(row.key) && row.data != null) {
+            (hydrated as unknown as Record<string, unknown>)[row.key] = row.data;
+          }
+        }
+        const addedSa = ensureSuperadminExists(hydrated);
+        storeState = hydrated;
+        writeStateToLocalStorage(hydrated);
+        if (addedSa) {
+          void syncKeysToSupabase(hydrated, ['users']);
+        }
+        return hydrated;
+      }
+
+      // Tabel Supabase kosong atau belum terisi -> gunakan cache lokal (jika ada) atau seed default
+      const fallback = localCached ?? base;
+      ensureSuperadminExists(fallback);
+      storeState = fallback;
+      writeStateToLocalStorage(fallback);
+
+      if (!error && Array.isArray(rows) && rows.length === 0) {
+        void syncKeysToSupabase(fallback, [...COLLECTION_KEYS, 'system_meta']);
+      }
+      return fallback;
+    } catch {
+      const fallback = localCached ?? base;
+      ensureSuperadminExists(fallback);
+      storeState = fallback;
+      writeStateToLocalStorage(fallback);
+      return fallback;
+    }
+  }
+
+  const fallback = localCached ?? base;
+  ensureSuperadminExists(fallback);
+  storeState = fallback;
+  writeStateToLocalStorage(fallback);
+  return fallback;
+}
+
+async function getStore(): Promise<PortalStoreState> {
+  if (storeState) return storeState;
+  if (!initPromise) {
+    initPromise = initializeStore().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  return initPromise;
+}
+
+// =========================================================================
+// STORE DOMAIN HELPERS
+// =========================================================================
+
+function toPublicUser(u: StoredUserRecord): UserAccount {
+  const {
+    passwordHash: _omittedHash,
+    activationCode: _omittedCode,
+    mustChangePassword: _omittedMust,
+    lastLoginAt: _omittedLast,
+    ...publicUser
+  } = u;
+  return publicUser;
+}
+
+function toAdminAccountView(state: PortalStoreState, u: StoredUserRecord): AdminAccountView {
+  const santriRef = u.santriId ? state.santri.find((s) => s.id === u.santriId) : undefined;
+  const anakNames = (u.anakIds ?? [])
+    .map((id) => state.santri.find((s) => s.id === id))
+    .filter((s): s is SantriRecord => Boolean(s))
+    .map((s) => `${s.nama} (${s.nis})`);
+
+  return {
+    ...toPublicUser(u),
+    nisTerkait: santriRef?.nis ?? null,
+    namaAnakTerkait: anakNames,
+    activationCode: u.activationCode,
+    mustChangePassword: u.mustChangePassword,
+    lastLoginAt: u.lastLoginAt,
+  };
+}
+
+function generateActivationCode(prefix: 'SNT' | 'WLI' | 'STF'): string {
+  return `AKT-${prefix}-${randomHex(3).toUpperCase()}`;
+}
+
+function generateOpaqueQrToken(): string {
+  return `AHK-TOK-${randomHex(4).toUpperCase()}`;
+}
+
+function addAuditLog(
+  state: PortalStoreState,
+  entry: Omit<AuditLogRecord, 'id' | 'waktu'>
+): AuditLogRecord {
+  const log: AuditLogRecord = {
+    id: `aud-${randomHex(4)}`,
+    waktu: getJakartaNowIso(),
+    ...entry,
+  };
+  state.auditLogs.unshift(log);
+  if (state.auditLogs.length > 200) {
+    state.auditLogs.length = 200;
+  }
+  return log;
+}
+
+function findUserById(state: PortalStoreState, id: string): UserAccount | undefined {
+  const found = state.users.find((u) => u.id === id);
+  return found ? toPublicUser(found) : undefined;
+}
+
+function findStoredStaffUser(
+  state: PortalStoreState,
+  kodeIdentitas: string,
+  username: string
+): StoredUserRecord | undefined {
+  const normalizeId = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, '');
+  const cleanId = normalizeId(kodeIdentitas);
+  const cleanUser = username.trim().toLowerCase();
+  const staffRoles: UserAccount['role'][] = [
+    'superadmin',
+    'dewan_pengasuh',
+    'pengurus',
+    'asatidz',
+  ];
+  return state.users.find(
+    (u) =>
+      staffRoles.includes(u.role) &&
+      normalizeId(u.kodeIdentitas) === cleanId &&
+      u.username.toLowerCase() === cleanUser
+  );
+}
+
+function findStoredStaffByIdentifier(
+  state: PortalStoreState,
+  identifier: string
+): StoredUserRecord | undefined {
+  const cleanRaw = identifier.trim().toLowerCase();
+  const normalizeId = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, '');
+  const cleanNormalized = normalizeId(identifier);
+  if (!cleanRaw) return undefined;
+  const staffRoles: UserAccount['role'][] = [
+    'superadmin',
+    'dewan_pengasuh',
+    'pengurus',
+    'asatidz',
+  ];
+  return state.users.find(
+    (u) =>
+      staffRoles.includes(u.role) &&
+      (u.username.trim().toLowerCase() === cleanRaw ||
+        u.id.trim().toLowerCase() === cleanRaw ||
+        normalizeId(u.kodeIdentitas) === cleanNormalized)
+  );
+}
+
+function findStoredSantriUser(
+  state: PortalStoreState,
+  namaLengkap: string,
+  nis: string
+): StoredUserRecord | undefined {
+  const cleanNama = namaLengkap.trim().replace(/\s+/g, ' ').toLowerCase();
+  const cleanNis = nis.trim();
+  const santri = state.santri.find(
+    (s) => s.nis === cleanNis && s.nama.trim().replace(/\s+/g, ' ').toLowerCase() === cleanNama
+  );
+  if (!santri) return undefined;
+  return state.users.find((u) => u.role === 'santri' && u.santriId === santri.id);
+}
+
+function findStoredWaliUser(
+  state: PortalStoreState,
+  namaWali: string,
+  namaAnak: string,
+  nisAnak: string
+): { user: StoredUserRecord; matchedChild: SantriRecord } | undefined {
+  const cleanWali = namaWali.trim().toLowerCase();
+  const cleanAnak = namaAnak.trim().toLowerCase();
+  const cleanNis = nisAnak.trim();
+
+  const child = state.santri.find(
+    (s) => s.nis === cleanNis && s.nama.trim().toLowerCase() === cleanAnak
+  );
+  if (!child) return undefined;
+
+  const user = state.users.find(
+    (u) =>
+      u.role === 'wali_santri' &&
+      u.nama.trim().toLowerCase() === cleanWali &&
+      Array.isArray(u.anakIds) &&
+      u.anakIds.includes(child.id)
+  );
+  if (!user) return undefined;
+  return { user, matchedChild: child };
+}
+
+function isPasscodeConfigured(state: PortalStoreState): boolean {
+  return (
+    Boolean(state.claimedPasscodeHash) ||
+    state.users.some((u) => u.isActivated && Boolean(u.passwordHash))
+  );
+}
+
+function getEffectivePasscodeHash(state: PortalStoreState, u: StoredUserRecord): string {
+  if (!u.isActivated) return '';
+  if (u.passwordHash) return u.passwordHash;
+  return state.claimedPasscodeHash || '';
+}
+
+function getEnrichedStaffList(state: PortalStoreState): StaffRecord[] {
+  const normalizeId = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, '');
+  return state.staff.map((st) => {
+    const ranah: 'dewan_pengasuh' | 'pengurus' | 'asatidz' =
+      st.ranah ??
+      (st.kategori === 'pengasuh'
+        ? 'dewan_pengasuh'
+        : st.kategori === 'asatidz'
+        ? 'asatidz'
+        : 'pengurus');
+    const matchedUser =
+      (st.linkedUserId ? state.users.find((u) => u.id === st.linkedUserId) : undefined) ??
+      state.users.find(
+        (u) =>
+          (u.role === 'dewan_pengasuh' || u.role === 'pengurus' || u.role === 'asatidz') &&
+          normalizeId(u.kodeIdentitas) === normalizeId(st.nip)
+      );
+    return {
+      ...st,
+      ranah,
+      bidangPengurus: matchedUser?.bidangPengurus ?? st.bidangPengurus,
+      linkedUserId: matchedUser?.id ?? st.linkedUserId ?? null,
+      isActivated: Boolean(matchedUser && matchedUser.isActivated),
+      username: matchedUser?.username ?? st.username ?? null,
+    };
+  });
+}
+
+function getEvaluatedModeLiburan(
+  state: PortalStoreState
+): { config: ModeLiburanConfig; autoDisabled: boolean } {
+  const today = getJakartaTodayDate();
+  let autoDisabled = false;
+
+  if (state.modeLiburan.aktif && today > state.modeLiburan.tanggalBerakhir) {
+    state.modeLiburan.aktif = false;
+    autoDisabled = true;
+  }
+
+  const activeSantri = state.santri.filter((s) => s.status === 'aktif');
+  let peserta: SantriRecord[] = [];
+  switch (state.modeLiburan.kelompokTipe) {
+    case 'semua_aktif':
+      peserta = activeSantri;
+      break;
+    case 'putra':
+      peserta = activeSantri.filter((s) => s.jenisKelamin === 'Putra');
+      break;
+    case 'putri':
+      peserta = activeSantri.filter((s) => s.jenisKelamin === 'Putri');
+      break;
+    case 'asrama':
+      peserta = activeSantri.filter((s) => s.asrama === state.modeLiburan.asramaTarget);
+      break;
+    case 'pilihan':
+      peserta = activeSantri.filter((s) =>
+        state.modeLiburan.santriIdsPilihan.includes(s.id)
+      );
+      break;
+  }
+
+  let statusEfektif: ModeLiburanConfig['statusEfektif'] = 'nonaktif';
+  if (autoDisabled || today > state.modeLiburan.tanggalBerakhir) {
+    statusEfektif = 'berakhir';
+  } else if (state.modeLiburan.aktif) {
+    statusEfektif = today < state.modeLiburan.tanggalMulai ? 'terjadwal' : 'aktif';
+  }
+
+  return {
+    autoDisabled,
+    config: {
+      ...state.modeLiburan,
+      statusEfektif,
+      autoNonaktifKarenaBerakhir: autoDisabled || today > state.modeLiburan.tanggalBerakhir,
+      pesertaSantriIds: peserta.map((s) => s.id),
+    },
+  };
+}
+
+// =========================================================================
+// AUTHORIZATION, SCOPING & VALIDATION HELPERS
+// =========================================================================
+
+function getScopedSantriIds(user: UserAccount): string[] | null {
+  if (user.role === 'santri') {
+    return user.santriId ? [user.santriId] : [];
+  }
+  if (user.role === 'wali_santri') {
+    return user.anakIds ?? [];
+  }
+  return null;
+}
+
+function computePredikatNilai(nilaiAkhir: number): NilaiRecord['predikat'] {
+  if (nilaiAkhir >= 88) return 'A';
+  if (nilaiAkhir >= 80) return 'B+';
+  if (nilaiAkhir >= 72) return 'B';
+  if (nilaiAkhir >= 65) return 'C+';
+  return 'C';
+}
+
+function computeLatenessMinutes(batasKembaliIso: string, actualReturnIso: string): number {
+  const deadline = new Date(batasKembaliIso).getTime();
+  const actual = new Date(actualReturnIso).getTime();
+  if (Number.isNaN(deadline) || Number.isNaN(actual)) return 0;
+  const diffMin = Math.round((actual - deadline) / 60000);
+  return diffMin > 0 ? diffMin : 0;
+}
+
+function generateSantriUsername(
+  state: PortalStoreState,
+  fullName: string,
+  nis: string,
+  excludeUserId?: string
+): string {
+  const rawTokens = fullName
+    .trim()
+    .split(/\s+/)
+    .map((t) => t.replace(/[^a-zA-Z0-9]/g, '').toLowerCase())
+    .filter(Boolean);
+
+  const tokens = rawTokens.length > 0 && rawTokens[0].length === 1 ? rawTokens.slice(1) : rawTokens;
+  const cleanNis = nis.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || '001';
+  const nisTail3 = cleanNis.slice(-3) || cleanNis;
+
+  let base: string;
+  if (tokens.length >= 2) {
+    base = `${tokens[0]}.${tokens[1]}`;
+  } else if (tokens.length === 1) {
+    base = `${tokens[0]}.${cleanNis}`;
+  } else {
+    base = `santri.${cleanNis}`;
+  }
+
+  const isTaken = (candidate: string) =>
+    state.users.some(
+      (u) => u.id !== excludeUserId && u.username.toLowerCase() === candidate.toLowerCase()
+    );
+
+  if (!isTaken(base)) return base;
+
+  const withTail = `${base}.${nisTail3}`;
+  if (!isTaken(withTail)) return withTail;
+
+  let suffix = 2;
+  while (isTaken(`${withTail}.${suffix}`)) {
+    suffix += 1;
+  }
+  return `${withTail}.${suffix}`;
+}
+
+function generateStaffUsername(
+  state: PortalStoreState,
+  fullName: string,
+  nip: string,
+  excludeUserId?: string
+): string {
+  const honorifics = new Set([
+    'kh', 'ust', 'ustadz', 'ustadzah', 'nyai', 'hj', 'h', 'sdr', 'sdri',
+    'dr', 'drs', 'dra', 'ir', 'bpk', 'ibu', 'lc', 'mag', 'mpd', 'mpdi',
+    'spdi', 'spd', 'se', 'sh', 'sag', 'ssi', 'ma', 'msi',
+  ]);
+  const rawTokens = fullName
+    .trim()
+    .split(/\s+/)
+    .map((t) => t.replace(/[^a-zA-Z0-9]/g, '').toLowerCase())
+    .filter((t) => Boolean(t) && !honorifics.has(t));
+
+  const cleanNip = nip.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'stf';
+  let base: string;
+  if (rawTokens.length >= 2) {
+    base = `${rawTokens[0]}.${rawTokens[1]}`;
+  } else if (rawTokens.length === 1) {
+    base = `${rawTokens[0]}.${cleanNip}`;
+  } else {
+    base = `staf.${cleanNip}`;
+  }
+
+  const isTaken = (candidate: string) =>
+    state.users.some(
+      (u) => u.id !== excludeUserId && u.username.toLowerCase() === candidate.toLowerCase()
+    );
+
+  if (!isTaken(base)) return base;
+
+  const nipTail = cleanNip.slice(-3) || cleanNip;
+  const withNip = `${base}.${nipTail}`;
+  if (!isTaken(withNip)) return withNip;
+
+  let suffix = 2;
+  while (isTaken(`${withNip}.${suffix}`)) {
+    suffix += 1;
+  }
+  return `${withNip}.${suffix}`;
+}
+
+function generateWaliUsername(
+  state: PortalStoreState,
+  fullName: string,
+  nisAnak: string,
+  excludeUserId?: string
+): string {
+  const honorifics = new Set([
+    'kh', 'ust', 'ustadz', 'ustadzah', 'nyai', 'hj', 'h', 'sdr', 'sdri',
+    'dr', 'drs', 'dra', 'ir', 'bpk', 'bapak', 'ibu', 'lc', 'mag', 'mpd',
+    'mpdi', 'spdi', 'spd', 'se', 'sh', 'sag', 'ssi', 'ma', 'msi', 'mm',
+    'mt', 'st', 'skom',
+  ]);
+  const rawTokens = fullName
+    .trim()
+    .split(/\s+/)
+    .map((t) => t.replace(/[^a-zA-Z0-9]/g, '').toLowerCase())
+    .filter((t) => Boolean(t) && !honorifics.has(t));
+
+  const cleanNis = nisAnak.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || '001';
+  const nisTail3 = cleanNis.slice(-3) || cleanNis;
+
+  let base: string;
+  if (rawTokens.length >= 2) {
+    base = `${rawTokens[0]}.${rawTokens[1]}`;
+  } else if (rawTokens.length === 1) {
+    base = `${rawTokens[0]}.${nisTail3}`;
+  } else {
+    base = `wali.${nisTail3}`;
+  }
+
+  const isTaken = (candidate: string) =>
+    state.users.some(
+      (u) => u.id !== excludeUserId && u.username.toLowerCase() === candidate.toLowerCase()
+    );
+
+  if (!isTaken(base)) return base;
+
+  const withTail = `${base}.${nisTail3}`;
+  if (!isTaken(withTail)) return withTail;
+
+  let suffix = 2;
+  while (isTaken(`${withTail}.${suffix}`)) {
+    suffix += 1;
+  }
+  return `${withTail}.${suffix}`;
+}
+
+type PengurusCapability =
+  | 'keamanan_izin'
+  | 'kas_utama'
+  | 'kas_santri'
+  | 'psb_admin'
+  | 'umum';
+
+function resolvePengurusCapabilities(user: UserAccount): Set<PengurusCapability> | null {
+  if (user.role !== 'pengurus') return null;
+  if (user.kodeIdentitas === 'SA-001' || user.id === 'usr-superadmin-01') {
+    return null;
+  }
+  const bidang = (user.bidangPengurus || '').trim().toLowerCase();
+  if (!bidang) {
+    return new Set(['keamanan_izin', 'kas_utama', 'kas_santri', 'psb_admin', 'umum']);
+  }
+  if (bidang.includes('keamanan') || bidang.includes('ketertiban')) {
+    return new Set(['keamanan_izin', 'umum']);
+  }
+  if (
+    bidang.includes('bendahara utama') ||
+    bidang.includes('syahriah') ||
+    bidang.includes('kas pondok')
+  ) {
+    return new Set(['kas_utama', 'kas_santri', 'umum']);
+  }
+  if (bidang.includes('kas santri')) {
+    return new Set(['kas_santri', 'umum']);
+  }
+  if (bidang.includes('kesekretariatan') || bidang.includes('psb')) {
+    return new Set(['psb_admin', 'umum']);
+  }
+  return new Set(['umum']);
+}
+
+function hasPengurusCapability(user: UserAccount, cap: PengurusCapability): boolean {
+  const caps = resolvePengurusCapabilities(user);
+  if (caps === null) return true;
+  return caps.has(cap);
+}
+
+function isAllowedFotoUrl(value: string): boolean {
+  if (!value || value.length > 350_000) return false;
+  if (/^https?:\/\/\S+$/i.test(value)) return true;
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(value)) return true;
+  return false;
+}
+
+function isValidFaceThumbnail(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 150_000) return false;
+  return /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed);
+}
+
+function isValidFaceDescriptor(value: unknown): value is number[] {
+  if (!Array.isArray(value) || value.length < 16 || value.length > 256) return false;
+  return value.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 10);
+}
+
+function requireAuth(state: PortalStoreState, token: string | null): UserAccount {
+  if (!token) {
+    throw new BackendHttpError('Sesi tidak ditemukan. Silakan masuk terlebih dahulu.', 401);
+  }
+  const payload = verifySessionToken(token);
+  if (!payload) {
+    throw new BackendHttpError(
+      'Sesi telah berakhir atau tidak valid. Silakan login kembali.',
+      401
+    );
+  }
+  const user = findUserById(state, payload.userId);
+  if (!user || user.isActive === false) {
+    throw new BackendHttpError('Akun pengguna tidak aktif atau tidak ditemukan.', 401);
+  }
+  if (user.role !== payload.role) {
+    revokeSessionToken(token);
+    throw new BackendHttpError('Hak akses akun berubah. Silakan login kembali.', 401);
+  }
+  return user;
+}
+
+function requireRole(user: UserAccount, allowedRoles: UserRole[]): void {
+  if (user.role === 'superadmin') return;
+  if (!allowedRoles.includes(user.role)) {
+    throw new BackendHttpError(
+      'Akses ditolak. Peran akun Anda tidak memiliki kewenangan pada sumber daya ini.',
+      403
+    );
+  }
+}
+
+// =========================================================================
+// UNIFIED CLIENT-SIDE ROUTE DISPATCHER (0 NETWORK FETCH TO /api/*)
+// =========================================================================
+
+export async function dispatchPortalRequest<T>(
+  rawPath: string,
+  options: {
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+    body?: Record<string, unknown>;
+    token?: string | null;
+  } = {}
+): Promise<T> {
+  const store = await getStore();
+  const method = (options.method ?? 'GET').toUpperCase() as
+    | 'GET'
+    | 'POST'
+    | 'PUT'
+    | 'PATCH'
+    | 'DELETE';
+  const body = options.body ?? {};
+  const token = options.token ?? null;
+
+  // Normalize path & parse query params
+  const urlObj = new URL(rawPath, 'https://portal.alhikam.local');
+  const route = urlObj.pathname.replace(/^\/api/, '') || '/';
+  const query = urlObj.searchParams;
+
+  // -------------------------------------------------------------------------
+  // AUTHENTICATION, ONBOARDING & SESSION ROUTES
+  // -------------------------------------------------------------------------
+
+  if (method === 'GET' && route === '/auth/config') {
+    return {
+      passcodeConfigured: isPasscodeConfigured(store),
+      simulationMode: true,
+    } as T;
+  }
+
+  if (method === 'POST' && route === '/auth/setup-passcode') {
+    if (isPasscodeConfigured(store)) {
+      throw new BackendHttpError(
+        'Kata sandi awal portal telah dikonfigurasi sebelumnya.',
+        409
+      );
+    }
+    const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
+    if (passcode.length < 8 || passcode.length > 72) {
+      throw new BackendHttpError('Kata sandi minimal 8 karakter dan maksimal 72 karakter.', 400);
+    }
+    const hashed = await hashPasswordBrowser(passcode);
+    store.claimedPasscodeHash = hashed;
+    for (const u of store.users) {
+      if (u.isActivated && !u.passwordHash) {
+        u.passwordHash = hashed;
+      }
+    }
+    addAuditLog(store, {
+      aksi: 'SETUP_PASSWORD_AWAL',
+      kategori: 'Autentikasi',
+      aktorId: 'sistem',
+      aktorNama: 'Inisialisasi Administrator',
+      aktorRole: 'sistem',
+      target: 'Akun Aktif Simulasi',
+      detail: 'Kata sandi awal lingkungan simulasi di-hash menggunakan PBKDF2-SHA256.',
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['users', 'system_meta', 'auditLogs']);
+    return { ok: true } as T;
+  }
+
+  const handleStafLogin = async () => {
+    const identifier = cleanStr(
+      body.identifier || body.usernameOrId || body.username || body.kodeIdentitas,
+      80
+    );
+    const kodeIdentitas = cleanStr(body.kodeIdentitas, 40);
+    const username = cleanStr(body.username, 80);
+    const password = typeof body.password === 'string' ? body.password.trim() : '';
+
+    if (!identifier || !password) {
+      throw new BackendHttpError('Username atau ID Staf dan Kata Sandi wajib diisi.', 400);
+    }
+
+    const rateKey = `staf:client:${identifier.toLowerCase()}`;
+    const limit = checkLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
+      addAuditLog(store, {
+        aksi: 'LOGIN_DIBATASI',
+        kategori: 'Autentikasi',
+        aktorId: 'anonim',
+        aktorNama: identifier,
+        aktorRole: 'anonim',
+        target: `Staf (${identifier})`,
+        detail: `Percobaan login melebihi batas. Diblokir sementara ${mins} menit.`,
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
+      throw new BackendHttpError(
+        `Terlalu banyak percobaan login gagal. Coba lagi dalam ${mins} menit.`,
+        429
+      );
+    }
+
+    const hasLegacyPair =
+      Boolean(kodeIdentitas) &&
+      Boolean(username) &&
+      kodeIdentitas.toLowerCase() !== username.toLowerCase() &&
+      !body.identifier;
+
+    const found = hasLegacyPair
+      ? findStoredStaffUser(store, kodeIdentitas, username)
+      : findStoredStaffByIdentifier(store, identifier);
+
+    if (!found) {
+      const fail = recordFailedLogin(rateKey);
+      addAuditLog(store, {
+        aksi: 'LOGIN_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: 'anonim',
+        aktorNama: identifier,
+        aktorRole: 'anonim',
+        target: `Staf ${identifier}`,
+        detail: 'Username atau ID Staf tidak ditemukan.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
+      throw new BackendHttpError(
+        fail.locked
+          ? 'Terlalu banyak percobaan gagal. Akses dibatasi selama 10 menit.'
+          : `Username/ID Staf atau Kata Sandi tidak sesuai. Sisa percobaan: ${fail.remainingAttempts}.`,
+        fail.locked ? 429 : 401
+      );
+    }
+
+    if (!found.isActive) {
+      throw new BackendHttpError(
+        'Akun ini sedang dinonaktifkan oleh administrator pesantren.',
+        403
+      );
+    }
+
+    const effectiveHash = getEffectivePasscodeHash(store, found);
+    if (!effectiveHash) {
+      throw new BackendHttpError(
+        'Kata sandi awal portal belum diatur. Silakan atur terlebih dahulu pada Panduan Simulasi di bawah.',
+        400
+      );
+    }
+
+    const matched = await verifyPasswordBrowser(password, effectiveHash);
+    if (!matched) {
+      const fail = recordFailedLogin(rateKey);
+      addAuditLog(store, {
+        aksi: 'LOGIN_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: found.id,
+        aktorNama: found.nama,
+        aktorRole: found.role,
+        target: found.kodeIdentitas,
+        detail: `Password tidak cocok. Sisa percobaan: ${fail.remainingAttempts}.`,
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
+      throw new BackendHttpError(
+        fail.locked
+          ? 'Terlalu banyak percobaan gagal. Akses dibatasi selama 10 menit.'
+          : `Username/ID Staf atau Kata Sandi tidak sesuai. Sisa percobaan: ${fail.remainingAttempts}.`,
+        fail.locked ? 429 : 401
+      );
+    }
+
+    clearFailedLogins(rateKey);
+    found.lastLoginAt = getJakartaNowIso();
+    const publicUser = toPublicUser(found);
+    const nextToken = createSessionToken(publicUser);
+    addAuditLog(store, {
+      aksi: 'LOGIN_BERHASIL',
+      kategori: 'Autentikasi',
+      aktorId: found.id,
+      aktorNama: found.nama,
+      aktorRole: found.role,
+      target: `Portal ${found.role}`,
+      detail: `Login staf terverifikasi melalui ${found.kodeIdentitas} (${found.username}).`,
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['users', 'auditLogs']);
+    return { token: nextToken, user: publicUser } as T;
+  };
+
+  const handleWaliLogin = async () => {
+    const identifier = cleanStr(
+      body.identifier || body.username || body.nisAnak || body.nis,
+      120
+    );
+    const password =
+      typeof body.password === 'string'
+        ? body.password.trim()
+        : typeof body.kataSandi === 'string'
+        ? body.kataSandi.trim()
+        : '';
+
+    if (!identifier || !password) {
+      throw new BackendHttpError(
+        'Username Wali atau NIS Anak dan Kata Sandi wajib diisi.',
+        400
+      );
+    }
+
+    const cleanIdentifier = identifier.trim().toLowerCase();
+    const rateKey = `wali:client:${cleanIdentifier}`;
+    const limit = checkLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
+      throw new BackendHttpError(
+        `Terlalu banyak percobaan login gagal. Coba lagi dalam ${mins} menit.`,
+        429
+      );
+    }
+
+    const matchedChildByNis = store.santri.find(
+      (s) => s.nis.trim().toLowerCase() === cleanIdentifier
+    );
+
+    if (matchedChildByNis) {
+      const linkedWalis = store.users.filter(
+        (u) =>
+          u.role === 'wali_santri' &&
+          Array.isArray(u.anakIds) &&
+          u.anakIds.includes(matchedChildByNis.id)
+      );
+      const activatedWalis = linkedWalis.filter((u) => u.isActivated);
+
+      if (activatedWalis.length === 0) {
+        throw new BackendHttpError(
+          "Akun wali untuk NIS ini belum diaktivasi. Silakan tekan 'Buat Akun Wali' di bawah.",
+          403
+        );
+      }
+
+      const activeWalis = activatedWalis.filter((u) => u.isActive);
+      if (activeWalis.length === 0) {
+        throw new BackendHttpError('Akun wali ini sedang dinonaktifkan administrator.', 403);
+      }
+
+      let matchedByPassword: StoredUserRecord | undefined;
+      for (const w of activeWalis) {
+        const effHash = getEffectivePasscodeHash(store, w);
+        if (effHash && (await verifyPasswordBrowser(password, effHash))) {
+          matchedByPassword = w;
+          break;
+        }
+      }
+
+      if (!matchedByPassword) {
+        const anyHasHash = activeWalis.some((w) => Boolean(getEffectivePasscodeHash(store, w)));
+        if (!anyHasHash) {
+          throw new BackendHttpError('Kata sandi awal portal belum dikonfigurasi.', 400);
+        }
+        const fail = recordFailedLogin(rateKey);
+        addAuditLog(store, {
+          aksi: 'LOGIN_GAGAL',
+          kategori: 'Autentikasi',
+          aktorId: activeWalis[0].id,
+          aktorNama: activeWalis[0].nama,
+          aktorRole: 'wali_santri',
+          target: `NIS Anak ${matchedChildByNis.nis}`,
+          detail: `Kata sandi wali salah saat login dengan NIS anak. Sisa percobaan: ${fail.remainingAttempts}.`,
+          status: 'ditolak',
+        });
+        await persistChanges(store, ['auditLogs']);
+        throw new BackendHttpError(
+          fail.locked
+            ? 'Terlalu banyak percobaan gagal. Coba lagi dalam 10 menit.'
+            : `Kata sandi wali tidak sesuai. Sisa percobaan: ${fail.remainingAttempts}.`,
+          fail.locked ? 429 : 401
+        );
+      }
+
+      clearFailedLogins(rateKey);
+      matchedByPassword.lastLoginAt = getJakartaNowIso();
+      const publicUser = toPublicUser(matchedByPassword);
+      const nextToken = createSessionToken(publicUser);
+      addAuditLog(store, {
+        aksi: 'LOGIN_BERHASIL',
+        kategori: 'Autentikasi',
+        aktorId: matchedByPassword.id,
+        aktorNama: matchedByPassword.nama,
+        aktorRole: 'wali_santri',
+        target: `NIS Anak ${matchedChildByNis.nis}`,
+        detail: `Login wali (${matchedByPassword.username}) berhasil via NIS anak.`,
+        status: 'berhasil',
+      });
+      await persistChanges(store, ['users', 'auditLogs']);
+      return { token: nextToken, user: publicUser } as T;
+    }
+
+    const found = store.users.find(
+      (u) =>
+        u.role === 'wali_santri' &&
+        (u.username.trim().toLowerCase() === cleanIdentifier ||
+          u.kodeIdentitas.trim().toLowerCase() === cleanIdentifier)
+    );
+
+    if (!found) {
+      const fail = recordFailedLogin(rateKey);
+      addAuditLog(store, {
+        aksi: 'LOGIN_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: 'anonim',
+        aktorNama: identifier,
+        aktorRole: 'anonim',
+        target: `Wali ${identifier}`,
+        detail: 'Username wali atau NIS anak tidak ditemukan.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
+      throw new BackendHttpError(
+        fail.locked
+          ? 'Percobaan login dibatasi sementara selama 10 menit.'
+          : 'Username wali / NIS anak atau kata sandi tidak sesuai.',
+        fail.locked ? 429 : 401
+      );
+    }
+
+    if (!found.isActive) {
+      throw new BackendHttpError('Akun wali ini sedang dinonaktifkan administrator.', 403);
+    }
+
+    if (!found.isActivated) {
+      throw new BackendHttpError(
+        "Akun wali untuk NIS ini belum diaktivasi. Silakan tekan 'Buat Akun Wali' di bawah.",
+        403
+      );
+    }
+
+    const effectiveHash = getEffectivePasscodeHash(store, found);
+    if (!effectiveHash) {
+      throw new BackendHttpError('Kata sandi awal portal belum dikonfigurasi.', 400);
+    }
+
+    const okPass = await verifyPasswordBrowser(password, effectiveHash);
+    if (!okPass) {
+      const fail = recordFailedLogin(rateKey);
+      addAuditLog(store, {
+        aksi: 'LOGIN_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: found.id,
+        aktorNama: found.nama,
+        aktorRole: 'wali_santri',
+        target: `Wali ${found.username}`,
+        detail: `Password wali salah. Sisa percobaan: ${fail.remainingAttempts}.`,
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
+      throw new BackendHttpError(
+        fail.locked
+          ? 'Terlalu banyak percobaan gagal. Coba lagi dalam 10 menit.'
+          : `Kata sandi tidak sesuai. Sisa percobaan: ${fail.remainingAttempts}.`,
+        fail.locked ? 429 : 401
+      );
+    }
+
+    clearFailedLogins(rateKey);
+    found.lastLoginAt = getJakartaNowIso();
+    const publicUser = toPublicUser(found);
+    const nextToken = createSessionToken(publicUser);
+    addAuditLog(store, {
+      aksi: 'LOGIN_BERHASIL',
+      kategori: 'Autentikasi',
+      aktorId: found.id,
+      aktorNama: found.nama,
+      aktorRole: 'wali_santri',
+      target: `Wali ${found.username}`,
+      detail: `Login wali (${found.hubunganWali ?? 'Wali'}) berhasil diverifikasi.`,
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['users', 'auditLogs']);
+    return { token: nextToken, user: publicUser } as T;
+  };
+
+  if (method === 'POST' && route === '/auth/login/staf') {
+    return handleStafLogin();
+  }
+
+  if (method === 'POST' && route === '/auth/login/wali') {
+    return handleWaliLogin();
+  }
+
+  if (method === 'POST' && route === '/auth/login') {
+    const ranah = cleanStr(body.ranah || body.role, 30).toLowerCase();
+    if (ranah === 'staf') {
+      return handleStafLogin();
+    }
+    if (!ranah || ranah === 'wali' || ranah === 'wali_santri') {
+      return handleWaliLogin();
+    }
+    throw new BackendHttpError(
+      'Gunakan endpoint login sesuai ranah (staf, santri, atau wali).',
+      400
+    );
+  }
+
+  if (method === 'POST' && route === '/auth/login/santri') {
+    const namaLengkap = cleanStr(body.namaLengkap, 120);
+    const identifier = cleanStr(body.identifier || body.username || body.nis, 80);
+    const password = typeof body.password === 'string' ? body.password.trim() : '';
+
+    if (!identifier || !password) {
+      throw new BackendHttpError('Username/NIS dan kata sandi pribadi wajib diisi.', 400);
+    }
+
+    const cleanIdentifier = identifier.trim().toLowerCase();
+    const rateKey = `santri:client:${cleanIdentifier}`;
+    const limit = checkLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
+      throw new BackendHttpError(
+        `Terlalu banyak percobaan login gagal. Coba lagi dalam ${mins} menit.`,
+        429
+      );
+    }
+
+    const matchedSantri = store.santri.find(
+      (s) => s.nis.trim().toLowerCase() === cleanIdentifier
+    );
+    const found = store.users.find(
+      (u) =>
+        u.role === 'santri' &&
+        (u.username.trim().toLowerCase() === cleanIdentifier ||
+          u.kodeIdentitas.trim().toLowerCase() === cleanIdentifier ||
+          (matchedSantri ? u.santriId === matchedSantri.id : false))
+    );
+
+    if (!found) {
+      const fail = recordFailedLogin(rateKey);
+      addAuditLog(store, {
+        aksi: 'LOGIN_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: 'anonim',
+        aktorNama: namaLengkap || identifier,
+        aktorRole: 'anonim',
+        target: `Santri ${identifier}`,
+        detail: 'Username/NIS tidak cocok dengan akun santri terdaftar.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
+      throw new BackendHttpError(
+        fail.locked
+          ? 'Percobaan login dibatasi sementara selama 10 menit.'
+          : 'Username/NIS atau kata sandi pribadi tidak sesuai.',
+        fail.locked ? 429 : 401
+      );
+    }
+
+    if (!found.isActive) {
+      throw new BackendHttpError('Akun santri ini sedang dinonaktifkan administrator.', 403);
+    }
+
+    if (!found.isActivated) {
+      throw new BackendHttpError(
+        'Akun santri belum diaktivasi. Silakan pilih tab Buat Akun Santri atau Aktivasi Akun untuk mengaktifkan akun terlebih dahulu.',
+        403
+      );
+    }
+
+    const effectiveHash = getEffectivePasscodeHash(store, found);
+    if (!effectiveHash) {
+      throw new BackendHttpError('Kata sandi awal portal belum dikonfigurasi.', 400);
+    }
+
+    const okPass = await verifyPasswordBrowser(password, effectiveHash);
+    if (!okPass) {
+      const fail = recordFailedLogin(rateKey);
+      addAuditLog(store, {
+        aksi: 'LOGIN_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: found.id,
+        aktorNama: found.nama,
+        aktorRole: 'santri',
+        target: `Santri ${found.kodeIdentitas}`,
+        detail: `Password santri salah. Sisa percobaan: ${fail.remainingAttempts}.`,
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
+      throw new BackendHttpError(
+        fail.locked
+          ? 'Terlalu banyak percobaan gagal. Coba lagi dalam 10 menit.'
+          : `Password pribadi tidak sesuai. Sisa percobaan: ${fail.remainingAttempts}.`,
+        fail.locked ? 429 : 401
+      );
+    }
+
+    clearFailedLogins(rateKey);
+    found.lastLoginAt = getJakartaNowIso();
+    const publicUser = toPublicUser(found);
+    const nextToken = createSessionToken(publicUser);
+    addAuditLog(store, {
+      aksi: 'LOGIN_BERHASIL',
+      kategori: 'Autentikasi',
+      aktorId: found.id,
+      aktorNama: found.nama,
+      aktorRole: 'santri',
+      target: `Santri ${found.username}`,
+      detail: 'Login portal santri berhasil diverifikasi.',
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['users', 'auditLogs']);
+    return { token: nextToken, user: publicUser } as T;
+  }
+
+  if (method === 'GET' && route === '/auth/santri-onboarding/options') {
+    if (!checkPublicReadRateLimit('onboarding-opt:client', 60, 60_000)) {
+      throw new BackendHttpError('Terlalu banyak permintaan. Coba lagi sebentar.', 429);
+    }
+
+    const eligibleSantri = store.santri
+      .filter((s) => {
+        if (s.status !== 'aktif') return false;
+        const existingUser = store.users.find(
+          (u) => u.role === 'santri' && u.santriId === s.id
+        );
+        return !existingUser || !existingUser.isActivated;
+      })
+      .map((s) => {
+        const daerahMatch =
+          (s.daerahId
+            ? store.daerahAsrama.find((d) => d.id === s.daerahId)
+            : undefined) ||
+          store.daerahAsrama.find(
+            (d) => d.namaDaerah.trim().toLowerCase() === s.asrama.trim().toLowerCase()
+          );
+
+        const kamarMatch =
+          (s.kamarId ? store.kamarAsrama.find((k) => k.id === s.kamarId) : undefined) ||
+          store.kamarAsrama.find(
+            (k) =>
+              (!daerahMatch || k.daerahId === daerahMatch.id) &&
+              k.namaKamar.trim().toLowerCase() === s.kamar.trim().toLowerCase()
+          );
+
+        return {
+          id: s.id,
+          nama: s.nama,
+          asrama: s.asrama,
+          kamar: s.kamar,
+          daerahId: daerahMatch?.id || s.daerahId || '',
+          kamarId: kamarMatch?.id || s.kamarId || '',
+          jenjang: s.jenjang,
+        };
+      });
+
+    return {
+      daerah: store.daerahAsrama.map((d) => ({
+        id: d.id,
+        namaDaerah: d.namaDaerah,
+        komplek: d.komplek,
+      })),
+      kamar: store.kamarAsrama.map((k) => ({
+        id: k.id,
+        daerahId: k.daerahId,
+        namaKamar: k.namaKamar,
+      })),
+      santri: eligibleSantri,
+    } as T;
+  }
+
+  if (method === 'POST' && route === '/auth/santri-onboarding/verify') {
+    const santriId = cleanStr(body.santriId, 60);
+    const nis = cleanStr(body.nis, 40);
+
+    if (!santriId || !nis) {
+      throw new BackendHttpError('Pilih nama santri dan masukkan NIS untuk verifikasi.', 400);
+    }
+
+    const rateKey = `onboarding-verify:client:${santriId}`;
+    const limit = checkLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
+      throw new BackendHttpError(
+        `Terlalu banyak percobaan verifikasi NIS gagal. Coba lagi dalam ${mins} menit.`,
+        429
+      );
+    }
+
+    const santri = store.santri.find((s) => s.id === santriId && s.status === 'aktif');
+    if (!santri) {
+      recordFailedLogin(rateKey);
+      throw new BackendHttpError('Data santri aktif tidak ditemukan.', 400);
+    }
+
+    const existingUser = store.users.find(
+      (u) => u.role === 'santri' && u.santriId === santri.id
+    );
+    if (existingUser?.isActivated) {
+      throw new BackendHttpError(
+        'Akun santri ini sudah aktif. Silakan masuk melalui tab Masuk Akun.',
+        403
+      );
+    }
+
+    if (santri.nis.trim().toLowerCase() !== nis.trim().toLowerCase()) {
+      const fail = recordFailedLogin(rateKey);
+      addAuditLog(store, {
+        aksi: 'ONBOARDING_VERIFY_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: 'anonim',
+        aktorNama: santri.nama,
+        aktorRole: 'anonim',
+        target: santri.id,
+        detail: `Verifikasi NIS santri gagal pada onboarding mandiri. Sisa percobaan: ${fail.remainingAttempts}.`,
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
+      throw new BackendHttpError(
+        fail.locked
+          ? 'Percobaan verifikasi dibatasi sementara selama 10 menit.'
+          : `NIS tidak sesuai dengan catatan resmi santri. Sisa percobaan: ${fail.remainingAttempts}.`,
+        fail.locked ? 429 : 400
+      );
+    }
+
+    clearFailedLogins(rateKey);
+    const suggestedUsername = generateSantriUsername(
+      store,
+      santri.nama,
+      santri.nis,
+      existingUser?.id
+    );
+
+    return {
+      ok: true,
+      santri: {
+        id: santri.id,
+        nama: santri.nama,
+        asrama: santri.asrama,
+        kamar: santri.kamar,
+        jenjang: santri.jenjang,
+        namaKelas: santri.namaKelas || santri.jenjang,
+      },
+      suggestedUsername,
+    } as T;
+  }
+
+  if (method === 'POST' && route === '/auth/santri-onboarding/complete') {
+    const santriId = cleanStr(body.santriId, 60);
+    const nis = cleanStr(body.nis, 40);
+    const passwordBaru = typeof body.passwordBaru === 'string' ? body.passwordBaru.trim() : '';
+
+    if (!santriId || !nis || !passwordBaru) {
+      throw new BackendHttpError('Data santri, NIS, dan kata sandi baru wajib diisi.', 400);
+    }
+
+    if (passwordBaru.length < 8 || passwordBaru.length > 72) {
+      throw new BackendHttpError(
+        'Kata sandi baru wajib minimal 8 karakter dan maksimal 72 karakter.',
+        400
+      );
+    }
+
+    const rateKey = `onboarding-complete:client:${santriId}`;
+    const limit = checkLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
+      throw new BackendHttpError(
+        `Terlalu banyak percobaan pembuatan akun gagal. Coba lagi dalam ${mins} menit.`,
+        429
+      );
+    }
+
+    const santri = store.santri.find((s) => s.id === santriId && s.status === 'aktif');
+    if (!santri) {
+      recordFailedLogin(rateKey);
+      throw new BackendHttpError('Data santri aktif tidak ditemukan.', 400);
+    }
+
+    const existingUser = store.users.find(
+      (u) => u.role === 'santri' && u.santriId === santri.id
+    );
+    if (existingUser?.isActivated) {
+      throw new BackendHttpError(
+        'Akun santri ini sudah diaktivasi sebelumnya. Silakan masuk melalui Masuk Akun.',
+        403
+      );
+    }
+
+    if (santri.nis.trim().toLowerCase() !== nis.trim().toLowerCase()) {
+      const fail = recordFailedLogin(rateKey);
+      throw new BackendHttpError(
+        fail.locked
+          ? 'Percobaan dibatasi sementara selama 10 menit.'
+          : 'Verifikasi NIS tidak cocok dengan data santri.',
+        fail.locked ? 429 : 403
+      );
+    }
+
+    clearFailedLogins(rateKey);
+    const generatedUsername = generateSantriUsername(
+      store,
+      santri.nama,
+      santri.nis,
+      existingUser?.id
+    );
+    const nowIso = getJakartaNowIso();
+    const hashed = await hashPasswordBrowser(passwordBaru);
+
+    let targetUser: StoredUserRecord;
+    if (existingUser) {
+      existingUser.username = generatedUsername;
+      existingUser.nama = santri.nama;
+      existingUser.kodeIdentitas = santri.nis;
+      existingUser.unit = `${santri.asrama} · Kamar ${santri.kamar}`;
+      existingUser.jabatan = `Santri ${santri.jenjang}`;
+      existingUser.passwordHash = hashed;
+      existingUser.activationCode = null;
+      existingUser.isActivated = true;
+      existingUser.isActive = true;
+      existingUser.mustChangePassword = false;
+      existingUser.lastLoginAt = nowIso;
+      targetUser = existingUser;
+    } else {
+      targetUser = {
+        id: genId('usr-snt'),
+        username: generatedUsername,
+        nama: santri.nama,
+        role: 'santri',
+        jabatan: `Santri ${santri.jenjang}`,
+        unit: `${santri.asrama} · Kamar ${santri.kamar}`,
+        kodeIdentitas: santri.nis,
+        santriId: santri.id,
+        passwordHash: hashed,
+        activationCode: null,
+        isActivated: true,
+        isActive: true,
+        mustChangePassword: false,
+        lastLoginAt: nowIso,
+      };
+      store.users.push(targetUser);
+    }
+
+    const publicUser = toPublicUser(targetUser);
+    const nextToken = createSessionToken(publicUser);
+
+    addAuditLog(store, {
+      aksi: 'ONBOARDING_AKUN_SANTRI',
+      kategori: 'Autentikasi',
+      aktorId: targetUser.id,
+      aktorNama: targetUser.nama,
+      aktorRole: 'santri',
+      target: `${targetUser.username} (NIS ${santri.nis})`,
+      detail: `Santri membuat akun mandiri dengan verifikasi NIS dan memperoleh username otomatis ${targetUser.username}.`,
+      status: 'berhasil',
+    });
+
+    await persistChanges(store, ['users', 'auditLogs']);
+    return { token: nextToken, user: publicUser } as T;
+  }
+
+  if (method === 'GET' && route === '/auth/staff-onboarding/options') {
+    if (!checkPublicReadRateLimit('staff-onboarding-opt:client', 60, 60_000)) {
+      throw new BackendHttpError('Terlalu banyak permintaan. Coba lagi sebentar.', 429);
+    }
+
+    const enriched = getEnrichedStaffList(store);
+    const eligible = enriched
+      .filter((st) => !st.isActivated)
+      .map((st) => ({
+        id: st.id,
+        nip: st.nip,
+        nama: st.nama,
+        ranah: st.ranah ?? 'pengurus',
+        jabatan: st.jabatan,
+        bidang: st.bidang,
+        bidangPengurus: st.bidangPengurus ?? '',
+      }));
+
+    return {
+      staf: eligible,
+      bidangOptions: PENGURUS_BIDANG_OPTIONS,
+    } as T;
+  }
+
+  if (method === 'POST' && route === '/auth/staff-onboarding/preview') {
+    if (!checkPublicReadRateLimit('staff-onboarding-prev:client', 60, 60_000)) {
+      throw new BackendHttpError('Terlalu banyak permintaan. Coba lagi sebentar.', 429);
+    }
+
+    const staffId = cleanStr(body.staffId, 60);
+    const ranah = cleanStr(body.ranah, 30);
+    if (!staffId || !['dewan_pengasuh', 'pengurus', 'asatidz'].includes(ranah)) {
+      throw new BackendHttpError(
+        'Pilih ranah dan nama staf yang terdaftar terlebih dahulu.',
+        400
+      );
+    }
+
+    const found = getEnrichedStaffList(store).find(
+      (s) => s.id === staffId && s.ranah === ranah
+    );
+    if (!found) {
+      throw new BackendHttpError('Data SDM staf pada ranah tersebut tidak ditemukan.', 404);
+    }
+    if (found.isActivated) {
+      throw new BackendHttpError(
+        'Akun staf ini sudah diaktivasi sebelumnya. Silakan masuk melalui tab Staf.',
+        403
+      );
+    }
+
+    const suggestedUsername = generateStaffUsername(
+      store,
+      found.nama,
+      found.nip,
+      found.linkedUserId ?? undefined
+    );
+
+    return {
+      ok: true,
+      staff: {
+        id: found.id,
+        nip: found.nip,
+        nama: found.nama,
+        ranah: found.ranah,
+        jabatan: found.jabatan,
+        bidang: found.bidang,
+        bidangPengurus: found.bidangPengurus ?? '',
+      },
+      suggestedUsername,
+    } as T;
+  }
+
+  if (method === 'POST' && route === '/auth/staff-onboarding/complete') {
+    const staffId = cleanStr(body.staffId, 60);
+    const ranah = cleanStr(body.ranah, 30) as 'dewan_pengasuh' | 'pengurus' | 'asatidz';
+    const bidangPengurusRaw = cleanStr(body.bidangPengurus, 100);
+    const passwordBaru = typeof body.passwordBaru === 'string' ? body.passwordBaru.trim() : '';
+
+    if (!staffId || !['dewan_pengasuh', 'pengurus', 'asatidz'].includes(ranah)) {
+      throw new BackendHttpError('Ranah dan data SDM staf wajib dipilih dengan valid.', 400);
+    }
+    if (ranah === 'pengurus' && bidangPengurusRaw.length < 2) {
+      throw new BackendHttpError(
+        'Staf Pengurus wajib memilih atau mengisi Bidang Kepengurusan terlebih dahulu.',
+        400
+      );
+    }
+    if (passwordBaru.length < 8 || passwordBaru.length > 72) {
+      throw new BackendHttpError(
+        'Kata sandi baru wajib minimal 8 karakter dan maksimal 72 karakter.',
+        400
+      );
+    }
+
+    const rateKey = `staff-onboarding-complete:client:${staffId}`;
+    const limit = checkLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
+      throw new BackendHttpError(
+        `Terlalu banyak percobaan aktivasi gagal. Coba lagi dalam ${mins} menit.`,
+        429
+      );
+    }
+
+    const enrichedMatch = getEnrichedStaffList(store).find(
+      (s) => s.id === staffId && s.ranah === ranah
+    );
+    const rawStaff = store.staff.find((s) => s.id === staffId);
+    if (!enrichedMatch || !rawStaff) {
+      recordFailedLogin(rateKey);
+      throw new BackendHttpError(
+        'Data SDM tidak ditemukan dalam Master SDM Superadmin.',
+        404
+      );
+    }
+    if (enrichedMatch.isActivated) {
+      throw new BackendHttpError(
+        'Akun staf ini sudah aktif sebelumnya. Silakan login melalui formulir Staf.',
+        403
+      );
+    }
+
+    clearFailedLogins(rateKey);
+    const generatedUsername = generateStaffUsername(
+      store,
+      rawStaff.nama,
+      rawStaff.nip,
+      enrichedMatch.linkedUserId ?? undefined
+    );
+    const nowIso = getJakartaNowIso();
+    const hashed = await hashPasswordBrowser(passwordBaru);
+    const finalBidangPengurus =
+      ranah === 'pengurus'
+        ? bidangPengurusRaw || rawStaff.bidangPengurus || rawStaff.bidang
+        : undefined;
+
+    const existingLinked = enrichedMatch.linkedUserId
+      ? store.users.find((u) => u.id === enrichedMatch.linkedUserId)
+      : undefined;
+
+    const defaultUnit =
+      ranah === 'dewan_pengasuh'
+        ? 'Dewan Pengasuh'
+        : ranah === 'asatidz'
+        ? 'Bidang Pendidikan & Diniyah'
+        : finalBidangPengurus || 'Kesekretariatan & Pengurus';
+
+    let targetUser: StoredUserRecord;
+    if (existingLinked) {
+      existingLinked.username = generatedUsername;
+      existingLinked.nama = rawStaff.nama;
+      existingLinked.role = ranah;
+      existingLinked.jabatan = rawStaff.jabatan;
+      existingLinked.unit = defaultUnit;
+      if (finalBidangPengurus) {
+        existingLinked.bidangPengurus = finalBidangPengurus;
+      }
+      existingLinked.komplek = rawStaff.komplek ?? 'Semua';
+      existingLinked.kodeIdentitas = rawStaff.nip;
+      existingLinked.passwordHash = hashed;
+      existingLinked.activationCode = null;
+      existingLinked.isActivated = true;
+      existingLinked.isActive = true;
+      existingLinked.mustChangePassword = false;
+      existingLinked.lastLoginAt = nowIso;
+      targetUser = existingLinked;
+    } else {
+      targetUser = {
+        id: genId(`usr-${ranah}`),
+        username: generatedUsername,
+        nama: rawStaff.nama,
+        role: ranah,
+        jabatan: rawStaff.jabatan,
+        unit: defaultUnit,
+        bidangPengurus: finalBidangPengurus,
+        komplek: rawStaff.komplek ?? 'Semua',
+        kodeIdentitas: rawStaff.nip,
+        passwordHash: hashed,
+        activationCode: null,
+        isActivated: true,
+        isActive: true,
+        mustChangePassword: false,
+        lastLoginAt: nowIso,
+      };
+      store.users.unshift(targetUser);
+    }
+
+    rawStaff.ranah = ranah;
+    if (finalBidangPengurus) {
+      rawStaff.bidangPengurus = finalBidangPengurus;
+    }
+    rawStaff.linkedUserId = targetUser.id;
+    rawStaff.isActivated = true;
+    rawStaff.username = targetUser.username;
+
+    const publicUser = toPublicUser(targetUser);
+    const nextToken = createSessionToken(publicUser);
+
+    addAuditLog(store, {
+      aksi: 'AKTIVASI_AKUN_STAF_MANDIRI',
+      kategori: 'Autentikasi',
+      aktorId: targetUser.id,
+      aktorNama: targetUser.nama,
+      aktorRole: targetUser.role,
+      target: `${targetUser.username} (ID ${rawStaff.nip})`,
+      detail: `Aktivasi akun mandiri staf ranah ${ranah}${
+        finalBidangPengurus ? ` · Bidang: ${finalBidangPengurus}` : ''
+      } dengan username ${targetUser.username}.`,
+      status: 'berhasil',
+    });
+
+    await persistChanges(store, ['users', 'staff', 'auditLogs']);
+    return { token: nextToken, user: publicUser } as T;
+  }
+
+  if (method === 'POST' && route === '/auth/register-wali') {
+    const nis = cleanStr(body.nis ?? body.nisAnak, 40);
+    const namaSantri = cleanStr(body.namaSantri ?? body.namaAnak, 120);
+    const namaWali = cleanStr(body.namaWali, 120);
+    const noWaWali = cleanStr(body.noWaWali ?? body.noWa ?? body.kontakWali, 35);
+    const hubunganRaw = cleanStr(body.hubunganWali, 20);
+    const hubunganWali: 'Ayah' | 'Ibu' | 'Wali' =
+      hubunganRaw === 'Ayah' || hubunganRaw === 'Ibu' ? hubunganRaw : 'Wali';
+    const password =
+      typeof body.password === 'string'
+        ? body.password.trim()
+        : typeof body.passwordBaru === 'string'
+        ? body.passwordBaru.trim()
+        : '';
+
+    if (!nis || !namaSantri || !namaWali || !password) {
+      throw new BackendHttpError(
+        'NIS anak, nama lengkap anak, nama lengkap wali, dan kata sandi wajib diisi.',
+        400
+      );
+    }
+
+    if (password.length < 8 || password.length > 72) {
+      throw new BackendHttpError(
+        'Kata sandi baru wajib minimal 8 karakter dan maksimal 72 karakter.',
+        400
+      );
+    }
+
+    const normText = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+    const cleanNis = nis.trim().toLowerCase();
+    const rateKey = `register-wali:client:${cleanNis}`;
+    const limit = checkLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
+      throw new BackendHttpError(
+        `Terlalu banyak percobaan aktivasi wali gagal. Coba lagi dalam ${mins} menit.`,
+        429
+      );
+    }
+
+    const child = store.santri.find(
+      (s) => s.nis.trim().toLowerCase() === cleanNis && normText(s.nama) === normText(namaSantri)
+    );
+
+    if (!child) {
+      const fail = recordFailedLogin(rateKey);
+      addAuditLog(store, {
+        aksi: 'REGISTER_WALI_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: 'anonim',
+        aktorNama: namaWali,
+        aktorRole: 'anonim',
+        target: `NIS ${nis}`,
+        detail: `Kecocokan NIS dan nama lengkap santri tidak ditemukan di Data Master. Sisa percobaan: ${fail.remainingAttempts}.`,
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
+      throw new BackendHttpError(
+        fail.locked
+          ? 'Percobaan verifikasi dibatasi sementara selama 10 menit.'
+          : `NIS dan Nama Lengkap Anak tidak cocok dengan Data Master pesantren. Sisa percobaan: ${fail.remainingAttempts}.`,
+        fail.locked ? 429 : 400
+      );
+    }
+
+    if (child.status === 'pendaftar_baru') {
+      throw new BackendHttpError(
+        'Data santri masih berstatus pendaftar baru. Aktivasi akun wali tersedia setelah santri resmi aktif.',
+        403
+      );
+    }
+
+    clearFailedLogins(rateKey);
+    const nowIso = getJakartaNowIso();
+
+    const existingSameWali = store.users.find(
+      (u) => u.role === 'wali_santri' && normText(u.nama) === normText(namaWali)
+    );
+
+    if (existingSameWali) {
+      const existingAnakIds = Array.isArray(existingSameWali.anakIds)
+        ? existingSameWali.anakIds
+        : [];
+
+      if (existingSameWali.isActivated) {
+        if (existingAnakIds.includes(child.id)) {
+          throw new BackendHttpError(
+            'Akun wali untuk pasangan wali dan santri ini sudah diaktivasi. Silakan masuk melalui form Masuk Wali.',
+            409
+          );
+        }
+
+        const existingHash = getEffectivePasscodeHash(store, existingSameWali);
+        if (!existingHash || !(await verifyPasswordBrowser(password, existingHash))) {
+          throw new BackendHttpError(
+            'Akun wali atas nama ini sudah aktif untuk anak sebelumnya. Untuk menautkan saudara kandung, masukkan kata sandi akun wali Anda yang sudah aktif.',
+            401
+          );
+        }
+
+        if (!existingSameWali.isActive) {
+          throw new BackendHttpError('Akun wali ini sedang dinonaktifkan administrator.', 403);
+        }
+
+        existingSameWali.anakIds = Array.from(new Set([...existingAnakIds, child.id]));
+        if (noWaWali) {
+          existingSameWali.noWaWali = noWaWali;
+        }
+        existingSameWali.lastLoginAt = nowIso;
+
+        const publicUser = toPublicUser(existingSameWali);
+        const nextToken = createSessionToken(publicUser);
+        addAuditLog(store, {
+          aksi: 'TAUTKAN_SANTRI_WALI',
+          kategori: 'Autentikasi',
+          aktorId: existingSameWali.id,
+          aktorNama: existingSameWali.nama,
+          aktorRole: 'wali_santri',
+          target: `${existingSameWali.username} -> ${child.nama} (${child.nis})`,
+          detail: `Akun wali aktif menautkan saudara kandung (${child.nama}) dengan verifikasi kata sandi.`,
+          status: 'berhasil',
+        });
+        await persistChanges(store, ['users', 'auditLogs']);
+        return { token: nextToken, user: publicUser } as T;
+      }
+
+      const generatedUsername = generateWaliUsername(
+        store,
+        namaWali,
+        child.nis,
+        existingSameWali.id
+      );
+      existingSameWali.username = generatedUsername;
+      existingSameWali.nama = namaWali;
+      existingSameWali.anakIds = Array.from(new Set([...existingAnakIds, child.id]));
+      if (noWaWali) {
+        existingSameWali.noWaWali = noWaWali;
+        existingSameWali.unit = `Keluarga Santri · WA ${noWaWali}`;
+      }
+      existingSameWali.passwordHash = await hashPasswordBrowser(password);
+      existingSameWali.activationCode = null;
+      existingSameWali.isActivated = true;
+      existingSameWali.isActive = true;
+      existingSameWali.mustChangePassword = false;
+      existingSameWali.lastLoginAt = nowIso;
+
+      const publicUser = toPublicUser(existingSameWali);
+      const nextToken = createSessionToken(publicUser);
+      addAuditLog(store, {
+        aksi: 'AKTIVASI_AKUN_WALI_MANDIRI',
+        kategori: 'Autentikasi',
+        aktorId: existingSameWali.id,
+        aktorNama: existingSameWali.nama,
+        aktorRole: 'wali_santri',
+        target: `${existingSameWali.username} (Anak ${child.nis})`,
+        detail: `Wali santri mengaktifkan akun mandiri untuk ${child.nama} dan memperoleh username ${existingSameWali.username}.`,
+        status: 'berhasil',
+      });
+      await persistChanges(store, ['users', 'auditLogs']);
+      return { token: nextToken, user: publicUser } as T;
+    }
+
+    const generatedUsername = generateWaliUsername(store, namaWali, child.nis);
+    let kodeIdentitas = `WS-${child.nis}`;
+    let kodeCounter = 2;
+    while (store.users.some((u) => u.kodeIdentitas.toLowerCase() === kodeIdentitas.toLowerCase())) {
+      kodeIdentitas = `WS-${child.nis}-${kodeCounter}`;
+      kodeCounter += 1;
+    }
+
+    const targetUser: StoredUserRecord = {
+      id: genId('usr-wli'),
+      username: generatedUsername,
+      nama: namaWali,
+      role: 'wali_santri',
+      jabatan: `Wali Santri (${hubunganWali})`,
+      unit: noWaWali
+        ? `Keluarga Santri · WA ${noWaWali}`
+        : `Keluarga Santri · ${child.kotaAsal || 'Al-Hikam'}`,
+      kodeIdentitas,
+      anakIds: [child.id],
+      hubunganWali,
+      noWaWali: noWaWali || undefined,
+      passwordHash: await hashPasswordBrowser(password),
+      activationCode: null,
+      isActivated: true,
+      isActive: true,
+      mustChangePassword: false,
+      lastLoginAt: nowIso,
+    };
+
+    store.users.unshift(targetUser);
+    const publicUser = toPublicUser(targetUser);
+    const nextToken = createSessionToken(publicUser);
+
+    addAuditLog(store, {
+      aksi: 'AKTIVASI_AKUN_WALI_MANDIRI',
+      kategori: 'Autentikasi',
+      aktorId: targetUser.id,
+      aktorNama: targetUser.nama,
+      aktorRole: 'wali_santri',
+      target: `${targetUser.username} (Anak ${child.nama} · ${child.nis})`,
+      detail: `Wali santri membuat akun mandiri dengan verifikasi data anak dan memperoleh username 2 kata ${targetUser.username}.`,
+      status: 'berhasil',
+    });
+
+    await persistChanges(store, ['users', 'auditLogs']);
+    return { token: nextToken, user: publicUser } as T;
+  }
+
+  if (method === 'POST' && route === '/auth/activate') {
+    const jenis = cleanStr(body.jenis, 20);
+    const kodeAktivasi = cleanStr(body.kodeAktivasi, 40).toUpperCase();
+    const passwordBaru = typeof body.passwordBaru === 'string' ? body.passwordBaru.trim() : '';
+
+    if (!kodeAktivasi) {
+      throw new BackendHttpError(
+        'Kode Aktivasi resmi dari pengurus wajib diisi. Akun tidak dapat dibuat hanya dengan nama atau NIS.',
+        400
+      );
+    }
+    if (passwordBaru.length < 8 || passwordBaru.length > 72) {
+      throw new BackendHttpError(
+        'Password pribadi harus minimal 8 karakter dan maksimal 72 karakter.',
+        400
+      );
+    }
+
+    const rateKey = `activate:client:${kodeAktivasi}`;
+    const limit = checkLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      throw new BackendHttpError(
+        'Terlalu banyak percobaan aktivasi gagal. Hubungi pengurus pesantren.',
+        429
+      );
+    }
+
+    let targetUser: StoredUserRecord | undefined;
+
+    if (jenis === 'santri') {
+      const namaLengkap = cleanStr(body.namaLengkap, 120);
+      const nis = cleanStr(body.nis, 40);
+      if (!namaLengkap || !nis) {
+        throw new BackendHttpError('Nama lengkap santri dan NIS wajib diisi.', 400);
+      }
+      targetUser = findStoredSantriUser(store, namaLengkap, nis);
+    } else if (jenis === 'wali_santri') {
+      const namaWali = cleanStr(body.namaWali, 120);
+      const namaAnak = cleanStr(body.namaAnak, 120);
+      const nisAnak = cleanStr(body.nisAnak, 40);
+      if (!namaWali || !namaAnak || !nisAnak) {
+        throw new BackendHttpError(
+          'Nama lengkap wali, nama lengkap anak, dan NIS anak wajib diisi.',
+          400
+        );
+      }
+      const matched = findStoredWaliUser(store, namaWali, namaAnak, nisAnak);
+      targetUser = matched?.user;
+    } else {
+      throw new BackendHttpError('Jenis aktivasi akun tidak valid.', 400);
+    }
+
+    if (
+      !targetUser ||
+      !targetUser.activationCode ||
+      targetUser.activationCode.toUpperCase() !== kodeAktivasi
+    ) {
+      recordFailedLogin(rateKey);
+      addAuditLog(store, {
+        aksi: 'AKTIVASI_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: 'anonim',
+        aktorNama: cleanStr(body.namaLengkap || body.namaWali, 120) || 'Anonim',
+        aktorRole: 'anonim',
+        target: kodeAktivasi,
+        detail: 'Kode aktivasi atau identitas pendaftar tidak cocok dengan data pengurus.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
+      throw new BackendHttpError(
+        'Kode Aktivasi atau data identitas tidak cocok dengan persetujuan pengurus. Hubungi administrasi pesantren.',
+        403
+      );
+    }
+
+    clearFailedLogins(rateKey);
+    targetUser.passwordHash = await hashPasswordBrowser(passwordBaru);
+    targetUser.isActivated = true;
+    targetUser.mustChangePassword = false;
+    targetUser.activationCode = null;
+    targetUser.lastLoginAt = getJakartaNowIso();
+
+    const publicUser = toPublicUser(targetUser);
+    const nextToken = createSessionToken(publicUser);
+
+    addAuditLog(store, {
+      aksi: 'AKTIVASI_AKUN',
+      kategori: 'Autentikasi',
+      aktorId: targetUser.id,
+      aktorNama: targetUser.nama,
+      aktorRole: targetUser.role,
+      target: targetUser.kodeIdentitas,
+      detail:
+        'Aktivasi akun pertama kali berhasil menggunakan kode aktivasi pengurus dan password pribadi di-hash.',
+      status: 'berhasil',
+    });
+
+    await persistChanges(store, ['users', 'auditLogs']);
+    return { token: nextToken, user: publicUser } as T;
+  }
+
+  // -------------------------------------------------------------------------
+  // AUTHENTICATED ROUTES BELOW
+  // -------------------------------------------------------------------------
+
+  const user = requireAuth(store, token);
+
+  if (method === 'POST' && route === '/auth/logout') {
+    if (token) {
+      revokeSessionToken(token);
+    }
+    addAuditLog(store, {
+      aksi: 'LOGOUT',
+      kategori: 'Autentikasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: user.kodeIdentitas,
+      detail: 'Pengguna keluar dan token sesi dicabut.',
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['auditLogs']);
+    return { ok: true } as T;
+  }
+
+  if (method === 'GET' && route === '/auth/me') {
+    return { user } as T;
+  }
+
+  // -------------------------------------------------------------------------
+  // OVERVIEW SUMMARY
+  // -------------------------------------------------------------------------
+
+  if (method === 'GET' && route === '/overview') {
+    const scopedIds = getScopedSantriIds(user);
+
+    const visibleSantri = scopedIds
+      ? store.santri.filter((s) => scopedIds.includes(s.id))
+      : store.santri;
+
+    const visibleIzin = scopedIds
+      ? store.perizinan.filter((p) => scopedIds.includes(p.santriId))
+      : store.perizinan;
+
+    const visibleTagihan = scopedIds
+      ? store.tagihan.filter((t) => scopedIds.includes(t.santriId))
+      : store.tagihan;
+
+    const visibleHafalan = scopedIds
+      ? store.hafalan.filter((h) => scopedIds.includes(h.santriId))
+      : store.hafalan;
+
+    const visibleNilai = scopedIds
+      ? store.nilai.filter((n) => scopedIds.includes(n.santriId))
+      : store.nilai;
+
+    const visibleAbsensi = scopedIds
+      ? store.absensi.filter((a) => scopedIds.includes(a.santriId))
+      : store.absensi;
+
+    const totalPemasukan = store.kas
+      .filter((k) => k.jenis === 'pemasukan')
+      .reduce((acc, k) => acc + k.nominal, 0);
+    const totalPengeluaran = store.kas
+      .filter((k) => k.jenis === 'pengeluaran')
+      .reduce((acc, k) => acc + k.nominal, 0);
+
+    const rataNilai =
+      visibleNilai.length > 0
+        ? Math.round(
+            (visibleNilai.reduce((acc, n) => acc + n.nilaiAkhir, 0) / visibleNilai.length) * 10
+          ) / 10
+        : 0;
+
+    const hadirCount = visibleAbsensi.filter((a) => a.status === 'hadir').length;
+    const persentaseHadir =
+      visibleAbsensi.length > 0 ? Math.round((hadirCount / visibleAbsensi.length) * 100) : 100;
+
+    const canSeeKasUtama =
+      user.role === 'superadmin' ||
+      (user.role === 'dewan_pengasuh' && store.keuanganConfig.tampilkanKasUtamaKePengasuh) ||
+      (user.role === 'pengurus' && hasPengurusCapability(user, 'kas_utama'));
+
+    const canSeeKasSantri =
+      user.role === 'superadmin' ||
+      user.role === 'dewan_pengasuh' ||
+      user.role === 'pengurus';
+
+    const currentPeriode = getJakartaTodayDate().slice(0, 7);
+    const activeSantriList = store.santri.filter((s) => s.status === 'aktif');
+    const kasSantriPeriodeIni = store.kasSantri.filter((k) => k.periode === currentPeriode);
+    const kasSantriLunasPeriode = activeSantriList.filter((s) =>
+      kasSantriPeriodeIni.some((k) => k.santriId === s.id && k.status === 'lunas')
+    ).length;
+    const totalKasSantriTerkumpul = store.kasSantri
+      .filter((k) => k.status === 'lunas')
+      .reduce((acc, k) => acc + k.nominal, 0);
+
+    return {
+      role: user.role,
+      metrics: {
+        totalSantriAktif: visibleSantri.filter((s) => s.status === 'aktif').length,
+        totalPendaftarBaru: visibleSantri.filter((s) => s.status === 'pendaftar_baru').length,
+        totalAsatidz: store.staff.filter((s) => s.kategori === 'asatidz').length,
+        totalPengurus: store.staff.filter((s) => s.kategori === 'pengurus').length,
+        izinSedangKeluar: visibleIzin.filter((i) => i.status === 'sedang_keluar').length,
+        izinMenunggu: visibleIzin.filter((i) => i.status === 'menunggu_persetujuan').length,
+        izinTerlambat: visibleIzin.filter((i) => i.status === 'kembali_terlambat').length,
+        verifikasiManualCount: visibleIzin.filter(
+          (i) => i.metodeVerifikasiKeluar === 'manual' || i.metodeVerifikasiKembali === 'manual'
+        ).length,
+        persentaseHadir,
+        rataNilai,
+        hafalanMenungguUji: visibleHafalan.filter((h) => h.statusVerifikasi === 'menunggu').length,
+        tagihanBelumBayar:
+          canSeeKasUtama || user.role === 'wali_santri' || user.role === 'santri'
+            ? visibleTagihan.filter((t) => t.status === 'belum_bayar').length
+            : 0,
+        tagihanMenungguVerifikasi:
+          canSeeKasUtama || user.role === 'wali_santri' || user.role === 'santri'
+            ? visibleTagihan.filter((t) => t.status === 'menunggu_verifikasi').length
+            : 0,
+        kasUtamaVisible: canSeeKasUtama,
+        tampilkanKasUtamaKePengasuh: store.keuanganConfig.tampilkanKasUtamaKePengasuh,
+        saldoKas: canSeeKasUtama ? totalPemasukan - totalPengeluaran : null,
+        totalPemasukan: canSeeKasUtama ? totalPemasukan : null,
+        totalPengeluaran: canSeeKasUtama ? totalPengeluaran : null,
+        kasSantriSummary: canSeeKasSantri
+          ? {
+              periode: currentPeriode,
+              nominalIuran: 10000,
+              totalTerkumpul: totalKasSantriTerkumpul,
+              jumlahLunasPeriode: kasSantriLunasPeriode,
+              totalSantriAktif: activeSantriList.length,
+            }
+          : null,
+      },
+    } as T;
+  }
+
+  // -------------------------------------------------------------------------
+  // SANTRI & PSB ROUTES
+  // -------------------------------------------------------------------------
+
+  if (method === 'GET' && route === '/santri') {
+    const scopedIds = getScopedSantriIds(user);
+    const list = scopedIds
+      ? store.santri.filter((s) => scopedIds.includes(s.id))
+      : store.santri;
+    return { data: list } as T;
+  }
+
+  if (method === 'POST' && route === '/santri') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (user.role === 'pengurus' && !hasPengurusCapability(user, 'psb_admin')) {
+      throw new BackendHttpError(
+        'Akses ditolak: Pendaftaran Santri Baru (PSB) hanya dapat dilakukan oleh Bidang Kesekretariatan & PSB.',
+        403
+      );
+    }
+
+    const nama = cleanStr(body.nama, 120);
+    const jenisKelamin = body.jenisKelamin === 'Putri' ? 'Putri' : 'Putra';
+    const daerahId = cleanStr(body.daerahId, 60);
+    const kamarId = cleanStr(body.kamarId, 60);
+
+    const daerahObj = store.daerahAsrama.find((d) => d.id === daerahId);
+    const kamarObj = store.kamarAsrama.find((k) => k.id === kamarId);
+
+    const asrama =
+      daerahObj?.namaDaerah ||
+      cleanStr(body.asrama, 80) ||
+      (jenisKelamin === 'Putri' ? 'Asrama Khadijah' : 'Asrama Al-Farabi');
+    const kamar = kamarObj?.namaKamar || cleanStr(body.kamar, 40) || '101';
+
+    const jenjang = cleanStr(body.jenjang, 60) || 'Tsanawiyah / VII';
+    const kelasId = cleanStr(body.kelasId, 40);
+    const namaWali = cleanStr(body.namaWali, 120);
+    const kontakWali = cleanStr(body.kontakWali, 50) || '-';
+    const angkatan = cleanStr(body.angkatan, 30) || '2026/2027';
+    const statusMasuk = body.statusMasuk === 'PINDAHAN' ? 'PINDAHAN' : 'BARU';
+    const tempatLahir = cleanStr(body.tempatLahir, 80);
+    const tanggalLahir = cleanStr(body.tanggalLahir, 20);
+    const nik = cleanStr(body.nik, 30);
+    const noKk = cleanStr(body.noKk, 30);
+    const provinsi = cleanStr(body.provinsi, 80);
+    const kabupaten = cleanStr(body.kabupaten, 80);
+    const kecamatan = cleanStr(body.kecamatan, 80);
+    const desa = cleanStr(body.desa, 80);
+    const jalan = cleanStr(body.jalan, 160);
+    const namaAyah = cleanStr(body.namaAyah, 120);
+    const namaIbu = cleanStr(body.namaIbu, 120);
+    const fotoUrl =
+      typeof body.fotoUrl === 'string' && body.fotoUrl.length <= 350_000
+        ? body.fotoUrl
+        : undefined;
+
+    const kotaAsal =
+      cleanStr(body.kotaAsal, 80) || kabupaten || provinsi || 'Indonesia';
+
+    const status =
+      body.status === 'aktif' || body.status === 'pendaftar_baru' ? body.status : 'aktif';
+
+    if (!nama || !namaWali) {
+      throw new BackendHttpError('Nama lengkap santri dan nama wali wajib diisi.', 400);
+    }
+
+    const kelasObj = store.kelas.find((k) => k.id === kelasId);
+    if (!kelasObj) {
+      throw new BackendHttpError('Silakan pilih Kelas / Halaqah tujuan terlebih dahulu.', 400);
+    }
+
+    const requestedNis = cleanStr(body.nis, 30);
+    const nextNum = String(store.santri.length + 101).padStart(3, '0');
+    const nis = requestedNis || `2026${jenisKelamin === 'Putri' ? '02' : '01'}${nextNum}`;
+
+    if (store.santri.some((s) => s.nis === nis)) {
+      throw new BackendHttpError(
+        `NIS ${nis} sudah terdaftar di sistem. Pendaftaran santri ganda tidak diizinkan.`,
+        409
+      );
+    }
+
+    const tahunParsed = Number.parseInt(angkatan.slice(0, 4), 10);
+    const tahunMasuk = Number.isFinite(tahunParsed) && tahunParsed > 1400 ? tahunParsed : 2026;
+
+    const newSantri: SantriRecord = {
+      id: genId('snt'),
+      nis,
+      nama,
+      jenisKelamin,
+      asrama,
+      kamar,
+      daerahId: daerahObj?.id,
+      kamarId: kamarObj?.id,
+      jenjang,
+      kelasId: kelasObj.id,
+      namaKelas: kelasObj.namaKelas,
+      waliId: genId('wali'),
+      namaWali,
+      kontakWali,
+      status,
+      tahunMasuk,
+      angkatan,
+      statusMasuk,
+      tempatLahir,
+      tanggalLahir,
+      nik,
+      noKk,
+      provinsi,
+      kabupaten,
+      kecamatan,
+      desa,
+      jalan,
+      namaAyah,
+      namaIbu,
+      fotoUrl,
+      qrCodeToken: generateOpaqueQrToken(),
+      poinKedisiplinan: 100,
+      targetJuz: 10,
+      capaianJuz: 0,
+      kotaAsal,
+    };
+
+    store.santri.unshift(newSantri);
+
+    const activationCode = generateActivationCode('SNT');
+    store.users.push({
+      id: genId('usr-santri'),
+      username: `santri.${nis}`,
+      nama,
+      role: 'santri',
+      jabatan: `Santri ${jenjang}`,
+      unit: `${asrama} · Kamar ${kamar}`,
+      kodeIdentitas: nis,
+      santriId: newSantri.id,
+      passwordHash: '',
+      activationCode,
+      isActivated: false,
+      isActive: true,
+      mustChangePassword: true,
+      lastLoginAt: null,
+    });
+
+    addAuditLog(store, {
+      aksi: 'PENDAFTARAN_SANTRI_BARU',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${nama} (NIS ${nis})`,
+      detail: `Santri baru didaftarkan (${asrama} · Kamar ${kamar} · ${kelasObj.namaKelas}) dengan kode aktivasi ${activationCode}.`,
+      status: 'berhasil',
+    });
+
+    await persistChanges(store, ['santri', 'users', 'auditLogs']);
+    return { data: newSantri, activationCode } as T;
+  }
+
+  if (method === 'PATCH' && route === '/santri/me/photo') {
+    requireRole(user, ['santri']);
+    const santriId = user.santriId;
+    if (!santriId) {
+      throw new BackendHttpError('Profil santri tidak tertaut pada akun ini.', 404);
+    }
+
+    const rawFotoUrl = typeof body.fotoUrl === 'string' ? body.fotoUrl.trim() : '';
+    if (!isAllowedFotoUrl(rawFotoUrl)) {
+      throw new BackendHttpError(
+        'Format foto profil tidak valid atau ukuran melebihi batas (maksimal 350 KB terkompresi).',
+        400
+      );
+    }
+
+    const target = store.santri.find((s) => s.id === santriId);
+    if (!target) {
+      throw new BackendHttpError('Data santri tidak ditemukan.', 404);
+    }
+
+    target.fotoUrl = rawFotoUrl;
+    addAuditLog(store, {
+      aksi: 'PERBARUI_FOTO_PROFIL_SANTRI',
+      kategori: 'Autentikasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${target.nama} (NIS ${target.nis})`,
+      detail: 'Santri memperbarui foto profil secara mandiri.',
+      status: 'berhasil',
+    });
+
+    await persistChanges(store, ['santri', 'auditLogs']);
+    return { data: target } as T;
+  }
+
+  if (method === 'PATCH' && route === '/santri/me/face') {
+    requireRole(user, ['santri']);
+    const santriId = user.santriId;
+    if (!santriId) {
+      throw new BackendHttpError('Profil santri tidak tertaut pada akun ini.', 404);
+    }
+
+    const target = store.santri.find((s) => s.id === santriId);
+    if (!target) {
+      throw new BackendHttpError('Data santri tidak ditemukan.', 404);
+    }
+
+    const rawDesc = body.faceDescriptor;
+    const rawThumb = body.faceThumbnail;
+    if (!isValidFaceDescriptor(rawDesc) || !isValidFaceThumbnail(rawThumb)) {
+      throw new BackendHttpError(
+        'Data pemindaian wajah atau thumbnail tidak valid. Ulangi perekaman wajah.',
+        400
+      );
+    }
+
+    target.faceEnrolled = true;
+    target.faceDescriptor = rawDesc.map((n) => Number(n.toFixed(4)));
+    target.faceThumbnail = rawThumb.trim();
+    target.faceEnrolledAt = new Date().toISOString();
+
+    addAuditLog(store, {
+      aksi: 'DAFTAR_WAJAH_SANTRI_MANDIRI',
+      kategori: 'Autentikasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${target.nama} (NIS ${target.nis})`,
+      detail: 'Santri mendaftarkan/memperbarui profil pemindaian wajah secara mandiri.',
+      status: 'berhasil',
+    });
+
+    await persistChanges(store, ['santri', 'auditLogs']);
+    return { data: target } as T;
+  }
+
+  const santriFaceMatch = route.match(/^\/santri\/([^/]+)\/face$/);
+  if (method === 'PATCH' && santriFaceMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const targetId = decodeURIComponent(santriFaceMatch[1]);
+    const target = store.santri.find((s) => s.id === targetId);
+    if (!target) {
+      throw new BackendHttpError('Data santri tidak ditemukan.', 404);
+    }
+
+    if (
+      user.role === 'pengurus' &&
+      (user.komplek === 'Putra' || user.komplek === 'Putri') &&
+      target.jenisKelamin !== user.komplek
+    ) {
+      throw new BackendHttpError(
+        `Akses ditolak. Akun pengurus hanya berwenang pada komplek santri ${user.komplek}.`,
+        403
+      );
+    }
+
+    const rawDesc = body.faceDescriptor;
+    const rawThumb = body.faceThumbnail;
+    if (!isValidFaceDescriptor(rawDesc) || !isValidFaceThumbnail(rawThumb)) {
+      throw new BackendHttpError(
+        'Data deskriptor wajah atau thumbnail tidak valid. Ulangi perekaman kamera.',
+        400
+      );
+    }
+
+    target.faceEnrolled = true;
+    target.faceDescriptor = rawDesc.map((n) => Number(n.toFixed(4)));
+    target.faceThumbnail = rawThumb.trim();
+    target.faceEnrolledAt = new Date().toISOString();
+
+    addAuditLog(store, {
+      aksi: 'DAFTAR_WAJAH_SANTRI_GERBANG',
+      kategori: 'Perizinan',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${target.nama} (NIS ${target.nis})`,
+      detail: 'Petugas gerbang mendaftarkan/memperbarui profil wajah santri.',
+      status: 'berhasil',
+    });
+
+    await persistChanges(store, ['santri', 'auditLogs']);
+    return { data: target } as T;
+  }
+
+  const santriPatchMatch = route.match(/^\/santri\/([^/]+)$/);
+  if (method === 'PATCH' && santriPatchMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const targetId = decodeURIComponent(santriPatchMatch[1]);
+    const target = store.santri.find((s) => s.id === targetId);
+    if (!target) {
+      throw new BackendHttpError('Data santri tidak ditemukan.', 404);
+    }
+
+    if (
+      body.status &&
+      (body.status === 'aktif' || body.status === 'cuti' || body.status === 'pendaftar_baru')
+    ) {
+      target.status = body.status;
+    }
+    if (typeof body.asrama === 'string' && body.asrama.trim()) {
+      target.asrama = cleanStr(body.asrama, 80);
+    }
+    if (typeof body.kamar === 'string' && body.kamar.trim()) {
+      target.kamar = cleanStr(body.kamar, 40);
+    }
+
+    await persistChanges(store, ['santri']);
+    return { data: target } as T;
+  }
+
+  // -------------------------------------------------------------------------
+  // STAFF MONITORING
+  // -------------------------------------------------------------------------
+
+  if (method === 'GET' && route === '/staff') {
+    requireRole(user, ['dewan_pengasuh', 'pengurus', 'superadmin']);
+    return { data: getEnrichedStaffList(store) } as T;
+  }
+
+  // -------------------------------------------------------------------------
+  // PERIZINAN & VERIFICATION ROUTES
+  // -------------------------------------------------------------------------
+
+  if (method === 'GET' && route === '/perizinan') {
+    const scopedIds = getScopedSantriIds(user);
+    const list = scopedIds
+      ? store.perizinan.filter((p) => scopedIds.includes(p.santriId))
+      : store.perizinan;
+    return { data: list } as T;
+  }
+
+  if (method === 'POST' && route === '/perizinan') {
+    requireRole(user, ['wali_santri', 'pengurus', 'dewan_pengasuh']);
+    const santriId = cleanStr(body.santriId, 60);
+    const jenisIzinRaw = cleanStr(body.jenisIzin, 50);
+    const tujuan = cleanStr(body.tujuan, 160) || 'Kediaman Orang Tua / Wali';
+    const alasan = cleanStr(body.alasan, 300);
+    const penjemput = cleanStr(body.penjemput, 120);
+    const waktuKeluarRencana = cleanStr(body.waktuKeluarRencana, 40);
+    const batasKembali = cleanStr(body.batasKembali, 40);
+
+    const allowedJenis: PerizinanRecord['jenisIzin'][] = [
+      'Izin Pulang',
+      'Izin Berobat',
+      'Izin Urusan Keluarga',
+      'Izin Kegiatan Luar',
+    ];
+    const jenisIzin = allowedJenis.includes(jenisIzinRaw as PerizinanRecord['jenisIzin'])
+      ? (jenisIzinRaw as PerizinanRecord['jenisIzin'])
+      : 'Izin Pulang';
+
+    const santri = store.santri.find((s) => s.id === santriId);
+    if (!santri) {
+      throw new BackendHttpError('Santri tidak ditemukan.', 404);
+    }
+
+    if (user.role === 'wali_santri' && !(user.anakIds ?? []).includes(santri.id)) {
+      throw new BackendHttpError('Anda hanya dapat mengajukan izin untuk ananda sendiri.', 403);
+    }
+
+    if (!alasan || !penjemput || !waktuKeluarRencana || !batasKembali) {
+      throw new BackendHttpError(
+        'Alasan, penjemput, jadwal keluar, dan batas kembali wajib diisi.',
+        400
+      );
+    }
+
+    const tOut = new Date(waktuKeluarRencana).getTime();
+    const tDue = new Date(batasKembali).getTime();
+    if (Number.isNaN(tOut) || Number.isNaN(tDue) || tDue < tOut) {
+      throw new BackendHttpError(
+        'Batas waktu kembali harus sama atau setelah rencana waktu keluar.',
+        400
+      );
+    }
+
+    const kodeIzin = `IZN-2026-${String(845 + store.perizinan.length).padStart(4, '0')}`;
+    const autoApproved = user.role === 'pengurus' || user.role === 'dewan_pengasuh';
+    const record: PerizinanRecord = {
+      id: genId('izn'),
+      kodeIzin,
+      santriId: santri.id,
+      namaSantri: santri.nama,
+      nisSantri: santri.nis,
+      asrama: santri.asrama,
+      jenisIzin,
+      tujuan,
+      alasan,
+      penjemput,
+      diajukanOleh: user.nama,
+      disetujuiOleh: autoApproved ? `${user.nama} (${user.kodeIdentitas})` : null,
+      tanggalPengajuan: getJakartaNowIso(),
+      waktuKeluarRencana,
+      batasKembali,
+      waktuKeluarAktual: null,
+      waktuKembaliAktual: null,
+      metodeVerifikasiKeluar: null,
+      petugasKeluar: null,
+      alasanManualKeluar: null,
+      metodeVerifikasiKembali: null,
+      petugasKembali: null,
+      alasanManualKembali: null,
+      keterlambatanMenit: 0,
+      status: autoApproved ? 'disetujui' : 'menunggu_persetujuan',
+      catatanPetugas: null,
+    };
+
+    store.perizinan.unshift(record);
+    await persistChanges(store, ['perizinan']);
+    return { data: record } as T;
+  }
+
+  const izinDecisionMatch = route.match(/^\/perizinan\/([^/]+)\/decision$/);
+  if (method === 'PATCH' && izinDecisionMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const id = decodeURIComponent(izinDecisionMatch[1]);
+    const izin = store.perizinan.find((p) => p.id === id);
+    if (!izin) {
+      throw new BackendHttpError('Data perizinan tidak ditemukan.', 404);
+    }
+
+    const decision = cleanStr(body.decision, 20);
+    const catatan = cleanStr(body.catatan, 240);
+    if (decision !== 'disetujui' && decision !== 'ditolak') {
+      throw new BackendHttpError('Keputusan harus disetujui atau ditolak.', 400);
+    }
+
+    izin.status = decision;
+    if (decision === 'disetujui') {
+      izin.disetujuiOleh = `${user.nama} (${user.kodeIdentitas})`;
+    }
+    if (catatan) {
+      izin.catatanPetugas = catatan;
+    }
+    addAuditLog(store, {
+      aksi: decision === 'disetujui' ? 'PERSETUJUAN_IZIN' : 'PENOLAKAN_IZIN',
+      kategori: 'Perizinan',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${izin.kodeIzin} · ${izin.namaSantri}`,
+      detail: `Status permohonan izin diubah menjadi ${decision}.`,
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['perizinan', 'auditLogs']);
+    return { data: izin } as T;
+  }
+
+  const izinCheckoutMatch = route.match(/^\/perizinan\/([^/]+)\/verify-checkout$/);
+  if (method === 'POST' && izinCheckoutMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const id = decodeURIComponent(izinCheckoutMatch[1]);
+    const izin = store.perizinan.find((p) => p.id === id);
+    if (!izin) {
+      throw new BackendHttpError('Data perizinan tidak ditemukan.', 404);
+    }
+    if (izin.status !== 'disetujui' && izin.status !== 'menunggu_persetujuan') {
+      throw new BackendHttpError('Status izin ini tidak dapat diverifikasi keluar.', 400);
+    }
+
+    const metode = cleanStr(body.metode, 30) as VerificationMethod;
+    const qrTokenInput = cleanStr(body.qrToken, 100);
+    const petugasNama =
+      cleanStr(body.petugasIdentitas, 120) || `${user.nama} (${user.kodeIdentitas})`;
+    const alasanManual = cleanStr(body.alasanManual, 250);
+    const waktuAktual = cleanStr(body.waktuAktual, 40) || new Date().toISOString().slice(0, 19);
+
+    if (!['qr_code', 'face_recognition', 'face_recognition_sim', 'manual'].includes(metode)) {
+      throw new BackendHttpError('Metode verifikasi tidak valid.', 400);
+    }
+
+    const santri = store.santri.find((s) => s.id === izin.santriId);
+    if (metode === 'qr_code') {
+      if (!santri || qrTokenInput !== santri.qrCodeToken) {
+        throw new BackendHttpError(
+          'Kode QR tidak cocok dengan kartu santri. Gunakan Verifikasi Manual jika kartu hilang atau rusak.',
+          400
+        );
+      }
+    }
+
+    if (metode === 'face_recognition') {
+      if (!santri || !santri.faceEnrolled) {
+        throw new BackendHttpError(
+          'Wajah santri belum terdaftar — pindah ke tab Daftar Wajah terlebih dahulu atau gunakan QR Code.',
+          400
+        );
+      }
+    }
+
+    if (metode === 'manual' && (!alasanManual || !petugasNama)) {
+      throw new BackendHttpError(
+        'Verifikasi manual wajib mencantumkan identitas petugas dan alasan tertulis.',
+        400
+      );
+    }
+
+    izin.waktuKeluarAktual = waktuAktual;
+    izin.metodeVerifikasiKeluar = metode;
+    izin.petugasKeluar = petugasNama;
+    if (!izin.disetujuiOleh) {
+      izin.disetujuiOleh = petugasNama;
+    }
+    izin.alasanManualKeluar = metode === 'manual' ? alasanManual : null;
+    izin.status = 'sedang_keluar';
+
+    const methodLabel =
+      metode === 'face_recognition' || metode === 'face_recognition_sim'
+        ? 'Face Recognition'
+        : metode === 'qr_code'
+        ? 'QR Code'
+        : 'Manual';
+
+    addAuditLog(store, {
+      aksi: metode === 'manual' ? 'VERIFIKASI_MANUAL_KELUAR' : 'VERIFIKASI_KELUAR',
+      kategori: 'Perizinan',
+      aktorId: user.id,
+      aktorNama: petugasNama,
+      aktorRole: user.role,
+      target: `${izin.kodeIzin} · ${izin.namaSantri} (NIS ${izin.nisSantri})`,
+      detail:
+        metode === 'manual'
+          ? `Transaksi: Check-Out Keluar | Waktu: ${waktuAktual} | Alasan manual: ${alasanManual}`
+          : `Transaksi: Check-Out Keluar | Metode: ${methodLabel} | Waktu: ${waktuAktual}`,
+      status: metode === 'manual' ? 'peringatan' : 'berhasil',
+    });
+
+    await persistChanges(store, ['perizinan', 'auditLogs']);
+    return { data: izin } as T;
+  }
+
+  const izinCheckinMatch = route.match(/^\/perizinan\/([^/]+)\/verify-checkin$/);
+  if (method === 'POST' && izinCheckinMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const id = decodeURIComponent(izinCheckinMatch[1]);
+    const izin = store.perizinan.find((p) => p.id === id);
+    if (!izin) {
+      throw new BackendHttpError('Data perizinan tidak ditemukan.', 404);
+    }
+    if (izin.status !== 'sedang_keluar') {
+      throw new BackendHttpError(
+        'Hanya santri dengan status sedang keluar yang dapat diverifikasi kembali.',
+        400
+      );
+    }
+
+    const metode = cleanStr(body.metode, 30) as VerificationMethod;
+    const qrTokenInput = cleanStr(body.qrToken, 100);
+    const petugasNama =
+      cleanStr(body.petugasIdentitas, 120) || `${user.nama} (${user.kodeIdentitas})`;
+    const alasanManual = cleanStr(body.alasanManual, 250);
+    const catatanPetugas = cleanStr(body.catatanPetugas, 250);
+    const waktuAktual = cleanStr(body.waktuAktual, 40) || new Date().toISOString().slice(0, 19);
+
+    if (!['qr_code', 'face_recognition', 'face_recognition_sim', 'manual'].includes(metode)) {
+      throw new BackendHttpError('Metode verifikasi tidak valid.', 400);
+    }
+
+    const santri = store.santri.find((s) => s.id === izin.santriId);
+    if (metode === 'qr_code') {
+      if (!santri || qrTokenInput !== santri.qrCodeToken) {
+        throw new BackendHttpError(
+          'Kode QR tidak cocok. Alihkan ke Verifikasi Manual dengan mengisi alasan dan identitas petugas.',
+          400
+        );
+      }
+    }
+
+    if (metode === 'face_recognition') {
+      if (!santri || !santri.faceEnrolled) {
+        throw new BackendHttpError(
+          'Wajah santri belum terdaftar — pindah ke tab Daftar Wajah terlebih dahulu atau gunakan QR Code.',
+          400
+        );
+      }
+    }
+
+    if (metode === 'manual' && (!alasanManual || !petugasNama)) {
+      throw new BackendHttpError(
+        'Verifikasi manual wajib mencantumkan identitas petugas dan alasan.',
+        400
+      );
+    }
+
+    const lateMinutes = computeLatenessMinutes(izin.batasKembali, waktuAktual);
+
+    izin.waktuKembaliAktual = waktuAktual;
+    izin.metodeVerifikasiKembali = metode;
+    izin.petugasKembali = petugasNama;
+    izin.alasanManualKembali = metode === 'manual' ? alasanManual : null;
+    izin.keterlambatanMenit = lateMinutes;
+    izin.status = lateMinutes > 0 ? 'kembali_terlambat' : 'kembali_tepat_waktu';
+    if (catatanPetugas) {
+      izin.catatanPetugas = catatanPetugas;
+    }
+
+    const dirtyKeys = ['perizinan', 'auditLogs'];
+    if (lateMinutes > 0 && santri) {
+      santri.poinKedisiplinan = Math.max(0, santri.poinKedisiplinan - 5);
+      store.kedisiplinan.unshift({
+        id: genId('dsp'),
+        santriId: santri.id,
+        namaSantri: santri.nama,
+        tanggal: waktuAktual.slice(0, 10),
+        jenis: 'pelanggaran',
+        kategori: 'Keterlambatan Izin',
+        poin: -5,
+        keterangan: `Kembali terlambat ${lateMinutes} menit pada izin ${izin.kodeIzin}.`,
+        petugas: petugasNama,
+      });
+      dirtyKeys.push('santri', 'kedisiplinan');
+    }
+
+    const methodLabel =
+      metode === 'face_recognition' || metode === 'face_recognition_sim'
+        ? 'Face Recognition'
+        : metode === 'qr_code'
+        ? 'QR Code'
+        : 'Manual';
+
+    addAuditLog(store, {
+      aksi: metode === 'manual' ? 'VERIFIKASI_MANUAL_KEMBALI' : 'VERIFIKASI_KEMBALI',
+      kategori: 'Perizinan',
+      aktorId: user.id,
+      aktorNama: petugasNama,
+      aktorRole: user.role,
+      target: `${izin.kodeIzin} · ${izin.namaSantri} (NIS ${izin.nisSantri})`,
+      detail:
+        metode === 'manual'
+          ? `Transaksi: Check-In Kembali | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit | Alasan manual: ${alasanManual}`
+          : `Transaksi: Check-In Kembali | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit`,
+      status: lateMinutes > 0 || metode === 'manual' ? 'peringatan' : 'berhasil',
+    });
+
+    await persistChanges(store, dirtyKeys);
+    return { data: izin } as T;
+  }
+
+  // -------------------------------------------------------------------------
+  // HAFALAN ROUTES
+  // -------------------------------------------------------------------------
+
+  if (method === 'GET' && route === '/hafalan') {
+    const scopedIds = getScopedSantriIds(user);
+    const list = scopedIds
+      ? store.hafalan.filter((h) => scopedIds.includes(h.santriId))
+      : store.hafalan;
+    return { data: list } as T;
+  }
+
+  if (method === 'POST' && route === '/hafalan') {
+    requireRole(user, ['santri', 'asatidz']);
+    const santriId =
+      user.role === 'santri' ? user.santriId || '' : cleanStr(body.santriId, 60);
+    const santri = store.santri.find((s) => s.id === santriId);
+    if (!santri) {
+      throw new BackendHttpError('Santri tidak ditemukan.', 404);
+    }
+
+    const juz = Number(body.juz);
+    const surah = cleanStr(body.surah, 80);
+    const ayatMulai = Number(body.ayatMulai);
+    const ayatSelesai = Number(body.ayatSelesai);
+    const jenisSetoran = body.jenisSetoran === 'Murajaah' ? 'Murajaah' : 'Ziyadah';
+    const catatan = cleanStr(body.catatan, 240);
+
+    if (
+      !Number.isInteger(juz) ||
+      juz < 1 ||
+      juz > 30 ||
+      !surah ||
+      !Number.isInteger(ayatMulai) ||
+      !Number.isInteger(ayatSelesai) ||
+      ayatMulai < 1 ||
+      ayatSelesai < ayatMulai
+    ) {
+      throw new BackendHttpError(
+        'Data juz (1–30), nama surah, dan rentang ayat tidak valid.',
+        400
+      );
+    }
+
+    const isAsatidz = user.role === 'asatidz';
+    const allowedPredikat: HafalanRecord['predikat'][] = [
+      'Mumtaz',
+      'Jayyid Jiddan',
+      'Jayyid',
+      'Perlu Murajaah',
+    ];
+    const predikatInput = cleanStr(body.predikat, 30) as HafalanRecord['predikat'];
+
+    const record: HafalanRecord = {
+      id: genId('hfl'),
+      santriId: santri.id,
+      namaSantri: santri.nama,
+      juz,
+      surah,
+      ayatMulai,
+      ayatSelesai,
+      tanggal: new Date().toISOString().slice(0, 10),
+      jenisSetoran,
+      ustadzPenguji: isAsatidz ? user.nama : 'Ust. Haris Munandar, Lc.',
+      predikat:
+        isAsatidz && allowedPredikat.includes(predikatInput) ? predikatInput : 'Menunggu Uji',
+      statusVerifikasi: isAsatidz ? 'terverifikasi' : 'menunggu',
+      catatan:
+        catatan ||
+        (isAsatidz ? 'Diverifikasi langsung saat halaqah.' : 'Dicatat mandiri oleh santri.'),
+    };
+
+    store.hafalan.unshift(record);
+    const dirty = ['hafalan'];
+    if (isAsatidz && juz > santri.capaianJuz) {
+      santri.capaianJuz = juz;
+      dirty.push('santri');
+    }
+    await persistChanges(store, dirty);
+    return { data: record } as T;
+  }
+
+  const hafalanPatchMatch = route.match(/^\/hafalan\/([^/]+)$/);
+  if (method === 'PATCH' && hafalanPatchMatch) {
+    requireRole(user, ['asatidz']);
+    const id = decodeURIComponent(hafalanPatchMatch[1]);
+    const target = store.hafalan.find((h) => h.id === id);
+    if (!target) {
+      throw new BackendHttpError('Catatan hafalan tidak ditemukan.', 404);
+    }
+
+    const allowedPredikat: HafalanRecord['predikat'][] = [
+      'Mumtaz',
+      'Jayyid Jiddan',
+      'Jayyid',
+      'Perlu Murajaah',
+    ];
+    const predikat = cleanStr(body.predikat, 30) as HafalanRecord['predikat'];
+    if (!allowedPredikat.includes(predikat)) {
+      throw new BackendHttpError('Predikat penilaian hafalan tidak valid.', 400);
+    }
+
+    target.predikat = predikat;
+    target.statusVerifikasi = 'terverifikasi';
+    target.ustadzPenguji = user.nama;
+    if (typeof body.catatan === 'string' && body.catatan.trim()) {
+      target.catatan = cleanStr(body.catatan, 240);
+    }
+
+    const dirty = ['hafalan'];
+    const santri = store.santri.find((s) => s.id === target.santriId);
+    if (santri && predikat !== 'Perlu Murajaah' && target.juz > santri.capaianJuz) {
+      santri.capaianJuz = target.juz;
+      dirty.push('santri');
+    }
+
+    await persistChanges(store, dirty);
+    return { data: target } as T;
+  }
+
+  // -------------------------------------------------------------------------
+  // NILAI & ABSENSI ROUTES
+  // -------------------------------------------------------------------------
+
+  if (method === 'GET' && route === '/nilai') {
+    const scopedIds = getScopedSantriIds(user);
+    const list = scopedIds
+      ? store.nilai.filter((n) => scopedIds.includes(n.santriId))
+      : store.nilai;
+    return { data: list } as T;
+  }
+
+  if (method === 'POST' && route === '/nilai') {
+    requireRole(user, ['asatidz']);
+    const santriId = cleanStr(body.santriId, 60);
+    const mataPelajaran = cleanStr(body.mataPelajaran, 100);
+    const kategoriRaw = cleanStr(body.kategori, 20);
+    const nilaiTugas = Number(body.nilaiTugas);
+    const nilaiUjian = Number(body.nilaiUjian);
+    const catatan = cleanStr(body.catatan, 240);
+
+    const santri = store.santri.find((s) => s.id === santriId);
+    if (!santri) {
+      throw new BackendHttpError('Santri tidak ditemukan.', 404);
+    }
+    if (
+      !mataPelajaran ||
+      Number.isNaN(nilaiTugas) ||
+      Number.isNaN(nilaiUjian) ||
+      nilaiTugas < 0 ||
+      nilaiTugas > 100 ||
+      nilaiUjian < 0 ||
+      nilaiUjian > 100
+    ) {
+      throw new BackendHttpError('Mata pelajaran dan nilai (0–100) wajib valid.', 400);
+    }
+
+    const kategori: NilaiRecord['kategori'] =
+      kategoriRaw === 'Tahfidz' || kategoriRaw === 'Umum' || kategoriRaw === 'Kitab Kuning'
+        ? kategoriRaw
+        : 'Diniyah';
+    const nilaiAkhir = Math.round(nilaiTugas * 0.4 + nilaiUjian * 0.6);
+
+    const record: NilaiRecord = {
+      id: genId('nil'),
+      santriId: santri.id,
+      namaSantri: santri.nama,
+      kelasId: santri.kelasId,
+      mataPelajaran,
+      kategori,
+      nilaiTugas,
+      nilaiUjian,
+      nilaiAkhir,
+      predikat: computePredikatNilai(nilaiAkhir),
+      semester: 'Ganjil 2026/2027',
+      ustadzNama: user.nama,
+      catatan: catatan || 'Penilaian semester berjalan.',
+    };
+
+    store.nilai.unshift(record);
+    await persistChanges(store, ['nilai']);
+    return { data: record } as T;
+  }
+
+  if (method === 'GET' && route === '/absensi') {
+    const scopedIds = getScopedSantriIds(user);
+    const list = scopedIds
+      ? store.absensi.filter((a) => scopedIds.includes(a.santriId))
+      : store.absensi;
+    return { data: list } as T;
+  }
+
+  if (method === 'POST' && route === '/absensi') {
+    requireRole(user, ['asatidz', 'pengurus']);
+    const santriId = cleanStr(body.santriId, 60);
+    const kelasId = cleanStr(body.kelasId, 60);
+    const tanggal = cleanStr(body.tanggal, 20) || new Date().toISOString().slice(0, 10);
+    const sesi = cleanStr(body.sesi, 60) || 'Halaqah Subuh';
+    const status = cleanStr(body.status, 20) as AbsensiRecord['status'];
+    const keterangan = cleanStr(body.keterangan, 200);
+
+    const santri = store.santri.find((s) => s.id === santriId);
+    const kelas = store.kelas.find((k) => k.id === kelasId) ?? store.kelas[0];
+    if (!santri) {
+      throw new BackendHttpError('Santri tidak ditemukan.', 404);
+    }
+    if (!['hadir', 'izin', 'sakit', 'alpa'].includes(status)) {
+      throw new BackendHttpError('Status kehadiran tidak valid.', 400);
+    }
+
+    const record: AbsensiRecord = {
+      id: genId('abs'),
+      santriId: santri.id,
+      namaSantri: santri.nama,
+      kelasId: kelas?.id || 'kls-01',
+      namaKelas: kelas?.namaKelas || santri.namaKelas || 'Kelas Umum',
+      tanggal,
+      sesi,
+      status,
+      keterangan: keterangan || '-',
+      dicatatOleh: user.nama,
+    };
+
+    store.absensi.unshift(record);
+    await persistChanges(store, ['absensi']);
+    return { data: record } as T;
+  }
+
+  // -------------------------------------------------------------------------
+  // KEUANGAN & KAS SANTRI ROUTES
+  // -------------------------------------------------------------------------
+
+  if (method === 'GET' && route === '/keuangan') {
+    requireRole(user, ['dewan_pengasuh', 'pengurus', 'wali_santri']);
+    if (user.role === 'wali_santri') {
+      const scopedIds = getScopedSantriIds(user) ?? [];
+      const tagihan = store.tagihan.filter((t) => scopedIds.includes(t.santriId));
+      return { tagihan, kas: [], kasUtamaVisible: false } as T;
+    }
+
+    if (user.role === 'dewan_pengasuh') {
+      const canView = store.keuanganConfig.tampilkanKasUtamaKePengasuh;
+      return {
+        tagihan: canView ? store.tagihan : [],
+        kas: canView ? store.kas : [],
+        kasUtamaVisible: canView,
+        keuanganConfig: store.keuanganConfig,
+      } as T;
+    }
+
+    if (user.role === 'pengurus' && !hasPengurusCapability(user, 'kas_utama')) {
+      return {
+        tagihan: [],
+        kas: [],
+        kasUtamaVisible: false,
+        keuanganConfig: store.keuanganConfig,
+      } as T;
+    }
+
+    return {
+      tagihan: store.tagihan,
+      kas: store.kas,
+      kasUtamaVisible: true,
+      keuanganConfig: store.keuanganConfig,
+    } as T;
+  }
+
+  if (method === 'PATCH' && route === '/keuangan/privacy') {
+    requireRole(user, ['pengurus', 'superadmin']);
+    if (user.role === 'pengurus' && !hasPengurusCapability(user, 'kas_utama')) {
+      throw new BackendHttpError(
+        'Hanya Bendahara Utama (Syahriah & Kas Pondok) yang dapat mengatur privasi Kas Utama.',
+        403
+      );
+    }
+
+    const nextVisible = Boolean(body.tampilkanKasUtamaKePengasuh);
+    store.keuanganConfig = {
+      tampilkanKasUtamaKePengasuh: nextVisible,
+      diperbaruiOleh: user.nama,
+      diperbaruiPada: getJakartaNowIso(),
+    };
+
+    addAuditLog(store, {
+      aksi: 'UBAH_PRIVASI_KAS_UTAMA',
+      kategori: 'Keuangan',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: 'Akses Dewan Pengasuh ke Kas Utama',
+      detail: nextVisible
+        ? 'Bendahara Utama mengizinkan Dewan Pengasuh melihat rincian Kas Utama & Syahriah.'
+        : 'Bendahara Utama menyembunyikan rincian Kas Utama & Syahriah dari Dewan Pengasuh.',
+      status: 'berhasil',
+    });
+
+    await persistChanges(store, ['keuanganConfig', 'auditLogs']);
+    return { keuanganConfig: store.keuanganConfig } as T;
+  }
+
+  if (method === 'POST' && route === '/keuangan/tagihan') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (user.role === 'pengurus' && !hasPengurusCapability(user, 'kas_utama')) {
+      throw new BackendHttpError(
+        'Akses ditolak: Hanya Bendahara Utama yang dapat menerbitkan tagihan Syahriah.',
+        403
+      );
+    }
+    const santriId = cleanStr(body.santriId, 60);
+    const periode = cleanStr(body.periode, 50);
+    const jenisTagihan = cleanStr(body.jenisTagihan, 100) || 'Syahriah & Konsumsi Asrama';
+    const nominal = Number(body.nominal);
+    const jatuhTempo = cleanStr(body.jatuhTempo, 20) || '2026-12-10';
+
+    const santri = store.santri.find((s) => s.id === santriId);
+    if (!santri || !periode || Number.isNaN(nominal) || nominal <= 0) {
+      throw new BackendHttpError('Santri, periode, dan nominal tagihan wajib valid.', 400);
+    }
+
+    const record: TagihanRecord = {
+      id: genId('tgh'),
+      kodeTagihan: `SPP-2026-${String(store.tagihan.length + 101)}`,
+      santriId: santri.id,
+      namaSantri: santri.nama,
+      nisSantri: santri.nis,
+      periode,
+      jenisTagihan,
+      nominal,
+      jatuhTempo,
+      status: 'belum_bayar',
+      tanggalBayar: null,
+      metodeBayar: null,
+      catatan: null,
+    };
+
+    store.tagihan.unshift(record);
+    await persistChanges(store, ['tagihan']);
+    return { data: record } as T;
+  }
+
+  const tagihanPayMatch = route.match(/^\/keuangan\/tagihan\/([^/]+)\/pay$/);
+  if (method === 'POST' && tagihanPayMatch) {
+    requireRole(user, ['wali_santri', 'pengurus', 'dewan_pengasuh']);
+    if (user.role === 'pengurus' && !hasPengurusCapability(user, 'kas_utama')) {
+      throw new BackendHttpError(
+        'Akses ditolak: Verifikasi pembayaran Syahriah khusus untuk Bendahara Utama.',
+        403
+      );
+    }
+    const id = decodeURIComponent(tagihanPayMatch[1]);
+    const tagihan = store.tagihan.find((t) => t.id === id);
+    if (!tagihan) {
+      throw new BackendHttpError('Tagihan tidak ditemukan.', 404);
+    }
+
+    if (user.role === 'wali_santri' && !(user.anakIds ?? []).includes(tagihan.santriId)) {
+      throw new BackendHttpError('Anda tidak memiliki akses pada tagihan ini.', 403);
+    }
+
+    const metodeBayar = cleanStr(body.metodeBayar, 80) || 'Transfer Bank Syariah (Simulasi)';
+    const catatan = cleanStr(body.catatan, 200);
+    const dirty = ['tagihan'];
+
+    if (user.role === 'wali_santri') {
+      tagihan.status = 'menunggu_verifikasi';
+      tagihan.tanggalBayar = new Date().toISOString().slice(0, 10);
+      tagihan.metodeBayar = metodeBayar;
+      tagihan.catatan = catatan || 'Konfirmasi transfer simulasi oleh wali santri.';
+    } else {
+      tagihan.status = 'lunas';
+      tagihan.tanggalBayar = tagihan.tanggalBayar || new Date().toISOString().slice(0, 10);
+      tagihan.metodeBayar = tagihan.metodeBayar || metodeBayar;
+      tagihan.catatan = catatan || `Diverifikasi lunas oleh ${user.nama}.`;
+
+      store.kas.unshift({
+        id: genId('kas'),
+        tanggal: new Date().toISOString().slice(0, 10),
+        kategori: 'Penerimaan Syahriah',
+        jenis: 'pemasukan',
+        nominal: tagihan.nominal,
+        keterangan: `Pelunasan ${tagihan.kodeTagihan} — ${tagihan.namaSantri} (${tagihan.periode})`,
+        dicatatOleh: user.nama,
+      });
+      addAuditLog(store, {
+        aksi: 'VERIFIKASI_PEMBAYARAN_SPP',
+        kategori: 'Keuangan',
+        aktorId: user.id,
+        aktorNama: user.nama,
+        aktorRole: user.role,
+        target: `${tagihan.kodeTagihan} · ${tagihan.namaSantri}`,
+        detail: `Tagihan ${tagihan.periode} sebesar Rp${tagihan.nominal.toLocaleString('id-ID')} disahkan lunas.`,
+        status: 'berhasil',
+      });
+      dirty.push('kas', 'auditLogs');
+    }
+
+    await persistChanges(store, dirty);
+    return { data: tagihan } as T;
+  }
+
+  if (method === 'POST' && route === '/keuangan/kas') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (user.role === 'pengurus' && !hasPengurusCapability(user, 'kas_utama')) {
+      throw new BackendHttpError(
+        'Akses ditolak: Pencatatan Kas Utama khusus untuk Bendahara Utama.',
+        403
+      );
+    }
+    const kategori = cleanStr(body.kategori, 80);
+    const jenis = body.jenis === 'pengeluaran' ? 'pengeluaran' : 'pemasukan';
+    const nominal = Number(body.nominal);
+    const keterangan = cleanStr(body.keterangan, 240);
+
+    if (!kategori || !keterangan || Number.isNaN(nominal) || nominal <= 0) {
+      throw new BackendHttpError(
+        'Kategori, keterangan, dan nominal wajib diisi dengan benar.',
+        400
+      );
+    }
+
+    const record: KasRecord = {
+      id: genId('kas'),
+      tanggal: new Date().toISOString().slice(0, 10),
+      kategori,
+      jenis,
+      nominal,
+      keterangan,
+      dicatatOleh: user.nama,
+    };
+    store.kas.unshift(record);
+    await persistChanges(store, ['kas']);
+    return { data: record } as T;
+  }
+
+  if (method === 'GET' && route === '/kas-santri') {
+    requireRole(user, ['dewan_pengasuh', 'pengurus', 'superadmin']);
+    const requestedPeriode = cleanStr(query.get('periode'), 10);
+    const periode = /^\d{4}-\d{2}$/.test(requestedPeriode)
+      ? requestedPeriode
+      : getJakartaTodayDate().slice(0, 7);
+
+    const activeSantri = store.santri.filter((s) => s.status === 'aktif');
+    const records: KasSantriRecord[] = activeSantri.map((s) => {
+      const existing = store.kasSantri.find(
+        (k) => k.santriId === s.id && k.periode === periode
+      );
+      if (existing) return existing;
+      return {
+        id: `ksn-virtual-${s.id}-${periode}`,
+        santriId: s.id,
+        namaSantri: s.nama,
+        nisSantri: s.nis,
+        asrama: s.asrama,
+        periode,
+        nominal: 10000,
+        status: 'belum_bayar',
+        tanggalSetor: null,
+        dicatatOleh: null,
+        catatan: null,
+      };
+    });
+
+    const lunasCount = records.filter((r) => r.status === 'lunas').length;
+    const belumBayarCount = records.length - lunasCount;
+    const saldoPeriodeIni = records
+      .filter((r) => r.status === 'lunas')
+      .reduce((acc, r) => acc + r.nominal, 0);
+    const totalTerkumpulSemuaPeriode = store.kasSantri
+      .filter((r) => r.status === 'lunas')
+      .reduce((acc, r) => acc + r.nominal, 0);
+
+    return {
+      periode,
+      nominalIuran: 10000,
+      summary: {
+        totalSantriAktif: records.length,
+        lunasCount,
+        belumBayarCount,
+        saldoPeriodeIni,
+        totalTerkumpul: totalTerkumpulSemuaPeriode,
+      },
+      records,
+    } as T;
+  }
+
+  if (method === 'POST' && route === '/kas-santri/toggle') {
+    requireRole(user, ['pengurus', 'superadmin']);
+    if (user.role === 'pengurus' && !hasPengurusCapability(user, 'kas_santri')) {
+      throw new BackendHttpError(
+        'Akses ditolak: Pencatatan Kas Santri hanya untuk Bendahara Kas Santri atau Bendahara Utama.',
+        403
+      );
+    }
+
+    const santriId = cleanStr(body.santriId, 60);
+    const periodeRaw = cleanStr(body.periode, 10);
+    const periode = /^\d{4}-\d{2}$/.test(periodeRaw)
+      ? periodeRaw
+      : getJakartaTodayDate().slice(0, 7);
+    const nextStatus: 'lunas' | 'belum_bayar' =
+      body.status === 'belum_bayar' ? 'belum_bayar' : 'lunas';
+    const catatan = cleanStr(body.catatan, 200);
+
+    const santri = store.santri.find((s) => s.id === santriId);
+    if (!santri) {
+      throw new BackendHttpError('Santri tidak ditemukan.', 404);
+    }
+
+    const today = getJakartaTodayDate();
+    let record = store.kasSantri.find(
+      (k) => k.santriId === santri.id && k.periode === periode
+    );
+
+    if (record) {
+      record.status = nextStatus;
+      record.nominal = 10000;
+      record.tanggalSetor = nextStatus === 'lunas' ? today : null;
+      record.dicatatOleh = nextStatus === 'lunas' ? user.nama : null;
+      record.catatan =
+        catatan || (nextStatus === 'lunas' ? 'Setor iuran kas santri Rp 10.000' : null);
+    } else {
+      record = {
+        id: genId('ksn'),
+        santriId: santri.id,
+        namaSantri: santri.nama,
+        nisSantri: santri.nis,
+        asrama: santri.asrama,
+        periode,
+        nominal: 10000,
+        status: nextStatus,
+        tanggalSetor: nextStatus === 'lunas' ? today : null,
+        dicatatOleh: nextStatus === 'lunas' ? user.nama : null,
+        catatan: catatan || (nextStatus === 'lunas' ? 'Setor iuran kas santri Rp 10.000' : null),
+      };
+      store.kasSantri.unshift(record);
+    }
+
+    addAuditLog(store, {
+      aksi: nextStatus === 'lunas' ? 'CATAT_KAS_SANTRI_LUNAS' : 'BATALKAN_KAS_SANTRI',
+      kategori: 'Keuangan',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${santri.nama} (${periode})`,
+      detail:
+        nextStatus === 'lunas'
+          ? `Kas santri periode ${periode} (Rp 10.000) ditandai lunas.`
+          : `Status kas santri periode ${periode} dikembalikan ke belum bayar.`,
+      status: 'berhasil',
+    });
+
+    await persistChanges(store, ['kasSantri', 'auditLogs']);
+    return { data: record } as T;
+  }
+
+  // -------------------------------------------------------------------------
+  // PENGUMUMAN & KEBIJAKAN
+  // -------------------------------------------------------------------------
+
+  if (method === 'GET' && route === '/pengumuman') {
+    const role = user.role;
+    const list = store.pengumuman.filter(
+      (p) => role === 'superadmin' || p.targetPeran === 'semua' || p.targetPeran.includes(role)
+    );
+    return { data: list } as T;
+  }
+
+  if (method === 'POST' && route === '/pengumuman') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    const judul = cleanStr(body.judul, 140);
+    const isi = cleanStr(body.isi, 800);
+    const kategoriRaw = cleanStr(body.kategori, 30);
+    const prioritas = body.prioritas === 'penting' ? 'penting' : 'normal';
+    const targetRaw = body.targetPeran;
+
+    if (!judul || !isi) {
+      throw new BackendHttpError('Judul dan isi pengumuman wajib diisi.', 400);
+    }
+
+    const validKat: PengumumanRecord['kategori'][] = [
+      'Akademik',
+      'Keamanan',
+      'Keuangan',
+      'Kegiatan',
+      'Kebijakan',
+    ];
+    const kategori = validKat.includes(kategoriRaw as PengumumanRecord['kategori'])
+      ? (kategoriRaw as PengumumanRecord['kategori'])
+      : 'Kegiatan';
+
+    const validRoles: UserRole[] = [
+      'dewan_pengasuh',
+      'wali_santri',
+      'santri',
+      'pengurus',
+      'asatidz',
+    ];
+    const filteredTargets = Array.isArray(targetRaw)
+      ? targetRaw.filter((r): r is UserRole => validRoles.includes(r as UserRole))
+      : [];
+    const targetPeran: PengumumanRecord['targetPeran'] =
+      filteredTargets.length > 0 ? filteredTargets : 'semua';
+
+    const record: PengumumanRecord = {
+      id: genId('pgm'),
+      judul,
+      isi,
+      kategori,
+      targetPeran,
+      penulis: user.nama,
+      jabatanPenulis: user.jabatan,
+      tanggalPublikasi: new Date().toISOString().slice(0, 10),
+      prioritas,
+    };
+
+    store.pengumuman.unshift(record);
+    await persistChanges(store, ['pengumuman']);
+    return { data: record } as T;
+  }
+
+  if (method === 'GET' && route === '/kebijakan') {
+    requireRole(user, ['dewan_pengasuh', 'pengurus', 'asatidz']);
+    return { data: store.kebijakan } as T;
+  }
+
+  if (method === 'POST' && route === '/kebijakan') {
+    requireRole(user, ['dewan_pengasuh']);
+    const judul = cleanStr(body.judul, 160);
+    const bidangRaw = cleanStr(body.bidang, 50);
+    const ringkasan = cleanStr(body.ringkasan, 600);
+    const statusRaw = cleanStr(body.status, 30);
+
+    if (!judul || !ringkasan) {
+      throw new BackendHttpError('Judul dan ringkasan kebijakan wajib diisi.', 400);
+    }
+
+    const validBidang: KebijakanRecord['bidang'][] = [
+      'Pendidikan',
+      'Keamanan & Perizinan',
+      'Keuangan',
+      'Kesantrian',
+    ];
+    const bidang = validBidang.includes(bidangRaw as KebijakanRecord['bidang'])
+      ? (bidangRaw as KebijakanRecord['bidang'])
+      : 'Kesantrian';
+
+    const status: KebijakanRecord['status'] =
+      statusRaw === 'dalam_tinjauan' || statusRaw === 'arsip' ? statusRaw : 'berlaku';
+
+    const record: KebijakanRecord = {
+      id: genId('kbj'),
+      nomorSurat: `SK-DP/AHK/${String(store.kebijakan.length + 20).padStart(3, '0')}/2026`,
+      judul,
+      bidang,
+      ringkasan,
+      status,
+      tanggalEfektif: new Date().toISOString().slice(0, 10),
+      disahkanOleh: user.nama,
+    };
+
+    store.kebijakan.unshift(record);
+    await persistChanges(store, ['kebijakan']);
+    return { data: record } as T;
+  }
+
+  const kebijakanPatchMatch = route.match(/^\/kebijakan\/([^/]+)$/);
+  if (method === 'PATCH' && kebijakanPatchMatch) {
+    requireRole(user, ['dewan_pengasuh']);
+    const id = decodeURIComponent(kebijakanPatchMatch[1]);
+    const target = store.kebijakan.find((k) => k.id === id);
+    if (!target) {
+      throw new BackendHttpError('Kebijakan tidak ditemukan.', 404);
+    }
+    const status = cleanStr(body.status, 30);
+    if (!['berlaku', 'dalam_tinjauan', 'arsip'].includes(status)) {
+      throw new BackendHttpError('Status kebijakan tidak valid.', 400);
+    }
+    target.status = status as KebijakanRecord['status'];
+    await persistChanges(store, ['kebijakan']);
+    return { data: target } as T;
+  }
+
+  // -------------------------------------------------------------------------
+  // MASTER KELAS, ASRAMA, KAMAR & LAPORAN PEMBELAJARAN
+  // -------------------------------------------------------------------------
+
+  if (method === 'GET' && route === '/kelas') {
+    return { data: store.kelas } as T;
+  }
+
+  if (method === 'POST' && route === '/kelas') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const namaKelas = cleanStr(body.namaKelas, 100);
+    const programRaw = cleanStr(body.program, 80);
+    const validPrograms: KelasRecord['program'][] = [
+      'Tahfidz Al-Quran',
+      'Madrasah Diniyah',
+      'Kajian Kitab Kuning',
+    ];
+    const program: KelasRecord['program'] = validPrograms.includes(
+      programRaw as KelasRecord['program']
+    )
+      ? (programRaw as KelasRecord['program'])
+      : 'Madrasah Diniyah';
+    const ustadzNama = cleanStr(body.ustadzNama, 100) || user.nama;
+    const jadwal = cleanStr(body.jadwal, 100) || 'Senin–Sabtu';
+    const ruang = cleanStr(body.ruang, 80) || 'Ruang Kelas Pondok';
+    const kapasitas = Math.max(1, Math.min(200, Number(body.kapasitas) || 25));
+
+    if (!namaKelas) {
+      throw new BackendHttpError('Nama Kelas / Halaqah wajib diisi.', 400);
+    }
+
+    const created: KelasRecord = {
+      id: genId('kls'),
+      namaKelas,
+      program,
+      ustadzId: user.id,
+      ustadzNama,
+      jadwal,
+      ruang,
+      kapasitas,
+    };
+    store.kelas.push(created);
+    addAuditLog(store, {
+      aksi: 'TAMBAH_KELAS',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${created.namaKelas} (${created.program})`,
+      detail: `Menambahkan master kelas/halaqah kapasitas ${created.kapasitas} santri.`,
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['kelas', 'auditLogs']);
+    return { data: created } as T;
+  }
+
+  const kelasIdMatch = route.match(/^\/kelas\/([^/]+)$/);
+  if (method === 'PATCH' && kelasIdMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const id = decodeURIComponent(kelasIdMatch[1]);
+    const target = store.kelas.find((k) => k.id === id);
+    if (!target) {
+      throw new BackendHttpError('Data kelas/halaqah tidak ditemukan.', 404);
+    }
+    if (typeof body.namaKelas === 'string' && body.namaKelas.trim()) {
+      target.namaKelas = cleanStr(body.namaKelas, 100);
+    }
+    if (typeof body.program === 'string' && body.program.trim()) {
+      const progClean = cleanStr(body.program, 80);
+      if (
+        progClean === 'Tahfidz Al-Quran' ||
+        progClean === 'Madrasah Diniyah' ||
+        progClean === 'Kajian Kitab Kuning'
+      ) {
+        target.program = progClean;
+      }
+    }
+    if (typeof body.ustadzNama === 'string' && body.ustadzNama.trim()) {
+      target.ustadzNama = cleanStr(body.ustadzNama, 100);
+    }
+    if (typeof body.jadwal === 'string' && body.jadwal.trim()) {
+      target.jadwal = cleanStr(body.jadwal, 100);
+    }
+    if (typeof body.ruang === 'string' && body.ruang.trim()) {
+      target.ruang = cleanStr(body.ruang, 80);
+    }
+    if (body.kapasitas !== undefined) {
+      const cap = Number(body.kapasitas);
+      if (!Number.isNaN(cap) && cap > 0) target.kapasitas = cap;
+    }
+    for (const s of store.santri) {
+      if (s.kelasId === target.id) {
+        s.namaKelas = target.namaKelas;
+      }
+    }
+    addAuditLog(store, {
+      aksi: 'UBAH_KELAS',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${target.namaKelas} (${target.program})`,
+      detail: 'Memperbarui data master kelas/halaqah.',
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['kelas', 'santri', 'auditLogs']);
+    return { data: target } as T;
+  }
+
+  if (method === 'DELETE' && kelasIdMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const id = decodeURIComponent(kelasIdMatch[1]);
+    const idx = store.kelas.findIndex((k) => k.id === id);
+    if (idx === -1) {
+      throw new BackendHttpError('Data kelas/halaqah tidak ditemukan.', 404);
+    }
+    const [removed] = store.kelas.splice(idx, 1);
+    addAuditLog(store, {
+      aksi: 'HAPUS_KELAS',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${removed.namaKelas} (${removed.program})`,
+      detail: 'Menghapus data master kelas/halaqah.',
+      status: 'peringatan',
+    });
+    await persistChanges(store, ['kelas', 'auditLogs']);
+    return { deleted: removed } as T;
+  }
+
+  if (method === 'GET' && route === '/asrama-kamar') {
+    return {
+      daerah: store.daerahAsrama,
+      kamar: store.kamarAsrama,
+    } as T;
+  }
+
+  if (method === 'POST' && route === '/daerah-asrama') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const namaDaerah = cleanStr(body.namaDaerah, 80);
+    const komplek = body.komplek === 'Putri' ? 'Putri' : 'Putra';
+    const pembinaDaerah = cleanStr(body.pembinaDaerah, 100) || user.nama;
+
+    if (!namaDaerah) {
+      throw new BackendHttpError('Nama Daerah / Asrama wajib diisi.', 400);
+    }
+
+    const created = {
+      id: genId('drh'),
+      namaDaerah,
+      komplek: komplek as 'Putra' | 'Putri',
+      pembinaDaerah,
+    };
+    store.daerahAsrama.push(created);
+    addAuditLog(store, {
+      aksi: 'TAMBAH_DAERAH_ASRAMA',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${created.namaDaerah} (${created.komplek})`,
+      detail: `Menambahkan master daerah/asrama dengan pembina ${created.pembinaDaerah}.`,
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['daerahAsrama', 'auditLogs']);
+    return { data: created } as T;
+  }
+
+  const daerahIdMatch = route.match(/^\/daerah-asrama\/([^/]+)$/);
+  if (method === 'PATCH' && daerahIdMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const id = decodeURIComponent(daerahIdMatch[1]);
+    const target = store.daerahAsrama.find((d) => d.id === id);
+    if (!target) {
+      throw new BackendHttpError('Daerah / Asrama tidak ditemukan.', 404);
+    }
+    const oldName = target.namaDaerah;
+    if (typeof body.namaDaerah === 'string' && body.namaDaerah.trim()) {
+      target.namaDaerah = cleanStr(body.namaDaerah, 80);
+    }
+    if (body.komplek === 'Putra' || body.komplek === 'Putri') {
+      target.komplek = body.komplek;
+    }
+    if (typeof body.pembinaDaerah === 'string' && body.pembinaDaerah.trim()) {
+      target.pembinaDaerah = cleanStr(body.pembinaDaerah, 100);
+    }
+    for (const k of store.kamarAsrama) {
+      if (k.daerahId === target.id) k.namaDaerah = target.namaDaerah;
+    }
+    for (const s of store.santri) {
+      if (s.daerahId === target.id || s.asrama === oldName) {
+        s.asrama = target.namaDaerah;
+      }
+    }
+    addAuditLog(store, {
+      aksi: 'UBAH_DAERAH_ASRAMA',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${target.namaDaerah} (${target.komplek})`,
+      detail: 'Memperbarui master daerah/asrama.',
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['daerahAsrama', 'kamarAsrama', 'santri', 'auditLogs']);
+    return { data: target } as T;
+  }
+
+  if (method === 'DELETE' && daerahIdMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const id = decodeURIComponent(daerahIdMatch[1]);
+    const idx = store.daerahAsrama.findIndex((d) => d.id === id);
+    if (idx === -1) {
+      throw new BackendHttpError('Daerah / Asrama tidak ditemukan.', 404);
+    }
+    const [removed] = store.daerahAsrama.splice(idx, 1);
+    store.kamarAsrama = store.kamarAsrama.filter((k) => k.daerahId !== removed.id);
+    addAuditLog(store, {
+      aksi: 'HAPUS_DAERAH_ASRAMA',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${removed.namaDaerah} (${removed.komplek})`,
+      detail: 'Menghapus master daerah/asrama beserta daftar kamarnya.',
+      status: 'peringatan',
+    });
+    await persistChanges(store, ['daerahAsrama', 'kamarAsrama', 'auditLogs']);
+    return { deleted: removed } as T;
+  }
+
+  if (method === 'POST' && route === '/kamar-asrama') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const daerahId = cleanStr(body.daerahId, 60);
+    const namaKamar = cleanStr(body.namaKamar, 80);
+    const kapasitas = Math.max(1, Math.min(100, Number(body.kapasitas) || 12));
+
+    const daerah = store.daerahAsrama.find((d) => d.id === daerahId);
+    if (!daerah || !namaKamar) {
+      throw new BackendHttpError('Daerah / Asrama dan Nama Kamar wajib diisi.', 400);
+    }
+
+    const created = {
+      id: genId('kmr'),
+      daerahId: daerah.id,
+      namaDaerah: daerah.namaDaerah,
+      namaKamar,
+      kapasitas,
+    };
+    store.kamarAsrama.push(created);
+    addAuditLog(store, {
+      aksi: 'TAMBAH_KAMAR_ASRAMA',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${created.namaDaerah} · Kamar ${created.namaKamar}`,
+      detail: `Menambahkan master kamar asrama kapasitas ${created.kapasitas} santri.`,
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['kamarAsrama', 'auditLogs']);
+    return { data: created } as T;
+  }
+
+  const kamarIdMatch = route.match(/^\/kamar-asrama\/([^/]+)$/);
+  if (method === 'PATCH' && kamarIdMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const id = decodeURIComponent(kamarIdMatch[1]);
+    const target = store.kamarAsrama.find((k) => k.id === id);
+    if (!target) {
+      throw new BackendHttpError('Nama kamar tidak ditemukan.', 404);
+    }
+    const oldKamarName = target.namaKamar;
+    if (typeof body.namaKamar === 'string' && body.namaKamar.trim()) {
+      target.namaKamar = cleanStr(body.namaKamar, 80);
+    }
+    if (body.kapasitas !== undefined) {
+      const cap = Number(body.kapasitas);
+      if (!Number.isNaN(cap) && cap > 0) target.kapasitas = cap;
+    }
+    for (const s of store.santri) {
+      if (
+        s.kamarId === target.id ||
+        (s.asrama === target.namaDaerah && s.kamar === oldKamarName)
+      ) {
+        s.kamar = target.namaKamar;
+      }
+    }
+    addAuditLog(store, {
+      aksi: 'UBAH_KAMAR_ASRAMA',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${target.namaDaerah} · Kamar ${target.namaKamar}`,
+      detail: 'Memperbarui master nama/kapasitas kamar asrama.',
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['kamarAsrama', 'santri', 'auditLogs']);
+    return { data: target } as T;
+  }
+
+  if (method === 'DELETE' && kamarIdMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const id = decodeURIComponent(kamarIdMatch[1]);
+    const idx = store.kamarAsrama.findIndex((k) => k.id === id);
+    if (idx === -1) {
+      throw new BackendHttpError('Nama kamar tidak ditemukan.', 404);
+    }
+    const [removed] = store.kamarAsrama.splice(idx, 1);
+    addAuditLog(store, {
+      aksi: 'HAPUS_KAMAR_ASRAMA',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${removed.namaDaerah} · Kamar ${removed.namaKamar}`,
+      detail: 'Menghapus kamar dari master asrama.',
+      status: 'peringatan',
+    });
+    await persistChanges(store, ['kamarAsrama', 'auditLogs']);
+    return { deleted: removed } as T;
+  }
+
+  if (method === 'GET' && route === '/laporan-pembelajaran') {
+    requireRole(user, ['asatidz', 'dewan_pengasuh', 'pengurus']);
+    return { data: store.laporanPembelajaran } as T;
+  }
+
+  if (method === 'POST' && route === '/laporan-pembelajaran') {
+    requireRole(user, ['asatidz']);
+    const kelasId = cleanStr(body.kelasId, 60);
+    const materi = cleanStr(body.materi, 200);
+    const jumlahHadir = Number(body.jumlahHadir);
+    const totalSantri = Number(body.totalSantri);
+    const kendala = cleanStr(body.kendala, 300) || 'Tidak ada kendala berarti.';
+    const rekomendasi = cleanStr(body.rekomendasi, 300) || 'Lanjutkan sesuai silabus.';
+
+    const kelas = store.kelas.find((k) => k.id === kelasId);
+    if (!kelas || !materi || Number.isNaN(jumlahHadir) || Number.isNaN(totalSantri) || totalSantri < 1) {
+      throw new BackendHttpError('Kelas, materi, dan data kehadiran wajib diisi.', 400);
+    }
+
+    const record: LaporanPembelajaranRecord = {
+      id: genId('lpr'),
+      kelasId: kelas.id,
+      namaKelas: kelas.namaKelas,
+      tanggal: new Date().toISOString().slice(0, 10),
+      materi,
+      jumlahHadir: Math.min(jumlahHadir, totalSantri),
+      totalSantri,
+      kendala,
+      rekomendasi,
+      ustadzNama: user.nama,
+    };
+
+    store.laporanPembelajaran.unshift(record);
+    await persistChanges(store, ['laporanPembelajaran']);
+    return { data: record } as T;
+  }
+
+  // -------------------------------------------------------------------------
+  // KEDISIPLINAN & JADWAL HARIAN
+  // -------------------------------------------------------------------------
+
+  if (method === 'GET' && route === '/kedisiplinan') {
+    const scopedIds = getScopedSantriIds(user);
+    const list = scopedIds
+      ? store.kedisiplinan.filter((d) => scopedIds.includes(d.santriId))
+      : store.kedisiplinan;
+    return { data: list } as T;
+  }
+
+  if (method === 'POST' && route === '/kedisiplinan') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    const santriId = cleanStr(body.santriId, 60);
+    const jenis = body.jenis === 'apresiasi' ? 'apresiasi' : 'pelanggaran';
+    const kategori = cleanStr(body.kategori, 80);
+    const poinRaw = Math.abs(Number(body.poin) || 5);
+    const keterangan = cleanStr(body.keterangan, 240);
+
+    const santri = store.santri.find((s) => s.id === santriId);
+    if (!santri || !kategori || !keterangan) {
+      throw new BackendHttpError(
+        'Santri, kategori, dan keterangan kedisiplinan wajib diisi.',
+        400
+      );
+    }
+
+    const poin = jenis === 'apresiasi' ? poinRaw : -poinRaw;
+    santri.poinKedisiplinan = Math.max(0, Math.min(100, santri.poinKedisiplinan + poin));
+
+    const record: KedisiplinanRecord = {
+      id: genId('dsp'),
+      santriId: santri.id,
+      namaSantri: santri.nama,
+      tanggal: new Date().toISOString().slice(0, 10),
+      jenis,
+      kategori,
+      poin,
+      keterangan,
+      petugas: user.nama,
+    };
+
+    store.kedisiplinan.unshift(record);
+    await persistChanges(store, ['kedisiplinan', 'santri']);
+    return { data: record } as T;
+  }
+
+  if (method === 'GET' && route === '/jadwal-harian') {
+    return { data: store.jadwalHarian } as T;
+  }
+
+  if (method === 'POST' && route === '/jadwal-harian') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    const waktuMulai = cleanStr(body.waktuMulai, 10);
+    const waktuSelesai = cleanStr(body.waktuSelesai, 10);
+    const kegiatan = cleanStr(body.kegiatan, 160);
+    const bagianRaw = cleanStr(body.bagian, 20);
+    const lokasi = cleanStr(body.lokasi, 100) || 'Lingkungan Pondok';
+    const penanggungJawab = cleanStr(body.penanggungJawab, 100) || user.nama;
+
+    if (!waktuMulai || !waktuSelesai || !kegiatan) {
+      throw new BackendHttpError(
+        'Jam mulai, jam selesai, dan nama kegiatan wajib diisi.',
+        400
+      );
+    }
+
+    const validBagian = ['Pagi', 'Siang', 'Sore', 'Malam'] as const;
+    const bagian = validBagian.includes(bagianRaw as (typeof validBagian)[number])
+      ? (bagianRaw as (typeof validBagian)[number])
+      : 'Pagi';
+
+    const created = {
+      id: genId('jh'),
+      waktuMulai,
+      waktuSelesai,
+      kegiatan,
+      bagian,
+      lokasi,
+      penanggungJawab,
+    };
+    store.jadwalHarian.push(created);
+    store.jadwalHarian.sort((a, b) => a.waktuMulai.localeCompare(b.waktuMulai));
+    await persistChanges(store, ['jadwalHarian']);
+    return { data: created } as T;
+  }
+
+  const jadwalHarianMatch = route.match(/^\/jadwal-harian\/([^/]+)$/);
+  if (method === 'DELETE' && jadwalHarianMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    const id = decodeURIComponent(jadwalHarianMatch[1]);
+    const idx = store.jadwalHarian.findIndex((j) => j.id === id);
+    if (idx === -1) {
+      throw new BackendHttpError('Jadwal tidak ditemukan.', 404);
+    }
+    const [removed] = store.jadwalHarian.splice(idx, 1);
+    await persistChanges(store, ['jadwalHarian']);
+    return { deleted: removed } as T;
+  }
+
+  // -------------------------------------------------------------------------
+  // MASTER JENJANG, MATA PELAJARAN & JADWAL PELAJARAN
+  // -------------------------------------------------------------------------
+
+  if (method === 'GET' && route === '/jenjang') {
+    const sorted = [...store.jenjang].sort((a, b) => a.urutan - b.urutan);
+    return { data: sorted } as T;
+  }
+
+  if (method === 'POST' && route === '/jenjang') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const namaJenjang = cleanStr(body.namaJenjang, 100);
+    if (!namaJenjang) {
+      throw new BackendHttpError('Nama jenjang pendidikan wajib diisi.', 400);
+    }
+    const rawKode = cleanStr(body.kode, 30);
+    const kode =
+      rawKode ||
+      namaJenjang
+        .replace(/[^A-Za-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .toUpperCase()
+        .slice(0, 12);
+    const parsedUrutan = Number(body.urutan);
+    const urutan =
+      !Number.isNaN(parsedUrutan) && parsedUrutan > 0
+        ? Math.round(parsedUrutan)
+        : store.jenjang.length + 1;
+    const aktif = body.aktif === false ? false : true;
+
+    const created: JenjangRecord = {
+      id: genId('jnj'),
+      namaJenjang,
+      kode,
+      urutan,
+      aktif,
+    };
+    store.jenjang.push(created);
+    store.jenjang.sort((a, b) => a.urutan - b.urutan);
+    addAuditLog(store, {
+      aksi: 'TAMBAH_JENJANG',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${created.namaJenjang} (${created.kode})`,
+      detail: `Menambahkan master jenjang pendidikan urutan #${created.urutan}.`,
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['jenjang', 'auditLogs']);
+    return { data: created } as T;
+  }
+
+  const jenjangIdMatch = route.match(/^\/jenjang\/([^/]+)$/);
+  if (method === 'PUT' && jenjangIdMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const id = decodeURIComponent(jenjangIdMatch[1]);
+    const target = store.jenjang.find((j) => j.id === id);
+    if (!target) {
+      throw new BackendHttpError('Data jenjang pendidikan tidak ditemukan.', 404);
+    }
+    const namaJenjang = cleanStr(body.namaJenjang, 100);
+    if (namaJenjang) target.namaJenjang = namaJenjang;
+    if (typeof body.kode === 'string' && body.kode.trim()) {
+      target.kode = cleanStr(body.kode, 30).toUpperCase();
+    }
+    if (body.urutan !== undefined) {
+      const urutan = Number(body.urutan);
+      if (!Number.isNaN(urutan) && urutan > 0) {
+        target.urutan = Math.round(urutan);
+      }
+    }
+    if (typeof body.aktif === 'boolean') {
+      target.aktif = body.aktif;
+    }
+    store.jenjang.sort((a, b) => a.urutan - b.urutan);
+    addAuditLog(store, {
+      aksi: 'UBAH_JENJANG',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${target.namaJenjang} (${target.kode})`,
+      detail: `Memperbarui master jenjang pendidikan (urutan #${target.urutan}, aktif: ${target.aktif}).`,
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['jenjang', 'auditLogs']);
+    return { data: target } as T;
+  }
+
+  if (method === 'DELETE' && jenjangIdMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const id = decodeURIComponent(jenjangIdMatch[1]);
+    const idx = store.jenjang.findIndex((j) => j.id === id);
+    if (idx === -1) {
+      throw new BackendHttpError('Data jenjang pendidikan tidak ditemukan.', 404);
+    }
+    const [removed] = store.jenjang.splice(idx, 1);
+    addAuditLog(store, {
+      aksi: 'HAPUS_JENJANG',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${removed.namaJenjang} (${removed.kode})`,
+      detail: 'Menghapus data jenjang pendidikan dari master akademik.',
+      status: 'peringatan',
+    });
+    await persistChanges(store, ['jenjang', 'auditLogs']);
+    return { deleted: removed } as T;
+  }
+
+  if (method === 'GET' && route === '/mata-pelajaran') {
+    return { data: store.mataPelajaran } as T;
+  }
+
+  if (method === 'POST' && route === '/mata-pelajaran') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    const namaPelajaran = cleanStr(body.namaPelajaran, 120);
+    const kitab = cleanStr(body.kitab, 140) || 'Kitab Rujukan Pesantren';
+    const kategoriRaw = cleanStr(body.kategori, 30);
+    const jenjangNama = cleanStr(body.jenjangNama, 100);
+    const aktif = body.aktif === false ? false : true;
+
+    if (!namaPelajaran) {
+      throw new BackendHttpError('Nama mata pelajaran / materi wajib diisi.', 400);
+    }
+
+    const validKategori: MataPelajaranRecord['kategori'][] = [
+      'Diniyah',
+      'Tahfidz',
+      'Kitab Kuning',
+      'Umum',
+    ];
+    const kategori = validKategori.includes(kategoriRaw as MataPelajaranRecord['kategori'])
+      ? (kategoriRaw as MataPelajaranRecord['kategori'])
+      : 'Diniyah';
+
+    const created: MataPelajaranRecord = {
+      id: genId('mpl'),
+      namaPelajaran,
+      kitab,
+      kategori,
+      jenjangNama: jenjangNama || undefined,
+      aktif,
+    };
+    store.mataPelajaran.push(created);
+    addAuditLog(store, {
+      aksi: 'TAMBAH_MATA_PELAJARAN',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${created.namaPelajaran} (${created.kitab})`,
+      detail: `Menambahkan master mata pelajaran/kitab kategori ${created.kategori}.`,
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['mataPelajaran', 'auditLogs']);
+    return { data: created } as T;
+  }
+
+  const mapelIdMatch = route.match(/^\/mata-pelajaran\/([^/]+)$/);
+  if (method === 'PUT' && mapelIdMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    const id = decodeURIComponent(mapelIdMatch[1]);
+    const target = store.mataPelajaran.find((m) => m.id === id);
+    if (!target) {
+      throw new BackendHttpError('Data mata pelajaran / kitab tidak ditemukan.', 404);
+    }
+    const namaPelajaran = cleanStr(body.namaPelajaran, 120);
+    if (namaPelajaran) target.namaPelajaran = namaPelajaran;
+    if (typeof body.kitab === 'string' && body.kitab.trim()) {
+      target.kitab = cleanStr(body.kitab, 140);
+    }
+    const kategoriRaw = cleanStr(body.kategori, 30);
+    const validKategori: MataPelajaranRecord['kategori'][] = [
+      'Diniyah',
+      'Tahfidz',
+      'Kitab Kuning',
+      'Umum',
+    ];
+    if (validKategori.includes(kategoriRaw as MataPelajaranRecord['kategori'])) {
+      target.kategori = kategoriRaw as MataPelajaranRecord['kategori'];
+    }
+    if (body.jenjangNama !== undefined) {
+      const jn = cleanStr(body.jenjangNama, 100);
+      target.jenjangNama = jn || undefined;
+    }
+    if (typeof body.aktif === 'boolean') {
+      target.aktif = body.aktif;
+    }
+    addAuditLog(store, {
+      aksi: 'UBAH_MATA_PELAJARAN',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${target.namaPelajaran} (${target.kitab})`,
+      detail: `Memperbarui master mata pelajaran/kitab kategori ${target.kategori}.`,
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['mataPelajaran', 'auditLogs']);
+    return { data: target } as T;
+  }
+
+  if (method === 'DELETE' && mapelIdMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    const id = decodeURIComponent(mapelIdMatch[1]);
+    const idx = store.mataPelajaran.findIndex((m) => m.id === id);
+    if (idx === -1) {
+      throw new BackendHttpError('Data mata pelajaran / kitab tidak ditemukan.', 404);
+    }
+    const [removed] = store.mataPelajaran.splice(idx, 1);
+    addAuditLog(store, {
+      aksi: 'HAPUS_MATA_PELAJARAN',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${removed.namaPelajaran} (${removed.kitab})`,
+      detail: 'Menghapus mata pelajaran / kitab dari master akademik.',
+      status: 'peringatan',
+    });
+    await persistChanges(store, ['mataPelajaran', 'auditLogs']);
+    return { deleted: removed } as T;
+  }
+
+  if (method === 'GET' && route === '/jadwal-pelajaran') {
+    return { data: store.jadwalPelajaran } as T;
+  }
+
+  if (method === 'POST' && route === '/jadwal-pelajaran') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    const validHari: JadwalPelajaranItem['hari'][] = [
+      'Senin',
+      'Selasa',
+      'Rabu',
+      'Kamis',
+      'Jumat',
+      'Sabtu',
+    ];
+    const hariRaw = cleanStr(body.hari, 20);
+    const hari = validHari.includes(hariRaw as JadwalPelajaranItem['hari'])
+      ? (hariRaw as JadwalPelajaranItem['hari'])
+      : 'Senin';
+    const waktu = cleanStr(body.waktu, 60);
+    const kelasId = cleanStr(body.kelasId, 60);
+    const mataPelajaran = cleanStr(body.mataPelajaran, 120);
+    const kitab = cleanStr(body.kitab, 140) || '-';
+    const ustadzNama = cleanStr(body.ustadzNama, 100) || user.nama;
+    const ruang = cleanStr(body.ruang, 100) || 'Ruang Kelas Pondok';
+    const kategoriRaw = cleanStr(body.kategori, 30);
+    const validKategori: JadwalPelajaranItem['kategori'][] = [
+      'Diniyah',
+      'Tahfidz',
+      'Kitab Kuning',
+      'Umum',
+    ];
+    const kategori = validKategori.includes(kategoriRaw as JadwalPelajaranItem['kategori'])
+      ? (kategoriRaw as JadwalPelajaranItem['kategori'])
+      : 'Diniyah';
+
+    const kelasRef = store.kelas.find((k) => k.id === kelasId);
+    if (!kelasRef || !waktu || !mataPelajaran) {
+      throw new BackendHttpError(
+        'Hari, waktu, kelas/halaqah, dan mata pelajaran wajib diisi.',
+        400
+      );
+    }
+
+    const created: JadwalPelajaranItem = {
+      id: genId('jpl'),
+      hari,
+      waktu,
+      mataPelajaran,
+      kitab,
+      kelasId: kelasRef.id,
+      namaKelas: kelasRef.namaKelas,
+      ustadzNama,
+      ruang,
+      kategori,
+    };
+    store.jadwalPelajaran.push(created);
+    addAuditLog(store, {
+      aksi: 'TAMBAH_JADWAL_PELAJARAN',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${created.hari} ${created.waktu} · ${created.mataPelajaran}`,
+      detail: `Menambahkan jadwal pelajaran untuk ${created.namaKelas} (${created.ustadzNama}).`,
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['jadwalPelajaran', 'auditLogs']);
+    return { data: created } as T;
+  }
+
+  const jadwalPelajaranIdMatch = route.match(/^\/jadwal-pelajaran\/([^/]+)$/);
+  if (method === 'PUT' && jadwalPelajaranIdMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    const id = decodeURIComponent(jadwalPelajaranIdMatch[1]);
+    const target = store.jadwalPelajaran.find((j) => j.id === id);
+    if (!target) {
+      throw new BackendHttpError('Data jadwal pelajaran tidak ditemukan.', 404);
+    }
+    const validHari: JadwalPelajaranItem['hari'][] = [
+      'Senin',
+      'Selasa',
+      'Rabu',
+      'Kamis',
+      'Jumat',
+      'Sabtu',
+    ];
+    const hariRaw = cleanStr(body.hari, 20);
+    if (validHari.includes(hariRaw as JadwalPelajaranItem['hari'])) {
+      target.hari = hariRaw as JadwalPelajaranItem['hari'];
+    }
+    if (typeof body.waktu === 'string' && body.waktu.trim()) {
+      target.waktu = cleanStr(body.waktu, 60);
+    }
+    if (typeof body.kelasId === 'string' && body.kelasId.trim()) {
+      const kelasRef = store.kelas.find((k) => k.id === body.kelasId);
+      if (!kelasRef) {
+        throw new BackendHttpError('Kelas / Halaqah yang dipilih tidak valid.', 400);
+      }
+      target.kelasId = kelasRef.id;
+      target.namaKelas = kelasRef.namaKelas;
+    }
+    if (typeof body.mataPelajaran === 'string' && body.mataPelajaran.trim()) {
+      target.mataPelajaran = cleanStr(body.mataPelajaran, 120);
+    }
+    if (typeof body.kitab === 'string' && body.kitab.trim()) {
+      target.kitab = cleanStr(body.kitab, 140);
+    }
+    if (typeof body.ustadzNama === 'string' && body.ustadzNama.trim()) {
+      target.ustadzNama = cleanStr(body.ustadzNama, 100);
+    }
+    if (typeof body.ruang === 'string' && body.ruang.trim()) {
+      target.ruang = cleanStr(body.ruang, 100);
+    }
+    const kategoriRaw = cleanStr(body.kategori, 30);
+    const validKategori: JadwalPelajaranItem['kategori'][] = [
+      'Diniyah',
+      'Tahfidz',
+      'Kitab Kuning',
+      'Umum',
+    ];
+    if (validKategori.includes(kategoriRaw as JadwalPelajaranItem['kategori'])) {
+      target.kategori = kategoriRaw as JadwalPelajaranItem['kategori'];
+    }
+
+    addAuditLog(store, {
+      aksi: 'UBAH_JADWAL_PELAJARAN',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${target.hari} ${target.waktu} · ${target.mataPelajaran}`,
+      detail: `Memperbarui jadwal pelajaran untuk ${target.namaKelas}.`,
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['jadwalPelajaran', 'auditLogs']);
+    return { data: target } as T;
+  }
+
+  if (method === 'DELETE' && jadwalPelajaranIdMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    const id = decodeURIComponent(jadwalPelajaranIdMatch[1]);
+    const idx = store.jadwalPelajaran.findIndex((j) => j.id === id);
+    if (idx === -1) {
+      throw new BackendHttpError('Data jadwal pelajaran tidak ditemukan.', 404);
+    }
+    const [removed] = store.jadwalPelajaran.splice(idx, 1);
+    addAuditLog(store, {
+      aksi: 'HAPUS_JADWAL_PELAJARAN',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${removed.hari} ${removed.waktu} · ${removed.mataPelajaran}`,
+      detail: `Menghapus jadwal pelajaran kelas ${removed.namaKelas}.`,
+      status: 'peringatan',
+    });
+    await persistChanges(store, ['jadwalPelajaran', 'auditLogs']);
+    return { deleted: removed } as T;
+  }
+
+  // -------------------------------------------------------------------------
+  // PEMANTAUAN PULANG & MODE LIBURAN
+  // -------------------------------------------------------------------------
+
+  if (method === 'GET' && route === '/pemantauan-pulang') {
+    requireRole(user, ['dewan_pengasuh', 'pengurus', 'asatidz', 'wali_santri']);
+    const nowMs = new Date(`${getJakartaNowIso()}+07:00`).getTime();
+    const { config: modeConfig, autoDisabled } = getEvaluatedModeLiburan(store);
+    if (autoDisabled) {
+      await persistChanges(store, ['modeLiburan']);
+    }
+    const pesertaLiburanSet = new Set(modeConfig.pesertaSantriIds ?? []);
+    const aktifSantri = store.santri.filter((s) => s.status === 'aktif');
+
+    const sedangPulangSantriIds = new Set<string>();
+    const izinKeluarBiasaIds = new Set<string>();
+    const belumKembaliJadwalIds = new Set<string>();
+
+    const daftar: PemantauanSantriPulangRow[] = [];
+
+    for (const izin of store.perizinan) {
+      const snt = store.santri.find((s) => s.id === izin.santriId);
+      if (!snt) continue;
+
+      const batasMs = new Date(
+        izin.batasKembali.includes('+') || izin.batasKembali.endsWith('Z')
+          ? izin.batasKembali
+          : `${izin.batasKembali}+07:00`
+      ).getTime();
+      const isOverdueActive =
+        izin.status === 'sedang_keluar' && !Number.isNaN(batasMs) && nowMs > batasMs;
+      const overdueMinutes = isOverdueActive
+        ? Math.max(1, Math.round((nowMs - batasMs) / 60000))
+        : izin.keterlambatanMenit;
+
+      let statusKepulangan: PemantauanSantriPulangRow['statusKepulangan'] = 'sudah_kembali';
+      if (izin.status === 'sedang_keluar') {
+        if (isOverdueActive) {
+          statusKepulangan = 'belum_kembali_terlambat';
+          belumKembaliJadwalIds.add(snt.id);
+        }
+        if (izin.jenisIzin === 'Izin Pulang') {
+          if (!isOverdueActive) statusKepulangan = 'sedang_pulang';
+          sedangPulangSantriIds.add(snt.id);
+        } else {
+          if (!isOverdueActive) statusKepulangan = 'izin_keluar_biasa';
+          izinKeluarBiasaIds.add(snt.id);
+        }
+      } else if (izin.status === 'menunggu_persetujuan' || izin.status === 'disetujui') {
+        statusKepulangan = 'menunggu_keberangkatan';
+      } else {
+        statusKepulangan = 'sudah_kembali';
+      }
+
+      daftar.push({
+        santriId: snt.id,
+        nis: snt.nis,
+        namaSantri: snt.nama,
+        jenjang: snt.jenjang,
+        namaKelas: snt.namaKelas,
+        asrama: snt.asrama,
+        kodeIzin: izin.kodeIzin,
+        jenisIzin: izin.jenisIzin,
+        waktuKeluar: izin.waktuKeluarAktual ?? izin.waktuKeluarRencana,
+        batasKembali: izin.batasKembali,
+        waktuKembaliAktual: izin.waktuKembaliAktual,
+        alasanPulang: izin.alasan,
+        tujuan: izin.tujuan,
+        disetujuiOleh: izin.disetujuiOleh,
+        statusPerizinan: izin.status,
+        statusKepulangan,
+        keterlambatanMenit: overdueMinutes,
+        ikutModeLiburan:
+          modeConfig.statusEfektif === 'aktif' && pesertaLiburanSet.has(snt.id),
+      });
+    }
+
+    const scopedIds = getScopedSantriIds(user);
+    const visibleDaftar = scopedIds
+      ? daftar.filter((row) => scopedIds.includes(row.santriId))
+      : daftar;
+    const outsideUnion = new Set([...sedangPulangSantriIds, ...izinKeluarBiasaIds]);
+    const summary: PemantauanPulangSummary = {
+      totalSantri: aktifSantri.length,
+      diPesantren: Math.max(0, aktifSantri.length - outsideUnion.size),
+      sedangPulang: sedangPulangSantriIds.size,
+      izinKeluar: izinKeluarBiasaIds.size,
+      belumKembaliSesuaiJadwal: belumKembaliJadwalIds.size,
+      daftar: visibleDaftar,
+    };
+
+    return summary as T;
+  }
+
+  if (method === 'GET' && route === '/liburan/monitoring') {
+    const { config, autoDisabled } = getEvaluatedModeLiburan(store);
+    if (autoDisabled) {
+      await persistChanges(store, ['modeLiburan']);
+    }
+    const today = getJakartaTodayDate();
+    const rawTanggal = cleanStr(query.get('tanggal'), 10);
+    const defaultTanggal =
+      today > config.tanggalBerakhir
+        ? config.tanggalBerakhir
+        : today < config.tanggalMulai
+        ? config.tanggalMulai
+        : today;
+    const tanggalTerpilih = /^\d{4}-\d{2}-\d{2}$/.test(rawTanggal)
+      ? rawTanggal
+      : defaultTanggal;
+
+    const pesertaIds = config.pesertaSantriIds ?? [];
+    const scopedIds = getScopedSantriIds(user);
+
+    const targetSantriList = store.santri.filter((s) => {
+      if (scopedIds) {
+        return scopedIds.includes(s.id);
+      }
+      return pesertaIds.includes(s.id);
+    });
+
+    const masterSorted = [...store.kegiatanRumahMaster].sort((a, b) => a.urutan - b.urutan);
+    const totalMaster = masterSorted.length;
+
+    const santriReports: SantriKegiatanMonitorRow[] = targetSantriList.map((snt) => {
+      const logsForDate = store.laporanKegiatanRumah.filter(
+        (l) => l.santriId === snt.id && l.tanggal === tanggalTerpilih
+      );
+      const logMap = new Map(logsForDate.map((l) => [l.kegiatanId, l]));
+
+      const detailHarian = masterSorted.map((item) => {
+        const found = logMap.get(item.id);
+        return {
+          kegiatanId: item.id,
+          nama: item.nama,
+          jadwalWaktu: item.jadwalWaktu,
+          target: item.target,
+          kategori: item.kategori,
+          status: (found?.status === 'sudah' ? 'sudah' : 'belum') as 'sudah' | 'belum',
+          waktuPengisian: found?.waktuPengisian ?? null,
+        };
+      });
+
+      const sudahSelesai = detailHarian.filter((d) => d.status === 'sudah').length;
+      const belumSelesai = Math.max(0, totalMaster - sudahSelesai);
+      const persentase =
+        totalMaster > 0 ? Math.round((sudahSelesai / totalMaster) * 100) : 0;
+
+      const filledTimes = detailHarian
+        .map((d) => d.waktuPengisian)
+        .filter((t): t is string => Boolean(t))
+        .sort();
+      const waktuPengisianTerakhir =
+        filledTimes.length > 0 ? filledTimes[filledTimes.length - 1] : null;
+
+      const allSantriLogs = store.laporanKegiatanRumah.filter((l) => l.santriId === snt.id);
+      const datesSet = new Set<string>(allSantriLogs.map((l) => l.tanggal));
+      const riwayatPerTanggal = Array.from(datesSet)
+        .sort((a, b) => b.localeCompare(a))
+        .map((tgl) => {
+          const dayLogs = allSantriLogs.filter((l) => l.tanggal === tgl && l.status === 'sudah');
+          const daySudah = dayLogs.length;
+          const denom = Math.max(totalMaster, daySudah);
+          const dayTimes = dayLogs
+            .map((l) => l.waktuPengisian)
+            .filter((t): t is string => Boolean(t))
+            .sort();
+          return {
+            tanggal: tgl,
+            sudah: daySudah,
+            belum: Math.max(0, denom - daySudah),
+            total: denom,
+            persentase: denom > 0 ? Math.round((daySudah / denom) * 100) : 0,
+            waktuTerakhir: dayTimes.length > 0 ? dayTimes[dayTimes.length - 1] : null,
+          };
+        });
+
+      return {
+        santriId: snt.id,
+        nis: snt.nis,
+        namaSantri: snt.nama,
+        jenjang: snt.jenjang,
+        namaKelas: snt.namaKelas,
+        asrama: snt.asrama,
+        sudahSelesai,
+        belumSelesai,
+        totalKegiatan: totalMaster,
+        persentase,
+        sudahMengisiTanggalIni: sudahSelesai > 0,
+        waktuPengisianTerakhir,
+        detailHarian,
+        riwayatPerTanggal,
+      };
+    });
+
+    const totalSantriLiburan = pesertaIds.length;
+    const santriSudahMengisi = santriReports.filter((r) => r.sudahMengisiTanggalIni).length;
+    const santriBelumMengisi = Math.max(0, santriReports.length - santriSudahMengisi);
+    const persentasePelaksanaan =
+      santriReports.length > 0
+        ? Math.round(
+            santriReports.reduce((acc, r) => acc + r.persentase, 0) / santriReports.length
+          )
+        : 0;
+
+    const payload: MonitoringLiburanResponse = {
+      config,
+      kegiatanMaster: masterSorted,
+      tanggalTerpilih,
+      hariIni: today,
+      ringkasan: {
+        totalSantriLiburan,
+        santriSudahMengisi,
+        santriBelumMengisi,
+        persentasePelaksanaan,
+      },
+      santriReports,
+    };
+
+    return payload as T;
+  }
+
+  if (method === 'PATCH' && route === '/liburan/config') {
+    requireRole(user, ['pengurus']);
+    const namaPeriode = cleanStr(body.namaPeriode, 160);
+    const tanggalMulai = cleanStr(body.tanggalMulai, 10);
+    const tanggalBerakhir = cleanStr(body.tanggalBerakhir, 10);
+    const kelompokRaw = cleanStr(body.kelompokTipe, 30) as KelompokLiburanTipe;
+    const asramaTarget = cleanStr(body.asramaTarget, 80) || null;
+    const targetHarianPersen = Number(body.targetHarianPersen);
+    const catatanKebijakan = cleanStr(body.catatanKebijakan, 400);
+    const aktif = Boolean(body.aktif);
+
+    if (tanggalMulai && !/^\d{4}-\d{2}-\d{2}$/.test(tanggalMulai)) {
+      throw new BackendHttpError('Format tanggal mulai tidak valid (YYYY-MM-DD).', 400);
+    }
+    if (tanggalBerakhir && !/^\d{4}-\d{2}-\d{2}$/.test(tanggalBerakhir)) {
+      throw new BackendHttpError('Format tanggal berakhir tidak valid (YYYY-MM-DD).', 400);
+    }
+
+    const nextStart = tanggalMulai || store.modeLiburan.tanggalMulai;
+    const nextEnd = tanggalBerakhir || store.modeLiburan.tanggalBerakhir;
+    if (nextEnd < nextStart) {
+      throw new BackendHttpError(
+        'Tanggal berakhir liburan harus sama atau setelah tanggal mulai.',
+        400
+      );
+    }
+
+    const validKelompok: KelompokLiburanTipe[] = [
+      'semua_aktif',
+      'putra',
+      'putri',
+      'asrama',
+      'pilihan',
+    ];
+    const nextKelompok = validKelompok.includes(kelompokRaw)
+      ? kelompokRaw
+      : store.modeLiburan.kelompokTipe;
+
+    const validSantriIds = new Set(store.santri.map((s) => s.id));
+    const nextPilihan = Array.isArray(body.santriIdsPilihan)
+      ? body.santriIdsPilihan.filter(
+          (id: unknown): id is string => typeof id === 'string' && validSantriIds.has(id)
+        )
+      : store.modeLiburan.santriIdsPilihan;
+
+    store.modeLiburan = {
+      ...store.modeLiburan,
+      aktif,
+      namaPeriode: namaPeriode || store.modeLiburan.namaPeriode,
+      tanggalMulai: nextStart,
+      tanggalBerakhir: nextEnd,
+      kelompokTipe: nextKelompok,
+      asramaTarget: nextKelompok === 'asrama' ? asramaTarget : null,
+      santriIdsPilihan:
+        nextKelompok === 'pilihan' ? nextPilihan : store.modeLiburan.santriIdsPilihan,
+      targetHarianPersen:
+        !Number.isNaN(targetHarianPersen) &&
+        targetHarianPersen >= 10 &&
+        targetHarianPersen <= 100
+          ? Math.round(targetHarianPersen)
+          : store.modeLiburan.targetHarianPersen,
+      catatanKebijakan: catatanKebijakan || store.modeLiburan.catatanKebijakan,
+      diperbaruiOleh: user.nama,
+      diperbaruiPada: getJakartaNowIso(),
+    };
+
+    const { config: evaluated } = getEvaluatedModeLiburan(store);
+    addAuditLog(store, {
+      aksi: 'UBAH_MODE_LIBURAN',
+      kategori: 'Mode Liburan',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: evaluated.namaPeriode,
+      detail: `Status: ${evaluated.statusEfektif}, Periode: ${evaluated.tanggalMulai} s.d. ${evaluated.tanggalBerakhir}, Kelompok: ${evaluated.kelompokTipe}.`,
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['modeLiburan', 'auditLogs']);
+    return { data: evaluated } as T;
+  }
+
+  if (method === 'POST' && route === '/liburan/kegiatan') {
+    requireRole(user, ['pengurus']);
+    const nama = cleanStr(body.nama, 120);
+    const jadwalWaktu = cleanStr(body.jadwalWaktu, 60) || 'Fleksibel Harian';
+    const target = cleanStr(body.target, 160) || 'Dilaksanakan rutin setiap hari';
+    const kategoriRaw = cleanStr(body.kategori, 40);
+    const wajib = body.wajib !== false;
+
+    if (!nama) {
+      throw new BackendHttpError('Nama kegiatan wajib diisi.', 400);
+    }
+
+    const validKat: KegiatanRumahItem['kategori'][] = [
+      'Ibadah Wajib',
+      'Ibadah Sunnah',
+      'Al-Quran',
+      'Belajar',
+    ];
+    const kategori = validKat.includes(kategoriRaw as KegiatanRumahItem['kategori'])
+      ? (kategoriRaw as KegiatanRumahItem['kategori'])
+      : 'Ibadah Wajib';
+
+    const maxOrder = store.kegiatanRumahMaster.reduce(
+      (max, item) => Math.max(max, item.urutan),
+      0
+    );
+
+    const newItem: KegiatanRumahItem = {
+      id: genId('kgr'),
+      nama,
+      jadwalWaktu,
+      target,
+      kategori,
+      wajib,
+      urutan: maxOrder + 1,
+    };
+    store.kegiatanRumahMaster.push(newItem);
+    await persistChanges(store, ['kegiatanRumahMaster']);
+    return { data: newItem } as T;
+  }
+
+  const liburanKegiatanMatch = route.match(/^\/liburan\/kegiatan\/([^/]+)$/);
+  if (method === 'PATCH' && liburanKegiatanMatch) {
+    requireRole(user, ['pengurus']);
+    const id = decodeURIComponent(liburanKegiatanMatch[1]);
+    const item = store.kegiatanRumahMaster.find((k) => k.id === id);
+    if (!item) {
+      throw new BackendHttpError('Kegiatan tidak ditemukan.', 404);
+    }
+
+    const nama = cleanStr(body.nama, 120);
+    const jadwalWaktu = cleanStr(body.jadwalWaktu, 60);
+    const target = cleanStr(body.target, 160);
+    const kategoriRaw = cleanStr(body.kategori, 40);
+
+    if (nama) item.nama = nama;
+    if (jadwalWaktu) item.jadwalWaktu = jadwalWaktu;
+    if (target) item.target = target;
+    if (typeof body.wajib === 'boolean') item.wajib = body.wajib;
+    if (['Ibadah Wajib', 'Ibadah Sunnah', 'Al-Quran', 'Belajar'].includes(kategoriRaw)) {
+      item.kategori = kategoriRaw as KegiatanRumahItem['kategori'];
+    }
+
+    await persistChanges(store, ['kegiatanRumahMaster']);
+    return { data: item } as T;
+  }
+
+  if (method === 'DELETE' && liburanKegiatanMatch) {
+    requireRole(user, ['pengurus']);
+    const id = decodeURIComponent(liburanKegiatanMatch[1]);
+    const idx = store.kegiatanRumahMaster.findIndex((k) => k.id === id);
+    if (idx === -1) {
+      throw new BackendHttpError('Kegiatan tidak ditemukan.', 404);
+    }
+    const [removed] = store.kegiatanRumahMaster.splice(idx, 1);
+    await persistChanges(store, ['kegiatanRumahMaster']);
+    return { deleted: removed } as T;
+  }
+
+  if (method === 'POST' && route === '/liburan/laporan') {
+    requireRole(user, ['santri']);
+    const targetSantriId =
+      user.role === 'superadmin'
+        ? cleanStr(body.santriId, 60) || store.santri[0]?.id || ''
+        : user.santriId || '';
+    const santri = store.santri.find((s) => s.id === targetSantriId);
+    if (!santri) {
+      throw new BackendHttpError('Profil santri tidak ditemukan.', 404);
+    }
+
+    const { config } = getEvaluatedModeLiburan(store);
+    const today = getJakartaTodayDate();
+
+    if (config.statusEfektif === 'berakhir' || today > config.tanggalBerakhir) {
+      throw new BackendHttpError(
+        'Masa liburan resmi telah berakhir. Pengisian laporan kegiatan otomatis ditutup; riwayat Anda tetap tersimpan.',
+        403
+      );
+    }
+
+    if (!config.aktif || config.statusEfektif !== 'aktif') {
+      throw new BackendHttpError(
+        'Mode Liburan / Pulangan Pesantren saat ini tidak aktif. Fitur ini hanya berlaku pada masa liburan resmi ponpes.',
+        403
+      );
+    }
+
+    if (!(config.pesertaSantriIds ?? []).includes(santri.id)) {
+      throw new BackendHttpError(
+        'Anda tidak termasuk dalam kelompok santri masa liburan resmi saat ini. Fitur ini tidak berlaku untuk izin keluar biasa, izin berobat, atau izin singkat.',
+        403
+      );
+    }
+
+    const kegiatanId = cleanStr(body.kegiatanId, 60);
+    const tanggal = cleanStr(body.tanggal, 10) || today;
+    const status = body.status === 'sudah' ? 'sudah' : 'belum';
+    const catatan = cleanStr(body.catatan, 200) || null;
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) {
+      throw new BackendHttpError('Format tanggal tidak valid.', 400);
+    }
+
+    if (tanggal < config.tanggalMulai || tanggal > config.tanggalBerakhir) {
+      throw new BackendHttpError(
+        `Laporan hanya dapat diisi untuk rentang masa liburan (${config.tanggalMulai} s.d. ${config.tanggalBerakhir}).`,
+        403
+      );
+    }
+
+    if (tanggal !== today) {
+      throw new BackendHttpError(
+        tanggal < today
+          ? 'Pengisian untuk tanggal kemarin sudah terkunci otomatis setelah pukul 00:00 WIB.'
+          : 'Laporan tidak dapat diisi untuk tanggal yang belum berlangsung.',
+        403
+      );
+    }
+
+    const kegiatan = store.kegiatanRumahMaster.find((k) => k.id === kegiatanId);
+    if (!kegiatan) {
+      throw new BackendHttpError('Kegiatan harian tidak ditemukan.', 404);
+    }
+
+    const nowIso = getJakartaNowIso();
+    const existing = store.laporanKegiatanRumah.find(
+      (l) => l.santriId === santri.id && l.tanggal === tanggal && l.kegiatanId === kegiatan.id
+    );
+
+    if (existing) {
+      existing.status = status;
+      existing.waktuPengisian = status === 'sudah' ? nowIso : null;
+      existing.catatan = catatan;
+      await persistChanges(store, ['laporanKegiatanRumah']);
+      return { data: existing } as T;
+    }
+
+    const created = {
+      id: genId('lkr'),
+      periodeLiburanId: config.id,
+      santriId: santri.id,
+      namaSantri: santri.nama,
+      tanggal,
+      kegiatanId: kegiatan.id,
+      namaKegiatan: kegiatan.nama,
+      status: status as 'sudah' | 'belum',
+      waktuPengisian: status === 'sudah' ? nowIso : null,
+      catatan,
+    };
+    store.laporanKegiatanRumah.unshift(created);
+    await persistChanges(store, ['laporanKegiatanRumah']);
+    return { data: created } as T;
+  }
+
+  // -------------------------------------------------------------------------
+  // ADMIN USER MANAGEMENT, PASSWORD RESET, SIMULATION RESET & MASTER SDM
+  // -------------------------------------------------------------------------
+
+  if (method === 'GET' && route === '/admin/accounts') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    return { data: store.users.map((u) => toAdminAccountView(store, u)) } as T;
+  }
+
+  if (method === 'POST' && route === '/admin/accounts') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const role = cleanStr(body.role, 30) as UserRole;
+    const validRoles: UserRole[] = [
+      'dewan_pengasuh',
+      'pengurus',
+      'asatidz',
+      'santri',
+      'wali_santri',
+    ];
+    if (!validRoles.includes(role)) {
+      throw new BackendHttpError('Peran pengguna tidak valid.', 400);
+    }
+
+    const nama = cleanStr(body.nama, 120);
+    const jabatan = cleanStr(body.jabatan, 100);
+    const unit = cleanStr(body.unit, 100);
+
+    if (role === 'santri') {
+      const santriId = cleanStr(body.santriId, 60);
+      const santri = store.santri.find((s) => s.id === santriId);
+      if (!santri) {
+        throw new BackendHttpError('Data santri tidak ditemukan.', 404);
+      }
+      if (
+        store.users.some(
+          (u) =>
+            u.role === 'santri' &&
+            (u.santriId === santri.id || u.kodeIdentitas === santri.nis)
+        )
+      ) {
+        throw new BackendHttpError(
+          `Akun santri untuk NIS ${santri.nis} sudah terdaftar. Akun ganda berdasarkan NIS tidak diperbolehkan.`,
+          409
+        );
+      }
+
+      const activationCode = generateActivationCode('SNT');
+      const created: StoredUserRecord = {
+        id: genId('usr-santri'),
+        username: `santri.${santri.nis}`,
+        nama: santri.nama,
+        role: 'santri',
+        jabatan: `Santri ${santri.jenjang}`,
+        unit: `${santri.asrama} · Kamar ${santri.kamar}`,
+        kodeIdentitas: santri.nis,
+        santriId: santri.id,
+        passwordHash: '',
+        activationCode,
+        isActivated: false,
+        isActive: true,
+        mustChangePassword: true,
+        lastLoginAt: null,
+      };
+      store.users.unshift(created);
+      addAuditLog(store, {
+        aksi: 'BUAT_AKUN_SANTRI',
+        kategori: 'Manajemen Akun',
+        aktorId: user.id,
+        aktorNama: user.nama,
+        aktorRole: user.role,
+        target: `${santri.nama} (NIS ${santri.nis})`,
+        detail: `Akun santri dibuat dengan kode aktivasi ${activationCode}.`,
+        status: 'berhasil',
+      });
+      await persistChanges(store, ['users', 'auditLogs']);
+      return { data: toAdminAccountView(store, created) } as T;
+    }
+
+    if (role === 'wali_santri') {
+      const hubunganRaw = cleanStr(body.hubunganWali, 20);
+      const hubunganWali: 'Ayah' | 'Ibu' | 'Wali' =
+        hubunganRaw === 'Ibu' || hubunganRaw === 'Wali' ? hubunganRaw : 'Ayah';
+      const anakIdsRaw: unknown[] = Array.isArray(body.anakIds) ? body.anakIds : [];
+      const validAnakIds = anakIdsRaw.filter(
+        (id): id is string => typeof id === 'string' && store.santri.some((s) => s.id === id)
+      );
+
+      if (!nama || validAnakIds.length === 0) {
+        throw new BackendHttpError(
+          'Nama lengkap wali dan minimal satu santri yang dihubungkan secara resmi wajib dipilih.',
+          400
+        );
+      }
+
+      const kodeIdentitas = `WS-2026-${String(store.users.length + 20).padStart(3, '0')}`;
+      const activationCode = generateActivationCode('WLI');
+      const slug = nama.toLowerCase().replace(/[^a-z0-9]+/g, '.').slice(0, 24);
+
+      const created: StoredUserRecord = {
+        id: genId('usr-wali'),
+        username: `wali.${slug}.${randomHex(2)}`,
+        nama,
+        role: 'wali_santri',
+        jabatan: `Wali Santri (${hubunganWali})`,
+        unit: unit || 'Keluarga Santri Pondok Pesantren Al-Hikam Kemayoran',
+        kodeIdentitas,
+        anakIds: validAnakIds,
+        hubunganWali,
+        passwordHash: '',
+        activationCode,
+        isActivated: false,
+        isActive: true,
+        mustChangePassword: true,
+        lastLoginAt: null,
+      };
+      store.users.unshift(created);
+      addAuditLog(store, {
+        aksi: 'BUAT_AKUN_WALI',
+        kategori: 'Manajemen Akun',
+        aktorId: user.id,
+        aktorNama: user.nama,
+        aktorRole: user.role,
+        target: `${nama} (${hubunganWali})`,
+        detail: `Akun wali dihubungkan resmi ke ${validAnakIds.length} santri. Kode aktivasi: ${activationCode}.`,
+        status: 'berhasil',
+      });
+      await persistChanges(store, ['users', 'auditLogs']);
+      return { data: toAdminAccountView(store, created) } as T;
+    }
+
+    const kodeIdentitas = cleanStr(body.kodeIdentitas, 30).toUpperCase();
+    const username = cleanStr(body.username, 60).toLowerCase();
+    const initialPassword =
+      typeof body.initialPassword === 'string' ? body.initialPassword.trim() : '';
+
+    if (!nama || !kodeIdentitas || !username || initialPassword.length < 8) {
+      throw new BackendHttpError(
+        'Nama, ID Pengguna, Username, dan Password awal (minimal 8 karakter) wajib diisi untuk akun staf.',
+        400
+      );
+    }
+
+    if (
+      store.users.some(
+        (u) =>
+          u.username.toLowerCase() === username ||
+          u.kodeIdentitas.toLowerCase() === kodeIdentitas.toLowerCase()
+      )
+    ) {
+      throw new BackendHttpError(
+        'ID Pengguna atau Username sudah digunakan oleh akun lain.',
+        409
+      );
+    }
+
+    const created: StoredUserRecord = {
+      id: genId(`usr-${role}`),
+      username,
+      nama,
+      role,
+      jabatan:
+        jabatan ||
+        (role === 'dewan_pengasuh'
+          ? 'Anggota Dewan Pengasuh'
+          : role === 'pengurus'
+          ? 'Staf Pengurus Pesantren'
+          : 'Tenaga Pengajar / Asatidz'),
+      unit:
+        unit ||
+        (role === 'dewan_pengasuh'
+          ? 'Dewan Pengasuh'
+          : role === 'pengurus'
+          ? 'Kesekretariatan & Pengurus'
+          : 'Bidang Pendidikan & Diniyah'),
+      kodeIdentitas,
+      passwordHash: await hashPasswordBrowser(initialPassword),
+      activationCode: null,
+      isActivated: true,
+      isActive: true,
+      mustChangePassword: false,
+      lastLoginAt: null,
+    };
+    store.users.unshift(created);
+    addAuditLog(store, {
+      aksi: 'BUAT_AKUN_STAF',
+      kategori: 'Manajemen Akun',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${nama} (${kodeIdentitas} · ${role})`,
+      detail: `Akun staf baru dibuat administrator dengan role tetap ${role}.`,
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['users', 'auditLogs']);
+    return { data: toAdminAccountView(store, created) } as T;
+  }
+
+  const resetPassMatch = route.match(/^\/admin\/accounts\/([^/]+)\/reset-password$/);
+  if (method === 'POST' && resetPassMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const id = decodeURIComponent(resetPassMatch[1]);
+    const target = store.users.find((u) => u.id === id);
+    if (!target) {
+      throw new BackendHttpError('Akun pengguna tidak ditemukan.', 404);
+    }
+
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword.trim() : '';
+    revokeAllUserSessions(target.id);
+
+    if (target.role === 'santri' || target.role === 'wali_santri') {
+      if (newPassword && newPassword.length >= 8) {
+        target.passwordHash = await hashPasswordBrowser(newPassword);
+        target.isActivated = true;
+        target.activationCode = null;
+        target.mustChangePassword = false;
+      } else {
+        const prefix = target.role === 'santri' ? 'SNT' : 'WLI';
+        target.passwordHash = '';
+        target.isActivated = false;
+        target.mustChangePassword = true;
+        target.activationCode = generateActivationCode(prefix);
+      }
+    } else {
+      if (newPassword.length < 8) {
+        throw new BackendHttpError(
+          'Reset password akun staf wajib menyertakan password baru minimal 8 karakter.',
+          400
+        );
+      }
+      target.passwordHash = await hashPasswordBrowser(newPassword);
+      target.isActivated = true;
+      target.mustChangePassword = false;
+    }
+
+    addAuditLog(store, {
+      aksi: 'RESET_PASSWORD_ADMIN',
+      kategori: 'Manajemen Akun',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${target.nama} (${target.kodeIdentitas})`,
+      detail: target.activationCode
+        ? `Password direset dan seluruh sesi dicabut. Kode aktivasi ulang: ${target.activationCode}.`
+        : 'Password baru di-hash oleh administrator dan seluruh sesi lama dicabut.',
+      status: 'peringatan',
+    });
+
+    await persistChanges(store, ['users', 'auditLogs']);
+    return { data: toAdminAccountView(store, target) } as T;
+  }
+
+  const linkWaliMatch = route.match(/^\/admin\/accounts\/([^/]+)\/link-wali$/);
+  if (method === 'PATCH' && linkWaliMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const id = decodeURIComponent(linkWaliMatch[1]);
+    const target = store.users.find((u) => u.id === id);
+    if (!target || target.role !== 'wali_santri') {
+      throw new BackendHttpError('Akun wali santri tidak ditemukan.', 404);
+    }
+
+    const anakIdsRaw: unknown[] = Array.isArray(body.anakIds) ? body.anakIds : [];
+    const validAnakIds = anakIdsRaw.filter(
+      (sid): sid is string => typeof sid === 'string' && store.santri.some((s) => s.id === sid)
+    );
+    if (validAnakIds.length === 0) {
+      throw new BackendHttpError('Minimal satu santri harus dihubungkan ke akun wali.', 400);
+    }
+
+    const hubunganRaw = cleanStr(body.hubunganWali, 20);
+    if (hubunganRaw === 'Ayah' || hubunganRaw === 'Ibu' || hubunganRaw === 'Wali') {
+      target.hubunganWali = hubunganRaw;
+      target.jabatan = `Wali Santri (${hubunganRaw})`;
+    }
+    target.anakIds = Array.from(new Set(validAnakIds));
+
+    addAuditLog(store, {
+      aksi: 'TAUTKAN_WALI_ANAK',
+      kategori: 'Manajemen Akun',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: target.nama,
+      detail: `Tautan resmi anak diperbarui (${target.anakIds.length} santri terhubung).`,
+      status: 'berhasil',
+    });
+
+    await persistChanges(store, ['users', 'auditLogs']);
+    return { data: toAdminAccountView(store, target) } as T;
+  }
+
+  const statusAccountMatch = route.match(/^\/admin\/accounts\/([^/]+)\/status$/);
+  if (method === 'PATCH' && statusAccountMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const id = decodeURIComponent(statusAccountMatch[1]);
+    const target = store.users.find((u) => u.id === id);
+    if (!target) {
+      throw new BackendHttpError('Akun pengguna tidak ditemukan.', 404);
+    }
+    if (target.id === user.id) {
+      throw new BackendHttpError('Anda tidak dapat menonaktifkan akun Anda sendiri.', 400);
+    }
+
+    const isActive = Boolean(body.isActive);
+    target.isActive = isActive;
+    if (!isActive) {
+      revokeAllUserSessions(target.id);
+    }
+
+    addAuditLog(store, {
+      aksi: isActive ? 'AKTIFKAN_AKUN' : 'NONAKTIFKAN_AKUN',
+      kategori: 'Manajemen Akun',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${target.nama} (${target.kodeIdentitas})`,
+      detail: isActive
+        ? 'Status akun diaktifkan kembali oleh administrator.'
+        : 'Akun dinonaktifkan dan seluruh sesi aktif dicabut.',
+      status: isActive ? 'berhasil' : 'peringatan',
+    });
+
+    await persistChanges(store, ['users', 'auditLogs']);
+    return { data: toAdminAccountView(store, target) } as T;
+  }
+
+  if (method === 'GET' && route === '/admin/audit-logs') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    return { data: store.auditLogs } as T;
+  }
+
+  const deleteAccountMatch = route.match(/^\/admin\/accounts\/([^/]+)$/);
+  if (method === 'DELETE' && deleteAccountMatch) {
+    requireRole(user, ['superadmin', 'pengurus', 'dewan_pengasuh']);
+    const id = decodeURIComponent(deleteAccountMatch[1]);
+    const target = store.users.find((u) => u.id === id);
+    if (!target) {
+      throw new BackendHttpError('Akun pengguna tidak ditemukan.', 404);
+    }
+    if (target.role === 'superadmin') {
+      throw new BackendHttpError('Akun induk Superadmin tidak dapat dihapus.', 403);
+    }
+    if (target.id === user.id) {
+      throw new BackendHttpError('Anda tidak dapat menghapus akun yang sedang digunakan.', 400);
+    }
+
+    revokeAllUserSessions(target.id);
+    store.users = store.users.filter((u) => u.id !== target.id);
+
+    addAuditLog(store, {
+      aksi: 'HAPUS_AKUN_PENGGUNA',
+      kategori: 'Manajemen Akun',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+      detail: 'Akun pengguna dihapus oleh administrator.',
+      status: 'peringatan',
+    });
+
+    await persistChanges(store, ['users', 'auditLogs']);
+    return { ok: true } as T;
+  }
+
+  if (method === 'POST' && route === '/admin/change-own-password') {
+    const userRecord = store.users.find((u) => u.id === user.id);
+    if (!userRecord) {
+      throw new BackendHttpError('Akun tidak ditemukan.', 404);
+    }
+    const currentPassword =
+      typeof body.currentPassword === 'string' ? body.currentPassword.trim() : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword.trim() : '';
+
+    const effectiveHash = getEffectivePasscodeHash(store, userRecord);
+    if (!effectiveHash || !(await verifyPasswordBrowser(currentPassword, effectiveHash))) {
+      throw new BackendHttpError('Password saat ini tidak sesuai.', 401);
+    }
+    if (newPassword.length < 8 || newPassword.length > 72) {
+      throw new BackendHttpError('Password baru minimal 8 karakter.', 400);
+    }
+
+    userRecord.passwordHash = await hashPasswordBrowser(newPassword);
+    userRecord.mustChangePassword = false;
+
+    addAuditLog(store, {
+      aksi: 'UBAH_PASSWORD_PRIBADI',
+      kategori: 'Autentikasi',
+      aktorId: userRecord.id,
+      aktorNama: userRecord.nama,
+      aktorRole: userRecord.role,
+      target: userRecord.kodeIdentitas,
+      detail: 'Pengguna memperbarui kata sandi pribadinya.',
+      status: 'berhasil',
+    });
+
+    await persistChanges(store, ['users', 'auditLogs']);
+    return { ok: true } as T;
+  }
+
+  if (method === 'POST' && route === '/admin/reset-simulation') {
+    requireRole(user, ['superadmin']);
+    const userRecord = store.users.find((u) => u.id === user.id);
+    if (!userRecord) {
+      throw new BackendHttpError('Akun Superadmin tidak ditemukan.', 404);
+    }
+
+    const password = typeof body.password === 'string' ? body.password.trim() : '';
+    const mode = body.mode === 'reseed' ? 'reseed' : 'clear';
+
+    const effectiveHash = getEffectivePasscodeHash(store, userRecord);
+    if (!effectiveHash || !(await verifyPasswordBrowser(password, effectiveHash))) {
+      throw new BackendHttpError(
+        'Konfirmasi password Superadmin tidak sesuai. Operasi dibatalkan.',
+        401
+      );
+    }
+
+    if (mode === 'reseed') {
+      const fresh = createDefaultSeedData(store.claimedPasscodeHash || '');
+      const superadmins = store.users.filter((u) => u.role === 'superadmin');
+      store.users = [
+        ...superadmins,
+        ...fresh.users.filter((u) => u.role !== 'superadmin'),
+      ];
+      ensureSuperadminExists(store);
+      store.santri = fresh.santri;
+      store.staff = fresh.staff;
+      store.perizinan = fresh.perizinan;
+      store.hafalan = fresh.hafalan;
+      store.nilai = fresh.nilai;
+      store.absensi = fresh.absensi;
+      store.tagihan = fresh.tagihan;
+      store.kas = fresh.kas;
+      store.kasSantri = fresh.kasSantri;
+      store.keuanganConfig = fresh.keuanganConfig;
+      store.pengumuman = fresh.pengumuman;
+      store.kebijakan = fresh.kebijakan;
+      store.kelas = fresh.kelas;
+      store.daerahAsrama = fresh.daerahAsrama;
+      store.kamarAsrama = fresh.kamarAsrama;
+      store.jenjang = fresh.jenjang;
+      store.mataPelajaran = fresh.mataPelajaran;
+      store.laporanPembelajaran = fresh.laporanPembelajaran;
+      store.kedisiplinan = fresh.kedisiplinan;
+      store.jadwalHarian = fresh.jadwalHarian;
+      store.jadwalPelajaran = fresh.jadwalPelajaran;
+      store.modeLiburan = fresh.modeLiburan;
+      store.kegiatanRumahMaster = fresh.kegiatanRumahMaster;
+      store.laporanKegiatanRumah = fresh.laporanKegiatanRumah;
+      store.auditLogs = [];
+
+      addAuditLog(store, {
+        aksi: 'PULIHKAN_DATA_SIMULASI',
+        kategori: 'Manajemen Akun',
+        aktorId: user.id,
+        aktorNama: user.nama,
+        aktorRole: user.role,
+        target: 'Seluruh Koleksi Database',
+        detail: 'Data contoh simulasi dipulihkan kembali untuk keperluan pengujian.',
+        status: 'berhasil',
+      });
+    } else {
+      store.users = store.users.filter((u) => u.role === 'superadmin');
+      ensureSuperadminExists(store);
+      store.santri = [];
+      store.staff = [];
+      store.perizinan = [];
+      store.hafalan = [];
+      store.nilai = [];
+      store.absensi = [];
+      store.tagihan = [];
+      store.kas = [];
+      store.kasSantri = [];
+      store.keuanganConfig = {
+        tampilkanKasUtamaKePengasuh: false,
+        diperbaruiOleh: user.nama,
+        diperbaruiPada: getJakartaNowIso(),
+      };
+      store.pengumuman = [];
+      store.kebijakan = [];
+      store.kelas = [];
+      store.daerahAsrama = [];
+      store.kamarAsrama = [];
+      store.jenjang = [];
+      store.mataPelajaran = [];
+      store.laporanPembelajaran = [];
+      store.kedisiplinan = [];
+      store.laporanKegiatanRumah = [];
+      store.modeLiburan = {
+        ...store.modeLiburan,
+        aktif: false,
+        santriIdsPilihan: [],
+        diperbaruiOleh: user.nama,
+        diperbaruiPada: getJakartaNowIso(),
+      };
+      store.auditLogs = [];
+
+      addAuditLog(store, {
+        aksi: 'RESET_DATA_SIMULASI',
+        kategori: 'Manajemen Akun',
+        aktorId: user.id,
+        aktorNama: user.nama,
+        aktorRole: user.role,
+        target: 'Seluruh Koleksi Database',
+        detail:
+          'Seluruh data simulasi dan akun uji coba dibersihkan. Database siap untuk data asli pesantren.',
+        status: 'peringatan',
+      });
+    }
+
+    await persistChanges(store, [...COLLECTION_KEYS]);
+    return { ok: true, mode } as T;
+  }
+
+  // -------------------------------------------------------------------------
+  // MASTER SDM PESANTREN
+  // -------------------------------------------------------------------------
+
+  if (method === 'GET' && route === '/admin/sdm') {
+    requireRole(user, ['superadmin', 'dewan_pengasuh', 'pengurus']);
+    return { data: getEnrichedStaffList(store) } as T;
+  }
+
+  if (method === 'POST' && route === '/admin/sdm') {
+    requireRole(user, ['superadmin']);
+    const nama = cleanStr(body.nama, 120);
+    const nipRaw = cleanStr(body.nip, 40).toUpperCase();
+    const ranah = cleanStr(body.ranah, 30) as 'dewan_pengasuh' | 'pengurus' | 'asatidz';
+    const jabatan = cleanStr(body.jabatan, 100);
+    const bidang = cleanStr(body.bidang, 100);
+    const bidangPengurus = cleanStr(body.bidangPengurus, 100);
+    const kelasDiampu = cleanStr(body.kelasDiampu, 140);
+    const komplekRaw = cleanStr(body.komplek, 20);
+    const komplek: StaffRecord['komplek'] =
+      komplekRaw === 'Putra' || komplekRaw === 'Putri' ? komplekRaw : 'Semua';
+
+    if (!nama || !['dewan_pengasuh', 'pengurus', 'asatidz'].includes(ranah)) {
+      throw new BackendHttpError('Nama lengkap dan ranah SDM wajib diisi.', 400);
+    }
+
+    const prefix = ranah === 'dewan_pengasuh' ? 'DP' : ranah === 'asatidz' ? 'AS' : 'PG';
+    const nip = nipRaw || `${prefix}-${String(store.staff.length + 101).padStart(3, '0')}`;
+
+    if (store.staff.some((s) => s.nip.toLowerCase() === nip.toLowerCase())) {
+      throw new BackendHttpError(
+        `Kode / NIP ${nip} sudah terdaftar di Master SDM Pesantren.`,
+        409
+      );
+    }
+
+    const kategori: StaffRecord['kategori'] =
+      ranah === 'dewan_pengasuh' ? 'pengasuh' : ranah === 'asatidz' ? 'asatidz' : 'pengurus';
+
+    const created: StaffRecord = {
+      id: genId('stf'),
+      nip,
+      nama,
+      kategori,
+      ranah,
+      jabatan:
+        jabatan ||
+        (ranah === 'dewan_pengasuh'
+          ? 'Anggota Dewan Pengasuh'
+          : ranah === 'asatidz'
+          ? 'Asatidz / Pengajar'
+          : 'Pengurus Pesantren'),
+      bidang:
+        bidang ||
+        bidangPengurus ||
+        (ranah === 'dewan_pengasuh'
+          ? 'Pimpinan & Pengawasan'
+          : ranah === 'asatidz'
+          ? 'Pendidikan & Tahfidz'
+          : 'Kesekretariatan & Operasional'),
+      bidangPengurus: ranah === 'pengurus' ? bidangPengurus || undefined : undefined,
+      statusKehadiran: 'hadir',
+      kelasDiampu: kelasDiampu || undefined,
+      komplek,
+      linkedUserId: null,
+      isActivated: false,
+      username: null,
+    };
+
+    store.staff.unshift(created);
+    addAuditLog(store, {
+      aksi: 'TAMBAH_MASTER_SDM',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${created.nama} (${created.nip} · ${ranah})`,
+      detail: `Superadmin mendaftarkan data induk SDM baru pada ranah ${ranah}.`,
+      status: 'berhasil',
+    });
+
+    await persistChanges(store, ['staff', 'auditLogs']);
+    const enriched = getEnrichedStaffList(store).find((s) => s.id === created.id) ?? created;
+    return { data: enriched } as T;
+  }
+
+  const sdmIdMatch = route.match(/^\/admin\/sdm\/([^/]+)$/);
+  if (method === 'PATCH' && sdmIdMatch) {
+    requireRole(user, ['superadmin']);
+    const id = decodeURIComponent(sdmIdMatch[1]);
+    const target = store.staff.find((s) => s.id === id);
+    if (!target) {
+      throw new BackendHttpError('Data SDM tidak ditemukan.', 404);
+    }
+
+    if (typeof body.nama === 'string' && body.nama.trim()) {
+      target.nama = cleanStr(body.nama, 120);
+    }
+    if (typeof body.nip === 'string' && body.nip.trim()) {
+      const nextNip = cleanStr(body.nip, 40).toUpperCase();
+      if (
+        store.staff.some((s) => s.id !== target.id && s.nip.toLowerCase() === nextNip.toLowerCase())
+      ) {
+        throw new BackendHttpError(`Kode / NIP ${nextNip} sudah digunakan SDM lain.`, 409);
+      }
+      target.nip = nextNip;
+    }
+    const ranahRaw = cleanStr(body.ranah, 30);
+    if (ranahRaw === 'dewan_pengasuh' || ranahRaw === 'pengurus' || ranahRaw === 'asatidz') {
+      target.ranah = ranahRaw;
+      target.kategori =
+        ranahRaw === 'dewan_pengasuh'
+          ? 'pengasuh'
+          : ranahRaw === 'asatidz'
+          ? 'asatidz'
+          : 'pengurus';
+    }
+    if (typeof body.jabatan === 'string' && body.jabatan.trim()) {
+      target.jabatan = cleanStr(body.jabatan, 100);
+    }
+    if (typeof body.bidang === 'string' && body.bidang.trim()) {
+      target.bidang = cleanStr(body.bidang, 100);
+    }
+    if (typeof body.bidangPengurus === 'string') {
+      target.bidangPengurus = cleanStr(body.bidangPengurus, 100) || undefined;
+    }
+    if (typeof body.kelasDiampu === 'string') {
+      target.kelasDiampu = cleanStr(body.kelasDiampu, 140) || undefined;
+    }
+    const statusHad = cleanStr(body.statusKehadiran, 20);
+    if (statusHad === 'hadir' || statusHad === 'tugas_luar' || statusHad === 'izin') {
+      target.statusKehadiran = statusHad;
+    }
+    const komplekRaw = cleanStr(body.komplek, 20);
+    if (komplekRaw === 'Putra' || komplekRaw === 'Putri' || komplekRaw === 'Semua') {
+      target.komplek = komplekRaw;
+    }
+
+    const dirty = ['staff', 'auditLogs'];
+    if (target.linkedUserId) {
+      const linked = store.users.find((u) => u.id === target.linkedUserId);
+      if (linked) {
+        linked.nama = target.nama;
+        linked.kodeIdentitas = target.nip;
+        linked.jabatan = target.jabatan;
+        if (target.ranah) linked.role = target.ranah;
+        if (target.ranah === 'pengurus' && target.bidangPengurus) {
+          linked.bidangPengurus = target.bidangPengurus;
+        }
+        if (target.komplek) linked.komplek = target.komplek;
+        dirty.push('users');
+      }
+    }
+
+    addAuditLog(store, {
+      aksi: 'UBAH_MASTER_SDM',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${target.nama} (${target.nip})`,
+      detail: 'Memperbarui data Master SDM Pesantren.',
+      status: 'berhasil',
+    });
+
+    await persistChanges(store, dirty);
+    const enriched = getEnrichedStaffList(store).find((s) => s.id === target.id) ?? target;
+    return { data: enriched } as T;
+  }
+
+  if (method === 'DELETE' && sdmIdMatch) {
+    requireRole(user, ['superadmin']);
+    const id = decodeURIComponent(sdmIdMatch[1]);
+    const idx = store.staff.findIndex((s) => s.id === id);
+    if (idx === -1) {
+      throw new BackendHttpError('Data SDM tidak ditemukan.', 404);
+    }
+    const [removed] = store.staff.splice(idx, 1);
+    addAuditLog(store, {
+      aksi: 'HAPUS_MASTER_SDM',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${removed.nama} (${removed.nip})`,
+      detail: 'Menghapus entri dari Master SDM Pesantren.',
+      status: 'peringatan',
+    });
+    await persistChanges(store, ['staff', 'auditLogs']);
+    return { deleted: removed } as T;
+  }
+
+  throw new BackendHttpError(`Layanan tidak ditemukan: ${method} ${route}`, 404);
+}

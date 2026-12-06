@@ -659,7 +659,7 @@ export function PortalLogin({
           />
           <div className="relative w-20 h-20 rounded-full bg-white/12 backdrop-blur-md ring-2 ring-[#D4AF37]/85 shadow-[0_0_30px_rgba(212,175,55,0.25)] p-2.5 flex items-center justify-center">
             <img
-              src="/LOGO AL HIKAM.png"
+              src="/logo-alhikam.png"
               alt="Logo Pondok Pesantren Al-Hikam Kemayoran"
               className="w-full h-full object-contain drop-shadow-sm"
             />
