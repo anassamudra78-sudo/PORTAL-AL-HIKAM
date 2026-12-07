@@ -558,7 +558,7 @@ export function DeterministicQR({
       viewBox={`0 0 ${size} ${size}`}
       className="bg-white p-2 border border-[#DCE5E0] rounded-md shrink-0"
       role="img"
-      aria-label={`QR Code Simulasi ${value}`}
+      aria-label={`QR Code ${value}`}
     >
       {cells.map((row, r) =>
         row.map((filled, c) =>

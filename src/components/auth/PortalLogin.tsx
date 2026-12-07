@@ -4,8 +4,6 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Copy,
   Download,
   Eye,
@@ -101,13 +99,6 @@ function computeWaliUsernamePreview(fullName: string, nisAnak: string): string {
   return '';
 }
 
-const DEMO_REFERENCE_STAFF = [
-  { role: 'Superadmin', id: 'SA-001', username: 'superadmin', nama: 'Superadmin Sistem Al-Hikam' },
-  { role: 'Dewan Pengasuh', id: 'DP-001', username: 'pengasuh.utama', nama: 'KH. Ahmad Fauzan, M.Ag.' },
-  { role: 'Pengurus', id: 'PG-014', username: 'pengurus.keamanan', nama: 'Ust. Fajar Ramadhan' },
-  { role: 'Asatidz', id: 'AS-022', username: 'ustadz.haris', nama: 'Ust. Haris Munandar, Lc.' },
-];
-
 export function PortalLogin({
   onAuthenticated,
   externalNotice,
@@ -200,7 +191,6 @@ export function PortalLogin({
   const [showAktPass1, setShowAktPass1] = useState(false);
   const [showAktPass2, setShowAktPass2] = useState(false);
 
-  const [showDemoGuide, setShowDemoGuide] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -366,7 +356,7 @@ export function PortalLogin({
       setPasscodeConfigured(true);
       setNewPasscode('');
       setInfo(
-        'Kata sandi awal akun aktif simulasi berhasil diaktifkan dengan enkripsi scrypt. Gunakan kata sandi yang baru saja Anda buat tersebut untuk masuk dengan ID Pengguna & Username (atau NIS) dari daftar panduan di bawah.'
+        'Kata sandi Superadmin (SA-001) berhasil ditetapkan. Silakan masuk menggunakan username superadmin atau ID SA-001.'
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan kata sandi awal.');
@@ -1598,6 +1588,39 @@ export function PortalLogin({
         {/* =============================================================== */}
         {activeTab === 'staf' && stafMode === 'masuk' && (
           <div className="space-y-4">
+            {passcodeConfigured === false && (
+              <form
+                onSubmit={handleSetupPasscode}
+                className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 space-y-2.5"
+              >
+                <div className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                  Inisialisasi Kata Sandi Superadmin (SA-001)
+                </div>
+                <p className="text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                  Sistem belum memiliki kata sandi awal. Tetapkan kata sandi akun Superadmin (
+                  <span className="font-mono font-semibold">SA-001</span>) untuk mulai mengelola portal.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    maxLength={72}
+                    value={newPasscode}
+                    onChange={(e) => setNewPasscode(e.target.value)}
+                    placeholder="Minimal 8 karakter"
+                    className={uniformPlainInputClass}
+                  />
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="shrink-0 min-h-[42px] px-4 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {submitting ? 'Menyimpan...' : 'Aktifkan SA-001'}
+                  </button>
+                </div>
+              </form>
+            )}
             <form onSubmit={handleStafLogin} className="space-y-3.5">
               <div>
                 <label
@@ -2130,7 +2153,7 @@ export function PortalLogin({
                   required
                   value={kodeAktivasi}
                   onChange={(e) => setKodeAktivasi(e.target.value.toUpperCase())}
-                  placeholder="Contoh: AKT-SNT-7421"
+                  placeholder="Masukkan kode aktivasi (contoh: AKT-SNT-XXXX)"
                   className={`${uniformInputClass} uppercase`}
                 />
               </div>

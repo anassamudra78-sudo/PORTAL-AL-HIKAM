@@ -138,9 +138,6 @@ export function SuperadminPortal({
   const [newPassword, setNewPassword] = useState('');
   const [savingPass, setSavingPass] = useState(false);
 
-  const [resetPassword, setResetPassword] = useState('');
-  const [resetting, setResetting] = useState(false);
-
   const loadAuditOverview = async () => {
     setLoading(true);
     try {
@@ -362,49 +359,6 @@ export function SuperadminPortal({
       });
     } finally {
       setSavingPass(false);
-    }
-  };
-
-  const handleResetSimulation = async (mode: 'clear' | 'reseed') => {
-    if (!resetPassword.trim()) {
-      setFeedback({
-        type: 'err',
-        text: 'Masukkan password Superadmin terlebih dahulu untuk mengonfirmasi operasi ini.',
-      });
-      return;
-    }
-    const confirmMsg =
-      mode === 'clear'
-        ? 'PERINGATAN: Seluruh data santri simulasi, akun uji coba, perizinan, tagihan, hafalan, dan absensi akan DIHAPUS permanen (kecuali akun Superadmin SA-001). Lanjutkan?'
-        : 'Pulihkan kembali seluruh data contoh simulasi awal ke database?';
-    if (!window.confirm(confirmMsg)) {
-      return;
-    }
-
-    setFeedback(null);
-    setResetting(true);
-    try {
-      await apiRequest('/api/admin/reset-simulation', {
-        method: 'POST',
-        body: { password: resetPassword, mode },
-      });
-      setResetPassword('');
-      await onRefreshSantri();
-      await loadAuditOverview();
-      setFeedback({
-        type: 'ok',
-        text:
-          mode === 'clear'
-            ? 'Seluruh data simulasi berhasil dibuang! Database kini bersih dan siap diisi data asli.'
-            : 'Data contoh simulasi berhasil dipulihkan kembali.',
-      });
-    } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Gagal memproses reset data.',
-      });
-    } finally {
-      setResetting(false);
     }
   };
 
@@ -976,10 +930,8 @@ export function SuperadminPortal({
           </div>
         </section>
 
-        {/* Bottom Grid: Change Password & Wipe Simulation Data */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Security: Update Superadmin Password */}
-          <section className="bg-white dark:bg-[#0D201A] rounded-2xl border border-slate-200 dark:border-[#1E3B31] p-5 shadow-sm">
+        {/* Security: Update Superadmin Password */}
+        <section className="bg-white dark:bg-[#0D201A] rounded-2xl border border-slate-200 dark:border-[#1E3B31] p-5 shadow-sm max-w-2xl">
             <div className="flex items-center gap-2 mb-3">
               <KeyRound className="w-5 h-5 text-[#0B3D2E] dark:text-[#E8C55A]" />
               <h2 className="font-bold text-slate-900 dark:text-emerald-100">
@@ -1026,56 +978,6 @@ export function SuperadminPortal({
               </button>
             </form>
           </section>
-
-          {/* Wipe Simulation Data */}
-          <section className="bg-white dark:bg-[#0D201A] rounded-2xl border border-rose-200 dark:border-rose-900/60 p-5 shadow-sm">
-            <div className="flex items-center gap-2 mb-3">
-              <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400" />
-              <h2 className="font-bold text-rose-950 dark:text-rose-200">
-                Buang Data Simulasi (Persiapan Data Asli)
-              </h2>
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed mb-4">
-              Setelah selesai menguji semua portal dan memasukkan akun uji coba, gunakan tombol di bawah untuk
-              membersihkan seluruh data contoh dari memori dan database Supabase. Akun induk{' '}
-              <strong>Superadmin (SA-001)</strong> tetap dipertahankan.
-            </p>
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
-                  Konfirmasi Password Superadmin
-                </label>
-                <input
-                  type="password"
-                  value={resetPassword}
-                  onChange={(e) => setResetPassword(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm"
-                  placeholder="Ketik password Superadmin untuk konfirmasi"
-                />
-              </div>
-              <div className="flex flex-wrap gap-2.5 pt-1">
-                <button
-                  type="button"
-                  disabled={resetting}
-                  onClick={() => void handleResetSimulation('clear')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                  {resetting ? 'Memproses...' : 'Buang Semua Data Simulasi'}
-                </button>
-                <button
-                  type="button"
-                  disabled={resetting}
-                  onClick={() => void handleResetSimulation('reseed')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-[#132B23] hover:bg-slate-200 dark:hover:bg-[#1B3D32] text-slate-800 dark:text-slate-100 text-xs font-semibold disabled:opacity-50 cursor-pointer"
-                >
-                  <RefreshCw className="w-4 h-4" />
-                  Pulihkan Data Contoh
-                </button>
-              </div>
-            </div>
-          </section>
-        </div>
       </main>
 
       <Modal

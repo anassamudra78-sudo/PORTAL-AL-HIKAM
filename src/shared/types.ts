@@ -673,8 +673,6 @@ export interface PortalRoleMeta {
   label: string;
   shortLabel: string;
   description: string;
-  demoUsername: string;
-  demoAccountName: string;
 }
 
 export const PORTAL_ROLES: PortalRoleMeta[] = [
@@ -683,39 +681,29 @@ export const PORTAL_ROLES: PortalRoleMeta[] = [
     label: 'Dewan Pengasuh',
     shortLabel: 'Pengasuh',
     description: 'Statistik menyeluruh, monitoring SDM, laporan terpadu, dan pengawasan kebijakan.',
-    demoUsername: 'pengasuh.utama',
-    demoAccountName: 'KH. Ahmad Fauzan, M.Ag.',
   },
   {
     role: 'wali_santri',
     label: 'Wali Santri',
     shortLabel: 'Wali Santri',
     description: 'Pantau perkembangan ananda, absensi, hafalan, tagihan SPP, dan pengajuan izin.',
-    demoUsername: 'wali.hidayat',
-    demoAccountName: 'Bapak Ir. H. Bambang Hidayat',
   },
   {
     role: 'santri',
     label: 'Santri',
     shortLabel: 'Santri',
     description: 'Jadwal harian pesantren, raport nilai, catatan setoran hafalan, dan riwayat kegiatan.',
-    demoUsername: 'santri.farhan',
-    demoAccountName: 'Muhammad Farhan Al-Ayyubi',
   },
   {
     role: 'pengurus',
     label: 'Pengurus',
     shortLabel: 'Pengurus',
     description: 'Administrasi santri, PSB, perizinan 3 metode verifikasi, keamanan, dan keuangan.',
-    demoUsername: 'pengurus.keamanan',
-    demoAccountName: 'Ust. Fajar Ramadhan',
   },
   {
     role: 'asatidz',
     label: 'Asatidz',
     shortLabel: 'Asatidz',
     description: 'Pengelolaan kelas, absensi santri, input nilai, verifikasi hafalan, dan laporan belajar.',
-    demoUsername: 'ustadz.haris',
-    demoAccountName: 'Ust. Haris Munandar, Lc.',
   },
 ];

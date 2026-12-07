@@ -524,13 +524,13 @@ export function WaliSantriPortal({
     await apiRequest(`/api/keuangan/tagihan/${tagihanId}/pay`, {
       method: 'POST',
       body: {
-        metodeBayar: 'Transfer Virtual Account BSI (Simulasi)',
-        catatan: 'Konfirmasi pembayaran simulasi dari Portal Wali Santri.',
+        metodeBayar: 'Transfer Virtual Account BSI',
+        catatan: 'Konfirmasi pembayaran dari Portal Wali Santri.',
       },
     });
     await loadData();
     setPayNotice(
-      'Konfirmasi pembayaran simulasi telah dikirim dan menunggu verifikasi Bendahara Pengurus.'
+      'Konfirmasi pembayaran telah dikirim dan menunggu verifikasi Bendahara Pengurus.'
     );
   };
 
@@ -873,7 +873,7 @@ export function WaliSantriPortal({
                         {liveActivity.hariIni}, {liveActivity.clockLabel}
                       </span>
                       <select
-                        aria-label="Simulasi Jam Aktivitas"
+                        aria-label="Tinjau Jam Aktivitas"
                         value={simTime}
                         onChange={(e) => setSimTime(e.target.value)}
                         className="px-2 py-1 rounded-md border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[11px] font-medium text-[#4C635A] dark:text-slate-300"
@@ -1502,7 +1502,7 @@ export function WaliSantriPortal({
                                 onClick={() => handleConfirmPayment(t.id)}
                                 className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                               >
-                                Konfirmasi Bayar (Simulasi)
+                                Konfirmasi Bayar
                               </button>
                             ) : (
                               <span className="text-[11px] text-[#647D73] dark:text-slate-400">

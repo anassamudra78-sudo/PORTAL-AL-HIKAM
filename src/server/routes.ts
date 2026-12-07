@@ -382,7 +382,7 @@ export function createApiRouter(): Router {
   router.get('/auth/config', (_req, res) => {
     res.json({
       passcodeConfigured: store.isPasscodeConfigured(),
-      simulationMode: true,
+      simulationMode: false,
     });
   });
 
@@ -407,8 +407,8 @@ export function createApiRouter(): Router {
       aktorId: 'sistem',
       aktorNama: 'Inisialisasi Administrator',
       aktorRole: 'sistem',
-      target: 'Akun Aktif Simulasi',
-      detail: 'Kata sandi awal lingkungan simulasi di-hash menggunakan scrypt.',
+      target: 'Akun Superadmin (SA-001)',
+      detail: 'Kata sandi awal sistem di-hash menggunakan scrypt.',
       status: 'berhasil',
     });
     res.status(201).json({ ok: true });
@@ -490,7 +490,8 @@ export function createApiRouter(): Router {
     const effectiveHash = store.getEffectivePasscodeHash(found);
     if (!effectiveHash) {
       res.status(400).json({
-        error: 'Kata sandi awal portal belum diatur. Silakan atur terlebih dahulu pada Panduan Simulasi di bawah.',
+        error:
+          'Kata sandi awal sistem belum diatur. Silakan selesaikan pengaturan kata sandi Superadmin (SA-001).',
       });
       return;
     }
@@ -2856,7 +2857,7 @@ export function createApiRouter(): Router {
         ayatSelesai,
         tanggal: new Date().toISOString().slice(0, 10),
         jenisSetoran,
-        ustadzPenguji: isAsatidz ? user.nama : 'Ust. Haris Munandar, Lc.',
+        ustadzPenguji: isAsatidz ? user.nama : 'Menunggu Verifikasi Asatidz',
         predikat: isAsatidz && allowedPredikat.includes(predikatInput) ? predikatInput : 'Menunggu Uji',
         statusVerifikasi: isAsatidz ? 'terverifikasi' : 'menunggu',
         catatan:
@@ -3316,14 +3317,14 @@ export function createApiRouter(): Router {
         return;
       }
 
-      const metodeBayar = cleanStr(req.body?.metodeBayar, 80) || 'Transfer Bank Syariah (Simulasi)';
+      const metodeBayar = cleanStr(req.body?.metodeBayar, 80) || 'Transfer Bank Syariah';
       const catatan = cleanStr(req.body?.catatan, 200);
 
       if (user.role === 'wali_santri') {
         tagihan.status = 'menunggu_verifikasi';
         tagihan.tanggalBayar = new Date().toISOString().slice(0, 10);
         tagihan.metodeBayar = metodeBayar;
-        tagihan.catatan = catatan || 'Konfirmasi transfer simulasi oleh wali santri.';
+        tagihan.catatan = catatan || 'Konfirmasi pembayaran oleh wali santri.';
       } else {
         tagihan.status = 'lunas';
         tagihan.tanggalBayar = tagihan.tanggalBayar || new Date().toISOString().slice(0, 10);
@@ -5813,38 +5814,6 @@ export function createApiRouter(): Router {
 
     res.json({ ok: true });
   });
-
-  router.post(
-    '/admin/reset-simulation',
-    requireAuth,
-    requireRole(['superadmin']),
-    async (req: AuthenticatedRequest, res) => {
-      const userRecord = store.users.find((u) => u.id === req.user!.id);
-      if (!userRecord) {
-        res.status(404).json({ error: 'Akun Superadmin tidak ditemukan.' });
-        return;
-      }
-
-      const password = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
-      const mode = req.body?.mode === 'reseed' ? 'reseed' : 'clear';
-
-      const effectiveHash = store.getEffectivePasscodeHash(userRecord);
-      if (!effectiveHash || !verifyPassword(password, effectiveHash)) {
-        res.status(401).json({
-          error: 'Konfirmasi password Superadmin tidak sesuai. Operasi dibatalkan.',
-        });
-        return;
-      }
-
-      if (mode === 'reseed') {
-        await store.reseedSimulationData(req.user!);
-      } else {
-        await store.resetSimulationData(req.user!);
-      }
-
-      res.json({ ok: true, mode });
-    }
-  );
 
   // =========================================================================
   // MASTER SDM PESANTREN (SUPERADMIN CRUD + READ UNTUK PENGASUH/PENGURUS)

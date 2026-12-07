@@ -419,15 +419,12 @@ async function initializeStore(): Promise<PortalStoreState> {
         return hydrated;
       }
 
-      // Tabel Supabase kosong atau belum terisi -> gunakan cache lokal (jika ada) atau seed default
-      const fallback = localCached ?? base;
+      // Tabel Supabase kosong -> mulai bersih dari base (hanya akun SA-001 & koleksi kosong) tanpa auto-seed dummy
+      const fallback =
+        !error && Array.isArray(rows) && rows.length === 0 ? base : (localCached ?? base);
       ensureSuperadminExists(fallback);
       storeState = fallback;
       writeStateToLocalStorage(fallback);
-
-      if (!error && Array.isArray(rows) && rows.length === 0) {
-        void syncKeysToSupabase(fallback, [...COLLECTION_KEYS, 'system_meta']);
-      }
       return fallback;
     } catch {
       const fallback = localCached ?? base;
@@ -1063,7 +1060,7 @@ export async function dispatchPortalRequest<T>(
   if (method === 'GET' && route === '/auth/config') {
     return {
       passcodeConfigured: isPasscodeConfigured(store),
-      simulationMode: true,
+      simulationMode: false,
     } as T;
   }
 
@@ -1091,8 +1088,8 @@ export async function dispatchPortalRequest<T>(
       aktorId: 'sistem',
       aktorNama: 'Inisialisasi Administrator',
       aktorRole: 'sistem',
-      target: 'Akun Aktif Simulasi',
-      detail: 'Kata sandi awal lingkungan simulasi di-hash menggunakan PBKDF2-SHA256.',
+      target: 'Akun Superadmin (SA-001)',
+      detail: 'Kata sandi awal sistem di-hash menggunakan PBKDF2-SHA256.',
       status: 'berhasil',
     });
     await persistChanges(store, ['users', 'system_meta', 'auditLogs']);
@@ -1174,7 +1171,7 @@ export async function dispatchPortalRequest<T>(
     const effectiveHash = getEffectivePasscodeHash(store, found);
     if (!effectiveHash) {
       throw new BackendHttpError(
-        'Kata sandi awal portal belum diatur. Silakan atur terlebih dahulu pada Panduan Simulasi di bawah.',
+        'Kata sandi awal sistem belum diatur. Silakan selesaikan pengaturan kata sandi Superadmin (SA-001).',
         400
       );
     }
@@ -3496,7 +3493,7 @@ export async function dispatchPortalRequest<T>(
       ayatSelesai,
       tanggal: new Date().toISOString().slice(0, 10),
       jenisSetoran,
-      ustadzPenguji: isAsatidz ? user.nama : 'Ust. Haris Munandar, Lc.',
+      ustadzPenguji: isAsatidz ? user.nama : 'Menunggu Verifikasi Asatidz',
       predikat:
         isAsatidz && allowedPredikat.includes(predikatInput) ? predikatInput : 'Menunggu Uji',
       statusVerifikasi: isAsatidz ? 'terverifikasi' : 'menunggu',
@@ -3906,7 +3903,7 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Anda tidak memiliki akses pada tagihan ini.', 403);
     }
 
-    const metodeBayar = cleanStr(body.metodeBayar, 80) || 'Transfer Bank Syariah (Simulasi)';
+    const metodeBayar = cleanStr(body.metodeBayar, 80) || 'Transfer Bank Syariah';
     const catatan = cleanStr(body.catatan, 200);
     const dirty = ['tagihan'];
 
@@ -3914,7 +3911,7 @@ export async function dispatchPortalRequest<T>(
       tagihan.status = 'menunggu_verifikasi';
       tagihan.tanggalBayar = new Date().toISOString().slice(0, 10);
       tagihan.metodeBayar = metodeBayar;
-      tagihan.catatan = catatan || 'Konfirmasi transfer simulasi oleh wali santri.';
+      tagihan.catatan = catatan || 'Konfirmasi pembayaran oleh wali santri.';
     } else {
       tagihan.status = 'lunas';
       tagihan.tanggalBayar = tagihan.tanggalBayar || new Date().toISOString().slice(0, 10);
@@ -6215,121 +6212,6 @@ export async function dispatchPortalRequest<T>(
 
     await persistChanges(store, ['users', 'auditLogs']);
     return { ok: true } as T;
-  }
-
-  if (method === 'POST' && route === '/admin/reset-simulation') {
-    requireRole(user, ['superadmin']);
-    const userRecord = store.users.find((u) => u.id === user.id);
-    if (!userRecord) {
-      throw new BackendHttpError('Akun Superadmin tidak ditemukan.', 404);
-    }
-
-    const password = typeof body.password === 'string' ? body.password.trim() : '';
-    const mode = body.mode === 'reseed' ? 'reseed' : 'clear';
-
-    const effectiveHash = getEffectivePasscodeHash(store, userRecord);
-    if (!effectiveHash || !(await verifyPasswordBrowser(password, effectiveHash))) {
-      throw new BackendHttpError(
-        'Konfirmasi password Superadmin tidak sesuai. Operasi dibatalkan.',
-        401
-      );
-    }
-
-    if (mode === 'reseed') {
-      const fresh = createDefaultSeedData(store.claimedPasscodeHash || '');
-      const superadmins = store.users.filter((u) => u.role === 'superadmin');
-      store.users = [
-        ...superadmins,
-        ...fresh.users.filter((u) => u.role !== 'superadmin'),
-      ];
-      ensureSuperadminExists(store);
-      store.santri = fresh.santri;
-      store.staff = fresh.staff;
-      store.perizinan = fresh.perizinan;
-      store.hafalan = fresh.hafalan;
-      store.nilai = fresh.nilai;
-      store.absensi = fresh.absensi;
-      store.tagihan = fresh.tagihan;
-      store.kas = fresh.kas;
-      store.kasSantri = fresh.kasSantri;
-      store.keuanganConfig = fresh.keuanganConfig;
-      store.pengumuman = fresh.pengumuman;
-      store.kebijakan = fresh.kebijakan;
-      store.kelas = fresh.kelas;
-      store.daerahAsrama = fresh.daerahAsrama;
-      store.kamarAsrama = fresh.kamarAsrama;
-      store.jenjang = fresh.jenjang;
-      store.mataPelajaran = fresh.mataPelajaran;
-      store.laporanPembelajaran = fresh.laporanPembelajaran;
-      store.kedisiplinan = fresh.kedisiplinan;
-      store.jadwalHarian = fresh.jadwalHarian;
-      store.jadwalPelajaran = fresh.jadwalPelajaran;
-      store.modeLiburan = fresh.modeLiburan;
-      store.kegiatanRumahMaster = fresh.kegiatanRumahMaster;
-      store.laporanKegiatanRumah = fresh.laporanKegiatanRumah;
-      store.auditLogs = [];
-
-      addAuditLog(store, {
-        aksi: 'PULIHKAN_DATA_SIMULASI',
-        kategori: 'Manajemen Akun',
-        aktorId: user.id,
-        aktorNama: user.nama,
-        aktorRole: user.role,
-        target: 'Seluruh Koleksi Database',
-        detail: 'Data contoh simulasi dipulihkan kembali untuk keperluan pengujian.',
-        status: 'berhasil',
-      });
-    } else {
-      store.users = store.users.filter((u) => u.role === 'superadmin');
-      ensureSuperadminExists(store);
-      store.santri = [];
-      store.staff = [];
-      store.perizinan = [];
-      store.hafalan = [];
-      store.nilai = [];
-      store.absensi = [];
-      store.tagihan = [];
-      store.kas = [];
-      store.kasSantri = [];
-      store.keuanganConfig = {
-        tampilkanKasUtamaKePengasuh: false,
-        diperbaruiOleh: user.nama,
-        diperbaruiPada: getJakartaNowIso(),
-      };
-      store.pengumuman = [];
-      store.kebijakan = [];
-      store.kelas = [];
-      store.daerahAsrama = [];
-      store.kamarAsrama = [];
-      store.jenjang = [];
-      store.mataPelajaran = [];
-      store.laporanPembelajaran = [];
-      store.kedisiplinan = [];
-      store.laporanKegiatanRumah = [];
-      store.modeLiburan = {
-        ...store.modeLiburan,
-        aktif: false,
-        santriIdsPilihan: [],
-        diperbaruiOleh: user.nama,
-        diperbaruiPada: getJakartaNowIso(),
-      };
-      store.auditLogs = [];
-
-      addAuditLog(store, {
-        aksi: 'RESET_DATA_SIMULASI',
-        kategori: 'Manajemen Akun',
-        aktorId: user.id,
-        aktorNama: user.nama,
-        aktorRole: user.role,
-        target: 'Seluruh Koleksi Database',
-        detail:
-          'Seluruh data simulasi dan akun uji coba dibersihkan. Database siap untuk data asli pesantren.',
-        status: 'peringatan',
-      });
-    }
-
-    await persistChanges(store, [...COLLECTION_KEYS]);
-    return { ok: true, mode } as T;
   }
 
   // -------------------------------------------------------------------------

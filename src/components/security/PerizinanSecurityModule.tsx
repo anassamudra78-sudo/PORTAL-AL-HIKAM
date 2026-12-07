@@ -1365,7 +1365,7 @@ export function PerizinanSecurityModule({
                       onClick={() => setQrInput(activeModalSantri.qrCodeToken)}
                       className="px-3 py-2 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] hover:bg-[#D4ECDF] dark:hover:bg-[#1B3D32] text-[#0C3B2E] dark:text-emerald-200 text-xs font-semibold cursor-pointer whitespace-nowrap"
                     >
-                      Simulasi Pindai QR
+                      Isi Token QR Santri
                     </button>
                   </div>
                   <button
