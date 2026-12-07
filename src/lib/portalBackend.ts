@@ -9,6 +9,16 @@ import {
 } from './defaultSeedData';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 import {
+  jadwalBelongsToKelas,
+  kamarBelongsToDaerah,
+  kelasBelongsToJenjang,
+  normalizeRefId,
+  normalizeTextKey,
+  santriBelongsToDaerah,
+  santriBelongsToKamar,
+  santriBelongsToKelas,
+} from '../shared/relations';
+import {
   PENGURUS_BIDANG_OPTIONS,
   extractValidPengurusTasks,
   extractValidStaffRanahList,
@@ -244,6 +254,8 @@ function revokeAllUserSessions(userId: string): void {
 let storeState: PortalStoreState | null = null;
 let initPromise: Promise<PortalStoreState> | null = null;
 let supabaseReadError: string | null = null;
+let lastFullSyncAt = 0;
+let activeFullSyncPromise: Promise<{ ok: boolean; error?: string }> | null = null;
 
 function readStateFromLocalStorage(): PortalStoreState | null {
   if (typeof window === 'undefined' || !window.localStorage) return null;
@@ -448,6 +460,9 @@ async function refreshCollectionsFromSupabase(
       }
       writeStateToLocalStorage(state);
     }
+    if (COLLECTION_KEYS.every((k) => uniqueKeys.includes(k))) {
+      lastFullSyncAt = Date.now();
+    }
     return { ok: true };
   } catch (err) {
     if (err instanceof BackendHttpError) {
@@ -462,6 +477,70 @@ async function refreshCollectionsFromSupabase(
   }
 }
 
+async function refreshAllFromSupabaseIfStale(
+  state: PortalStoreState,
+  force = false,
+  throwOnError = false
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured()) return { ok: true };
+  if (!force && Date.now() - lastFullSyncAt < 2500) {
+    return { ok: true };
+  }
+  if (activeFullSyncPromise) {
+    return activeFullSyncPromise;
+  }
+  activeFullSyncPromise = refreshCollectionsFromSupabase(
+    state,
+    [...COLLECTION_KEYS, 'system_meta'],
+    throwOnError
+  ).finally(() => {
+    activeFullSyncPromise = null;
+  });
+  return activeFullSyncPromise;
+}
+
+function cloneCollectionValue<V>(val: V): V {
+  try {
+    if (typeof structuredClone === 'function') {
+      return structuredClone(val);
+    }
+  } catch {
+    // Fallback ke JSON clone
+  }
+  return JSON.parse(JSON.stringify(val)) as V;
+}
+
+function captureCollectionSnapshot(
+  state: PortalStoreState,
+  keys: Iterable<string>
+): Record<string, unknown> {
+  const snapshot: Record<string, unknown> = {};
+  for (const key of new Set(keys)) {
+    if (key === 'system_meta') {
+      snapshot.claimedPasscodeHash = state.claimedPasscodeHash;
+    } else if ((COLLECTION_KEYS as readonly string[]).includes(key)) {
+      snapshot[key] = cloneCollectionValue(
+        (state as unknown as Record<string, unknown>)[key]
+      );
+    }
+  }
+  return snapshot;
+}
+
+function restoreCollectionSnapshot(
+  state: PortalStoreState,
+  snapshot: Record<string, unknown>
+): void {
+  for (const [key, value] of Object.entries(snapshot)) {
+    if (key === 'claimedPasscodeHash') {
+      state.claimedPasscodeHash = (value as string | null) ?? null;
+    } else {
+      (state as unknown as Record<string, unknown>)[key] = value;
+    }
+  }
+  writeStateToLocalStorage(state);
+}
+
 async function persistChanges(
   state: PortalStoreState,
   keys: Iterable<string>
@@ -470,6 +549,48 @@ async function persistChanges(
   pruneCollectionsForStorageQuota(state, dirty);
   writeStateToLocalStorage(state);
   return syncKeysToSupabase(state, dirty);
+}
+
+async function persistOrThrow(
+  state: PortalStoreState,
+  keys: Iterable<string>,
+  snapshot: Record<string, unknown>,
+  actionLabel = 'Menyimpan perubahan'
+): Promise<void> {
+  const syncRes = await persistChanges(state, keys);
+  if (isSupabaseConfigured() && !syncRes.ok) {
+    restoreCollectionSnapshot(state, snapshot);
+    throw new BackendHttpError(
+      `${actionLabel} gagal disinkronkan ke Supabase: ${syncRes.error || 'Upsert ditolak.'}`,
+      502
+    );
+  }
+}
+
+function nextSequentialCode(
+  items: string[],
+  prefix: string,
+  minBase: number,
+  padLen: number
+): string {
+  let maxNum = minBase - 1;
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`^${escaped}(\\d+)$`, 'i');
+  for (const code of items) {
+    const m = code.trim().match(re);
+    if (m) {
+      const n = Number.parseInt(m[1], 10);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  let candidate = `${prefix}${String(maxNum + 1).padStart(padLen, '0')}`;
+  const existingSet = new Set(items.map((x) => x.trim().toUpperCase()));
+  let bump = maxNum + 2;
+  while (existingSet.has(candidate.toUpperCase())) {
+    candidate = `${prefix}${String(bump).padStart(padLen, '0')}`;
+    bump += 1;
+  }
+  return candidate;
 }
 
 async function initializeStore(): Promise<PortalStoreState> {
@@ -1721,6 +1842,14 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Terlalu banyak permintaan. Coba lagi sebentar.', 429);
     }
 
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(
+        store,
+        ['daerahAsrama', 'kamarAsrama', 'santri', 'users'],
+        false
+      );
+    }
+
     const eligibleSantri = store.santri
       .filter((s) => {
         if (s.status !== 'aktif') return false;
@@ -1730,29 +1859,21 @@ export async function dispatchPortalRequest<T>(
         return !existingUser || !existingUser.isActivated;
       })
       .map((s) => {
-        const daerahMatch =
-          (s.daerahId
-            ? store.daerahAsrama.find((d) => d.id === s.daerahId)
-            : undefined) ||
-          store.daerahAsrama.find(
-            (d) => d.namaDaerah.trim().toLowerCase() === s.asrama.trim().toLowerCase()
-          );
+        const daerahMatch = store.daerahAsrama.find((d) =>
+          santriBelongsToDaerah(s, d, store.daerahAsrama)
+        );
 
-        const kamarMatch =
-          (s.kamarId ? store.kamarAsrama.find((k) => k.id === s.kamarId) : undefined) ||
-          store.kamarAsrama.find(
-            (k) =>
-              (!daerahMatch || k.daerahId === daerahMatch.id) &&
-              k.namaKamar.trim().toLowerCase() === s.kamar.trim().toLowerCase()
-          );
+        const kamarMatch = store.kamarAsrama.find((k) =>
+          santriBelongsToKamar(s, k, store.kamarAsrama)
+        );
 
         return {
           id: s.id,
           nama: s.nama,
-          asrama: s.asrama,
-          kamar: s.kamar,
-          daerahId: daerahMatch?.id || s.daerahId || '',
-          kamarId: kamarMatch?.id || s.kamarId || '',
+          asrama: daerahMatch?.namaDaerah || s.asrama,
+          kamar: kamarMatch?.namaKamar || s.kamar,
+          daerahId: daerahMatch?.id || normalizeRefId(s.daerahId),
+          kamarId: kamarMatch?.id || normalizeRefId(s.kamarId),
           jenjang: s.jenjang,
         };
       });
@@ -1765,7 +1886,8 @@ export async function dispatchPortalRequest<T>(
       })),
       kamar: store.kamarAsrama.map((k) => ({
         id: k.id,
-        daerahId: k.daerahId,
+        daerahId: normalizeRefId(k.daerahId),
+        namaDaerah: k.namaDaerah,
         namaKamar: k.namaKamar,
       })),
       santri: eligibleSantri,
@@ -2588,6 +2710,12 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
+    const dirtyKeys =
+      userRecord.role === 'santri' && userRecord.santriId
+        ? ['users', 'santri', 'auditLogs']
+        : ['users', 'auditLogs'];
+    const snapshot = captureCollectionSnapshot(store, dirtyKeys);
+
     userRecord.fotoUrl = rawFotoUrl || undefined;
     let touchedSantri = false;
     if (userRecord.role === 'santri' && userRecord.santriId) {
@@ -2611,9 +2739,11 @@ export async function dispatchPortalRequest<T>(
       status: 'berhasil',
     });
 
-    await persistChanges(
+    await persistOrThrow(
       store,
-      touchedSantri ? ['users', 'santri', 'auditLogs'] : ['users', 'auditLogs']
+      touchedSantri ? ['users', 'santri', 'auditLogs'] : ['users', 'auditLogs'],
+      snapshot,
+      'Menyimpan foto profil'
     );
     return { user: toPublicUser(userRecord, store) } as T;
   }
@@ -2636,6 +2766,7 @@ export async function dispatchPortalRequest<T>(
       }
     }
 
+    const snapshot = captureCollectionSnapshot(store, ['users', 'auditLogs']);
     userRecord.kitabDiampuIds = deduped;
     addAuditLog(store, {
       aksi: 'PERBARUI_KITAB_DIAMPU',
@@ -2648,7 +2779,7 @@ export async function dispatchPortalRequest<T>(
       status: 'berhasil',
     });
 
-    await persistChanges(store, ['users', 'auditLogs']);
+    await persistOrThrow(store, ['users', 'auditLogs'], snapshot, 'Menyimpan daftar kitab');
     return { user: toPublicUser(userRecord, store) } as T;
   }
 
@@ -2657,6 +2788,7 @@ export async function dispatchPortalRequest<T>(
   // -------------------------------------------------------------------------
 
   if (method === 'GET' && route === '/overview') {
+    await refreshAllFromSupabaseIfStale(store, query.get('refresh') === '1', false);
     const scopedIds = getScopedSantriIds(user);
 
     const visibleSantri = scopedIds
@@ -2789,22 +2921,48 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(
+        store,
+        ['santri', 'users', 'daerahAsrama', 'kamarAsrama', 'kelas'],
+        true
+      );
+    }
+
     const nama = cleanStr(body.nama, 120);
     const jenisKelamin = body.jenisKelamin === 'Putri' ? 'Putri' : 'Putra';
-    const daerahId = cleanStr(body.daerahId, 60);
-    const kamarId = cleanStr(body.kamarId, 60);
+    const daerahId = normalizeRefId(cleanStr(body.daerahId, 60));
+    const kamarId = normalizeRefId(cleanStr(body.kamarId, 60));
 
-    const daerahObj = store.daerahAsrama.find((d) => d.id === daerahId);
-    const kamarObj = store.kamarAsrama.find((k) => k.id === kamarId);
+    const kamarObj = kamarId
+      ? store.kamarAsrama.find((k) => normalizeRefId(k.id) === kamarId)
+      : undefined;
+    const daerahObj =
+      (daerahId
+        ? store.daerahAsrama.find((d) => normalizeRefId(d.id) === daerahId)
+        : undefined) ??
+      (kamarObj
+        ? store.daerahAsrama.find((d) =>
+            kamarBelongsToDaerah(kamarObj, d, store.daerahAsrama)
+          )
+        : undefined);
+
+    if (daerahObj && kamarObj && !kamarBelongsToDaerah(kamarObj, daerahObj, store.daerahAsrama)) {
+      throw new BackendHttpError(
+        'Kamar yang dipilih tidak berada di dalam Daerah / Asrama tujuan.',
+        400
+      );
+    }
 
     const asrama =
       daerahObj?.namaDaerah ||
+      kamarObj?.namaDaerah ||
       cleanStr(body.asrama, 80) ||
       (jenisKelamin === 'Putri' ? 'Asrama Khadijah' : 'Asrama Al-Farabi');
     const kamar = kamarObj?.namaKamar || cleanStr(body.kamar, 40) || '101';
 
     const jenjang = cleanStr(body.jenjang, 60) || 'Tsanawiyah / VII';
-    const kelasId = cleanStr(body.kelasId, 40);
+    const kelasId = normalizeRefId(cleanStr(body.kelasId, 40));
     const namaWali = cleanStr(body.namaWali, 120);
     const kontakWali = cleanStr(body.kontakWali, 50) || '-';
     const angkatan = cleanStr(body.angkatan, 30) || '2026/2027';
@@ -2835,7 +2993,7 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Nama lengkap santri dan nama wali wajib diisi.', 400);
     }
 
-    const kelasObj = store.kelas.find((k) => k.id === kelasId);
+    const kelasObj = store.kelas.find((k) => normalizeRefId(k.id) === kelasId);
     if (!kelasObj) {
       throw new BackendHttpError('Silakan pilih Kelas / Halaqah tujuan terlebih dahulu.', 400);
     }
@@ -2844,7 +3002,7 @@ export async function dispatchPortalRequest<T>(
     const nextNum = String(store.santri.length + 101).padStart(3, '0');
     const nis = requestedNis || `2026${jenisKelamin === 'Putri' ? '02' : '01'}${nextNum}`;
 
-    if (store.santri.some((s) => s.nis === nis)) {
+    if (store.santri.some((s) => normalizeTextKey(s.nis) === normalizeTextKey(nis))) {
       throw new BackendHttpError(
         `NIS ${nis} sudah terdaftar di sistem. Pendaftaran santri ganda tidak diizinkan.`,
         409
@@ -2853,6 +3011,7 @@ export async function dispatchPortalRequest<T>(
 
     const tahunParsed = Number.parseInt(angkatan.slice(0, 4), 10);
     const tahunMasuk = Number.isFinite(tahunParsed) && tahunParsed > 1400 ? tahunParsed : 2026;
+    const snapshot = captureCollectionSnapshot(store, ['santri', 'users', 'auditLogs']);
 
     const newSantri: SantriRecord = {
       id: genId('snt'),
@@ -2923,7 +3082,12 @@ export async function dispatchPortalRequest<T>(
       status: 'berhasil',
     });
 
-    await persistChanges(store, ['santri', 'users', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['santri', 'users', 'auditLogs'],
+      snapshot,
+      'Menyimpan pendaftaran santri'
+    );
     return { data: newSantri, activationCode } as T;
   }
 
@@ -2949,6 +3113,15 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Maksimal 500 baris data santri per sekali impor.', 400);
     }
 
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(
+        store,
+        ['santri', 'users', 'kelas', 'daerahAsrama', 'kamarAsrama'],
+        true
+      );
+    }
+
+    const snapshot = captureCollectionSnapshot(store, ['santri', 'users', 'kelas', 'auditLogs']);
     const insertedList: SantriRecord[] = [];
     const errors: string[] = [];
     let skipped = 0;
@@ -2973,10 +3146,10 @@ export async function dispatchPortalRequest<T>(
       if (!nis) {
         const nextNum = String(store.santri.length + insertedList.length + 101).padStart(3, '0');
         nis = `2026${jenisKelamin === 'Putri' ? '02' : '01'}${nextNum}`;
-        while (store.santri.some((s) => s.nis === nis)) {
+        while (store.santri.some((s) => normalizeTextKey(s.nis) === normalizeTextKey(nis))) {
           nis = `${nis}1`;
         }
-      } else if (store.santri.some((s) => s.nis === nis)) {
+      } else if (store.santri.some((s) => normalizeTextKey(s.nis) === normalizeTextKey(nis))) {
         skipped += 1;
         errors.push(`Baris ${rowNum}: NIS ${nis} (${nama}) sudah terdaftar.`);
         continue;
@@ -2986,8 +3159,8 @@ export async function dispatchPortalRequest<T>(
       let kelasObj = kelasInput
         ? store.kelas.find(
             (k) =>
-              k.id === kelasInput ||
-              k.namaKelas.toLowerCase() === kelasInput.toLowerCase()
+              normalizeRefId(k.id) === normalizeRefId(kelasInput) ||
+              normalizeTextKey(k.namaKelas) === normalizeTextKey(kelasInput)
           )
         : store.kelas[0];
 
@@ -3005,15 +3178,22 @@ export async function dispatchPortalRequest<T>(
       const daerahObj = asramaInput
         ? store.daerahAsrama.find(
             (d) =>
-              d.id === asramaInput ||
-              d.namaDaerah.toLowerCase() === asramaInput.toLowerCase()
+              normalizeRefId(d.id) === normalizeRefId(asramaInput) ||
+              normalizeTextKey(d.namaDaerah) === normalizeTextKey(asramaInput)
           )
         : undefined;
+      const kamarInput = cleanStr(row.kamar, 40) || '101';
+      const kamarObj = store.kamarAsrama.find(
+        (k) =>
+          (!daerahObj || kamarBelongsToDaerah(k, daerahObj, store.daerahAsrama)) &&
+          normalizeTextKey(k.namaKamar) === normalizeTextKey(kamarInput)
+      );
       const asrama =
         daerahObj?.namaDaerah ||
+        kamarObj?.namaDaerah ||
         asramaInput ||
         (jenisKelamin === 'Putri' ? 'Asrama Khadijah' : 'Asrama Al-Farabi');
-      const kamar = cleanStr(row.kamar, 40) || '101';
+      const kamar = kamarObj?.namaKamar || kamarInput;
       const jenjang = cleanStr(row.jenjang, 60) || 'Tsanawiyah / VII';
       const namaWali = cleanStr(row.namaWali, 120) || `Wali ${nama}`;
       const kontakWali = cleanStr(row.kontakWali, 50) || '-';
@@ -3034,6 +3214,7 @@ export async function dispatchPortalRequest<T>(
         asrama,
         kamar,
         daerahId: daerahObj?.id,
+        kamarId: kamarObj?.id,
         jenjang,
         kelasId: kelasObj?.id ?? '',
         namaKelas: kelasObj?.namaKelas ?? kelasInput,
@@ -3082,11 +3263,13 @@ export async function dispatchPortalRequest<T>(
       status: insertedList.length > 0 ? 'berhasil' : 'peringatan',
     });
 
-    await persistChanges(
+    await persistOrThrow(
       store,
       touchedKelas
         ? ['santri', 'users', 'kelas', 'auditLogs']
-        : ['santri', 'users', 'auditLogs']
+        : ['santri', 'users', 'auditLogs'],
+      snapshot,
+      'Menyimpan impor data santri'
     );
 
     return {
@@ -3117,6 +3300,7 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Data santri tidak ditemukan.', 404);
     }
 
+    const snapshotMePhoto = captureCollectionSnapshot(store, ['santri', 'users', 'auditLogs']);
     target.fotoUrl = rawFotoUrl;
     const userRecord = store.users.find((u) => u.id === user.id);
     if (userRecord) {
@@ -3136,7 +3320,12 @@ export async function dispatchPortalRequest<T>(
       status: 'berhasil',
     });
 
-    await persistChanges(store, ['santri', 'users', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['santri', 'users', 'auditLogs'],
+      snapshotMePhoto,
+      'Menyimpan foto profil santri'
+    );
     return { data: target } as T;
   }
 
@@ -3161,6 +3350,7 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
+    const snapshotMeFace = captureCollectionSnapshot(store, ['santri', 'auditLogs']);
     target.faceEnrolled = true;
     target.faceDescriptor = rawDesc.map((n) => Number(n.toFixed(4)));
     target.faceThumbnail = rawThumb.trim();
@@ -3177,7 +3367,12 @@ export async function dispatchPortalRequest<T>(
       status: 'berhasil',
     });
 
-    await persistChanges(store, ['santri', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['santri', 'auditLogs'],
+      snapshotMeFace,
+      'Menyimpan data wajah santri'
+    );
     return { data: target } as T;
   }
 
@@ -3212,6 +3407,7 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
+    const snapshotFace = captureCollectionSnapshot(store, ['santri', 'auditLogs']);
     target.faceEnrolled = true;
     target.faceDescriptor = rawDesc.map((n) => Number(n.toFixed(4)));
     target.faceThumbnail = rawThumb.trim();
@@ -3228,33 +3424,130 @@ export async function dispatchPortalRequest<T>(
       status: 'berhasil',
     });
 
-    await persistChanges(store, ['santri', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['santri', 'auditLogs'],
+      snapshotFace,
+      'Menyimpan data wajah gerbang'
+    );
     return { data: target } as T;
   }
 
   const santriPatchMatch = route.match(/^\/santri\/([^/]+)$/);
   if (method === 'PATCH' && santriPatchMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(
+        store,
+        ['santri', 'users', 'daerahAsrama', 'kamarAsrama', 'kelas'],
+        true
+      );
+    }
     const targetId = decodeURIComponent(santriPatchMatch[1]);
     const target = store.santri.find((s) => s.id === targetId);
     if (!target) {
       throw new BackendHttpError('Data santri tidak ditemukan.', 404);
     }
 
+    const snapshotPatch = captureCollectionSnapshot(store, ['santri', 'users', 'auditLogs']);
+
+    if (typeof body.nama === 'string' && body.nama.trim()) {
+      target.nama = cleanStr(body.nama, 120);
+    }
+    if (body.jenisKelamin === 'Putra' || body.jenisKelamin === 'Putri') {
+      target.jenisKelamin = body.jenisKelamin;
+    }
     if (
       body.status &&
       (body.status === 'aktif' || body.status === 'cuti' || body.status === 'pendaftar_baru')
     ) {
       target.status = body.status;
     }
-    if (typeof body.asrama === 'string' && body.asrama.trim()) {
-      target.asrama = cleanStr(body.asrama, 80);
+    if (typeof body.jenjang === 'string' && body.jenjang.trim()) {
+      target.jenjang = cleanStr(body.jenjang, 60);
     }
-    if (typeof body.kamar === 'string' && body.kamar.trim()) {
-      target.kamar = cleanStr(body.kamar, 40);
+    if (typeof body.namaWali === 'string' && body.namaWali.trim()) {
+      target.namaWali = cleanStr(body.namaWali, 120);
+    }
+    if (typeof body.kontakWali === 'string' && body.kontakWali.trim()) {
+      target.kontakWali = cleanStr(body.kontakWali, 50);
+    }
+    if (typeof body.kotaAsal === 'string' && body.kotaAsal.trim()) {
+      target.kotaAsal = cleanStr(body.kotaAsal, 80);
     }
 
-    await persistChanges(store, ['santri']);
+    if (typeof body.kelasId === 'string' && body.kelasId.trim()) {
+      const kelasObj = store.kelas.find(
+        (k) => normalizeRefId(k.id) === normalizeRefId(body.kelasId)
+      );
+      if (!kelasObj) {
+        throw new BackendHttpError('Kelas / Halaqah tujuan tidak ditemukan.', 404);
+      }
+      target.kelasId = kelasObj.id;
+      target.namaKelas = kelasObj.namaKelas;
+    }
+
+    if (typeof body.kamarId === 'string' && body.kamarId.trim()) {
+      const kamarObj = store.kamarAsrama.find(
+        (k) => normalizeRefId(k.id) === normalizeRefId(body.kamarId)
+      );
+      if (!kamarObj) {
+        throw new BackendHttpError('Kamar asrama tujuan tidak ditemukan.', 404);
+      }
+      const daerahObj = store.daerahAsrama.find((d) =>
+        kamarBelongsToDaerah(kamarObj, d, store.daerahAsrama)
+      );
+      target.kamarId = kamarObj.id;
+      target.kamar = kamarObj.namaKamar;
+      target.daerahId = daerahObj?.id ?? normalizeRefId(kamarObj.daerahId);
+      target.asrama = daerahObj?.namaDaerah ?? kamarObj.namaDaerah;
+    } else if (typeof body.daerahId === 'string' && body.daerahId.trim()) {
+      const daerahObj = store.daerahAsrama.find(
+        (d) => normalizeRefId(d.id) === normalizeRefId(body.daerahId)
+      );
+      if (!daerahObj) {
+        throw new BackendHttpError('Daerah / Asrama tujuan tidak ditemukan.', 404);
+      }
+      target.daerahId = daerahObj.id;
+      target.asrama = daerahObj.namaDaerah;
+      if (typeof body.kamar === 'string' && body.kamar.trim()) {
+        target.kamar = cleanStr(body.kamar, 40);
+      }
+    } else {
+      if (typeof body.asrama === 'string' && body.asrama.trim()) {
+        target.asrama = cleanStr(body.asrama, 80);
+      }
+      if (typeof body.kamar === 'string' && body.kamar.trim()) {
+        target.kamar = cleanStr(body.kamar, 40);
+      }
+    }
+
+    const dirtyKeys = ['santri'];
+    const linkedUser = store.users.find(
+      (u) =>
+        u.role === 'santri' &&
+        (u.santriId === target.id || normalizeTextKey(u.kodeIdentitas) === normalizeTextKey(target.nis))
+    );
+    if (linkedUser) {
+      linkedUser.nama = target.nama;
+      linkedUser.jabatan = `Santri ${target.jenjang}`;
+      linkedUser.unit = `${target.asrama} · Kamar ${target.kamar}`;
+      dirtyKeys.push('users');
+    }
+
+    addAuditLog(store, {
+      aksi: 'UBAH_DATA_SANTRI',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${target.nama} (NIS ${target.nis})`,
+      detail: `Memperbarui profil santri (${target.asrama} · Kamar ${target.kamar} · ${target.namaKelas || target.jenjang} · Status ${target.status}).`,
+      status: 'berhasil',
+    });
+    dirtyKeys.push('auditLogs');
+
+    await persistOrThrow(store, dirtyKeys, snapshotPatch, 'Memperbarui data santri');
     return { data: target } as T;
   }
 
@@ -3337,9 +3630,17 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
-    const kodeIzin = `IZN-2026-${String(845 + store.perizinan.length).padStart(4, '0')}`;
+    const kodeIzin = nextSequentialCode(
+      store.perizinan.map((p) => p.kodeIzin),
+      'IZN-2026-',
+      845,
+      4
+    );
     const autoApproved = canApproveOrVerifyIzin(user);
     const approverIdentity = formatApproverIdentity(user);
+    const izinDirty = autoApproved ? ['perizinan', 'auditLogs'] : ['perizinan'];
+    const izinSnapshot = captureCollectionSnapshot(store, izinDirty);
+
     const record: PerizinanRecord = {
       id: genId('izn'),
       kodeIzin,
@@ -3382,7 +3683,7 @@ export async function dispatchPortalRequest<T>(
         status: 'berhasil',
       });
     }
-    await persistChanges(store, autoApproved ? ['perizinan', 'auditLogs'] : ['perizinan']);
+    await persistOrThrow(store, izinDirty, izinSnapshot, 'Menyimpan pengajuan izin');
     return { data: record } as T;
   }
 
@@ -3419,6 +3720,7 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Keputusan harus disetujui atau ditolak.', 400);
     }
 
+    const snapshotDecision = captureCollectionSnapshot(store, ['perizinan', 'auditLogs']);
     const approverIdentity = formatApproverIdentity(user);
     izin.status = decision;
     izin.disetujuiOleh = approverIdentity;
@@ -3435,7 +3737,12 @@ export async function dispatchPortalRequest<T>(
       detail: `Status permohonan izin diubah menjadi ${decision} oleh ${user.nama} (Jabatan: ${user.jabatan || '-'} · ID ${user.kodeIdentitas}).`,
       status: 'berhasil',
     });
-    await persistChanges(store, ['perizinan', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['perizinan', 'auditLogs'],
+      snapshotDecision,
+      'Menyimpan keputusan izin'
+    );
     return { data: izin } as T;
   }
 
@@ -3493,6 +3800,7 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
+    const snapshotCheckout = captureCollectionSnapshot(store, ['perizinan', 'auditLogs']);
     izin.waktuKeluarAktual = waktuAktual;
     izin.metodeVerifikasiKeluar = metode;
     izin.petugasKeluar = petugasNama;
@@ -3523,7 +3831,12 @@ export async function dispatchPortalRequest<T>(
       status: metode === 'manual' ? 'peringatan' : 'berhasil',
     });
 
-    await persistChanges(store, ['perizinan', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['perizinan', 'auditLogs'],
+      snapshotCheckout,
+      'Menyimpan verifikasi keluar'
+    );
     return { data: izin } as T;
   }
 
@@ -3586,6 +3899,11 @@ export async function dispatchPortalRequest<T>(
     }
 
     const lateMinutes = computeLatenessMinutes(izin.batasKembali, waktuAktual);
+    const dirtyKeys =
+      lateMinutes > 0 && santri
+        ? ['perizinan', 'auditLogs', 'santri', 'kedisiplinan']
+        : ['perizinan', 'auditLogs'];
+    const snapshotCheckin = captureCollectionSnapshot(store, dirtyKeys);
 
     izin.waktuKembaliAktual = waktuAktual;
     izin.metodeVerifikasiKembali = metode;
@@ -3597,7 +3915,6 @@ export async function dispatchPortalRequest<T>(
       izin.catatanPetugas = catatanPetugas;
     }
 
-    const dirtyKeys = ['perizinan', 'auditLogs'];
     if (lateMinutes > 0 && santri) {
       santri.poinKedisiplinan = Math.max(0, santri.poinKedisiplinan - 5);
       store.kedisiplinan.unshift({
@@ -3611,7 +3928,6 @@ export async function dispatchPortalRequest<T>(
         keterangan: `Kembali terlambat ${lateMinutes} menit pada izin ${izin.kodeIzin}.`,
         petugas: petugasNama,
       });
-      dirtyKeys.push('santri', 'kedisiplinan');
     }
 
     const methodLabel =
@@ -3635,7 +3951,12 @@ export async function dispatchPortalRequest<T>(
       status: lateMinutes > 0 || metode === 'manual' ? 'peringatan' : 'berhasil',
     });
 
-    await persistChanges(store, dirtyKeys);
+    await persistOrThrow(
+      store,
+      dirtyKeys,
+      snapshotCheckin,
+      'Menyimpan verifikasi kembali'
+    );
     return { data: izin } as T;
   }
 
@@ -3692,6 +4013,9 @@ export async function dispatchPortalRequest<T>(
     ];
     const predikatInput = cleanStr(body.predikat, 30) as HafalanRecord['predikat'];
 
+    const dirtyHafalan = isAsatidz && juz > santri.capaianJuz ? ['hafalan', 'santri'] : ['hafalan'];
+    const snapshotHafalan = captureCollectionSnapshot(store, dirtyHafalan);
+
     const record: HafalanRecord = {
       id: genId('hfl'),
       santriId: santri.id,
@@ -3712,12 +4036,10 @@ export async function dispatchPortalRequest<T>(
     };
 
     store.hafalan.unshift(record);
-    const dirty = ['hafalan'];
     if (isAsatidz && juz > santri.capaianJuz) {
       santri.capaianJuz = juz;
-      dirty.push('santri');
     }
-    await persistChanges(store, dirty);
+    await persistOrThrow(store, dirtyHafalan, snapshotHafalan, 'Menyimpan setoran hafalan');
     return { data: record } as T;
   }
 
@@ -3741,6 +4063,13 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Predikat penilaian hafalan tidak valid.', 400);
     }
 
+    const santri = store.santri.find((s) => s.id === target.santriId);
+    const dirtyHafalanPatch =
+      santri && predikat !== 'Perlu Murajaah' && target.juz > santri.capaianJuz
+        ? ['hafalan', 'santri']
+        : ['hafalan'];
+    const snapshotHafalanPatch = captureCollectionSnapshot(store, dirtyHafalanPatch);
+
     target.predikat = predikat;
     target.statusVerifikasi = 'terverifikasi';
     target.ustadzPenguji = user.nama;
@@ -3748,14 +4077,16 @@ export async function dispatchPortalRequest<T>(
       target.catatan = cleanStr(body.catatan, 240);
     }
 
-    const dirty = ['hafalan'];
-    const santri = store.santri.find((s) => s.id === target.santriId);
     if (santri && predikat !== 'Perlu Murajaah' && target.juz > santri.capaianJuz) {
       santri.capaianJuz = target.juz;
-      dirty.push('santri');
     }
 
-    await persistChanges(store, dirty);
+    await persistOrThrow(
+      store,
+      dirtyHafalanPatch,
+      snapshotHafalanPatch,
+      'Menyimpan verifikasi hafalan'
+    );
     return { data: target } as T;
   }
 
@@ -3801,6 +4132,7 @@ export async function dispatchPortalRequest<T>(
         ? kategoriRaw
         : 'Diniyah';
     const nilaiAkhir = Math.round(nilaiTugas * 0.4 + nilaiUjian * 0.6);
+    const snapshotNilai = captureCollectionSnapshot(store, ['nilai']);
 
     const record: NilaiRecord = {
       id: genId('nil'),
@@ -3819,7 +4151,7 @@ export async function dispatchPortalRequest<T>(
     };
 
     store.nilai.unshift(record);
-    await persistChanges(store, ['nilai']);
+    await persistOrThrow(store, ['nilai'], snapshotNilai, 'Menyimpan nilai santri');
     return { data: record } as T;
   }
 
@@ -3849,11 +4181,12 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Status kehadiran tidak valid.', 400);
     }
 
+    const snapshotAbsensi = captureCollectionSnapshot(store, ['absensi']);
     const record: AbsensiRecord = {
       id: genId('abs'),
       santriId: santri.id,
       namaSantri: santri.nama,
-      kelasId: kelas?.id || 'kls-01',
+      kelasId: kelas?.id || santri.kelasId || 'kls-01',
       namaKelas: kelas?.namaKelas || santri.namaKelas || 'Kelas Umum',
       tanggal,
       sesi,
@@ -3863,21 +4196,28 @@ export async function dispatchPortalRequest<T>(
     };
 
     store.absensi.unshift(record);
-    await persistChanges(store, ['absensi']);
+    await persistOrThrow(store, ['absensi'], snapshotAbsensi, 'Menyimpan absensi');
     return { data: record } as T;
   }
 
   if (method === 'POST' && route === '/absensi/batch') {
     requireRole(user, ['asatidz', 'pengurus']);
-    const kelasId = cleanStr(body.kelasId, 60);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(
+        store,
+        ['absensi', 'kelas', 'santri', 'mataPelajaran'],
+        true
+      );
+    }
+    const kelasId = normalizeRefId(cleanStr(body.kelasId, 60));
     const tanggal = cleanStr(body.tanggal, 20) || new Date().toISOString().slice(0, 10);
-    const kitabId = cleanStr(body.kitabId, 60);
+    const kitabId = normalizeRefId(cleanStr(body.kitabId, 60));
     const namaKitabInput = cleanStr(body.namaKitab, 120);
     const kitabObj = kitabId
-      ? store.mataPelajaran.find((m) => m.id === kitabId)
+      ? store.mataPelajaran.find((m) => normalizeRefId(m.id) === kitabId)
       : undefined;
     const namaKitab = namaKitabInput || kitabObj?.namaPelajaran || 'Pembelajaran Kelas';
-    const kelas = store.kelas.find((k) => k.id === kelasId);
+    const kelas = store.kelas.find((k) => normalizeRefId(k.id) === kelasId);
     if (!kelas) {
       throw new BackendHttpError('Kelas / Halaqah tidak ditemukan.', 404);
     }
@@ -3901,12 +4241,13 @@ export async function dispatchPortalRequest<T>(
         hour12: false,
       }).format(new Date())} WIB`;
 
+    const snapshotBatch = captureCollectionSnapshot(store, ['absensi', 'auditLogs']);
     const savedRecords: AbsensiRecord[] = [];
     for (const entry of rawEntries) {
-      const santriId = cleanStr(entry?.santriId, 60);
+      const santriId = normalizeRefId(cleanStr(entry?.santriId, 60));
       const status = cleanStr(entry?.status, 20) as AbsensiRecord['status'];
       const keteranganRaw = cleanStr(entry?.keterangan, 200);
-      const santri = store.santri.find((s) => s.id === santriId);
+      const santri = store.santri.find((s) => normalizeRefId(s.id) === santriId);
       if (!santri) continue;
       if (!['hadir', 'izin', 'sakit', 'alpa'].includes(status)) {
         throw new BackendHttpError(`Status kehadiran untuk ${santri.nama} tidak valid.`, 400);
@@ -3914,10 +4255,10 @@ export async function dispatchPortalRequest<T>(
 
       const existingIdx = store.absensi.findIndex(
         (a) =>
-          a.santriId === santri.id &&
-          a.kelasId === kelas.id &&
+          normalizeRefId(a.santriId) === normalizeRefId(santri.id) &&
+          normalizeRefId(a.kelasId) === normalizeRefId(kelas.id) &&
           a.tanggal === tanggal &&
-          (a.namaKitab || a.sesi) === namaKitab
+          normalizeTextKey(a.namaKitab || a.sesi) === normalizeTextKey(namaKitab)
       );
 
       const record: AbsensiRecord = {
@@ -3963,7 +4304,12 @@ export async function dispatchPortalRequest<T>(
       status: 'berhasil',
     });
 
-    await persistChanges(store, ['absensi', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['absensi', 'auditLogs'],
+      snapshotBatch,
+      'Menyimpan absensi kelas'
+    );
     return { data: savedRecords, waktuCatat } as T;
   }
 
@@ -4019,6 +4365,7 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
+    const snapshotPrivacy = captureCollectionSnapshot(store, ['keuanganConfig', 'auditLogs']);
     const nextVisible = Boolean(body.tampilkanKasUtamaKePengasuh);
     store.keuanganConfig = {
       tampilkanKasUtamaKePengasuh: nextVisible,
@@ -4039,7 +4386,12 @@ export async function dispatchPortalRequest<T>(
       status: 'berhasil',
     });
 
-    await persistChanges(store, ['keuanganConfig', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['keuanganConfig', 'auditLogs'],
+      snapshotPrivacy,
+      'Menyimpan privasi kas'
+    );
     return { keuanganConfig: store.keuanganConfig } as T;
   }
 
@@ -4056,20 +4408,45 @@ export async function dispatchPortalRequest<T>(
         403
       );
     }
-    const santriId = cleanStr(body.santriId, 60);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['tagihan', 'santri'], true);
+    }
+    const santriId = normalizeRefId(cleanStr(body.santriId, 60));
     const periode = cleanStr(body.periode, 50);
     const jenisTagihan = cleanStr(body.jenisTagihan, 100) || 'Syahriah & Konsumsi Asrama';
     const nominal = Number(body.nominal);
     const jatuhTempo = cleanStr(body.jatuhTempo, 20) || '2026-12-10';
 
-    const santri = store.santri.find((s) => s.id === santriId);
+    const santri = store.santri.find((s) => normalizeRefId(s.id) === santriId);
     if (!santri || !periode || Number.isNaN(nominal) || nominal <= 0) {
       throw new BackendHttpError('Santri, periode, dan nominal tagihan wajib valid.', 400);
     }
 
+    if (
+      store.tagihan.some(
+        (t) =>
+          normalizeRefId(t.santriId) === normalizeRefId(santri.id) &&
+          normalizeTextKey(t.periode) === normalizeTextKey(periode) &&
+          normalizeTextKey(t.jenisTagihan) === normalizeTextKey(jenisTagihan)
+      )
+    ) {
+      throw new BackendHttpError(
+        `Tagihan "${jenisTagihan}" periode "${periode}" untuk ${santri.nama} sudah diterbitkan sebelumnya.`,
+        409
+      );
+    }
+
+    const snapshotTagihan = captureCollectionSnapshot(store, ['tagihan']);
+    const kodeTagihan = nextSequentialCode(
+      store.tagihan.map((t) => t.kodeTagihan),
+      'SPP-2026-',
+      101,
+      3
+    );
+
     const record: TagihanRecord = {
       id: genId('tgh'),
-      kodeTagihan: `SPP-2026-${String(store.tagihan.length + 101)}`,
+      kodeTagihan,
       santriId: santri.id,
       namaSantri: santri.nama,
       nisSantri: santri.nis,
@@ -4084,7 +4461,7 @@ export async function dispatchPortalRequest<T>(
     };
 
     store.tagihan.unshift(record);
-    await persistChanges(store, ['tagihan']);
+    await persistOrThrow(store, ['tagihan'], snapshotTagihan, 'Menerbitkan tagihan SPP');
     return { data: record } as T;
   }
 
@@ -4102,6 +4479,9 @@ export async function dispatchPortalRequest<T>(
         403
       );
     }
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['tagihan', 'kas'], true);
+    }
     const id = decodeURIComponent(tagihanPayMatch[1]);
     const tagihan = store.tagihan.find((t) => t.id === id);
     if (!tagihan) {
@@ -4111,10 +4491,14 @@ export async function dispatchPortalRequest<T>(
     if (user.role === 'wali_santri' && !(user.anakIds ?? []).includes(tagihan.santriId)) {
       throw new BackendHttpError('Anda tidak memiliki akses pada tagihan ini.', 403);
     }
+    if (tagihan.status === 'lunas') {
+      throw new BackendHttpError('Tagihan ini sudah berstatus lunas.', 409);
+    }
 
     const metodeBayar = cleanStr(body.metodeBayar, 80) || 'Transfer Bank Syariah';
     const catatan = cleanStr(body.catatan, 200);
-    const dirty = ['tagihan'];
+    const dirty = user.role === 'wali_santri' ? ['tagihan'] : ['tagihan', 'kas', 'auditLogs'];
+    const snapshotPay = captureCollectionSnapshot(store, dirty);
 
     if (user.role === 'wali_santri') {
       tagihan.status = 'menunggu_verifikasi';
@@ -4146,10 +4530,9 @@ export async function dispatchPortalRequest<T>(
         detail: `Tagihan ${tagihan.periode} sebesar Rp${tagihan.nominal.toLocaleString('id-ID')} disahkan lunas.`,
         status: 'berhasil',
       });
-      dirty.push('kas', 'auditLogs');
     }
 
-    await persistChanges(store, dirty);
+    await persistOrThrow(store, dirty, snapshotPay, 'Menyimpan pembayaran tagihan');
     return { data: tagihan } as T;
   }
 
@@ -4178,6 +4561,7 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
+    const snapshotKas = captureCollectionSnapshot(store, ['kas']);
     const record: KasRecord = {
       id: genId('kas'),
       tanggal: new Date().toISOString().slice(0, 10),
@@ -4188,7 +4572,7 @@ export async function dispatchPortalRequest<T>(
       dicatatOleh: user.nama,
     };
     store.kas.unshift(record);
-    await persistChanges(store, ['kas']);
+    await persistOrThrow(store, ['kas'], snapshotKas, 'Menyimpan transaksi kas');
     return { data: record } as T;
   }
 
@@ -4269,9 +4653,10 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Santri tidak ditemukan.', 404);
     }
 
+    const snapshotKasSantri = captureCollectionSnapshot(store, ['kasSantri', 'auditLogs']);
     const today = getJakartaTodayDate();
     let record = store.kasSantri.find(
-      (k) => k.santriId === santri.id && k.periode === periode
+      (k) => normalizeRefId(k.santriId) === normalizeRefId(santri.id) && k.periode === periode
     );
 
     if (record) {
@@ -4312,7 +4697,12 @@ export async function dispatchPortalRequest<T>(
       status: 'berhasil',
     });
 
-    await persistChanges(store, ['kasSantri', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['kasSantri', 'auditLogs'],
+      snapshotKasSantri,
+      'Menyimpan kas santri'
+    );
     return { data: record } as T;
   }
 
@@ -4367,6 +4757,7 @@ export async function dispatchPortalRequest<T>(
     const targetPeran: PengumumanRecord['targetPeran'] =
       filteredTargets.length > 0 ? filteredTargets : 'semua';
 
+    const snapshotPengumuman = captureCollectionSnapshot(store, ['pengumuman']);
     const record: PengumumanRecord = {
       id: genId('pgm'),
       judul,
@@ -4380,7 +4771,7 @@ export async function dispatchPortalRequest<T>(
     };
 
     store.pengumuman.unshift(record);
-    await persistChanges(store, ['pengumuman']);
+    await persistOrThrow(store, ['pengumuman'], snapshotPengumuman, 'Menyimpan pengumuman');
     return { data: record } as T;
   }
 
@@ -4413,6 +4804,7 @@ export async function dispatchPortalRequest<T>(
     const status: KebijakanRecord['status'] =
       statusRaw === 'dalam_tinjauan' || statusRaw === 'arsip' ? statusRaw : 'berlaku';
 
+    const snapshotKebijakan = captureCollectionSnapshot(store, ['kebijakan']);
     const record: KebijakanRecord = {
       id: genId('kbj'),
       nomorSurat: `SK-DP/AHK/${String(store.kebijakan.length + 20).padStart(3, '0')}/2026`,
@@ -4425,7 +4817,7 @@ export async function dispatchPortalRequest<T>(
     };
 
     store.kebijakan.unshift(record);
-    await persistChanges(store, ['kebijakan']);
+    await persistOrThrow(store, ['kebijakan'], snapshotKebijakan, 'Menyimpan kebijakan');
     return { data: record } as T;
   }
 
@@ -4441,8 +4833,14 @@ export async function dispatchPortalRequest<T>(
     if (!['berlaku', 'dalam_tinjauan', 'arsip'].includes(status)) {
       throw new BackendHttpError('Status kebijakan tidak valid.', 400);
     }
+    const snapshotKebijakanPatch = captureCollectionSnapshot(store, ['kebijakan']);
     target.status = status as KebijakanRecord['status'];
-    await persistChanges(store, ['kebijakan']);
+    await persistOrThrow(
+      store,
+      ['kebijakan'],
+      snapshotKebijakanPatch,
+      'Memperbarui status kebijakan'
+    );
     return { data: target } as T;
   }
 
@@ -4456,6 +4854,9 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'POST' && route === '/kelas') {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['kelas'], true);
+    }
     const namaKelas = cleanStr(body.namaKelas, 100);
     const program = cleanStr(body.program, 80);
     const ustadzNama = cleanStr(body.ustadzNama, 100);
@@ -4475,6 +4876,20 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Nama Kelas / Halaqah wajib diisi.', 400);
     }
 
+    if (
+      store.kelas.some(
+        (k) =>
+          normalizeTextKey(k.namaKelas) === normalizeTextKey(namaKelas) &&
+          normalizeTextKey(k.program || '') === normalizeTextKey(program || '')
+      )
+    ) {
+      throw new BackendHttpError(
+        `Kelas / Halaqah "${namaKelas}"${program ? ` (${program})` : ''} sudah ada di data master.`,
+        409
+      );
+    }
+
+    const snapshotKelas = captureCollectionSnapshot(store, ['kelas', 'auditLogs']);
     const created: KelasRecord = {
       id: genId('kls'),
       namaKelas,
@@ -4495,7 +4910,7 @@ export async function dispatchPortalRequest<T>(
       detail: `Menambahkan master kelas/halaqah${created.kapasitas ? ` kapasitas ${created.kapasitas} santri` : ''}.`,
       status: 'berhasil',
     });
-    await persistChanges(store, ['kelas', 'auditLogs']);
+    await persistOrThrow(store, ['kelas', 'auditLogs'], snapshotKelas, 'Menambah kelas');
     return { data: created } as T;
   }
 
@@ -4508,7 +4923,11 @@ export async function dispatchPortalRequest<T>(
     if (rawRows.length > 500) {
       throw new BackendHttpError('Maksimal 500 baris data kelas per sekali impor.', 400);
     }
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['kelas'], true);
+    }
 
+    const snapshotKelasBulk = captureCollectionSnapshot(store, ['kelas', 'auditLogs']);
     let inserted = 0;
     let updated = 0;
     let skipped = 0;
@@ -4536,7 +4955,7 @@ export async function dispatchPortalRequest<T>(
           : undefined;
 
       const existing = store.kelas.find(
-        (k) => k.namaKelas.toLowerCase() === namaKelas.toLowerCase()
+        (k) => normalizeTextKey(k.namaKelas) === normalizeTextKey(namaKelas)
       );
       if (existing) {
         if (program) existing.program = program;
@@ -4566,7 +4985,12 @@ export async function dispatchPortalRequest<T>(
       detail: `Impor massal kelas: ${inserted} ditambah, ${updated} diperbarui, ${skipped} dilewati.`,
       status: inserted + updated > 0 ? 'berhasil' : 'peringatan',
     });
-    await persistChanges(store, ['kelas', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['kelas', 'auditLogs'],
+      snapshotKelasBulk,
+      'Menyimpan impor data kelas'
+    );
     return {
       inserted,
       updated,
@@ -4579,17 +5003,52 @@ export async function dispatchPortalRequest<T>(
   const kelasIdMatch = route.match(/^\/kelas\/([^/]+)$/);
   if (method === 'PATCH' && kelasIdMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(
+        store,
+        ['kelas', 'santri', 'jadwalPelajaran', 'absensi', 'laporanPembelajaran'],
+        true
+      );
+    }
     const id = decodeURIComponent(kelasIdMatch[1]);
-    const target = store.kelas.find((k) => k.id === id);
+    const target = store.kelas.find((k) => normalizeRefId(k.id) === normalizeRefId(id));
     if (!target) {
       throw new BackendHttpError('Data kelas/halaqah tidak ditemukan.', 404);
     }
-    if (typeof body.namaKelas === 'string' && body.namaKelas.trim()) {
-      target.namaKelas = cleanStr(body.namaKelas, 100);
+
+    const nextNamaKelas =
+      typeof body.namaKelas === 'string' && body.namaKelas.trim()
+        ? cleanStr(body.namaKelas, 100)
+        : target.namaKelas;
+    const nextProgram =
+      body.program !== undefined ? cleanStr(body.program, 80) : target.program;
+
+    if (
+      store.kelas.some(
+        (k) =>
+          k.id !== target.id &&
+          normalizeTextKey(k.namaKelas) === normalizeTextKey(nextNamaKelas) &&
+          normalizeTextKey(k.program || '') === normalizeTextKey(nextProgram || '')
+      )
+    ) {
+      throw new BackendHttpError(
+        `Kelas / Halaqah "${nextNamaKelas}"${nextProgram ? ` (${nextProgram})` : ''} sudah digunakan.`,
+        409
+      );
     }
-    if (body.program !== undefined) {
-      target.program = cleanStr(body.program, 80);
-    }
+
+    const snapshotKelasPatch = captureCollectionSnapshot(store, [
+      'kelas',
+      'santri',
+      'jadwalPelajaran',
+      'absensi',
+      'laporanPembelajaran',
+      'auditLogs',
+    ]);
+    const prevKelasRef = { id: target.id, namaKelas: target.namaKelas };
+
+    target.namaKelas = nextNamaKelas;
+    target.program = nextProgram;
     if (body.ustadzNama !== undefined) {
       const u = cleanStr(body.ustadzNama, 100);
       target.ustadzNama = u || undefined;
@@ -4614,11 +5073,40 @@ export async function dispatchPortalRequest<T>(
         }
       }
     }
+
     for (const s of store.santri) {
-      if (s.kelasId === target.id) {
+      if (santriBelongsToKelas(s, prevKelasRef, store.kelas)) {
+        s.kelasId = target.id;
         s.namaKelas = target.namaKelas;
       }
     }
+    for (const j of store.jadwalPelajaran) {
+      if (jadwalBelongsToKelas(j, prevKelasRef, store.kelas)) {
+        j.kelasId = target.id;
+        j.namaKelas = target.namaKelas;
+      }
+    }
+    for (const a of store.absensi) {
+      if (
+        normalizeRefId(a.kelasId) === normalizeRefId(target.id) ||
+        (!normalizeRefId(a.kelasId) &&
+          normalizeTextKey(a.namaKelas) === normalizeTextKey(prevKelasRef.namaKelas))
+      ) {
+        a.kelasId = target.id;
+        a.namaKelas = target.namaKelas;
+      }
+    }
+    for (const l of store.laporanPembelajaran) {
+      if (
+        normalizeRefId(l.kelasId) === normalizeRefId(target.id) ||
+        (!normalizeRefId(l.kelasId) &&
+          normalizeTextKey(l.namaKelas) === normalizeTextKey(prevKelasRef.namaKelas))
+      ) {
+        l.kelasId = target.id;
+        l.namaKelas = target.namaKelas;
+      }
+    }
+
     addAuditLog(store, {
       aksi: 'UBAH_KELAS',
       kategori: 'Administrasi',
@@ -4626,21 +5114,37 @@ export async function dispatchPortalRequest<T>(
       aktorNama: user.nama,
       aktorRole: user.role,
       target: target.program ? `${target.namaKelas} (${target.program})` : target.namaKelas,
-      detail: 'Memperbarui data master kelas/halaqah.',
+      detail: 'Memperbarui data master kelas/halaqah dan menyinkronkan kelas terkait.',
       status: 'berhasil',
     });
-    await persistChanges(store, ['kelas', 'santri', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['kelas', 'santri', 'jadwalPelajaran', 'absensi', 'laporanPembelajaran', 'auditLogs'],
+      snapshotKelasPatch,
+      'Memperbarui kelas'
+    );
     return { data: target } as T;
   }
 
   if (method === 'DELETE' && kelasIdMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['kelas', 'santri'], true);
+    }
     const id = decodeURIComponent(kelasIdMatch[1]);
-    const idx = store.kelas.findIndex((k) => k.id === id);
+    const idx = store.kelas.findIndex((k) => normalizeRefId(k.id) === normalizeRefId(id));
     if (idx === -1) {
       throw new BackendHttpError('Data kelas/halaqah tidak ditemukan.', 404);
     }
+    const snapshotKelasDel = captureCollectionSnapshot(store, ['kelas', 'santri', 'auditLogs']);
     const [removed] = store.kelas.splice(idx, 1);
+    let touchedSantri = false;
+    for (const s of store.santri) {
+      if (normalizeRefId(s.kelasId) === normalizeRefId(removed.id)) {
+        s.kelasId = '';
+        touchedSantri = true;
+      }
+    }
     addAuditLog(store, {
       aksi: 'HAPUS_KELAS',
       kategori: 'Administrasi',
@@ -4651,7 +5155,12 @@ export async function dispatchPortalRequest<T>(
       detail: 'Menghapus data master kelas/halaqah.',
       status: 'peringatan',
     });
-    await persistChanges(store, ['kelas', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      touchedSantri ? ['kelas', 'santri', 'auditLogs'] : ['kelas', 'auditLogs'],
+      snapshotKelasDel,
+      'Menghapus kelas'
+    );
     return { deleted: removed } as T;
   }
 
@@ -4664,6 +5173,9 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'POST' && route === '/daerah-asrama') {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['daerahAsrama'], true);
+    }
     const namaDaerah = cleanStr(body.namaDaerah, 80);
     const komplek = body.komplek === 'Putri' ? 'Putri' : 'Putra';
     const pembinaDaerah = cleanStr(body.pembinaDaerah, 100) || user.nama;
@@ -4671,7 +5183,18 @@ export async function dispatchPortalRequest<T>(
     if (!namaDaerah) {
       throw new BackendHttpError('Nama Daerah / Asrama wajib diisi.', 400);
     }
+    if (
+      store.daerahAsrama.some(
+        (d) => normalizeTextKey(d.namaDaerah) === normalizeTextKey(namaDaerah)
+      )
+    ) {
+      throw new BackendHttpError(
+        `Daerah / Asrama "${namaDaerah}" sudah terdaftar di data master.`,
+        409
+      );
+    }
 
+    const snapshotDaerah = captureCollectionSnapshot(store, ['daerahAsrama', 'auditLogs']);
     const created = {
       id: genId('drh'),
       namaDaerah,
@@ -4689,22 +5212,56 @@ export async function dispatchPortalRequest<T>(
       detail: `Menambahkan master daerah/asrama dengan pembina ${created.pembinaDaerah}.`,
       status: 'berhasil',
     });
-    await persistChanges(store, ['daerahAsrama', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['daerahAsrama', 'auditLogs'],
+      snapshotDaerah,
+      'Menambah daerah asrama'
+    );
     return { data: created } as T;
   }
 
   const daerahIdMatch = route.match(/^\/daerah-asrama\/([^/]+)$/);
   if (method === 'PATCH' && daerahIdMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(
+        store,
+        ['daerahAsrama', 'kamarAsrama', 'santri'],
+        true
+      );
+    }
     const id = decodeURIComponent(daerahIdMatch[1]);
-    const target = store.daerahAsrama.find((d) => d.id === id);
+    const target = store.daerahAsrama.find((d) => normalizeRefId(d.id) === normalizeRefId(id));
     if (!target) {
       throw new BackendHttpError('Daerah / Asrama tidak ditemukan.', 404);
     }
-    const oldName = target.namaDaerah;
-    if (typeof body.namaDaerah === 'string' && body.namaDaerah.trim()) {
-      target.namaDaerah = cleanStr(body.namaDaerah, 80);
+    const nextName =
+      typeof body.namaDaerah === 'string' && body.namaDaerah.trim()
+        ? cleanStr(body.namaDaerah, 80)
+        : target.namaDaerah;
+
+    if (
+      store.daerahAsrama.some(
+        (d) =>
+          d.id !== target.id && normalizeTextKey(d.namaDaerah) === normalizeTextKey(nextName)
+      )
+    ) {
+      throw new BackendHttpError(
+        `Nama Daerah / Asrama "${nextName}" sudah digunakan asrama lain.`,
+        409
+      );
     }
+
+    const snapshotDaerahPatch = captureCollectionSnapshot(store, [
+      'daerahAsrama',
+      'kamarAsrama',
+      'santri',
+      'auditLogs',
+    ]);
+    const prevDaerahSnapshot = { id: target.id, namaDaerah: target.namaDaerah };
+
+    target.namaDaerah = nextName;
     if (body.komplek === 'Putra' || body.komplek === 'Putri') {
       target.komplek = body.komplek;
     }
@@ -4712,10 +5269,14 @@ export async function dispatchPortalRequest<T>(
       target.pembinaDaerah = cleanStr(body.pembinaDaerah, 100);
     }
     for (const k of store.kamarAsrama) {
-      if (k.daerahId === target.id) k.namaDaerah = target.namaDaerah;
+      if (kamarBelongsToDaerah(k, prevDaerahSnapshot, store.daerahAsrama)) {
+        k.daerahId = target.id;
+        k.namaDaerah = target.namaDaerah;
+      }
     }
     for (const s of store.santri) {
-      if (s.daerahId === target.id || s.asrama === oldName) {
+      if (santriBelongsToDaerah(s, prevDaerahSnapshot, store.daerahAsrama)) {
+        s.daerahId = target.id;
         s.asrama = target.namaDaerah;
       }
     }
@@ -4726,22 +5287,57 @@ export async function dispatchPortalRequest<T>(
       aktorNama: user.nama,
       aktorRole: user.role,
       target: `${target.namaDaerah} (${target.komplek})`,
-      detail: 'Memperbarui master daerah/asrama.',
+      detail: 'Memperbarui master daerah/asrama dan menyinkronkan kamar serta santri terkait.',
       status: 'berhasil',
     });
-    await persistChanges(store, ['daerahAsrama', 'kamarAsrama', 'santri', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['daerahAsrama', 'kamarAsrama', 'santri', 'auditLogs'],
+      snapshotDaerahPatch,
+      'Memperbarui daerah asrama'
+    );
     return { data: target } as T;
   }
 
   if (method === 'DELETE' && daerahIdMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(
+        store,
+        ['daerahAsrama', 'kamarAsrama', 'santri'],
+        true
+      );
+    }
     const id = decodeURIComponent(daerahIdMatch[1]);
-    const idx = store.daerahAsrama.findIndex((d) => d.id === id);
+    const idx = store.daerahAsrama.findIndex((d) => normalizeRefId(d.id) === normalizeRefId(id));
     if (idx === -1) {
       throw new BackendHttpError('Daerah / Asrama tidak ditemukan.', 404);
     }
+    const snapshotDaerahDel = captureCollectionSnapshot(store, [
+      'daerahAsrama',
+      'kamarAsrama',
+      'santri',
+      'auditLogs',
+    ]);
+    const allDaerahBefore = [...store.daerahAsrama];
     const [removed] = store.daerahAsrama.splice(idx, 1);
-    store.kamarAsrama = store.kamarAsrama.filter((k) => k.daerahId !== removed.id);
+    const removedKamarIds = new Set<string>();
+    store.kamarAsrama = store.kamarAsrama.filter((k) => {
+      const belongs = kamarBelongsToDaerah(k, removed, allDaerahBefore);
+      if (belongs) removedKamarIds.add(normalizeRefId(k.id));
+      return !belongs;
+    });
+    let touchedSantri = false;
+    for (const s of store.santri) {
+      if (
+        santriBelongsToDaerah(s, removed, allDaerahBefore) ||
+        (s.kamarId && removedKamarIds.has(normalizeRefId(s.kamarId)))
+      ) {
+        s.daerahId = undefined;
+        s.kamarId = undefined;
+        touchedSantri = true;
+      }
+    }
     addAuditLog(store, {
       aksi: 'HAPUS_DAERAH_ASRAMA',
       kategori: 'Administrasi',
@@ -4752,21 +5348,44 @@ export async function dispatchPortalRequest<T>(
       detail: 'Menghapus master daerah/asrama beserta daftar kamarnya.',
       status: 'peringatan',
     });
-    await persistChanges(store, ['daerahAsrama', 'kamarAsrama', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      touchedSantri
+        ? ['daerahAsrama', 'kamarAsrama', 'santri', 'auditLogs']
+        : ['daerahAsrama', 'kamarAsrama', 'auditLogs'],
+      snapshotDaerahDel,
+      'Menghapus daerah asrama'
+    );
     return { deleted: removed } as T;
   }
 
   if (method === 'POST' && route === '/kamar-asrama') {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
-    const daerahId = cleanStr(body.daerahId, 60);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['daerahAsrama', 'kamarAsrama'], true);
+    }
+    const daerahId = normalizeRefId(cleanStr(body.daerahId, 60));
     const namaKamar = cleanStr(body.namaKamar, 80);
     const kapasitas = Math.max(1, Math.min(100, Number(body.kapasitas) || 12));
 
-    const daerah = store.daerahAsrama.find((d) => d.id === daerahId);
+    const daerah = store.daerahAsrama.find((d) => normalizeRefId(d.id) === daerahId);
     if (!daerah || !namaKamar) {
       throw new BackendHttpError('Daerah / Asrama dan Nama Kamar wajib diisi.', 400);
     }
+    if (
+      store.kamarAsrama.some(
+        (k) =>
+          kamarBelongsToDaerah(k, daerah, store.daerahAsrama) &&
+          normalizeTextKey(k.namaKamar) === normalizeTextKey(namaKamar)
+      )
+    ) {
+      throw new BackendHttpError(
+        `Kamar "${namaKamar}" sudah terdaftar pada asrama ${daerah.namaDaerah}.`,
+        409
+      );
+    }
 
+    const snapshotKamar = captureCollectionSnapshot(store, ['kamarAsrama', 'auditLogs']);
     const created = {
       id: genId('kmr'),
       daerahId: daerah.id,
@@ -4785,31 +5404,80 @@ export async function dispatchPortalRequest<T>(
       detail: `Menambahkan master kamar asrama kapasitas ${created.kapasitas} santri.`,
       status: 'berhasil',
     });
-    await persistChanges(store, ['kamarAsrama', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['kamarAsrama', 'auditLogs'],
+      snapshotKamar,
+      'Menambah kamar asrama'
+    );
     return { data: created } as T;
   }
 
   const kamarIdMatch = route.match(/^\/kamar-asrama\/([^/]+)$/);
   if (method === 'PATCH' && kamarIdMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(
+        store,
+        ['daerahAsrama', 'kamarAsrama', 'santri'],
+        true
+      );
+    }
     const id = decodeURIComponent(kamarIdMatch[1]);
-    const target = store.kamarAsrama.find((k) => k.id === id);
+    const target = store.kamarAsrama.find((k) => normalizeRefId(k.id) === normalizeRefId(id));
     if (!target) {
       throw new BackendHttpError('Nama kamar tidak ditemukan.', 404);
     }
-    const oldKamarName = target.namaKamar;
-    if (typeof body.namaKamar === 'string' && body.namaKamar.trim()) {
-      target.namaKamar = cleanStr(body.namaKamar, 80);
+    const nextKamarName =
+      typeof body.namaKamar === 'string' && body.namaKamar.trim()
+        ? cleanStr(body.namaKamar, 80)
+        : target.namaKamar;
+
+    const parentDaerah = store.daerahAsrama.find((d) =>
+      kamarBelongsToDaerah(target, d, store.daerahAsrama)
+    );
+    if (
+      store.kamarAsrama.some(
+        (k) =>
+          k.id !== target.id &&
+          (parentDaerah
+            ? kamarBelongsToDaerah(k, parentDaerah, store.daerahAsrama)
+            : normalizeRefId(k.daerahId) === normalizeRefId(target.daerahId)) &&
+          normalizeTextKey(k.namaKamar) === normalizeTextKey(nextKamarName)
+      )
+    ) {
+      throw new BackendHttpError(
+        `Kamar "${nextKamarName}" sudah ada di asrama ${parentDaerah?.namaDaerah || target.namaDaerah}.`,
+        409
+      );
+    }
+
+    const snapshotKamarPatch = captureCollectionSnapshot(store, [
+      'kamarAsrama',
+      'santri',
+      'auditLogs',
+    ]);
+    const prevKamarSnapshot = {
+      id: target.id,
+      daerahId: target.daerahId,
+      namaDaerah: target.namaDaerah,
+      namaKamar: target.namaKamar,
+    };
+
+    target.namaKamar = nextKamarName;
+    if (parentDaerah) {
+      target.daerahId = parentDaerah.id;
+      target.namaDaerah = parentDaerah.namaDaerah;
     }
     if (body.kapasitas !== undefined) {
       const cap = Number(body.kapasitas);
-      if (!Number.isNaN(cap) && cap > 0) target.kapasitas = cap;
+      if (!Number.isNaN(cap) && cap > 0) target.kapasitas = Math.max(1, Math.min(100, Math.round(cap)));
     }
     for (const s of store.santri) {
-      if (
-        s.kamarId === target.id ||
-        (s.asrama === target.namaDaerah && s.kamar === oldKamarName)
-      ) {
+      if (santriBelongsToKamar(s, prevKamarSnapshot, store.kamarAsrama)) {
+        s.kamarId = target.id;
+        s.daerahId = target.daerahId;
+        s.asrama = target.namaDaerah;
         s.kamar = target.namaKamar;
       }
     }
@@ -4820,21 +5488,42 @@ export async function dispatchPortalRequest<T>(
       aktorNama: user.nama,
       aktorRole: user.role,
       target: `${target.namaDaerah} · Kamar ${target.namaKamar}`,
-      detail: 'Memperbarui master nama/kapasitas kamar asrama.',
+      detail: 'Memperbarui master nama/kapasitas kamar asrama dan menyinkronkan data santri.',
       status: 'berhasil',
     });
-    await persistChanges(store, ['kamarAsrama', 'santri', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['kamarAsrama', 'santri', 'auditLogs'],
+      snapshotKamarPatch,
+      'Memperbarui kamar asrama'
+    );
     return { data: target } as T;
   }
 
   if (method === 'DELETE' && kamarIdMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['kamarAsrama', 'santri'], true);
+    }
     const id = decodeURIComponent(kamarIdMatch[1]);
-    const idx = store.kamarAsrama.findIndex((k) => k.id === id);
+    const idx = store.kamarAsrama.findIndex((k) => normalizeRefId(k.id) === normalizeRefId(id));
     if (idx === -1) {
       throw new BackendHttpError('Nama kamar tidak ditemukan.', 404);
     }
+    const snapshotKamarDel = captureCollectionSnapshot(store, [
+      'kamarAsrama',
+      'santri',
+      'auditLogs',
+    ]);
+    const allKamarBefore = [...store.kamarAsrama];
     const [removed] = store.kamarAsrama.splice(idx, 1);
+    let touchedSantri = false;
+    for (const s of store.santri) {
+      if (santriBelongsToKamar(s, removed, allKamarBefore)) {
+        s.kamarId = undefined;
+        touchedSantri = true;
+      }
+    }
     addAuditLog(store, {
       aksi: 'HAPUS_KAMAR_ASRAMA',
       kategori: 'Administrasi',
@@ -4845,7 +5534,12 @@ export async function dispatchPortalRequest<T>(
       detail: 'Menghapus kamar dari master asrama.',
       status: 'peringatan',
     });
-    await persistChanges(store, ['kamarAsrama', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      touchedSantri ? ['kamarAsrama', 'santri', 'auditLogs'] : ['kamarAsrama', 'auditLogs'],
+      snapshotKamarDel,
+      'Menghapus kamar asrama'
+    );
     return { deleted: removed } as T;
   }
 
@@ -4856,18 +5550,19 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'POST' && route === '/laporan-pembelajaran') {
     requireRole(user, ['asatidz']);
-    const kelasId = cleanStr(body.kelasId, 60);
+    const kelasId = normalizeRefId(cleanStr(body.kelasId, 60));
     const materi = cleanStr(body.materi, 200);
     const jumlahHadir = Number(body.jumlahHadir);
     const totalSantri = Number(body.totalSantri);
     const kendala = cleanStr(body.kendala, 300) || 'Tidak ada kendala berarti.';
     const rekomendasi = cleanStr(body.rekomendasi, 300) || 'Lanjutkan sesuai silabus.';
 
-    const kelas = store.kelas.find((k) => k.id === kelasId);
+    const kelas = store.kelas.find((k) => normalizeRefId(k.id) === kelasId);
     if (!kelas || !materi || Number.isNaN(jumlahHadir) || Number.isNaN(totalSantri) || totalSantri < 1) {
       throw new BackendHttpError('Kelas, materi, dan data kehadiran wajib diisi.', 400);
     }
 
+    const snapshotLaporan = captureCollectionSnapshot(store, ['laporanPembelajaran']);
     const record: LaporanPembelajaranRecord = {
       id: genId('lpr'),
       kelasId: kelas.id,
@@ -4882,7 +5577,12 @@ export async function dispatchPortalRequest<T>(
     };
 
     store.laporanPembelajaran.unshift(record);
-    await persistChanges(store, ['laporanPembelajaran']);
+    await persistOrThrow(
+      store,
+      ['laporanPembelajaran'],
+      snapshotLaporan,
+      'Menyimpan laporan pembelajaran'
+    );
     return { data: record } as T;
   }
 
@@ -4911,13 +5611,13 @@ export async function dispatchPortalRequest<T>(
         403
       );
     }
-    const santriId = cleanStr(body.santriId, 60);
+    const santriId = normalizeRefId(cleanStr(body.santriId, 60));
     const jenis = body.jenis === 'apresiasi' ? 'apresiasi' : 'pelanggaran';
     const kategori = cleanStr(body.kategori, 80);
     const poinRaw = Math.abs(Number(body.poin) || 5);
     const keterangan = cleanStr(body.keterangan, 240);
 
-    const santri = store.santri.find((s) => s.id === santriId);
+    const santri = store.santri.find((s) => normalizeRefId(s.id) === santriId);
     if (!santri || !kategori || !keterangan) {
       throw new BackendHttpError(
         'Santri, kategori, dan keterangan kedisiplinan wajib diisi.',
@@ -4925,6 +5625,7 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
+    const snapshotDisiplin = captureCollectionSnapshot(store, ['kedisiplinan', 'santri']);
     const poin = jenis === 'apresiasi' ? poinRaw : -poinRaw;
     santri.poinKedisiplinan = Math.max(0, Math.min(100, santri.poinKedisiplinan + poin));
 
@@ -4941,7 +5642,12 @@ export async function dispatchPortalRequest<T>(
     };
 
     store.kedisiplinan.unshift(record);
-    await persistChanges(store, ['kedisiplinan', 'santri']);
+    await persistOrThrow(
+      store,
+      ['kedisiplinan', 'santri'],
+      snapshotDisiplin,
+      'Menyimpan catatan kedisiplinan'
+    );
     return { data: record } as T;
   }
 
@@ -4970,6 +5676,7 @@ export async function dispatchPortalRequest<T>(
       ? (bagianRaw as (typeof validBagian)[number])
       : 'Pagi';
 
+    const snapshotJadwalHarian = captureCollectionSnapshot(store, ['jadwalHarian']);
     const created = {
       id: genId('jh'),
       waktuMulai,
@@ -4981,7 +5688,7 @@ export async function dispatchPortalRequest<T>(
     };
     store.jadwalHarian.push(created);
     store.jadwalHarian.sort((a, b) => a.waktuMulai.localeCompare(b.waktuMulai));
-    await persistChanges(store, ['jadwalHarian']);
+    await persistOrThrow(store, ['jadwalHarian'], snapshotJadwalHarian, 'Menyimpan jadwal harian');
     return { data: created } as T;
   }
 
@@ -4993,8 +5700,14 @@ export async function dispatchPortalRequest<T>(
     if (idx === -1) {
       throw new BackendHttpError('Jadwal tidak ditemukan.', 404);
     }
+    const snapshotJadwalHarianDel = captureCollectionSnapshot(store, ['jadwalHarian']);
     const [removed] = store.jadwalHarian.splice(idx, 1);
-    await persistChanges(store, ['jadwalHarian']);
+    await persistOrThrow(
+      store,
+      ['jadwalHarian'],
+      snapshotJadwalHarianDel,
+      'Menghapus jadwal harian'
+    );
     return { deleted: removed } as T;
   }
 
@@ -5009,18 +5722,33 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'POST' && route === '/jenjang') {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['jenjang'], true);
+    }
     const namaJenjang = cleanStr(body.namaJenjang, 100);
     if (!namaJenjang) {
       throw new BackendHttpError('Nama jenjang pendidikan wajib diisi.', 400);
     }
     const rawKode = cleanStr(body.kode, 30);
     const kode =
-      rawKode ||
-      namaJenjang
-        .replace(/[^A-Za-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '')
-        .toUpperCase()
-        .slice(0, 12);
+      (rawKode ||
+        namaJenjang
+          .replace(/[^A-Za-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')
+          .toUpperCase()
+          .slice(0, 12)) || `JNJ-${store.jenjang.length + 1}`;
+    if (
+      store.jenjang.some(
+        (j) =>
+          normalizeTextKey(j.namaJenjang) === normalizeTextKey(namaJenjang) ||
+          normalizeTextKey(j.kode) === normalizeTextKey(kode)
+      )
+    ) {
+      throw new BackendHttpError(
+        `Jenjang "${namaJenjang}" (${kode}) sudah terdaftar di data master.`,
+        409
+      );
+    }
     const parsedUrutan = Number(body.urutan);
     const urutan =
       !Number.isNaN(parsedUrutan) && parsedUrutan > 0
@@ -5028,6 +5756,7 @@ export async function dispatchPortalRequest<T>(
         : store.jenjang.length + 1;
     const aktif = body.aktif === false ? false : true;
 
+    const snapshotJenjang = captureCollectionSnapshot(store, ['jenjang', 'auditLogs']);
     const created: JenjangRecord = {
       id: genId('jnj'),
       namaJenjang,
@@ -5047,23 +5776,54 @@ export async function dispatchPortalRequest<T>(
       detail: `Menambahkan master jenjang pendidikan urutan #${created.urutan}.`,
       status: 'berhasil',
     });
-    await persistChanges(store, ['jenjang', 'auditLogs']);
+    await persistOrThrow(store, ['jenjang', 'auditLogs'], snapshotJenjang, 'Menambah jenjang');
     return { data: created } as T;
   }
 
   const jenjangIdMatch = route.match(/^\/jenjang\/([^/]+)$/);
   if (method === 'PUT' && jenjangIdMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(
+        store,
+        ['jenjang', 'kelas', 'santri', 'mataPelajaran'],
+        true
+      );
+    }
     const id = decodeURIComponent(jenjangIdMatch[1]);
     const target = store.jenjang.find((j) => j.id === id);
     if (!target) {
       throw new BackendHttpError('Data jenjang pendidikan tidak ditemukan.', 404);
     }
-    const namaJenjang = cleanStr(body.namaJenjang, 100);
-    if (namaJenjang) target.namaJenjang = namaJenjang;
-    if (typeof body.kode === 'string' && body.kode.trim()) {
-      target.kode = cleanStr(body.kode, 30).toUpperCase();
+    const nextNamaJenjang = cleanStr(body.namaJenjang, 100) || target.namaJenjang;
+    const nextKode =
+      typeof body.kode === 'string' && body.kode.trim()
+        ? cleanStr(body.kode, 30).toUpperCase()
+        : target.kode;
+    if (
+      store.jenjang.some(
+        (j) =>
+          j.id !== target.id &&
+          (normalizeTextKey(j.namaJenjang) === normalizeTextKey(nextNamaJenjang) ||
+            normalizeTextKey(j.kode) === normalizeTextKey(nextKode))
+      )
+    ) {
+      throw new BackendHttpError(
+        `Jenjang "${nextNamaJenjang}" atau kode "${nextKode}" sudah digunakan.`,
+        409
+      );
     }
+
+    const snapshotJenjangPut = captureCollectionSnapshot(store, [
+      'jenjang',
+      'kelas',
+      'santri',
+      'mataPelajaran',
+      'auditLogs',
+    ]);
+    const prevJenjangRef = { namaJenjang: target.namaJenjang, kode: target.kode };
+    target.namaJenjang = nextNamaJenjang;
+    target.kode = nextKode;
     if (body.urutan !== undefined) {
       const urutan = Number(body.urutan);
       if (!Number.isNaN(urutan) && urutan > 0) {
@@ -5074,6 +5834,42 @@ export async function dispatchPortalRequest<T>(
       target.aktif = body.aktif;
     }
     store.jenjang.sort((a, b) => a.urutan - b.urutan);
+
+    const dirtyKeys = ['jenjang', 'auditLogs'];
+    let touchedKelas = false;
+    let touchedSantri = false;
+    let touchedMapel = false;
+    if (normalizeTextKey(prevJenjangRef.namaJenjang) !== normalizeTextKey(target.namaJenjang)) {
+      for (const k of store.kelas) {
+        if (kelasBelongsToJenjang(k, prevJenjangRef)) {
+          k.program = target.namaJenjang;
+          touchedKelas = true;
+        }
+      }
+      for (const s of store.santri) {
+        if (
+          normalizeTextKey(s.jenjang) === normalizeTextKey(prevJenjangRef.namaJenjang) ||
+          normalizeTextKey(s.jenjang) === normalizeTextKey(prevJenjangRef.kode)
+        ) {
+          s.jenjang = target.namaJenjang;
+          touchedSantri = true;
+        }
+      }
+      for (const m of store.mataPelajaran) {
+        if (
+          m.jenjangNama &&
+          (normalizeTextKey(m.jenjangNama) === normalizeTextKey(prevJenjangRef.namaJenjang) ||
+            normalizeTextKey(m.jenjangNama) === normalizeTextKey(prevJenjangRef.kode))
+        ) {
+          m.jenjangNama = target.namaJenjang;
+          touchedMapel = true;
+        }
+      }
+    }
+    if (touchedKelas) dirtyKeys.push('kelas');
+    if (touchedSantri) dirtyKeys.push('santri');
+    if (touchedMapel) dirtyKeys.push('mataPelajaran');
+
     addAuditLog(store, {
       aksi: 'UBAH_JENJANG',
       kategori: 'Administrasi',
@@ -5084,17 +5880,21 @@ export async function dispatchPortalRequest<T>(
       detail: `Memperbarui master jenjang pendidikan (urutan #${target.urutan}, aktif: ${target.aktif}).`,
       status: 'berhasil',
     });
-    await persistChanges(store, ['jenjang', 'auditLogs']);
+    await persistOrThrow(store, dirtyKeys, snapshotJenjangPut, 'Memperbarui jenjang');
     return { data: target } as T;
   }
 
   if (method === 'DELETE' && jenjangIdMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['jenjang'], true);
+    }
     const id = decodeURIComponent(jenjangIdMatch[1]);
     const idx = store.jenjang.findIndex((j) => j.id === id);
     if (idx === -1) {
       throw new BackendHttpError('Data jenjang pendidikan tidak ditemukan.', 404);
     }
+    const snapshotJenjangDel = captureCollectionSnapshot(store, ['jenjang', 'auditLogs']);
     const [removed] = store.jenjang.splice(idx, 1);
     addAuditLog(store, {
       aksi: 'HAPUS_JENJANG',
@@ -5106,7 +5906,7 @@ export async function dispatchPortalRequest<T>(
       detail: 'Menghapus data jenjang pendidikan dari master akademik.',
       status: 'peringatan',
     });
-    await persistChanges(store, ['jenjang', 'auditLogs']);
+    await persistOrThrow(store, ['jenjang', 'auditLogs'], snapshotJenjangDel, 'Menghapus jenjang');
     return { deleted: removed } as T;
   }
 
@@ -5116,6 +5916,9 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'POST' && route === '/mata-pelajaran') {
     requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['mataPelajaran'], true);
+    }
     const kode = cleanStr(body.kode, 30).toUpperCase();
     const namaPelajaran = cleanStr(body.namaPelajaran, 120);
     const kitab = cleanStr(body.kitab, 140) || namaPelajaran;
@@ -5131,6 +5934,18 @@ export async function dispatchPortalRequest<T>(
     if (!namaPelajaran) {
       throw new BackendHttpError('Nama Kitab / Mata Pelajaran wajib diisi.', 400);
     }
+    if (
+      store.mataPelajaran.some(
+        (m) =>
+          (kode && m.kode && normalizeTextKey(m.kode) === normalizeTextKey(kode)) ||
+          normalizeTextKey(m.namaPelajaran) === normalizeTextKey(namaPelajaran)
+      )
+    ) {
+      throw new BackendHttpError(
+        `Kitab / Mata Pelajaran "${namaPelajaran}"${kode ? ` (Kode ${kode})` : ''} sudah terdaftar.`,
+        409
+      );
+    }
 
     const validKategori: MataPelajaranRecord['kategori'][] = [
       'Diniyah',
@@ -5142,6 +5957,7 @@ export async function dispatchPortalRequest<T>(
       ? (kategoriRaw as MataPelajaranRecord['kategori'])
       : 'Diniyah';
 
+    const snapshotMapel = captureCollectionSnapshot(store, ['mataPelajaran', 'auditLogs']);
     const created: MataPelajaranRecord = {
       id: genId('mpl'),
       ...(kode ? { kode } : {}),
@@ -5163,7 +5979,12 @@ export async function dispatchPortalRequest<T>(
       detail: `Menambahkan master kitab/mata pelajaran dengan KKM ${created.kkm ?? 75}.`,
       status: 'berhasil',
     });
-    await persistChanges(store, ['mataPelajaran', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['mataPelajaran', 'auditLogs'],
+      snapshotMapel,
+      'Menambah kitab/mata pelajaran'
+    );
     return { data: created } as T;
   }
 
@@ -5176,7 +5997,11 @@ export async function dispatchPortalRequest<T>(
     if (rawRows.length > 500) {
       throw new BackendHttpError('Maksimal 500 baris data kitab/mapel per sekali impor.', 400);
     }
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['mataPelajaran'], true);
+    }
 
+    const snapshotMapelBulk = captureCollectionSnapshot(store, ['mataPelajaran', 'auditLogs']);
     let inserted = 0;
     let updated = 0;
     let skipped = 0;
@@ -5201,8 +6026,8 @@ export async function dispatchPortalRequest<T>(
 
       const existing = store.mataPelajaran.find(
         (m) =>
-          (kode && m.kode && m.kode.toUpperCase() === kode) ||
-          m.namaPelajaran.toLowerCase() === namaPelajaran.toLowerCase()
+          (kode && m.kode && normalizeTextKey(m.kode) === normalizeTextKey(kode)) ||
+          normalizeTextKey(m.namaPelajaran) === normalizeTextKey(namaPelajaran)
       );
       if (existing) {
         if (kode) existing.kode = kode;
@@ -5236,7 +6061,12 @@ export async function dispatchPortalRequest<T>(
       detail: `Impor massal kitab/mapel: ${inserted} ditambah, ${updated} diperbarui, ${skipped} dilewati.`,
       status: inserted + updated > 0 ? 'berhasil' : 'peringatan',
     });
-    await persistChanges(store, ['mataPelajaran', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['mataPelajaran', 'auditLogs'],
+      snapshotMapelBulk,
+      'Menyimpan impor data kitab/mapel'
+    );
     return {
       inserted,
       updated,
@@ -5249,21 +6079,47 @@ export async function dispatchPortalRequest<T>(
   const mapelIdMatch = route.match(/^\/mata-pelajaran\/([^/]+)$/);
   if (method === 'PUT' && mapelIdMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(
+        store,
+        ['mataPelajaran', 'jadwalPelajaran'],
+        true
+      );
+    }
     const id = decodeURIComponent(mapelIdMatch[1]);
     const target = store.mataPelajaran.find((m) => m.id === id);
     if (!target) {
       throw new BackendHttpError('Data mata pelajaran / kitab tidak ditemukan.', 404);
     }
-    if (body.kode !== undefined) {
-      const k = cleanStr(body.kode, 30).toUpperCase();
-      target.kode = k || undefined;
+    const nextKode =
+      body.kode !== undefined ? cleanStr(body.kode, 30).toUpperCase() || undefined : target.kode;
+    const nextNama = cleanStr(body.namaPelajaran, 120) || target.namaPelajaran;
+    if (
+      store.mataPelajaran.some(
+        (m) =>
+          m.id !== target.id &&
+          ((nextKode && m.kode && normalizeTextKey(m.kode) === normalizeTextKey(nextKode)) ||
+            normalizeTextKey(m.namaPelajaran) === normalizeTextKey(nextNama))
+      )
+    ) {
+      throw new BackendHttpError(
+        `Kitab / Mata Pelajaran "${nextNama}"${nextKode ? ` (${nextKode})` : ''} sudah digunakan.`,
+        409
+      );
     }
-    const namaPelajaran = cleanStr(body.namaPelajaran, 120);
-    if (namaPelajaran) target.namaPelajaran = namaPelajaran;
+
+    const snapshotMapelPut = captureCollectionSnapshot(store, [
+      'mataPelajaran',
+      'jadwalPelajaran',
+      'auditLogs',
+    ]);
+    const oldNamaPelajaran = target.namaPelajaran;
+    target.kode = nextKode;
+    target.namaPelajaran = nextNama;
     if (typeof body.kitab === 'string' && body.kitab.trim()) {
       target.kitab = cleanStr(body.kitab, 140);
-    } else if (namaPelajaran && !target.kitab) {
-      target.kitab = namaPelajaran;
+    } else if (!target.kitab) {
+      target.kitab = nextNama;
     }
     if (body.kkm !== undefined) {
       const kkmNum = Number(body.kkm);
@@ -5288,6 +6144,17 @@ export async function dispatchPortalRequest<T>(
     if (typeof body.aktif === 'boolean') {
       target.aktif = body.aktif;
     }
+
+    let touchedJadwal = false;
+    if (normalizeTextKey(oldNamaPelajaran) !== normalizeTextKey(target.namaPelajaran)) {
+      for (const j of store.jadwalPelajaran) {
+        if (normalizeTextKey(j.mataPelajaran) === normalizeTextKey(oldNamaPelajaran)) {
+          j.mataPelajaran = target.namaPelajaran;
+          touchedJadwal = true;
+        }
+      }
+    }
+
     addAuditLog(store, {
       aksi: 'UBAH_MATA_PELAJARAN',
       kategori: 'Administrasi',
@@ -5298,17 +6165,28 @@ export async function dispatchPortalRequest<T>(
       detail: `Memperbarui master kitab/mata pelajaran (KKM ${target.kkm ?? 75}).`,
       status: 'berhasil',
     });
-    await persistChanges(store, ['mataPelajaran', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      touchedJadwal
+        ? ['mataPelajaran', 'jadwalPelajaran', 'auditLogs']
+        : ['mataPelajaran', 'auditLogs'],
+      snapshotMapelPut,
+      'Memperbarui kitab/mata pelajaran'
+    );
     return { data: target } as T;
   }
 
   if (method === 'DELETE' && mapelIdMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['mataPelajaran'], true);
+    }
     const id = decodeURIComponent(mapelIdMatch[1]);
     const idx = store.mataPelajaran.findIndex((m) => m.id === id);
     if (idx === -1) {
       throw new BackendHttpError('Data mata pelajaran / kitab tidak ditemukan.', 404);
     }
+    const snapshotMapelDel = captureCollectionSnapshot(store, ['mataPelajaran', 'auditLogs']);
     const [removed] = store.mataPelajaran.splice(idx, 1);
     addAuditLog(store, {
       aksi: 'HAPUS_MATA_PELAJARAN',
@@ -5320,7 +6198,12 @@ export async function dispatchPortalRequest<T>(
       detail: 'Menghapus mata pelajaran / kitab dari master akademik.',
       status: 'peringatan',
     });
-    await persistChanges(store, ['mataPelajaran', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['mataPelajaran', 'auditLogs'],
+      snapshotMapelDel,
+      'Menghapus kitab/mata pelajaran'
+    );
     return { deleted: removed } as T;
   }
 
@@ -5330,6 +6213,9 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'POST' && route === '/jadwal-pelajaran') {
     requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['jadwalPelajaran', 'kelas'], true);
+    }
     const validHari: JadwalPelajaranItem['hari'][] = [
       'Senin',
       'Selasa',
@@ -5343,7 +6229,7 @@ export async function dispatchPortalRequest<T>(
       ? (hariRaw as JadwalPelajaranItem['hari'])
       : 'Senin';
     const waktu = cleanStr(body.waktu, 60);
-    const kelasId = cleanStr(body.kelasId, 60);
+    const kelasId = normalizeRefId(cleanStr(body.kelasId, 60));
     const mataPelajaran = cleanStr(body.mataPelajaran, 120);
     const kitab = cleanStr(body.kitab, 140) || '-';
     const ustadzNama = cleanStr(body.ustadzNama, 100) || user.nama;
@@ -5359,7 +6245,7 @@ export async function dispatchPortalRequest<T>(
       ? (kategoriRaw as JadwalPelajaranItem['kategori'])
       : 'Diniyah';
 
-    const kelasRef = store.kelas.find((k) => k.id === kelasId);
+    const kelasRef = store.kelas.find((k) => normalizeRefId(k.id) === kelasId);
     if (!kelasRef || !waktu || !mataPelajaran) {
       throw new BackendHttpError(
         'Hari, waktu, kelas/halaqah, dan mata pelajaran wajib diisi.',
@@ -5367,6 +6253,7 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
+    const snapshotJadwalPel = captureCollectionSnapshot(store, ['jadwalPelajaran', 'auditLogs']);
     const created: JadwalPelajaranItem = {
       id: genId('jpl'),
       hari,
@@ -5390,18 +6277,27 @@ export async function dispatchPortalRequest<T>(
       detail: `Menambahkan jadwal pelajaran untuk ${created.namaKelas} (${created.ustadzNama}).`,
       status: 'berhasil',
     });
-    await persistChanges(store, ['jadwalPelajaran', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['jadwalPelajaran', 'auditLogs'],
+      snapshotJadwalPel,
+      'Menambah jadwal pelajaran'
+    );
     return { data: created } as T;
   }
 
   const jadwalPelajaranIdMatch = route.match(/^\/jadwal-pelajaran\/([^/]+)$/);
   if (method === 'PUT' && jadwalPelajaranIdMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['jadwalPelajaran', 'kelas'], true);
+    }
     const id = decodeURIComponent(jadwalPelajaranIdMatch[1]);
     const target = store.jadwalPelajaran.find((j) => j.id === id);
     if (!target) {
       throw new BackendHttpError('Data jadwal pelajaran tidak ditemukan.', 404);
     }
+    const snapshotJadwalPelPut = captureCollectionSnapshot(store, ['jadwalPelajaran', 'auditLogs']);
     const validHari: JadwalPelajaranItem['hari'][] = [
       'Senin',
       'Selasa',
@@ -5418,7 +6314,9 @@ export async function dispatchPortalRequest<T>(
       target.waktu = cleanStr(body.waktu, 60);
     }
     if (typeof body.kelasId === 'string' && body.kelasId.trim()) {
-      const kelasRef = store.kelas.find((k) => k.id === body.kelasId);
+      const kelasRef = store.kelas.find(
+        (k) => normalizeRefId(k.id) === normalizeRefId(body.kelasId)
+      );
       if (!kelasRef) {
         throw new BackendHttpError('Kelas / Halaqah yang dipilih tidak valid.', 400);
       }
@@ -5458,17 +6356,26 @@ export async function dispatchPortalRequest<T>(
       detail: `Memperbarui jadwal pelajaran untuk ${target.namaKelas}.`,
       status: 'berhasil',
     });
-    await persistChanges(store, ['jadwalPelajaran', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['jadwalPelajaran', 'auditLogs'],
+      snapshotJadwalPelPut,
+      'Memperbarui jadwal pelajaran'
+    );
     return { data: target } as T;
   }
 
   if (method === 'DELETE' && jadwalPelajaranIdMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['jadwalPelajaran'], true);
+    }
     const id = decodeURIComponent(jadwalPelajaranIdMatch[1]);
     const idx = store.jadwalPelajaran.findIndex((j) => j.id === id);
     if (idx === -1) {
       throw new BackendHttpError('Data jadwal pelajaran tidak ditemukan.', 404);
     }
+    const snapshotJadwalPelDel = captureCollectionSnapshot(store, ['jadwalPelajaran', 'auditLogs']);
     const [removed] = store.jadwalPelajaran.splice(idx, 1);
     addAuditLog(store, {
       aksi: 'HAPUS_JADWAL_PELAJARAN',
@@ -5480,7 +6387,12 @@ export async function dispatchPortalRequest<T>(
       detail: `Menghapus jadwal pelajaran kelas ${removed.namaKelas}.`,
       status: 'peringatan',
     });
-    await persistChanges(store, ['jadwalPelajaran', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['jadwalPelajaran', 'auditLogs'],
+      snapshotJadwalPelDel,
+      'Menghapus jadwal pelajaran'
+    );
     return { deleted: removed } as T;
   }
 
@@ -5757,6 +6669,7 @@ export async function dispatchPortalRequest<T>(
         )
       : store.modeLiburan.santriIdsPilihan;
 
+    const snapshotLibConfig = captureCollectionSnapshot(store, ['modeLiburan', 'auditLogs']);
     store.modeLiburan = {
       ...store.modeLiburan,
       aktif,
@@ -5789,7 +6702,12 @@ export async function dispatchPortalRequest<T>(
       detail: `Status: ${evaluated.statusEfektif}, Periode: ${evaluated.tanggalMulai} s.d. ${evaluated.tanggalBerakhir}, Kelompok: ${evaluated.kelompokTipe}.`,
       status: 'berhasil',
     });
-    await persistChanges(store, ['modeLiburan', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['modeLiburan', 'auditLogs'],
+      snapshotLibConfig,
+      'Menyimpan konfigurasi mode liburan'
+    );
     return { data: evaluated } as T;
   }
 
@@ -5826,6 +6744,7 @@ export async function dispatchPortalRequest<T>(
       0
     );
 
+    const snapshotLibKeg = captureCollectionSnapshot(store, ['kegiatanRumahMaster']);
     const newItem: KegiatanRumahItem = {
       id: genId('kgr'),
       nama,
@@ -5836,7 +6755,12 @@ export async function dispatchPortalRequest<T>(
       urutan: maxOrder + 1,
     };
     store.kegiatanRumahMaster.push(newItem);
-    await persistChanges(store, ['kegiatanRumahMaster']);
+    await persistOrThrow(
+      store,
+      ['kegiatanRumahMaster'],
+      snapshotLibKeg,
+      'Menambah kegiatan liburan'
+    );
     return { data: newItem } as T;
   }
 
@@ -5855,6 +6779,7 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Kegiatan tidak ditemukan.', 404);
     }
 
+    const snapshotLibKegPatch = captureCollectionSnapshot(store, ['kegiatanRumahMaster']);
     const nama = cleanStr(body.nama, 120);
     const jadwalWaktu = cleanStr(body.jadwalWaktu, 60);
     const target = cleanStr(body.target, 160);
@@ -5868,7 +6793,12 @@ export async function dispatchPortalRequest<T>(
       item.kategori = kategoriRaw as KegiatanRumahItem['kategori'];
     }
 
-    await persistChanges(store, ['kegiatanRumahMaster']);
+    await persistOrThrow(
+      store,
+      ['kegiatanRumahMaster'],
+      snapshotLibKegPatch,
+      'Memperbarui kegiatan liburan'
+    );
     return { data: item } as T;
   }
 
@@ -5885,8 +6815,14 @@ export async function dispatchPortalRequest<T>(
     if (idx === -1) {
       throw new BackendHttpError('Kegiatan tidak ditemukan.', 404);
     }
+    const snapshotLibKegDel = captureCollectionSnapshot(store, ['kegiatanRumahMaster']);
     const [removed] = store.kegiatanRumahMaster.splice(idx, 1);
-    await persistChanges(store, ['kegiatanRumahMaster']);
+    await persistOrThrow(
+      store,
+      ['kegiatanRumahMaster'],
+      snapshotLibKegDel,
+      'Menghapus kegiatan liburan'
+    );
     return { deleted: removed } as T;
   }
 
@@ -5955,6 +6891,7 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Kegiatan harian tidak ditemukan.', 404);
     }
 
+    const snapshotLibLap = captureCollectionSnapshot(store, ['laporanKegiatanRumah']);
     const nowIso = getJakartaNowIso();
     const existing = store.laporanKegiatanRumah.find(
       (l) => l.santriId === santri.id && l.tanggal === tanggal && l.kegiatanId === kegiatan.id
@@ -5964,7 +6901,12 @@ export async function dispatchPortalRequest<T>(
       existing.status = status;
       existing.waktuPengisian = status === 'sudah' ? nowIso : null;
       existing.catatan = catatan;
-      await persistChanges(store, ['laporanKegiatanRumah']);
+      await persistOrThrow(
+        store,
+        ['laporanKegiatanRumah'],
+        snapshotLibLap,
+        'Menyimpan laporan harian liburan'
+      );
       return { data: existing } as T;
     }
 
@@ -5981,7 +6923,12 @@ export async function dispatchPortalRequest<T>(
       catatan,
     };
     store.laporanKegiatanRumah.unshift(created);
-    await persistChanges(store, ['laporanKegiatanRumah']);
+    await persistOrThrow(
+      store,
+      ['laporanKegiatanRumah'],
+      snapshotLibLap,
+      'Menyimpan laporan harian liburan'
+    );
     return { data: created } as T;
   }
 
@@ -5991,6 +6938,9 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'GET' && route === '/admin/accounts') {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['users', 'santri'], false);
+    }
     return { data: store.users.map((u) => toAdminAccountView(store, u)) } as T;
   }
 
@@ -6005,6 +6955,9 @@ export async function dispatchPortalRequest<T>(
         'Akses ditolak: Pembuatan akun dan kode aktivasi hanya untuk wewenang Sekretaris & PSB.',
         403
       );
+    }
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['users', 'santri'], true);
     }
     const role = cleanStr(body.role, 30) as UserRole;
     const validRoles: UserRole[] = [
@@ -6021,6 +6974,7 @@ export async function dispatchPortalRequest<T>(
     const nama = cleanStr(body.nama, 120);
     const jabatan = cleanStr(body.jabatan, 100);
     const unit = cleanStr(body.unit, 100);
+    const snapshotAccounts = captureCollectionSnapshot(store, ['users', 'auditLogs']);
 
     if (role === 'santri') {
       const santriId = cleanStr(body.santriId, 60);
@@ -6032,7 +6986,7 @@ export async function dispatchPortalRequest<T>(
         store.users.some(
           (u) =>
             u.role === 'santri' &&
-            (u.santriId === santri.id || u.kodeIdentitas === santri.nis)
+            (u.santriId === santri.id || normalizeTextKey(u.kodeIdentitas) === normalizeTextKey(santri.nis))
         )
       ) {
         throw new BackendHttpError(
@@ -6069,7 +7023,7 @@ export async function dispatchPortalRequest<T>(
         detail: `Akun santri dibuat dengan kode aktivasi ${activationCode}.`,
         status: 'berhasil',
       });
-      await persistChanges(store, ['users', 'auditLogs']);
+      await persistOrThrow(store, ['users', 'auditLogs'], snapshotAccounts, 'Membuat akun santri');
       return { data: toAdminAccountView(store, created) } as T;
     }
 
@@ -6089,7 +7043,12 @@ export async function dispatchPortalRequest<T>(
         );
       }
 
-      const kodeIdentitas = `WS-2026-${String(store.users.length + 20).padStart(3, '0')}`;
+      const kodeIdentitas = nextSequentialCode(
+        store.users.map((u) => u.kodeIdentitas),
+        'WS-2026-',
+        20,
+        3
+      );
       const activationCode = generateActivationCode('WLI');
       const slug = nama.toLowerCase().replace(/[^a-z0-9]+/g, '.').slice(0, 24);
 
@@ -6121,7 +7080,7 @@ export async function dispatchPortalRequest<T>(
         detail: `Akun wali dihubungkan resmi ke ${validAnakIds.length} santri. Kode aktivasi: ${activationCode}.`,
         status: 'berhasil',
       });
-      await persistChanges(store, ['users', 'auditLogs']);
+      await persistOrThrow(store, ['users', 'auditLogs'], snapshotAccounts, 'Membuat akun wali');
       return { data: toAdminAccountView(store, created) } as T;
     }
 
@@ -6188,7 +7147,7 @@ export async function dispatchPortalRequest<T>(
       detail: `Akun staf baru dibuat administrator dengan role tetap ${role}.`,
       status: 'berhasil',
     });
-    await persistChanges(store, ['users', 'auditLogs']);
+    await persistOrThrow(store, ['users', 'auditLogs'], snapshotAccounts, 'Membuat akun staf');
     return { data: toAdminAccountView(store, created) } as T;
   }
 
@@ -6212,7 +7171,7 @@ export async function dispatchPortalRequest<T>(
     }
 
     const newPassword = typeof body.newPassword === 'string' ? body.newPassword.trim() : '';
-    revokeAllUserSessions(target.id);
+    const snapshotReset = captureCollectionSnapshot(store, ['users', 'auditLogs']);
 
     if (target.role === 'santri' || target.role === 'wali_santri') {
       if (newPassword && newPassword.length >= 8) {
@@ -6252,7 +7211,8 @@ export async function dispatchPortalRequest<T>(
       status: 'peringatan',
     });
 
-    await persistChanges(store, ['users', 'auditLogs']);
+    await persistOrThrow(store, ['users', 'auditLogs'], snapshotReset, 'Mereset password akun');
+    revokeAllUserSessions(target.id);
     return { data: toAdminAccountView(store, target) } as T;
   }
 
@@ -6283,6 +7243,7 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Minimal satu santri harus dihubungkan ke akun wali.', 400);
     }
 
+    const snapshotLink = captureCollectionSnapshot(store, ['users', 'auditLogs']);
     const hubunganRaw = cleanStr(body.hubunganWali, 20);
     if (hubunganRaw === 'Ayah' || hubunganRaw === 'Ibu' || hubunganRaw === 'Wali') {
       target.hubunganWali = hubunganRaw;
@@ -6301,7 +7262,7 @@ export async function dispatchPortalRequest<T>(
       status: 'berhasil',
     });
 
-    await persistChanges(store, ['users', 'auditLogs']);
+    await persistOrThrow(store, ['users', 'auditLogs'], snapshotLink, 'Menautkan wali & santri');
     return { data: toAdminAccountView(store, target) } as T;
   }
 
@@ -6327,11 +7288,9 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Anda tidak dapat menonaktifkan akun Anda sendiri.', 400);
     }
 
+    const snapshotStatusAcc = captureCollectionSnapshot(store, ['users', 'auditLogs']);
     const isActive = Boolean(body.isActive);
     target.isActive = isActive;
-    if (!isActive) {
-      revokeAllUserSessions(target.id);
-    }
 
     addAuditLog(store, {
       aksi: isActive ? 'AKTIFKAN_AKUN' : 'NONAKTIFKAN_AKUN',
@@ -6346,7 +7305,15 @@ export async function dispatchPortalRequest<T>(
       status: isActive ? 'berhasil' : 'peringatan',
     });
 
-    await persistChanges(store, ['users', 'auditLogs']);
+    await persistOrThrow(
+      store,
+      ['users', 'auditLogs'],
+      snapshotStatusAcc,
+      'Memperbarui status akun'
+    );
+    if (!isActive) {
+      revokeAllUserSessions(target.id);
+    }
     return { data: toAdminAccountView(store, target) } as T;
   }
 
@@ -6370,7 +7337,7 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Anda tidak dapat menghapus akun yang sedang digunakan.', 400);
     }
 
-    revokeAllUserSessions(target.id);
+    const snapshotDelAcc = captureCollectionSnapshot(store, ['users', 'auditLogs']);
     store.users = store.users.filter((u) => u.id !== target.id);
 
     addAuditLog(store, {
@@ -6384,7 +7351,8 @@ export async function dispatchPortalRequest<T>(
       status: 'peringatan',
     });
 
-    await persistChanges(store, ['users', 'auditLogs']);
+    await persistOrThrow(store, ['users', 'auditLogs'], snapshotDelAcc, 'Menghapus akun pengguna');
+    revokeAllUserSessions(target.id);
     return { ok: true } as T;
   }
 
