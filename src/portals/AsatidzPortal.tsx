@@ -5,8 +5,10 @@ import {
   BookOpenCheck,
   CalendarCheck,
   CalendarRange,
+  Check,
   ClipboardEdit,
   ClipboardList,
+  Clock,
   FileText,
   Home,
   Plus,
@@ -18,6 +20,7 @@ import type {
   KedisiplinanRecord,
   KelasRecord,
   LaporanPembelajaranRecord,
+  MataPelajaranRecord,
   MonitoringLiburanResponse,
   NilaiRecord,
   PemantauanPulangSummary,
@@ -63,6 +66,7 @@ export function AsatidzPortal({
   const [saving, setSaving] = useState(false);
 
   const [kelas, setKelas] = useState<KelasRecord[]>([]);
+  const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>([]);
   const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>([]);
   const [santri, setSantri] = useState<SantriRecord[]>([]);
   const [absensi, setAbsensi] = useState<AbsensiRecord[]>([]);
@@ -87,12 +91,16 @@ export function AsatidzPortal({
   const nilaiListRef = useRef<HTMLDivElement | null>(null);
   const hafalanListRef = useRef<HTMLDivElement | null>(null);
 
-  // Absensi form
-  const [absSantriId, setAbsSantriId] = useState('');
-  const [absKelasId, setAbsKelasId] = useState('kls-01');
-  const [absSesi, setAbsSesi] = useState('Halaqah Subuh');
-  const [absStatus, setAbsStatus] = useState<AbsensiRecord['status']>('hadir');
-  const [absKet, setAbsKet] = useState('');
+  // Batch Absensi Kelas form
+  const [absTanggal, setAbsTanggal] = useState<string>(() =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date())
+  );
+  const [absKelasId, setAbsKelasId] = useState('');
+  const [absKitabId, setAbsKitabId] = useState('');
+  const [absBatchEntries, setAbsBatchEntries] = useState<
+    Record<string, { status: AbsensiRecord['status']; keterangan: string }>
+  >({});
+  const [absError, setAbsError] = useState<string | null>(null);
 
   // Nilai modal
   const [nilaiModal, setNilaiModal] = useState(false);
@@ -134,8 +142,9 @@ export function AsatidzPortal({
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [kls, jpl, snt, abs, nil, hfl, lpr, izn, dsp, pem, lib] = await Promise.all([
+      const [kls, mpl, jpl, snt, abs, nil, hfl, lpr, izn, dsp, pem, lib] = await Promise.all([
         apiRequest<{ data: KelasRecord[] }>('/api/kelas'),
+        apiRequest<{ data: MataPelajaranRecord[] }>('/api/mata-pelajaran'),
         apiRequest<{ data: JadwalPelajaranItem[] }>('/api/jadwal-pelajaran'),
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
         apiRequest<{ data: AbsensiRecord[] }>('/api/absensi'),
@@ -148,6 +157,7 @@ export function AsatidzPortal({
         apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring'),
       ]);
       setKelas(kls.data);
+      setMataPelajaranList(mpl.data ?? []);
       setJadwalPelajaran(jpl.data);
       setSantri(snt.data);
       setAbsensi(abs.data);
@@ -183,10 +193,43 @@ export function AsatidzPortal({
   useEffect(() => {
     const defaultId = scopedSantri[0]?.id || '';
     if (!defaultId) return;
-    setAbsSantriId((prev) => (prev && scopedSantriIds.has(prev) ? prev : defaultId));
     setNilSantriId((prev) => (prev && scopedSantriIds.has(prev) ? prev : defaultId));
     setHflSantriId((prev) => (prev && scopedSantriIds.has(prev) ? prev : defaultId));
   }, [scopedSantri, scopedSantriIds]);
+
+  const activeKitabList = useMemo(
+    () => mataPelajaranList.filter((m) => m.aktif !== false),
+    [mataPelajaranList]
+  );
+
+  useEffect(() => {
+    if (kelas.length > 0 && (!absKelasId || !kelas.some((k) => k.id === absKelasId))) {
+      setAbsKelasId(kelas[0].id);
+    }
+  }, [kelas, absKelasId]);
+
+  useEffect(() => {
+    if (
+      activeKitabList.length > 0 &&
+      (!absKitabId || !activeKitabList.some((m) => m.id === absKitabId))
+    ) {
+      setAbsKitabId(activeKitabList[0].id);
+    }
+  }, [activeKitabList, absKitabId]);
+
+  const santriInSelectedKelas = useMemo(() => {
+    if (!absKelasId) return [];
+    return scopedSantri.filter((s) => s.kelasId === absKelasId);
+  }, [scopedSantri, absKelasId]);
+
+  useEffect(() => {
+    const next: Record<string, { status: AbsensiRecord['status']; keterangan: string }> = {};
+    for (const s of santriInSelectedKelas) {
+      next[s.id] = { status: 'hadir', keterangan: '' };
+    }
+    setAbsBatchEntries(next);
+    setAbsError(null);
+  }, [absKelasId, santriInSelectedKelas]);
 
   const scopedAbsensi = useMemo(() => {
     if (userKomplek === 'Semua') return absensi;
@@ -274,24 +317,79 @@ export function AsatidzPortal({
     },
   ];
 
-  const handleSaveAbsensi = async (e: React.FormEvent) => {
+  const handleBatchStatusChange = (santriId: string, status: AbsensiRecord['status']) => {
+    setAbsBatchEntries((prev) => ({
+      ...prev,
+      [santriId]: {
+        status,
+        keterangan: status === 'hadir' ? '' : prev[santriId]?.keterangan ?? '',
+      },
+    }));
+  };
+
+  const handleBatchKeteranganChange = (santriId: string, keterangan: string) => {
+    setAbsBatchEntries((prev) => ({
+      ...prev,
+      [santriId]: {
+        status: prev[santriId]?.status ?? 'hadir',
+        keterangan,
+      },
+    }));
+  };
+
+  const handleSaveBatchAbsensi = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
+    setAbsError(null);
     setNotice(null);
+
+    if (!absKelasId) {
+      setAbsError('Pilih Kelas / Halaqah terlebih dahulu.');
+      return;
+    }
+    const selectedKitab = activeKitabList.find((m) => m.id === absKitabId);
+    if (!selectedKitab) {
+      setAbsError('Pilih Kitab / Pelajaran terlebih dahulu.');
+      return;
+    }
+    if (santriInSelectedKelas.length === 0) {
+      setAbsError('Tidak ada santri terdaftar pada kelas yang dipilih.');
+      return;
+    }
+
+    setSaving(true);
     try {
-      await apiRequest('/api/absensi', {
-        method: 'POST',
-        body: {
-          santriId: absSantriId || scopedSantri[0]?.id,
-          kelasId: absKelasId,
-          sesi: absSesi,
-          status: absStatus,
-          keterangan: absKet,
-        },
+      const entries = santriInSelectedKelas.map((s) => {
+        const entry = absBatchEntries[s.id] ?? { status: 'hadir' as const, keterangan: '' };
+        return {
+          santriId: s.id,
+          status: entry.status,
+          keterangan: entry.status === 'hadir' ? '' : entry.keterangan.trim(),
+        };
       });
-      setAbsKet('');
+
+      const res = await apiRequest<{ data: AbsensiRecord[]; waktuCatat: string }>(
+        '/api/absensi/batch',
+        {
+          method: 'POST',
+          body: {
+            tanggal: absTanggal,
+            kelasId: absKelasId,
+            kitabId: selectedKitab.id,
+            namaKitab: selectedKitab.namaPelajaran,
+            entries,
+          },
+        }
+      );
+
+      const kelasNama = kelas.find((k) => k.id === absKelasId)?.namaKelas ?? 'Kelas';
       await loadData();
-      setNotice('Data presensi santri berhasil disimpan.');
+      setNotice(
+        `Absensi ${kelasNama} (${selectedKitab.namaPelajaran}) tanggal ${formatDateId(
+          absTanggal
+        )} berhasil disimpan oleh ${user.nama} pukul ${res.waktuCatat}.`
+      );
+    } catch (err) {
+      setAbsError(err instanceof Error ? err.message : 'Gagal menyimpan absensi kelas.');
     } finally {
       setSaving(false);
     }
@@ -714,19 +812,25 @@ export function AsatidzPortal({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {kelas.map((k) => {
                   const anggota = scopedSantri.filter((s) => s.kelasId === k.id);
+                  const subtitleParts = [
+                    k.program || 'Kelas / Halaqah',
+                    k.kapasitas ? `Kapasitas ${k.kapasitas} santri` : null,
+                  ].filter(Boolean);
                   return (
                     <DataPanel key={k.id}>
                       <div className="text-[11px] font-medium text-[#9A721A] dark:text-[#E8C55A]">
-                        {k.program} · Kapasitas {k.kapasitas} santri
+                        {subtitleParts.join(' · ')}
                       </div>
                       <h3 className="font-display text-base font-bold text-[#0C3B2E] dark:text-emerald-200 mt-1">
                         {k.namaKelas}
                       </h3>
-                      <div className="mt-2 space-y-1 text-xs text-[#4C635A] dark:text-slate-300">
-                        <div>Pengampu: {k.ustadzNama}</div>
-                        <div>Jadwal: {k.jadwal}</div>
-                        <div>Lokasi: {k.ruang}</div>
-                      </div>
+                      {(k.ustadzNama || k.jadwal || k.ruang) && (
+                        <div className="mt-2 space-y-1 text-xs text-[#4C635A] dark:text-slate-300">
+                          {k.ustadzNama && <div>Pengampu: {k.ustadzNama}</div>}
+                          {k.jadwal && <div>Jadwal: {k.jadwal}</div>}
+                          {k.ruang && <div>Lokasi: {k.ruang}</div>}
+                        </div>
+                      )}
                       <div className="mt-4 pt-3 border-t border-[#EDF3F0] dark:border-[#19332A] flex items-center justify-between text-xs">
                         <span className="text-[#597067] dark:text-slate-300 font-mono tabular-nums">
                           {anggota.length} santri terdaftar
@@ -816,92 +920,247 @@ export function AsatidzPortal({
             </div>
           )}
 
-          {/* 2. ABSENSI SANTRI */}
+          {/* 2. ABSENSI SANTRI (INPUT MASSAL PER KELAS) */}
           {section === 'absensi' && (
             <div className="space-y-6">
               <PageHeader
-                title="Absensi Santri"
-                subtitle="Catat kehadiran santri pada sesi halaqah maupun pelajaran diniyah."
+                title="Absensi Santri Per Kelas"
+                subtitle="Pilih tanggal, kelas/halaqah, dan kitab/pelajaran untuk mencatat kehadiran seluruh santri sekaligus."
               />
 
-              <DataPanel title="Input Presensi Santri">
-                <form onSubmit={handleSaveAbsensi} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-                      Santri
-                    </label>
-                    <select
-                      value={absSantriId}
-                      onChange={(e) => setAbsSantriId(e.target.value)}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
-                    >
-                      {scopedSantri.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.nama}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-                      Kelas / Halaqah
-                    </label>
-                    <select
-                      value={absKelasId}
-                      onChange={(e) => setAbsKelasId(e.target.value)}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
-                    >
-                      {kelas.map((k) => (
-                        <option key={k.id} value={k.id}>
-                          {k.namaKelas}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-                      Sesi & Status
-                    </label>
-                    <div className="grid grid-cols-2 gap-2">
+              <DataPanel
+                title="Daftar Hadir Kelas (Input Massal)"
+                subtitle={`Pencatat: ${user.nama} · Seluruh santri otomatis ditandai Hadir; ubah status bila Izin, Sakit, atau Alpa.`}
+              >
+                <form onSubmit={handleSaveBatchAbsensi} className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
+                        Tanggal
+                      </label>
                       <input
-                        type="text"
-                        value={absSesi}
-                        onChange={(e) => setAbsSesi(e.target.value)}
-                        className="w-full px-2.5 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                        type="date"
+                        value={absTanggal}
+                        onChange={(e) => setAbsTanggal(e.target.value)}
+                        required
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[#14241E] dark:text-slate-100"
                       />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
+                        Pilih Kelas / Halaqah
+                      </label>
                       <select
-                        value={absStatus}
-                        onChange={(e) =>
-                          setAbsStatus(e.target.value as AbsensiRecord['status'])
-                        }
-                        className="w-full px-2.5 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+                        value={absKelasId}
+                        onChange={(e) => setAbsKelasId(e.target.value)}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[#14241E] dark:text-slate-100"
                       >
-                        <option value="hadir">Hadir</option>
-                        <option value="izin">Izin</option>
-                        <option value="sakit">Sakit</option>
-                        <option value="alpa">Alpa</option>
+                        <option value="">-- Pilih Kelas / Halaqah --</option>
+                        {kelas.map((k) => (
+                          <option key={k.id} value={k.id}>
+                            {k.namaKelas}
+                            {k.program ? ` (${k.program})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
+                        Pilih Kitab / Pelajaran
+                      </label>
+                      <select
+                        value={absKitabId}
+                        onChange={(e) => setAbsKitabId(e.target.value)}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[#14241E] dark:text-slate-100"
+                      >
+                        {activeKitabList.length === 0 ? (
+                          <option value="">Belum ada data kitab / mapel</option>
+                        ) : (
+                          activeKitabList.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.kode ? `${m.kode} · ` : ''}
+                              {m.namaPelajaran}
+                            </option>
+                          ))
+                        )}
                       </select>
                     </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-                      Keterangan
-                    </label>
-                    <input
-                      type="text"
-                      value={absKet}
-                      onChange={(e) => setAbsKet(e.target.value)}
-                      placeholder="Catatan singkat..."
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+
+                  {absError && (
+                    <div className="px-3.5 py-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-200">
+                      {absError}
+                    </div>
+                  )}
+
+                  {!absKelasId ? (
+                    <EmptyState
+                      title="Pilih Kelas Terlebih Dahulu"
+                      description="Daftar nama santri akan langsung muncul setelah Anda memilih Kelas / Halaqah di atas."
                     />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap h-[34px]"
-                  >
-                    {saving ? 'Menyimpan...' : 'Simpan Absensi'}
-                  </button>
+                  ) : santriInSelectedKelas.length === 0 ? (
+                    <EmptyState
+                      title="Belum Ada Santri di Kelas Ini"
+                      description="Belum ada santri yang terdaftar pada kelas / halaqah yang dipilih."
+                    />
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#F4F8F6] dark:bg-[#0A1914] border border-[#E3ECE8] dark:border-[#1E3B31]">
+                        <div className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                          {santriInSelectedKelas.length} Santri dalam Daftar Hadir
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-200">
+                            Hadir:{' '}
+                            {
+                              santriInSelectedKelas.filter(
+                                (s) => (absBatchEntries[s.id]?.status ?? 'hadir') === 'hadir'
+                              ).length
+                            }
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200">
+                            Izin:{' '}
+                            {
+                              santriInSelectedKelas.filter(
+                                (s) => absBatchEntries[s.id]?.status === 'izin'
+                              ).length
+                            }
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-sky-100 dark:bg-sky-950/70 text-sky-800 dark:text-sky-200">
+                            Sakit:{' '}
+                            {
+                              santriInSelectedKelas.filter(
+                                (s) => absBatchEntries[s.id]?.status === 'sakit'
+                              ).length
+                            }
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-200">
+                            Alpa:{' '}
+                            {
+                              santriInSelectedKelas.filter(
+                                (s) => absBatchEntries[s.id]?.status === 'alpa'
+                              ).length
+                            }
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-[#E3ECE8] dark:border-[#1E3B31] divide-y divide-[#EBF1EE] dark:divide-[#19332A] bg-white dark:bg-[#0D201A]">
+                        {santriInSelectedKelas.map((s, idx) => {
+                          const entry = absBatchEntries[s.id] ?? {
+                            status: 'hadir' as const,
+                            keterangan: '',
+                          };
+                          const needsKeterangan = entry.status !== 'hadir';
+                          const statusOptions: Array<{
+                            value: AbsensiRecord['status'];
+                            label: string;
+                            activeClass: string;
+                          }> = [
+                            {
+                              value: 'hadir',
+                              label: 'Hadir',
+                              activeClass:
+                                'bg-[#0B3D2E] dark:bg-emerald-700 text-white border-[#0B3D2E] dark:border-emerald-600 shadow-xs',
+                            },
+                            {
+                              value: 'izin',
+                              label: 'Izin',
+                              activeClass:
+                                'bg-amber-500 text-white border-amber-500 shadow-xs',
+                            },
+                            {
+                              value: 'sakit',
+                              label: 'Sakit',
+                              activeClass:
+                                'bg-sky-600 text-white border-sky-600 shadow-xs',
+                            },
+                            {
+                              value: 'alpa',
+                              label: 'Alpa',
+                              activeClass:
+                                'bg-rose-600 text-white border-rose-600 shadow-xs',
+                            },
+                          ];
+
+                          return (
+                            <div key={s.id} className="p-3.5 sm:px-4 space-y-2.5">
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                <div className="flex items-start gap-2.5 min-w-0">
+                                  <span className="w-6 h-6 rounded-md bg-[#EDF3F0] dark:bg-[#142F25] text-[#0C3B2E] dark:text-emerald-200 font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                                    {idx + 1}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="text-sm font-semibold text-[#0C3B2E] dark:text-emerald-200 truncate">
+                                      {s.nama}
+                                    </div>
+                                    <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400">
+                                      NIS {s.nis} · {s.asrama} Kmr {s.kamar}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div
+                                  className="grid grid-cols-4 sm:inline-flex gap-1.5 shrink-0"
+                                  role="radiogroup"
+                                  aria-label={`Status kehadiran ${s.nama}`}
+                                >
+                                  {statusOptions.map((opt) => {
+                                    const active = entry.status === opt.value;
+                                    return (
+                                      <button
+                                        key={opt.value}
+                                        type="button"
+                                        onClick={() => handleBatchStatusChange(s.id, opt.value)}
+                                        className={`px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors cursor-pointer ${
+                                          active
+                                            ? opt.activeClass
+                                            : 'border-[#D4E0DA] dark:border-[#214237] bg-[#F8FBF9] dark:bg-[#0A1914] text-[#4C635A] dark:text-slate-300 hover:bg-[#EDF5F0] dark:hover:bg-[#132B23]'
+                                        }`}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              {needsKeterangan && (
+                                <div className="pl-0 sm:pl-8.5">
+                                  <input
+                                    type="text"
+                                    value={entry.keterangan}
+                                    onChange={(e) =>
+                                      handleBatchKeteranganChange(s.id, e.target.value)
+                                    }
+                                    placeholder={`Keterangan singkat (${entry.status}) untuk ${s.nama}...`}
+                                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-amber-300/80 dark:border-amber-700/70 bg-amber-50/40 dark:bg-[#0A1914] text-[#14241E] dark:text-slate-100"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                        <div className="inline-flex items-center gap-1.5 text-[11px] text-[#597067] dark:text-slate-300">
+                          <Clock className="w-3.5 h-3.5 text-[#9A721A] dark:text-[#E8C55A]" />
+                          <span>
+                            Waktu simpan tercatat otomatis · Pengabsen: <strong>{user.nama}</strong>
+                          </span>
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={saving}
+                          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-60 shadow-xs"
+                        >
+                          <Check className="w-4 h-4 text-[#E3BA54]" />
+                          <span>{saving ? 'Menyimpan Absensi...' : 'Simpan Absensi Kelas'}</span>
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </form>
               </DataPanel>
 
@@ -1005,11 +1264,13 @@ export function AsatidzPortal({
                           {a.namaSantri}
                         </div>
                         <div className="text-xs text-[#597067] dark:text-slate-300 truncate">
-                          {a.namaKelas} · {a.sesi}
+                          {a.namaKelas} · {a.namaKitab || a.sesi}
                         </div>
                         <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 mt-0.5">
                           {formatDateId(a.tanggal)}
-                          {a.keterangan ? ` · ${a.keterangan}` : ''}
+                          {a.waktuCatat ? ` · ${a.waktuCatat}` : ''}
+                          {a.dicatatOleh ? ` · ${a.dicatatOleh}` : ''}
+                          {a.keterangan && a.keterangan !== '-' ? ` · ${a.keterangan}` : ''}
                         </div>
                       </div>
                       <div className="shrink-0">
@@ -1031,11 +1292,11 @@ export function AsatidzPortal({
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                        <th className="py-3 px-4">Tanggal</th>
+                        <th className="py-3 px-4">Tanggal &amp; Waktu</th>
                         <th className="py-3 px-4">Santri</th>
-                        <th className="py-3 px-4">Kelas & Sesi</th>
+                        <th className="py-3 px-4">Kelas &amp; Kitab / Sesi</th>
                         <th className="py-3 px-4">Status</th>
-                        <th className="py-3 px-4">Keterangan</th>
+                        <th className="py-3 px-4">Keterangan &amp; Pencatat</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
@@ -1050,14 +1311,21 @@ export function AsatidzPortal({
                         .map((a) => (
                         <tr key={a.id}>
                           <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
-                            {formatDateId(a.tanggal)}
+                            <div>{formatDateId(a.tanggal)}</div>
+                            {a.waktuCatat && (
+                              <div className="text-[10px] text-[#647D73] dark:text-slate-400">
+                                {a.waktuCatat}
+                              </div>
+                            )}
                           </td>
                           <td className="py-3 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200">
                             {a.namaSantri}
                           </td>
                           <td className="py-3 px-4">
                             <div>{a.namaKelas}</div>
-                            <div className="text-[11px] text-[#597067] dark:text-slate-300">{a.sesi}</div>
+                            <div className="text-[11px] text-[#597067] dark:text-slate-300">
+                              {a.namaKitab || a.sesi}
+                            </div>
                           </td>
                           <td className="py-3 px-4">
                             <StatusIndicator
@@ -1071,7 +1339,14 @@ export function AsatidzPortal({
                               }
                             />
                           </td>
-                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">{a.keterangan}</td>
+                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">
+                            <div>{a.keterangan}</div>
+                            {a.dicatatOleh && (
+                              <div className="text-[10px] text-[#647D73] dark:text-slate-400">
+                                Oleh: {a.dicatatOleh}
+                              </div>
+                            )}
+                          </td>
                         </tr>
                       ))}
                     </tbody>

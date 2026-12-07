@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   DoorOpen,
+  Download,
   Eye,
   EyeOff,
   FileSpreadsheet,
@@ -16,6 +17,7 @@ import {
   Plus,
   Search,
   Shield,
+  Upload,
   UserPlus,
   Users,
   Wallet,
@@ -63,8 +65,14 @@ import { SantriComprehensiveReport } from '../components/reports/SantriComprehen
 import { PsbRegistrationModule } from '../components/psb/PsbRegistrationModule';
 import {
   KelasAsramaManager,
+  type BulkImportSummary,
   type MasterManagerTab,
 } from '../components/master/KelasAsramaManager';
+import {
+  downloadSantriTemplate,
+  exportSantriSpreadsheet,
+  parseSantriImportFile,
+} from '../lib/spreadsheet';
 import {
   SantriCountDrilldownCard,
   resolveUserKomplek,
@@ -249,6 +257,8 @@ export function PengurusPortal({
 
   // Search & filters
   const [santriSearch, setSantriSearch] = useState('');
+  const [importingSantri, setImportingSantri] = useState(false);
+  const santriFileInputRef = useRef<HTMLInputElement | null>(null);
   const [adminTab, setAdminTab] = useState<'santri' | 'staf' | 'wali' | 'kelas_kamar'>('santri');
   const [masterInitialTab, setMasterInitialTab] = useState<MasterManagerTab>('kelas');
   const [keuanganTab, setKeuanganTab] = useState<'kas_utama' | 'kas_santri'>(() =>
@@ -527,10 +537,7 @@ export function PengurusPortal({
   const handleCreateKelas = async (payload: {
     namaKelas: string;
     program: string;
-    ustadzNama: string;
-    jadwal: string;
-    ruang: string;
-    kapasitas: number;
+    kapasitas?: number;
   }) => {
     await apiRequest('/api/kelas', { method: 'POST', body: payload });
     await loadData();
@@ -542,10 +549,7 @@ export function PengurusPortal({
     payload: {
       namaKelas: string;
       program: string;
-      ustadzNama: string;
-      jadwal: string;
-      ruang: string;
-      kapasitas: number;
+      kapasitas?: number;
     }
   ) => {
     await apiRequest(`/api/kelas/${id}`, { method: 'PATCH', body: payload });
@@ -557,6 +561,22 @@ export function PengurusPortal({
     await apiRequest(`/api/kelas/${id}`, { method: 'DELETE' });
     await loadData();
     setNotice('Data Kelas / Halaqah berhasil dihapus.');
+  };
+
+  const handleImportKelas = async (
+    rows: Array<{ namaKelas: string; program?: string; kapasitas?: number | string }>
+  ): Promise<BulkImportSummary> => {
+    const res = await apiRequest<BulkImportSummary>('/api/kelas/bulk-import', {
+      method: 'POST',
+      body: { rows },
+    });
+    await loadData();
+    setNotice(
+      `Impor Kelas selesai: ${res.inserted} ditambahkan, ${res.updated ?? 0} diperbarui${
+        res.skipped ? `, ${res.skipped} dilewati` : ''
+      }.`
+    );
+    return res;
   };
 
   const handleCreateDaerah = async (payload: {
@@ -648,36 +668,75 @@ export function PengurusPortal({
   };
 
   const handleCreateMapel = async (payload: {
+    kode?: string;
     namaPelajaran: string;
-    kitab: string;
-    kategori: MataPelajaranRecord['kategori'];
-    jenjangNama?: string;
-    aktif: boolean;
+    kkm?: number;
   }) => {
     await apiRequest('/api/mata-pelajaran', { method: 'POST', body: payload });
     await loadData();
-    setNotice(`Kitab & Materi "${payload.namaPelajaran}" berhasil ditambahkan.`);
+    setNotice(`Kitab / Pelajaran "${payload.namaPelajaran}" berhasil ditambahkan.`);
   };
 
   const handleUpdateMapel = async (
     id: string,
     payload: {
+      kode?: string;
       namaPelajaran: string;
-      kitab: string;
-      kategori: MataPelajaranRecord['kategori'];
-      jenjangNama?: string;
-      aktif: boolean;
+      kkm?: number;
     }
   ) => {
     await apiRequest(`/api/mata-pelajaran/${id}`, { method: 'PUT', body: payload });
     await loadData();
-    setNotice('Data Kitab & Materi berhasil diperbarui.');
+    setNotice('Data Kitab / Mata Pelajaran berhasil diperbarui.');
   };
 
   const handleDeleteMapel = async (id: string) => {
     await apiRequest(`/api/mata-pelajaran/${id}`, { method: 'DELETE' });
     await loadData();
-    setNotice('Data Kitab & Materi berhasil dihapus.');
+    setNotice('Data Kitab / Mata Pelajaran berhasil dihapus.');
+  };
+
+  const handleImportMapel = async (
+    rows: Array<{ kode?: string; namaPelajaran: string; kkm?: number | string }>
+  ): Promise<BulkImportSummary> => {
+    const res = await apiRequest<BulkImportSummary>('/api/mata-pelajaran/bulk-import', {
+      method: 'POST',
+      body: { rows },
+    });
+    await loadData();
+    setNotice(
+      `Impor Kitab / Mapel selesai: ${res.inserted} ditambahkan, ${res.updated ?? 0} diperbarui${
+        res.skipped ? `, ${res.skipped} dilewati` : ''
+      }.`
+    );
+    return res;
+  };
+
+  const handleImportSantriFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportingSantri(true);
+    setErrorNotice(null);
+    setNotice(null);
+    try {
+      const rows = await parseSantriImportFile(file);
+      const res = await apiRequest<BulkImportSummary>('/api/santri/bulk-import', {
+        method: 'POST',
+        body: { rows },
+      });
+      await loadData();
+      const firstErr = res.errors && res.errors.length > 0 ? ` (${res.errors[0]})` : '';
+      setNotice(
+        `Impor Data Santri selesai: ${res.inserted} santri ditambahkan${
+          res.skipped ? `, ${res.skipped} dilewati${firstErr}` : ''
+        }.`
+      );
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : 'Gagal mengimpor berkas Data Santri.');
+    } finally {
+      setImportingSantri(false);
+    }
   };
 
   const handleCreateJadwal = async (payload: {
@@ -1373,15 +1432,61 @@ export function PengurusPortal({
                 </div>
 
                 {adminTab === 'santri' && (
-                  <div className="relative w-full sm:w-72">
-                    <Search className="w-4 h-4 text-[#647D73] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="search"
-                      value={santriSearch}
-                      onChange={(e) => setSantriSearch(e.target.value)}
-                      placeholder="Cari nama, NIS, asrama, atau token QR..."
-                      className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
-                    />
+                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end">
+                    <div className="relative w-full sm:w-64">
+                      <Search className="w-4 h-4 text-[#647D73] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="search"
+                        value={santriSearch}
+                        onChange={(e) => setSantriSearch(e.target.value)}
+                        placeholder="Cari nama, NIS, asrama, atau token QR..."
+                        className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void exportSantriSpreadsheet(filteredSantri, 'xlsx')}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-[#14533E] dark:text-emerald-300" />
+                      <span>Ekspor Excel</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void exportSantriSpreadsheet(filteredSantri, 'csv')}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-xs font-semibold text-[#4C635A] dark:text-slate-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>CSV</span>
+                    </button>
+                    {rbac.canPsbAdmin && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void downloadSantriTemplate('xlsx')}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-xs font-medium text-[#526B61] dark:text-slate-300 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Template Excel</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={importingSantri}
+                          onClick={() => santriFileInputRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                        >
+                          <Upload className="w-3.5 h-3.5 text-[#E3BA54]" />
+                          <span>{importingSantri ? 'Mengimpor...' : 'Impor Excel / CSV'}</span>
+                        </button>
+                        <input
+                          ref={santriFileInputRef}
+                          type="file"
+                          accept=".xlsx,.csv"
+                          onChange={(e) => void handleImportSantriFile(e)}
+                          className="hidden"
+                        />
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -1727,6 +1832,7 @@ export function PengurusPortal({
                   onCreateKelas={handleCreateKelas}
                   onUpdateKelas={handleUpdateKelas}
                   onDeleteKelas={handleDeleteKelas}
+                  onImportKelas={handleImportKelas}
                   onCreateDaerah={handleCreateDaerah}
                   onUpdateDaerah={handleUpdateDaerah}
                   onDeleteDaerah={handleDeleteDaerah}
@@ -1739,6 +1845,7 @@ export function PengurusPortal({
                   onCreateMapel={handleCreateMapel}
                   onUpdateMapel={handleUpdateMapel}
                   onDeleteMapel={handleDeleteMapel}
+                  onImportMapel={handleImportMapel}
                   onCreateJadwal={handleCreateJadwal}
                   onUpdateJadwal={handleUpdateJadwal}
                   onDeleteJadwal={handleDeleteJadwal}

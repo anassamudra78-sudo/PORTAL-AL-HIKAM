@@ -1965,6 +1965,176 @@ export function createApiRouter(): Router {
     }
   );
 
+  router.post(
+    '/santri/bulk-import',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      if (
+        !userHasRole(req.user!, 'superadmin') &&
+        !userHasRole(req.user!, 'dewan_pengasuh') &&
+        userHasRole(req.user!, 'pengurus') &&
+        !hasPengurusCapability(req.user!, 'psb_admin')
+      ) {
+        res.status(403).json({
+          error:
+            'Akses ditolak: Impor data santri hanya dapat dilakukan oleh Bidang Kesekretariatan & PSB atau Superadmin.',
+        });
+        return;
+      }
+
+      const rawRows = Array.isArray(req.body?.rows)
+        ? (req.body.rows as Record<string, unknown>[])
+        : [];
+      if (rawRows.length === 0) {
+        res.status(400).json({ error: 'Tidak ada baris data santri untuk diimpor.' });
+        return;
+      }
+      if (rawRows.length > 500) {
+        res.status(400).json({ error: 'Maksimal 500 baris data santri per sekali impor.' });
+        return;
+      }
+
+      const insertedList: SantriRecord[] = [];
+      const errors: string[] = [];
+      let skipped = 0;
+
+      for (let i = 0; i < rawRows.length; i += 1) {
+        const row = rawRows[i] || {};
+        const rowNum = i + 2;
+        const nama = cleanStr(row.nama, 120);
+        if (!nama) {
+          skipped += 1;
+          errors.push(`Baris ${rowNum}: Nama santri kosong.`);
+          continue;
+        }
+
+        const jkRaw = cleanStr(row.jenisKelamin, 20).toLowerCase();
+        const jenisKelamin: 'Putra' | 'Putri' =
+          jkRaw === 'putri' || jkRaw === 'p' || jkRaw === 'perempuan' ? 'Putri' : 'Putra';
+
+        const requestedNis = cleanStr(row.nis, 30);
+        let nis = requestedNis;
+        if (!nis) {
+          const nextNum = String(store.santri.length + insertedList.length + 101).padStart(3, '0');
+          nis = `2026${jenisKelamin === 'Putri' ? '02' : '01'}${nextNum}`;
+          while (store.santri.some((s) => s.nis === nis)) {
+            nis = `${nis}1`;
+          }
+        } else if (store.santri.some((s) => s.nis === nis)) {
+          skipped += 1;
+          errors.push(`Baris ${rowNum}: NIS ${nis} (${nama}) sudah terdaftar.`);
+          continue;
+        }
+
+        const kelasInput = cleanStr(row.kelas ?? row.namaKelas ?? row.kelasId, 100);
+        let kelasObj = kelasInput
+          ? store.kelas.find(
+              (k) =>
+                k.id === kelasInput ||
+                k.namaKelas.toLowerCase() === kelasInput.toLowerCase()
+            )
+          : store.kelas[0];
+
+        if (!kelasObj && kelasInput) {
+          kelasObj = {
+            id: genId('kls'),
+            namaKelas: kelasInput,
+            program: cleanStr(row.jenjang, 60) || '',
+          };
+          store.kelas.push(kelasObj);
+        }
+
+        const asramaInput = cleanStr(row.asrama, 80);
+        const daerahObj = asramaInput
+          ? store.daerahAsrama.find(
+              (d) =>
+                d.id === asramaInput ||
+                d.namaDaerah.toLowerCase() === asramaInput.toLowerCase()
+            )
+          : undefined;
+        const asrama =
+          daerahObj?.namaDaerah ||
+          asramaInput ||
+          (jenisKelamin === 'Putri' ? 'Asrama Khadijah' : 'Asrama Al-Farabi');
+        const kamar = cleanStr(row.kamar, 40) || '101';
+        const jenjang = cleanStr(row.jenjang, 60) || 'Tsanawiyah / VII';
+        const namaWali = cleanStr(row.namaWali, 120) || `Wali ${nama}`;
+        const kontakWali = cleanStr(row.kontakWali, 50) || '-';
+        const kotaAsal = cleanStr(row.kotaAsal, 80) || 'Indonesia';
+        const statusRaw = cleanStr(row.status, 30).toLowerCase();
+        const status: SantriRecord['status'] =
+          statusRaw === 'cuti'
+            ? 'cuti'
+            : statusRaw === 'pendaftar_baru' || statusRaw === 'psb'
+            ? 'pendaftar_baru'
+            : 'aktif';
+
+        const newSantri: SantriRecord = {
+          id: genId('snt'),
+          nis,
+          nama,
+          jenisKelamin,
+          asrama,
+          kamar,
+          daerahId: daerahObj?.id,
+          jenjang,
+          kelasId: kelasObj?.id ?? '',
+          namaKelas: kelasObj?.namaKelas ?? kelasInput,
+          waliId: genId('wali'),
+          namaWali,
+          kontakWali,
+          status,
+          tahunMasuk: new Date().getFullYear(),
+          qrCodeToken: store.generateOpaqueQrToken(),
+          poinKedisiplinan: 100,
+          targetJuz: 10,
+          capaianJuz: 0,
+          kotaAsal,
+        };
+
+        store.santri.unshift(newSantri);
+        insertedList.push(newSantri);
+
+        const activationCode = store.generateActivationCode('SNT');
+        store.users.push({
+          id: genId('usr-santri'),
+          username: `santri.${nis}`,
+          nama,
+          role: 'santri',
+          jabatan: `Santri ${jenjang}`,
+          unit: `${asrama} · Kamar ${kamar}`,
+          kodeIdentitas: nis,
+          santriId: newSantri.id,
+          passwordHash: '',
+          activationCode,
+          isActivated: false,
+          isActive: true,
+          mustChangePassword: true,
+          lastLoginAt: null,
+        });
+      }
+
+      store.addAuditLog({
+        aksi: 'IMPOR_SANTRI_MASSAL',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${insertedList.length} Santri`,
+        detail: `Impor massal data santri: ${insertedList.length} berhasil ditambahkan, ${skipped} dilewati.`,
+        status: insertedList.length > 0 ? 'berhasil' : 'peringatan',
+      });
+
+      res.status(201).json({
+        inserted: insertedList.length,
+        skipped,
+        errors: errors.slice(0, 20),
+        data: insertedList,
+      });
+    }
+  );
+
   router.patch(
     '/santri/me/photo',
     requireAuth,
@@ -2781,6 +2951,114 @@ export function createApiRouter(): Router {
     }
   );
 
+  router.post(
+    '/absensi/batch',
+    requireAuth,
+    requireRole(['asatidz', 'pengurus']),
+    (req: AuthenticatedRequest, res) => {
+      const kelasId = cleanStr(req.body?.kelasId, 60);
+      const tanggal = cleanStr(req.body?.tanggal, 20) || new Date().toISOString().slice(0, 10);
+      const kitabId = cleanStr(req.body?.kitabId, 60);
+      const namaKitabInput = cleanStr(req.body?.namaKitab, 120);
+      const kitabObj = kitabId
+        ? store.mataPelajaran.find((m) => m.id === kitabId)
+        : undefined;
+      const namaKitab = namaKitabInput || kitabObj?.namaPelajaran || 'Pembelajaran Kelas';
+      const kelas = store.kelas.find((k) => k.id === kelasId);
+      if (!kelas) {
+        res.status(404).json({ error: 'Kelas / Halaqah tidak ditemukan.' });
+        return;
+      }
+
+      const rawEntries = Array.isArray(req.body?.entries)
+        ? (req.body.entries as Record<string, unknown>[])
+        : [];
+      if (rawEntries.length === 0) {
+        res.status(400).json({ error: 'Daftar kehadiran santri tidak boleh kosong.' });
+        return;
+      }
+      if (rawEntries.length > 300) {
+        res.status(400).json({ error: 'Maksimal 300 santri per penyimpanan absensi kelas.' });
+        return;
+      }
+
+      const waktuCatat =
+        cleanStr(req.body?.waktuCatat, 20) ||
+        `${new Intl.DateTimeFormat('id-ID', {
+          timeZone: 'Asia/Jakarta',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }).format(new Date())} WIB`;
+
+      const savedRecords: AbsensiRecord[] = [];
+      for (const entry of rawEntries) {
+        const santriId = cleanStr(entry?.santriId, 60);
+        const status = cleanStr(entry?.status, 20) as AbsensiRecord['status'];
+        const keteranganRaw = cleanStr(entry?.keterangan, 200);
+        const santri = store.santri.find((s) => s.id === santriId);
+        if (!santri) continue;
+        if (!['hadir', 'izin', 'sakit', 'alpa'].includes(status)) {
+          res.status(400).json({ error: `Status kehadiran untuk ${santri.nama} tidak valid.` });
+          return;
+        }
+
+        const existingIdx = store.absensi.findIndex(
+          (a) =>
+            a.santriId === santri.id &&
+            a.kelasId === kelas.id &&
+            a.tanggal === tanggal &&
+            (a.namaKitab || a.sesi) === namaKitab
+        );
+
+        const record: AbsensiRecord = {
+          id: existingIdx >= 0 ? store.absensi[existingIdx].id : genId('abs'),
+          santriId: santri.id,
+          namaSantri: santri.nama,
+          kelasId: kelas.id,
+          namaKelas: kelas.namaKelas,
+          tanggal,
+          sesi: namaKitab,
+          kitabId: kitabObj?.id || (kitabId || undefined),
+          namaKitab,
+          waktuCatat,
+          status,
+          keterangan: status === 'hadir' ? '-' : keteranganRaw || '-',
+          dicatatOleh: req.user!.nama,
+        };
+
+        if (existingIdx >= 0) {
+          store.absensi.splice(existingIdx, 1);
+        }
+        store.absensi.unshift(record);
+        savedRecords.push(record);
+      }
+
+      if (savedRecords.length === 0) {
+        res.status(400).json({ error: 'Tidak ada santri valid untuk disimpan.' });
+        return;
+      }
+
+      const hadirCount = savedRecords.filter((r) => r.status === 'hadir').length;
+      const izinCount = savedRecords.filter((r) => r.status === 'izin').length;
+      const sakitCount = savedRecords.filter((r) => r.status === 'sakit').length;
+      const alpaCount = savedRecords.filter((r) => r.status === 'alpa').length;
+
+      store.addAuditLog({
+        aksi: 'SIMPAN_ABSENSI_KELAS',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${kelas.namaKelas} · ${namaKitab}`,
+        detail: `Absensi ${tanggal} (${waktuCatat}) oleh ${req.user!.nama}: ${hadirCount} Hadir, ${izinCount} Izin, ${sakitCount} Sakit, ${alpaCount} Alpa.`,
+        status: 'berhasil',
+      });
+
+      res.status(201).json({ data: savedRecords, waktuCatat });
+    }
+  );
+
   // =========================================================================
   // KEUANGAN (TAGIHAN & KAS) ROUTES
   // =========================================================================
@@ -3321,21 +3599,19 @@ export function createApiRouter(): Router {
     requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
       const namaKelas = cleanStr(req.body?.namaKelas, 100);
-      const programRaw = cleanStr(req.body?.program, 80);
-      const validPrograms: KelasRecord['program'][] = [
-        'Tahfidz Al-Quran',
-        'Madrasah Diniyah',
-        'Kajian Kitab Kuning',
-      ];
-      const program: KelasRecord['program'] = validPrograms.includes(
-        programRaw as KelasRecord['program']
-      )
-        ? (programRaw as KelasRecord['program'])
-        : 'Madrasah Diniyah';
-      const ustadzNama = cleanStr(req.body?.ustadzNama, 100) || req.user!.nama;
-      const jadwal = cleanStr(req.body?.jadwal, 100) || 'Senin–Sabtu';
-      const ruang = cleanStr(req.body?.ruang, 80) || 'Ruang Kelas Pondok';
-      const kapasitas = Math.max(1, Math.min(200, Number(req.body?.kapasitas) || 25));
+      const program = cleanStr(req.body?.program, 80);
+      const ustadzNama = cleanStr(req.body?.ustadzNama, 100);
+      const jadwal = cleanStr(req.body?.jadwal, 100);
+      const ruang = cleanStr(req.body?.ruang, 80);
+      const capNum = Number(req.body?.kapasitas);
+      const kapasitas =
+        req.body?.kapasitas !== undefined &&
+        req.body?.kapasitas !== null &&
+        req.body?.kapasitas !== '' &&
+        Number.isFinite(capNum) &&
+        capNum > 0
+          ? Math.max(1, Math.min(500, Math.round(capNum)))
+          : undefined;
 
       if (!namaKelas) {
         res.status(400).json({ error: 'Nama Kelas / Halaqah wajib diisi.' });
@@ -3346,11 +3622,10 @@ export function createApiRouter(): Router {
         id: genId('kls'),
         namaKelas,
         program,
-        ustadzId: req.user!.id,
-        ustadzNama,
-        jadwal,
-        ruang,
-        kapasitas,
+        ...(kapasitas !== undefined ? { kapasitas } : {}),
+        ...(ustadzNama ? { ustadzId: req.user!.id, ustadzNama } : {}),
+        ...(jadwal ? { jadwal } : {}),
+        ...(ruang ? { ruang } : {}),
       };
       store.kelas.push(created);
       store.addAuditLog({
@@ -3359,11 +3634,96 @@ export function createApiRouter(): Router {
         aktorId: req.user!.id,
         aktorNama: req.user!.nama,
         aktorRole: req.user!.role,
-        target: `${created.namaKelas} (${created.program})`,
-        detail: `Menambahkan master kelas/halaqah kapasitas ${created.kapasitas} santri.`,
+        target: created.program ? `${created.namaKelas} (${created.program})` : created.namaKelas,
+        detail: `Menambahkan master kelas/halaqah${created.kapasitas ? ` kapasitas ${created.kapasitas} santri` : ''}.`,
         status: 'berhasil',
       });
       res.status(201).json({ data: created });
+    }
+  );
+
+  router.post(
+    '/kelas/bulk-import',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const rawRows = Array.isArray(req.body?.rows)
+        ? (req.body.rows as Record<string, unknown>[])
+        : [];
+      if (rawRows.length === 0) {
+        res.status(400).json({ error: 'Tidak ada baris data kelas untuk diimpor.' });
+        return;
+      }
+      if (rawRows.length > 500) {
+        res.status(400).json({ error: 'Maksimal 500 baris data kelas per sekali impor.' });
+        return;
+      }
+
+      let inserted = 0;
+      let updated = 0;
+      let skipped = 0;
+      const errors: string[] = [];
+      const affected: KelasRecord[] = [];
+
+      for (let i = 0; i < rawRows.length; i += 1) {
+        const row = rawRows[i] || {};
+        const rowNum = i + 2;
+        const namaKelas = cleanStr(row.namaKelas, 100);
+        if (!namaKelas) {
+          skipped += 1;
+          errors.push(`Baris ${rowNum}: Nama Kelas / Halaqah kosong.`);
+          continue;
+        }
+        const program = cleanStr(row.program, 80);
+        const capNum = Number(row.kapasitas);
+        const kapasitas =
+          row.kapasitas !== undefined &&
+          row.kapasitas !== null &&
+          row.kapasitas !== '' &&
+          Number.isFinite(capNum) &&
+          capNum > 0
+            ? Math.max(1, Math.min(500, Math.round(capNum)))
+            : undefined;
+
+        const existing = store.kelas.find(
+          (k) => k.namaKelas.toLowerCase() === namaKelas.toLowerCase()
+        );
+        if (existing) {
+          if (program) existing.program = program;
+          if (kapasitas !== undefined) existing.kapasitas = kapasitas;
+          updated += 1;
+          affected.push(existing);
+        } else {
+          const created: KelasRecord = {
+            id: genId('kls'),
+            namaKelas,
+            program,
+            ...(kapasitas !== undefined ? { kapasitas } : {}),
+          };
+          store.kelas.push(created);
+          inserted += 1;
+          affected.push(created);
+        }
+      }
+
+      store.addAuditLog({
+        aksi: 'IMPOR_KELAS_MASSAL',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${inserted + updated} Kelas`,
+        detail: `Impor massal kelas: ${inserted} ditambah, ${updated} diperbarui, ${skipped} dilewati.`,
+        status: inserted + updated > 0 ? 'berhasil' : 'peringatan',
+      });
+
+      res.status(201).json({
+        inserted,
+        updated,
+        skipped,
+        errors: errors.slice(0, 20),
+        data: affected,
+      });
     }
   );
 
@@ -3380,28 +3740,32 @@ export function createApiRouter(): Router {
       if (typeof req.body?.namaKelas === 'string' && req.body.namaKelas.trim()) {
         target.namaKelas = cleanStr(req.body.namaKelas, 100);
       }
-      if (typeof req.body?.program === 'string' && req.body.program.trim()) {
-        const progClean = cleanStr(req.body.program, 80);
-        if (
-          progClean === 'Tahfidz Al-Quran' ||
-          progClean === 'Madrasah Diniyah' ||
-          progClean === 'Kajian Kitab Kuning'
-        ) {
-          target.program = progClean;
-        }
+      if (req.body?.program !== undefined) {
+        target.program = cleanStr(req.body.program, 80);
       }
-      if (typeof req.body?.ustadzNama === 'string' && req.body.ustadzNama.trim()) {
-        target.ustadzNama = cleanStr(req.body.ustadzNama, 100);
+      if (req.body?.ustadzNama !== undefined) {
+        const u = cleanStr(req.body.ustadzNama, 100);
+        target.ustadzNama = u || undefined;
       }
-      if (typeof req.body?.jadwal === 'string' && req.body.jadwal.trim()) {
-        target.jadwal = cleanStr(req.body.jadwal, 100);
+      if (req.body?.jadwal !== undefined) {
+        const j = cleanStr(req.body.jadwal, 100);
+        target.jadwal = j || undefined;
       }
-      if (typeof req.body?.ruang === 'string' && req.body.ruang.trim()) {
-        target.ruang = cleanStr(req.body.ruang, 80);
+      if (req.body?.ruang !== undefined) {
+        const r = cleanStr(req.body.ruang, 80);
+        target.ruang = r || undefined;
       }
       if (req.body?.kapasitas !== undefined) {
-        const cap = Number(req.body.kapasitas);
-        if (!Number.isNaN(cap) && cap > 0) target.kapasitas = cap;
+        if (req.body.kapasitas === null || req.body.kapasitas === '') {
+          target.kapasitas = undefined;
+        } else {
+          const cap = Number(req.body.kapasitas);
+          if (!Number.isNaN(cap) && cap > 0) {
+            target.kapasitas = Math.max(1, Math.min(500, Math.round(cap)));
+          } else {
+            target.kapasitas = undefined;
+          }
+        }
       }
       for (const s of store.santri) {
         if (s.kelasId === target.id) {
@@ -3414,7 +3778,7 @@ export function createApiRouter(): Router {
         aktorId: req.user!.id,
         aktorNama: req.user!.nama,
         aktorRole: req.user!.role,
-        target: `${target.namaKelas} (${target.program})`,
+        target: target.program ? `${target.namaKelas} (${target.program})` : target.namaKelas,
         detail: 'Memperbarui data master kelas/halaqah.',
         status: 'berhasil',
       });
@@ -3439,7 +3803,7 @@ export function createApiRouter(): Router {
         aktorId: req.user!.id,
         aktorNama: req.user!.nama,
         aktorRole: req.user!.role,
-        target: `${removed.namaKelas} (${removed.program})`,
+        target: removed.program ? `${removed.namaKelas} (${removed.program})` : removed.namaKelas,
         detail: 'Menghapus data master kelas/halaqah.',
         status: 'peringatan',
       });
@@ -3955,14 +4319,23 @@ export function createApiRouter(): Router {
     requireAuth,
     requireRole(['pengurus', 'dewan_pengasuh', 'asatidz']),
     (req: AuthenticatedRequest, res) => {
+      const kode = cleanStr(req.body?.kode, 30).toUpperCase();
       const namaPelajaran = cleanStr(req.body?.namaPelajaran, 120);
-      const kitab = cleanStr(req.body?.kitab, 140) || 'Kitab Rujukan Pesantren';
+      const kitab = cleanStr(req.body?.kitab, 140) || namaPelajaran;
+      const kkmNum = Number(req.body?.kkm);
+      const kkm =
+        req.body?.kkm !== undefined &&
+        req.body?.kkm !== null &&
+        req.body?.kkm !== '' &&
+        Number.isFinite(kkmNum)
+          ? Math.max(0, Math.min(100, Math.round(kkmNum)))
+          : 75;
       const kategoriRaw = cleanStr(req.body?.kategori, 30);
       const jenjangNama = cleanStr(req.body?.jenjangNama, 100);
       const aktif = req.body?.aktif === false ? false : true;
 
       if (!namaPelajaran) {
-        res.status(400).json({ error: 'Nama mata pelajaran / materi wajib diisi.' });
+        res.status(400).json({ error: 'Nama Kitab / Mata Pelajaran wajib diisi.' });
         return;
       }
 
@@ -3978,8 +4351,10 @@ export function createApiRouter(): Router {
 
       const created: MataPelajaranRecord = {
         id: genId('mpl'),
+        ...(kode ? { kode } : {}),
         namaPelajaran,
         kitab,
+        kkm,
         kategori,
         jenjangNama: jenjangNama || undefined,
         aktif,
@@ -3991,11 +4366,98 @@ export function createApiRouter(): Router {
         aktorId: req.user!.id,
         aktorNama: req.user!.nama,
         aktorRole: req.user!.role,
-        target: `${created.namaPelajaran} (${created.kitab})`,
-        detail: `Menambahkan master mata pelajaran/kitab kategori ${created.kategori}.`,
+        target: created.kode ? `[${created.kode}] ${created.namaPelajaran}` : created.namaPelajaran,
+        detail: `Menambahkan master kitab/mata pelajaran dengan KKM ${created.kkm ?? 75}.`,
         status: 'berhasil',
       });
       res.status(201).json({ data: created });
+    }
+  );
+
+  router.post(
+    '/mata-pelajaran/bulk-import',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh', 'asatidz']),
+    (req: AuthenticatedRequest, res) => {
+      const rawRows = Array.isArray(req.body?.rows)
+        ? (req.body.rows as Record<string, unknown>[])
+        : [];
+      if (rawRows.length === 0) {
+        res.status(400).json({ error: 'Tidak ada baris data kitab/mata pelajaran untuk diimpor.' });
+        return;
+      }
+      if (rawRows.length > 500) {
+        res.status(400).json({ error: 'Maksimal 500 baris data kitab/mapel per sekali impor.' });
+        return;
+      }
+
+      let inserted = 0;
+      let updated = 0;
+      let skipped = 0;
+      const errors: string[] = [];
+      const affected: MataPelajaranRecord[] = [];
+
+      for (let i = 0; i < rawRows.length; i += 1) {
+        const row = rawRows[i] || {};
+        const rowNum = i + 2;
+        const namaPelajaran = cleanStr(row.namaPelajaran, 120);
+        if (!namaPelajaran) {
+          skipped += 1;
+          errors.push(`Baris ${rowNum}: Nama Kitab / Pelajaran kosong.`);
+          continue;
+        }
+        const kode = cleanStr(row.kode, 30).toUpperCase();
+        const kkmNum = Number(row.kkm);
+        const kkm =
+          row.kkm !== undefined && row.kkm !== null && row.kkm !== '' && Number.isFinite(kkmNum)
+            ? Math.max(0, Math.min(100, Math.round(kkmNum)))
+            : 75;
+
+        const existing = store.mataPelajaran.find(
+          (m) =>
+            (kode && m.kode && m.kode.toUpperCase() === kode) ||
+            m.namaPelajaran.toLowerCase() === namaPelajaran.toLowerCase()
+        );
+        if (existing) {
+          if (kode) existing.kode = kode;
+          existing.namaPelajaran = namaPelajaran;
+          existing.kkm = kkm;
+          updated += 1;
+          affected.push(existing);
+        } else {
+          const created: MataPelajaranRecord = {
+            id: genId('mpl'),
+            ...(kode ? { kode } : {}),
+            namaPelajaran,
+            kitab: namaPelajaran,
+            kkm,
+            kategori: 'Diniyah',
+            aktif: true,
+          };
+          store.mataPelajaran.push(created);
+          inserted += 1;
+          affected.push(created);
+        }
+      }
+
+      store.addAuditLog({
+        aksi: 'IMPOR_MATA_PELAJARAN_MASSAL',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${inserted + updated} Kitab / Mapel`,
+        detail: `Impor massal kitab/mapel: ${inserted} ditambah, ${updated} diperbarui, ${skipped} dilewati.`,
+        status: inserted + updated > 0 ? 'berhasil' : 'peringatan',
+      });
+
+      res.status(201).json({
+        inserted,
+        updated,
+        skipped,
+        errors: errors.slice(0, 20),
+        data: affected,
+      });
     }
   );
 
@@ -4009,10 +4471,22 @@ export function createApiRouter(): Router {
         res.status(404).json({ error: 'Data mata pelajaran / kitab tidak ditemukan.' });
         return;
       }
+      if (req.body?.kode !== undefined) {
+        const k = cleanStr(req.body.kode, 30).toUpperCase();
+        target.kode = k || undefined;
+      }
       const namaPelajaran = cleanStr(req.body?.namaPelajaran, 120);
       if (namaPelajaran) target.namaPelajaran = namaPelajaran;
       if (typeof req.body?.kitab === 'string' && req.body.kitab.trim()) {
         target.kitab = cleanStr(req.body.kitab, 140);
+      } else if (namaPelajaran && !target.kitab) {
+        target.kitab = namaPelajaran;
+      }
+      if (req.body?.kkm !== undefined) {
+        const kkmNum = Number(req.body.kkm);
+        if (Number.isFinite(kkmNum)) {
+          target.kkm = Math.max(0, Math.min(100, Math.round(kkmNum)));
+        }
       }
       const kategoriRaw = cleanStr(req.body?.kategori, 30);
       const validKategori: MataPelajaranRecord['kategori'][] = [
@@ -4037,8 +4511,8 @@ export function createApiRouter(): Router {
         aktorId: req.user!.id,
         aktorNama: req.user!.nama,
         aktorRole: req.user!.role,
-        target: `${target.namaPelajaran} (${target.kitab})`,
-        detail: `Memperbarui master mata pelajaran/kitab kategori ${target.kategori}.`,
+        target: target.kode ? `[${target.kode}] ${target.namaPelajaran}` : target.namaPelajaran,
+        detail: `Memperbarui master kitab/mata pelajaran (KKM ${target.kkm ?? 75}).`,
         status: 'berhasil',
       });
       res.json({ data: target });
@@ -4062,7 +4536,7 @@ export function createApiRouter(): Router {
         aktorId: req.user!.id,
         aktorNama: req.user!.nama,
         aktorRole: req.user!.role,
-        target: `${removed.namaPelajaran} (${removed.kitab})`,
+        target: removed.kode ? `[${removed.kode}] ${removed.namaPelajaran}` : removed.namaPelajaran,
         detail: 'Menghapus mata pelajaran / kitab dari master akademik.',
         status: 'peringatan',
       });

@@ -380,6 +380,9 @@ export interface AbsensiRecord {
   namaKelas: string;
   tanggal: string;
   sesi: string;
+  kitabId?: string;
+  namaKitab?: string;
+  waktuCatat?: string;
   status: 'hadir' | 'izin' | 'sakit' | 'alpa';
   keterangan: string;
   dicatatOleh: string;
@@ -457,12 +460,12 @@ export interface KebijakanRecord {
 export interface KelasRecord {
   id: string;
   namaKelas: string;
-  program: 'Tahfidz Al-Quran' | 'Madrasah Diniyah' | 'Kajian Kitab Kuning';
-  ustadzId: string;
-  ustadzNama: string;
-  jadwal: string;
-  ruang: string;
-  kapasitas: number;
+  program: string;
+  kapasitas?: number;
+  ustadzId?: string;
+  ustadzNama?: string;
+  jadwal?: string;
+  ruang?: string;
 }
 export interface DaerahAsramaRecord {
   id: string;
@@ -489,8 +492,10 @@ export interface JenjangRecord {
 
 export interface MataPelajaranRecord {
   id: string;
+  kode?: string;
   namaPelajaran: string;
   kitab: string;
+  kkm?: number;
   kategori: 'Diniyah' | 'Tahfidz' | 'Kitab Kuning' | 'Umum';
   jenjangNama?: string;
   aktif: boolean;
