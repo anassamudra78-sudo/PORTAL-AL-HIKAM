@@ -380,13 +380,16 @@ export function createApiRouter(): Router {
   // =========================================================================
 
   router.get('/auth/config', (_req, res) => {
+    const configured = store.isPasscodeConfigured();
     res.json({
-      passcodeConfigured: store.isPasscodeConfigured(),
+      passcodeConfigured: configured,
+      superadminConfigured: configured,
+      dbVerified: true,
       simulationMode: false,
     });
   });
 
-  router.post('/auth/setup-passcode', (req, res) => {
+  router.post('/auth/setup-passcode', async (req, res) => {
     if (store.isPasscodeConfigured()) {
       res.status(409).json({
         error: 'Kata sandi awal portal telah dikonfigurasi sebelumnya.',
@@ -411,6 +414,7 @@ export function createApiRouter(): Router {
       detail: 'Kata sandi awal sistem di-hash menggunakan scrypt.',
       status: 'berhasil',
     });
+    await store.flushNow();
     res.status(201).json({ ok: true });
   });
 
@@ -5777,7 +5781,7 @@ export function createApiRouter(): Router {
     }
   );
 
-  router.post('/admin/change-own-password', requireAuth, (req: AuthenticatedRequest, res) => {
+  router.post('/admin/change-own-password', requireAuth, async (req: AuthenticatedRequest, res) => {
     const userRecord = store.users.find((u) => u.id === req.user!.id);
     if (!userRecord) {
       res.status(404).json({ error: 'Akun tidak ditemukan.' });
@@ -5800,6 +5804,9 @@ export function createApiRouter(): Router {
 
     userRecord.passwordHash = hashPassword(newPassword);
     userRecord.mustChangePassword = false;
+    if (userRecord.role === 'superadmin' || userRecord.kodeIdentitas === 'SA-001') {
+      store.setClaimedPasscodeHash(userRecord.passwordHash);
+    }
 
     store.addAuditLog({
       aksi: 'UBAH_PASSWORD_PRIBADI',
@@ -5812,6 +5819,7 @@ export function createApiRouter(): Router {
       status: 'berhasil',
     });
 
+    await store.flushNow();
     res.json({ ok: true });
   });
 

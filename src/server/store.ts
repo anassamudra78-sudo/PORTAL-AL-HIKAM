@@ -326,6 +326,20 @@ export class PesantrenStore {
         this.isHydrating = false;
       }
       this.ensureSuperadminExists();
+      const saRecord = this.users.find(
+        (u) => u.role === 'superadmin' || u.kodeIdentitas === 'SA-001'
+      );
+      if (saRecord) {
+        if (!saRecord.passwordHash && this.claimedPasscodeHash) {
+          saRecord.passwordHash = this.claimedPasscodeHash;
+          saRecord.isActivated = true;
+          saRecord.isActive = true;
+          this.markDirty('users');
+        } else if (saRecord.passwordHash && !this.claimedPasscodeHash) {
+          this.claimedPasscodeHash = saRecord.passwordHash;
+          this.markDirty('system_meta');
+        }
+      }
       console.log(`[Supabase] Berhasil memuat ${rows.length} koleksi data dari portal-alhikam.`);
     } catch (err) {
       console.error('[Supabase] Terjadi kesalahan koneksi saat init:', err);
@@ -697,11 +711,22 @@ export class PesantrenStore {
   }
 
   public isPasscodeConfigured(): boolean {
+    const sa = this.users.find(
+      (u) => u.role === 'superadmin' || u.kodeIdentitas === 'SA-001'
+    );
+    if (sa && sa.isActivated && Boolean(sa.passwordHash)) {
+      return true;
+    }
     return (
       this.isEnvPasscodeConfigured() ||
       Boolean(this.claimedPasscodeHash) ||
       this.users.some((u) => u.isActivated && Boolean(u.passwordHash))
     );
+  }
+
+  public setClaimedPasscodeHash(hash: string): void {
+    this.claimedPasscodeHash = hash;
+    this.markDirty('system_meta');
   }
 
   public claimInitialPasscode(plainPasscode: string): boolean {
@@ -710,9 +735,12 @@ export class PesantrenStore {
     }
     const hashed = hashPassword(plainPasscode);
     this.claimedPasscodeHash = hashed;
+    this.ensureSuperadminExists();
     for (const u of this.users) {
-      if (u.isActivated && !u.passwordHash) {
+      if (u.role === 'superadmin' || u.kodeIdentitas === 'SA-001' || (u.isActivated && !u.passwordHash)) {
         u.passwordHash = hashed;
+        u.isActivated = true;
+        u.isActive = true;
       }
     }
     this.markDirty('users');

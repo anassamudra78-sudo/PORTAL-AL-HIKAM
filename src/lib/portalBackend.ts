@@ -243,6 +243,7 @@ function revokeAllUserSessions(userId: string): void {
 
 let storeState: PortalStoreState | null = null;
 let initPromise: Promise<PortalStoreState> | null = null;
+let supabaseReadError: string | null = null;
 
 function readStateFromLocalStorage(): PortalStoreState | null {
   if (typeof window === 'undefined' || !window.localStorage) return null;
@@ -284,12 +285,12 @@ function writeStateToLocalStorage(state: PortalStoreState): void {
 async function syncKeysToSupabase(
   state: PortalStoreState,
   keys: Iterable<string>
-): Promise<void> {
+): Promise<{ ok: boolean; error?: string }> {
   const client = getSupabaseClient();
-  if (!client) return;
+  if (!client) return { ok: true };
 
   const uniqueKeys = Array.from(new Set(keys));
-  if (uniqueKeys.length === 0) return;
+  if (uniqueKeys.length === 0) return { ok: true };
 
   const nowIso = new Date().toISOString();
   const payload = uniqueKeys.map((key) => ({
@@ -307,9 +308,13 @@ async function syncKeysToSupabase(
       .upsert(payload, { onConflict: 'key' });
     if (error) {
       console.warn('[Supabase] Menyimpan ke cache lokal (upsert dilewati):', error.message);
+      return { ok: false, error: error.message };
     }
+    return { ok: true };
   } catch (err) {
+    const message = err instanceof Error ? err.message : 'Koneksi Supabase tidak tersedia.';
     console.warn('[Supabase] Koneksi tidak tersedia, perubahan tersimpan di localStorage:', err);
+    return { ok: false, error: message };
   }
 }
 
@@ -380,17 +385,18 @@ function ensureSuperadminExists(state: PortalStoreState): boolean {
 async function persistChanges(
   state: PortalStoreState,
   keys: Iterable<string>
-): Promise<void> {
+): Promise<{ ok: boolean; error?: string }> {
   const dirty = new Set(keys);
   pruneCollectionsForStorageQuota(state, dirty);
   writeStateToLocalStorage(state);
-  await syncKeysToSupabase(state, dirty);
+  return syncKeysToSupabase(state, dirty);
 }
 
 async function initializeStore(): Promise<PortalStoreState> {
   const localCached = readStateFromLocalStorage();
   const base = createDefaultSeedData();
   const client = getSupabaseClient();
+  supabaseReadError = null;
 
   if (client && isSupabaseConfigured()) {
     try {
@@ -398,7 +404,16 @@ async function initializeStore(): Promise<PortalStoreState> {
         .from('portal_collections')
         .select('key, data');
 
-      if (!error && Array.isArray(rows) && rows.length > 0) {
+      if (error) {
+        supabaseReadError = error.message || 'Gagal membaca tabel portal_collections.';
+        const fallback = localCached ?? base;
+        ensureSuperadminExists(fallback);
+        storeState = fallback;
+        writeStateToLocalStorage(fallback);
+        return fallback;
+      }
+
+      if (Array.isArray(rows) && rows.length > 0) {
         const hydrated: PortalStoreState = { ...base };
         for (const row of rows as Array<{ key: string; data: unknown }>) {
           if (row.key === 'system_meta' && row.data && typeof row.data === 'object') {
@@ -411,22 +426,35 @@ async function initializeStore(): Promise<PortalStoreState> {
           }
         }
         const addedSa = ensureSuperadminExists(hydrated);
+        const saRecord = hydrated.users.find(
+          (u) => u.role === 'superadmin' || u.kodeIdentitas === 'SA-001'
+        );
+        let syncedSaFromMeta = false;
+        if (saRecord) {
+          if (!saRecord.passwordHash && hydrated.claimedPasscodeHash) {
+            saRecord.passwordHash = hydrated.claimedPasscodeHash;
+            saRecord.isActivated = true;
+            saRecord.isActive = true;
+            syncedSaFromMeta = true;
+          } else if (saRecord.passwordHash && !hydrated.claimedPasscodeHash) {
+            hydrated.claimedPasscodeHash = saRecord.passwordHash;
+          }
+        }
         storeState = hydrated;
         writeStateToLocalStorage(hydrated);
-        if (addedSa) {
-          void syncKeysToSupabase(hydrated, ['users']);
+        if (addedSa || syncedSaFromMeta) {
+          await syncKeysToSupabase(hydrated, ['users']);
         }
         return hydrated;
       }
 
       // Tabel Supabase kosong -> mulai bersih dari base (hanya akun SA-001 & koleksi kosong) tanpa auto-seed dummy
-      const fallback =
-        !error && Array.isArray(rows) && rows.length === 0 ? base : (localCached ?? base);
-      ensureSuperadminExists(fallback);
-      storeState = fallback;
-      writeStateToLocalStorage(fallback);
-      return fallback;
-    } catch {
+      ensureSuperadminExists(base);
+      storeState = base;
+      writeStateToLocalStorage(base);
+      return base;
+    } catch (err) {
+      supabaseReadError = err instanceof Error ? err.message : 'Koneksi Supabase gagal.';
       const fallback = localCached ?? base;
       ensureSuperadminExists(fallback);
       storeState = fallback;
@@ -637,6 +665,12 @@ function findStoredWaliUser(
 }
 
 function isPasscodeConfigured(state: PortalStoreState): boolean {
+  const sa = state.users.find(
+    (u) => u.role === 'superadmin' || u.kodeIdentitas === 'SA-001'
+  );
+  if (sa && sa.isActivated && Boolean(sa.passwordHash)) {
+    return true;
+  }
   return (
     Boolean(state.claimedPasscodeHash) ||
     state.users.some((u) => u.isActivated && Boolean(u.passwordHash))
@@ -1058,13 +1092,30 @@ export async function dispatchPortalRequest<T>(
   // -------------------------------------------------------------------------
 
   if (method === 'GET' && route === '/auth/config') {
+    let activeStore = store;
+    if (supabaseReadError !== null && isSupabaseConfigured()) {
+      storeState = null;
+      initPromise = null;
+      activeStore = await getStore();
+    }
+    const dbVerified = supabaseReadError === null;
+    const configured = dbVerified ? isPasscodeConfigured(activeStore) : true;
     return {
-      passcodeConfigured: isPasscodeConfigured(store),
+      passcodeConfigured: configured,
+      superadminConfigured: configured,
+      dbVerified,
+      supabaseConfigured: isSupabaseConfigured(),
       simulationMode: false,
     } as T;
   }
 
   if (method === 'POST' && route === '/auth/setup-passcode') {
+    if (supabaseReadError !== null && isSupabaseConfigured()) {
+      throw new BackendHttpError(
+        'Tidak dapat memverifikasi database Supabase saat ini. Muat ulang halaman terlebih dahulu.',
+        503
+      );
+    }
     if (isPasscodeConfigured(store)) {
       throw new BackendHttpError(
         'Kata sandi awal portal telah dikonfigurasi sebelumnya.',
@@ -1076,10 +1127,16 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Kata sandi minimal 8 karakter dan maksimal 72 karakter.', 400);
     }
     const hashed = await hashPasswordBrowser(passcode);
+    const prevClaimed = store.claimedPasscodeHash;
+    const prevUsersSnapshot = store.users.map((u) => ({ ...u }));
+
     store.claimedPasscodeHash = hashed;
+    ensureSuperadminExists(store);
     for (const u of store.users) {
-      if (u.isActivated && !u.passwordHash) {
+      if (u.role === 'superadmin' || u.kodeIdentitas === 'SA-001' || (u.isActivated && !u.passwordHash)) {
         u.passwordHash = hashed;
+        u.isActivated = true;
+        u.isActive = true;
       }
     }
     addAuditLog(store, {
@@ -1092,7 +1149,16 @@ export async function dispatchPortalRequest<T>(
       detail: 'Kata sandi awal sistem di-hash menggunakan PBKDF2-SHA256.',
       status: 'berhasil',
     });
-    await persistChanges(store, ['users', 'system_meta', 'auditLogs']);
+    const syncRes = await persistChanges(store, ['users', 'system_meta', 'auditLogs']);
+    if (isSupabaseConfigured() && !syncRes.ok) {
+      store.claimedPasscodeHash = prevClaimed;
+      store.users = prevUsersSnapshot;
+      writeStateToLocalStorage(store);
+      throw new BackendHttpError(
+        'Gagal menyimpan kata sandi SA-001 ke database Supabase. Silakan periksa koneksi atau izin tabel Supabase.',
+        502
+      );
+    }
     return { ok: true } as T;
   }
 
@@ -1170,8 +1236,14 @@ export async function dispatchPortalRequest<T>(
 
     const effectiveHash = getEffectivePasscodeHash(store, found);
     if (!effectiveHash) {
+      if (supabaseReadError !== null && isSupabaseConfigured()) {
+        throw new BackendHttpError(
+          'Koneksi ke database Supabase belum berhasil dimuat. Muat ulang halaman lalu coba kembali.',
+          503
+        );
+      }
       throw new BackendHttpError(
-        'Kata sandi awal sistem belum diatur. Silakan selesaikan pengaturan kata sandi Superadmin (SA-001).',
+        'Kata sandi akun ini belum diatur di database. Silakan hubungi administrator.',
         400
       );
     }
@@ -6196,8 +6268,15 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Password baru minimal 8 karakter.', 400);
     }
 
+    const prevHash = userRecord.passwordHash;
+    const prevMustChange = userRecord.mustChangePassword;
+    const prevClaimed = store.claimedPasscodeHash;
+
     userRecord.passwordHash = await hashPasswordBrowser(newPassword);
     userRecord.mustChangePassword = false;
+    if (userRecord.role === 'superadmin' || userRecord.kodeIdentitas === 'SA-001') {
+      store.claimedPasscodeHash = userRecord.passwordHash;
+    }
 
     addAuditLog(store, {
       aksi: 'UBAH_PASSWORD_PRIBADI',
@@ -6210,7 +6289,17 @@ export async function dispatchPortalRequest<T>(
       status: 'berhasil',
     });
 
-    await persistChanges(store, ['users', 'auditLogs']);
+    const syncRes = await persistChanges(store, ['users', 'system_meta', 'auditLogs']);
+    if (isSupabaseConfigured() && !syncRes.ok) {
+      userRecord.passwordHash = prevHash;
+      userRecord.mustChangePassword = prevMustChange;
+      store.claimedPasscodeHash = prevClaimed;
+      writeStateToLocalStorage(store);
+      throw new BackendHttpError(
+        'Gagal menyinkronkan kata sandi baru ke database Supabase. Silakan coba lagi.',
+        502
+      );
+    }
     return { ok: true } as T;
   }
 

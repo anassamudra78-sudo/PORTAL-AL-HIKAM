@@ -118,6 +118,9 @@ export function PortalLogin({
   const [waliMode, setWaliMode] = useState<WaliAuthMode>('masuk');
   const [stafMode, setStafMode] = useState<StafAuthMode>('masuk');
   const [passcodeConfigured, setPasscodeConfigured] = useState<boolean | null>(null);
+  const [isLoadingAuthData, setIsLoadingAuthData] = useState(true);
+  const [dbVerified, setDbVerified] = useState(false);
+  const [showSuperadminInit, setShowSuperadminInit] = useState(false);
   const [newPasscode, setNewPasscode] = useState('');
 
   // Staf fields (Superadmin / Dewan Pengasuh / Pengurus / Asatidz)
@@ -196,9 +199,34 @@ export function PortalLogin({
   const [info, setInfo] = useState<string | null>(null);
 
   useEffect(() => {
-    apiRequest<{ passcodeConfigured: boolean }>('/api/auth/config')
-      .then((res) => setPasscodeConfigured(res.passcodeConfigured))
-      .catch(() => setPasscodeConfigured(false));
+    let active = true;
+    setIsLoadingAuthData(true);
+    apiRequest<{
+      passcodeConfigured: boolean;
+      superadminConfigured?: boolean;
+      dbVerified?: boolean;
+    }>('/api/auth/config')
+      .then((res) => {
+        if (!active) return;
+        const verified = res.dbVerified !== false;
+        setDbVerified(verified);
+        setPasscodeConfigured(
+          verified
+            ? Boolean(res.superadminConfigured ?? res.passcodeConfigured)
+            : true
+        );
+      })
+      .catch(() => {
+        if (!active) return;
+        setDbVerified(false);
+        setPasscodeConfigured(true);
+      })
+      .finally(() => {
+        if (active) setIsLoadingAuthData(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const loadOnboardingOptions = async () => {
@@ -354,9 +382,10 @@ export function PortalLogin({
         body: { passcode: newPasscode },
       });
       setPasscodeConfigured(true);
+      setShowSuperadminInit(false);
       setNewPasscode('');
       setInfo(
-        'Kata sandi Superadmin (SA-001) berhasil ditetapkan. Silakan masuk menggunakan username superadmin atau ID SA-001.'
+        'Kata sandi Superadmin (SA-001) berhasil ditetapkan dan disinkronkan ke database. Silakan masuk menggunakan username superadmin atau ID SA-001.'
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan kata sandi awal.');
@@ -374,6 +403,16 @@ export function PortalLogin({
       const user = await loginStaf(stafIdentifier, stafPassword);
       onAuthenticated(user);
     } catch (err) {
+      const normId = stafIdentifier.trim().toLowerCase().replace(/[\s-]+/g, '');
+      const isSuperadminAttempt = normId === 'superadmin' || normId === 'sa001';
+      if (
+        !isLoadingAuthData &&
+        dbVerified &&
+        passcodeConfigured === false &&
+        isSuperadminAttempt
+      ) {
+        setShowSuperadminInit(true);
+      }
       setError(err instanceof Error ? err.message : 'Autentikasi staf gagal.');
     } finally {
       setSubmitting(false);
@@ -1588,39 +1627,42 @@ export function PortalLogin({
         {/* =============================================================== */}
         {activeTab === 'staf' && stafMode === 'masuk' && (
           <div className="space-y-4">
-            {passcodeConfigured === false && (
-              <form
-                onSubmit={handleSetupPasscode}
-                className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 space-y-2.5"
-              >
-                <div className="text-xs font-bold text-amber-900 dark:text-amber-200">
-                  Inisialisasi Kata Sandi Superadmin (SA-001)
-                </div>
-                <p className="text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
-                  Sistem belum memiliki kata sandi awal. Tetapkan kata sandi akun Superadmin (
-                  <span className="font-mono font-semibold">SA-001</span>) untuk mulai mengelola portal.
-                </p>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="password"
-                    required
-                    minLength={8}
-                    maxLength={72}
-                    value={newPasscode}
-                    onChange={(e) => setNewPasscode(e.target.value)}
-                    placeholder="Minimal 8 karakter"
-                    className={uniformPlainInputClass}
-                  />
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="shrink-0 min-h-[42px] px-4 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                  >
-                    {submitting ? 'Menyimpan...' : 'Aktifkan SA-001'}
-                  </button>
-                </div>
-              </form>
-            )}
+            {!isLoadingAuthData &&
+              dbVerified &&
+              passcodeConfigured === false &&
+              showSuperadminInit && (
+                <form
+                  onSubmit={handleSetupPasscode}
+                  className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 space-y-2.5"
+                >
+                  <div className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                    Inisialisasi Kata Sandi Superadmin (SA-001)
+                  </div>
+                  <p className="text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                    Database belum memiliki kata sandi awal. Tetapkan kata sandi akun Superadmin (
+                    <span className="font-mono font-semibold">SA-001</span>) untuk mulai mengelola portal.
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="password"
+                      required
+                      minLength={8}
+                      maxLength={72}
+                      value={newPasscode}
+                      onChange={(e) => setNewPasscode(e.target.value)}
+                      placeholder="Minimal 8 karakter"
+                      className={uniformPlainInputClass}
+                    />
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="shrink-0 min-h-[42px] px-4 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      {submitting ? 'Menyimpan...' : 'Aktifkan SA-001'}
+                    </button>
+                  </div>
+                </form>
+              )}
             <form onSubmit={handleStafLogin} className="space-y-3.5">
               <div>
                 <label
