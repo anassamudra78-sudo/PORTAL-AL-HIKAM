@@ -111,17 +111,17 @@ export function AsatidzPortal({
   const [nilSantriId, setNilSantriId] = useState('');
   const [nilMapel, setNilMapel] = useState('Fiqih Ibadah (Fathul Qarib)');
   const [nilKategori, setNilKategori] = useState<NilaiRecord['kategori']>('Diniyah');
-  const [nilTugas, setNilTugas] = useState(88);
-  const [nilUjian, setNilUjian] = useState(90);
+  const [nilTugas, setNilTugas] = useState('88');
+  const [nilUjian, setNilUjian] = useState('90');
   const [nilCatatan, setNilCatatan] = useState('');
 
   // Hafalan input modal
   const [hflModal, setHflModal] = useState(false);
   const [hflSantriId, setHflSantriId] = useState('');
-  const [hflJuz, setHflJuz] = useState(11);
+  const [hflJuz, setHflJuz] = useState('11');
   const [hflSurah, setHflSurah] = useState('');
-  const [hflMulai, setHflMulai] = useState(1);
-  const [hflSelesai, setHflSelesai] = useState(20);
+  const [hflMulai, setHflMulai] = useState('1');
+  const [hflSelesai, setHflSelesai] = useState('20');
   const [hflJenis, setHflJenis] = useState<'Ziyadah' | 'Murajaah'>('Ziyadah');
   const [hflPredikat, setHflPredikat] =
     useState<HafalanRecord['predikat']>('Mumtaz');
@@ -131,8 +131,8 @@ export function AsatidzPortal({
   const [lprModal, setLprModal] = useState(false);
   const [lprKelasId, setLprKelasId] = useState('kls-01');
   const [lprMateri, setLprMateri] = useState('');
-  const [lprHadir, setLprHadir] = useState(17);
-  const [lprTotal, setLprTotal] = useState(18);
+  const [lprHadir, setLprHadir] = useState('17');
+  const [lprTotal, setLprTotal] = useState('18');
   const [lprKendala, setLprKendala] = useState('');
   const [lprRekomendasi, setLprRekomendasi] = useState('');
 
@@ -424,8 +424,14 @@ export function AsatidzPortal({
           santriId: nilSantriId || scopedSantri[0]?.id,
           mataPelajaran: nilMapel,
           kategori: nilKategori,
-          nilaiTugas: Number(nilTugas),
-          nilaiUjian: Number(nilUjian),
+          nilaiTugas: Math.max(
+            0,
+            Math.min(100, nilTugas.trim() === '' ? 0 : Number(nilTugas))
+          ),
+          nilaiUjian: Math.max(
+            0,
+            Math.min(100, nilUjian.trim() === '' ? 0 : Number(nilUjian))
+          ),
           catatan: nilCatatan,
         },
       });
@@ -463,10 +469,10 @@ export function AsatidzPortal({
         method: 'POST',
         body: {
           santriId: hflSantriId || scopedSantri[0]?.id,
-          juz: Number(hflJuz),
+          juz: Math.max(1, Math.min(30, Number(hflJuz) || 1)),
           surah: hflSurah,
-          ayatMulai: Number(hflMulai),
-          ayatSelesai: Number(hflSelesai),
+          ayatMulai: Math.max(1, Number(hflMulai) || 1),
+          ayatSelesai: Math.max(1, Number(hflSelesai) || 1),
           jenisSetoran: hflJenis,
           predikat: hflPredikat,
           catatan: hflCatatan,
@@ -492,8 +498,8 @@ export function AsatidzPortal({
         body: {
           kelasId: lprKelasId,
           materi: lprMateri,
-          jumlahHadir: Number(lprHadir),
-          totalSantri: Number(lprTotal),
+          jumlahHadir: Math.max(0, lprHadir.trim() === '' ? 0 : Number(lprHadir)),
+          totalSantri: Math.max(1, Number(lprTotal) || 1),
           kendala: lprKendala,
           rekomendasi: lprRekomendasi,
         },
@@ -2101,12 +2107,13 @@ export function AsatidzPortal({
                 Nilai Tugas (0–100)
               </label>
               <input
-                type="number"
-                min={0}
-                max={100}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 required
+                placeholder="0–100"
                 value={nilTugas}
-                onChange={(e) => setNilTugas(Number(e.target.value))}
+                onChange={(e) => setNilTugas(e.target.value.replace(/[^0-9]/g, ''))}
                 className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
@@ -2115,12 +2122,13 @@ export function AsatidzPortal({
                 Nilai Ujian (0–100)
               </label>
               <input
-                type="number"
-                min={0}
-                max={100}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 required
+                placeholder="0–100"
                 value={nilUjian}
-                onChange={(e) => setNilUjian(Number(e.target.value))}
+                onChange={(e) => setNilUjian(e.target.value.replace(/[^0-9]/g, ''))}
                 className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
@@ -2180,12 +2188,13 @@ export function AsatidzPortal({
             <div>
               <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Juz</label>
               <input
-                type="number"
-                min={1}
-                max={30}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 required
+                placeholder="1–30"
                 value={hflJuz}
-                onChange={(e) => setHflJuz(Number(e.target.value))}
+                onChange={(e) => setHflJuz(e.target.value.replace(/[^0-9]/g, ''))}
                 className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
@@ -2231,11 +2240,13 @@ export function AsatidzPortal({
             <div>
               <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Ayat Mulai</label>
               <input
-                type="number"
-                min={1}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 required
+                placeholder="1"
                 value={hflMulai}
-                onChange={(e) => setHflMulai(Number(e.target.value))}
+                onChange={(e) => setHflMulai(e.target.value.replace(/[^0-9]/g, ''))}
                 className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
@@ -2244,11 +2255,13 @@ export function AsatidzPortal({
                 Ayat Selesai
               </label>
               <input
-                type="number"
-                min={1}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 required
+                placeholder="20"
                 value={hflSelesai}
-                onChange={(e) => setHflSelesai(Number(e.target.value))}
+                onChange={(e) => setHflSelesai(e.target.value.replace(/[^0-9]/g, ''))}
                 className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
@@ -2325,11 +2338,13 @@ export function AsatidzPortal({
                 Jumlah Santri Hadir
               </label>
               <input
-                type="number"
-                min={0}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 required
+                placeholder="0"
                 value={lprHadir}
-                onChange={(e) => setLprHadir(Number(e.target.value))}
+                onChange={(e) => setLprHadir(e.target.value.replace(/[^0-9]/g, ''))}
                 className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
@@ -2338,11 +2353,13 @@ export function AsatidzPortal({
                 Total Santri Kelas
               </label>
               <input
-                type="number"
-                min={1}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 required
+                placeholder="1"
                 value={lprTotal}
-                onChange={(e) => setLprTotal(Number(e.target.value))}
+                onChange={(e) => setLprTotal(e.target.value.replace(/[^0-9]/g, ''))}
                 className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>

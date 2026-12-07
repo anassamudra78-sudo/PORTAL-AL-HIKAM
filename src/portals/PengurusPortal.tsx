@@ -282,19 +282,19 @@ export function PengurusPortal({
   const [dspSantriId, setDspSantriId] = useState('');
   const [dspJenis, setDspJenis] = useState<'apresiasi' | 'pelanggaran'>('apresiasi');
   const [dspKategori, setDspKategori] = useState('');
-  const [dspPoin, setDspPoin] = useState(5);
+  const [dspPoin, setDspPoin] = useState('5');
   const [dspKet, setDspKet] = useState('');
 
   // Keuangan Modal (Tagihan & Kas)
   const [tagihanModal, setTagihanModal] = useState(false);
   const [tghSantriId, setTghSantriId] = useState('');
   const [tghPeriode, setTghPeriode] = useState('Januari 2027');
-  const [tghNominal, setTghNominal] = useState(1650000);
+  const [tghNominal, setTghNominal] = useState('1650000');
 
   const [kasModal, setKasModal] = useState(false);
   const [kasJenis, setKasJenis] = useState<'pemasukan' | 'pengeluaran'>('pemasukan');
   const [kasKategori, setKasKategori] = useState('');
-  const [kasNominal, setKasNominal] = useState(500000);
+  const [kasNominal, setKasNominal] = useState('500000');
   const [kasKet, setKasKet] = useState('');
 
   // Pengumuman Modal
@@ -796,7 +796,7 @@ export function PengurusPortal({
           santriId: dspSantriId || santri[0]?.id,
           jenis: dspJenis,
           kategori: dspKategori,
-          poin: Number(dspPoin),
+          poin: Math.max(1, Math.min(30, Number(dspPoin) || 5)),
           keterangan: dspKet,
         },
       });
@@ -828,7 +828,7 @@ export function PengurusPortal({
         body: {
           santriId: tghSantriId || santri[0]?.id,
           periode: tghPeriode,
-          nominal: Number(tghNominal),
+          nominal: Math.max(1000, Number(tghNominal) || 50000),
         },
       });
       setTagihanModal(false);
@@ -848,7 +848,7 @@ export function PengurusPortal({
         body: {
           jenis: kasJenis,
           kategori: kasKategori,
-          nominal: Number(kasNominal),
+          nominal: Math.max(1000, Number(kasNominal) || 1000),
           keterangan: kasKet,
         },
       });
@@ -2868,12 +2868,13 @@ export function PengurusPortal({
                 Bobot Poin
               </label>
               <input
-                type="number"
-                min={1}
-                max={30}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 required
+                placeholder="1–30"
                 value={dspPoin}
-                onChange={(e) => setDspPoin(Number(e.target.value))}
+                onChange={(e) => setDspPoin(e.target.value.replace(/[^0-9]/g, ''))}
                 className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
@@ -2955,12 +2956,13 @@ export function PengurusPortal({
                 Nominal (IDR)
               </label>
               <input
-                type="number"
-                min={50000}
-                step={50000}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 required
+                placeholder="1650000"
                 value={tghNominal}
-                onChange={(e) => setTghNominal(Number(e.target.value))}
+                onChange={(e) => setTghNominal(e.target.value.replace(/[^0-9]/g, ''))}
                 className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
@@ -3008,11 +3010,13 @@ export function PengurusPortal({
                 Nominal (IDR)
               </label>
               <input
-                type="number"
-                min={1000}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 required
+                placeholder="500000"
                 value={kasNominal}
-                onChange={(e) => setKasNominal(Number(e.target.value))}
+                onChange={(e) => setKasNominal(e.target.value.replace(/[^0-9]/g, ''))}
                 className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>

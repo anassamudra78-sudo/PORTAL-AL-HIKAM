@@ -92,10 +92,10 @@ export function SantriPortal({
 
   // Modal setoran hafalan mandiri
   const [hafalanModal, setHafalanModal] = useState(false);
-  const [juz, setJuz] = useState(11);
+  const [juz, setJuz] = useState('11');
   const [surah, setSurah] = useState('');
-  const [ayatMulai, setAyatMulai] = useState(1);
-  const [ayatSelesai, setAyatSelesai] = useState(15);
+  const [ayatMulai, setAyatMulai] = useState('1');
+  const [ayatSelesai, setAyatSelesai] = useState('15');
   const [jenisSetoran, setJenisSetoran] = useState<'Ziyadah' | 'Murajaah'>('Ziyadah');
   const [catatan, setCatatan] = useState('');
   const [saving, setSaving] = useState(false);
@@ -322,10 +322,10 @@ export function SantriPortal({
       await apiRequest('/api/hafalan', {
         method: 'POST',
         body: {
-          juz: Number(juz),
+          juz: Math.max(1, Math.min(30, Number(juz) || 1)),
           surah,
-          ayatMulai: Number(ayatMulai),
-          ayatSelesai: Number(ayatSelesai),
+          ayatMulai: Math.max(1, Number(ayatMulai) || 1),
+          ayatSelesai: Math.max(1, Number(ayatSelesai) || 1),
           jenisSetoran,
           catatan,
         },
@@ -1739,12 +1739,13 @@ export function SantriPortal({
             <div>
               <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Juz</label>
               <input
-                type="number"
-                min={1}
-                max={30}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 required
+                placeholder="1–30"
                 value={juz}
-                onChange={(e) => setJuz(Number(e.target.value))}
+                onChange={(e) => setJuz(e.target.value.replace(/[^0-9]/g, ''))}
                 className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
@@ -1785,11 +1786,13 @@ export function SantriPortal({
                 Ayat Mulai
               </label>
               <input
-                type="number"
-                min={1}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 required
+                placeholder="1"
                 value={ayatMulai}
-                onChange={(e) => setAyatMulai(Number(e.target.value))}
+                onChange={(e) => setAyatMulai(e.target.value.replace(/[^0-9]/g, ''))}
                 className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
@@ -1798,11 +1801,13 @@ export function SantriPortal({
                 Ayat Selesai
               </label>
               <input
-                type="number"
-                min={1}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 required
+                placeholder="15"
                 value={ayatSelesai}
-                onChange={(e) => setAyatSelesai(Number(e.target.value))}
+                onChange={(e) => setAyatSelesai(e.target.value.replace(/[^0-9]/g, ''))}
                 className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>

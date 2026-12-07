@@ -87,7 +87,7 @@ export function SantriComprehensiveReport({
   const [dspOpen, setDspOpen] = useState(false);
   const [dspJenis, setDspJenis] = useState<'pelanggaran' | 'apresiasi'>('pelanggaran');
   const [dspKategori, setDspKategori] = useState('Ketertiban & Kehadiran');
-  const [dspPoin, setDspPoin] = useState(5);
+  const [dspPoin, setDspPoin] = useState('5');
   const [dspKeterangan, setDspKeterangan] = useState('');
   const [savingDsp, setSavingDsp] = useState(false);
   const [dspFeedback, setDspFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -280,7 +280,7 @@ export function SantriComprehensiveReport({
           santriId: selectedSantri.id,
           jenis: dspJenis,
           kategori: dspKategori.trim(),
-          poin: Number(dspPoin),
+          poin: Math.max(1, Math.min(30, Number(dspPoin) || 5)),
           keterangan: dspKeterangan.trim(),
         },
       });
@@ -799,12 +799,13 @@ export function SantriComprehensiveReport({
                         className="px-2.5 py-1.5 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
                       />
                       <input
-                        type="number"
-                        min={1}
-                        max={30}
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
                         required
+                        placeholder="1–30"
                         value={dspPoin}
-                        onChange={(e) => setDspPoin(Number(e.target.value))}
+                        onChange={(e) => setDspPoin(e.target.value.replace(/[^0-9]/g, ''))}
                         className="px-2.5 py-1.5 text-xs font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
                       />
                     </div>

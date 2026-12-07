@@ -79,7 +79,9 @@ export function MonitoringLiburanModule({
   const [cfgPilihanIds, setCfgPilihanIds] = useState<string[]>(
     data.config.santriIdsPilihan
   );
-  const [cfgTargetPersen, setCfgTargetPersen] = useState(data.config.targetHarianPersen);
+  const [cfgTargetPersen, setCfgTargetPersen] = useState(
+    String(data.config.targetHarianPersen)
+  );
   const [cfgCatatan, setCfgCatatan] = useState(data.config.catatanKebijakan);
 
   // Kegiatan Master Modal (Add / Edit)
@@ -100,7 +102,7 @@ export function MonitoringLiburanModule({
     setCfgKelompok(data.config.kelompokTipe);
     setCfgAsrama(data.config.asramaTarget || 'Asrama Al-Farabi');
     setCfgPilihanIds(data.config.santriIdsPilihan);
-    setCfgTargetPersen(data.config.targetHarianPersen);
+    setCfgTargetPersen(String(data.config.targetHarianPersen));
     setCfgCatatan(data.config.catatanKebijakan);
     setErrorMsg(null);
     setConfigModalOpen(true);
@@ -144,7 +146,7 @@ export function MonitoringLiburanModule({
           kelompokTipe: cfgKelompok,
           asramaTarget: cfgKelompok === 'asrama' ? cfgAsrama : null,
           santriIdsPilihan: cfgKelompok === 'pilihan' ? cfgPilihanIds : [],
-          targetHarianPersen: Number(cfgTargetPersen),
+          targetHarianPersen: Math.max(10, Math.min(100, Number(cfgTargetPersen) || 75)),
           catatanKebijakan: cfgCatatan,
         },
       });
@@ -798,12 +800,13 @@ export function MonitoringLiburanModule({
                 Target Harian (%)
               </label>
               <input
-                type="number"
-                min={10}
-                max={100}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 required
+                placeholder="75"
                 value={cfgTargetPersen}
-                onChange={(e) => setCfgTargetPersen(Number(e.target.value))}
+                onChange={(e) => setCfgTargetPersen(e.target.value.replace(/[^0-9]/g, ''))}
                 className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>

@@ -242,12 +242,12 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
 
   // ================= STATE FORM NAMA KAMAR =================
   const [namaKamar, setNamaKamar] = useState('');
-  const [kapasitasKamar, setKapasitasKamar] = useState(12);
+  const [kapasitasKamar, setKapasitasKamar] = useState('12');
 
   const [editingKamarId, setEditingKamarId] = useState<string | null>(null);
   const [editKamarData, setEditKamarData] = useState({
     namaKamar: '',
-    kapasitas: 12,
+    kapasitas: '12',
   });
 
   useEffect(() => {
@@ -266,19 +266,19 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   // ================= STATE FORM JENJANG PENDIDIKAN =================
   const [namaJenjang, setNamaJenjang] = useState('');
   const [kodeJenjang, setKodeJenjang] = useState('');
-  const [urutanJenjang, setUrutanJenjang] = useState(1);
+  const [urutanJenjang, setUrutanJenjang] = useState('1');
   const [aktifJenjang, setAktifJenjang] = useState(true);
   const [editingJenjangId, setEditingJenjangId] = useState<string | null>(null);
   const [editJenjangData, setEditJenjangData] = useState({
     namaJenjang: '',
     kode: '',
-    urutan: 1,
+    urutan: '1',
     aktif: true,
   });
   const [confirmDeleteJenjangId, setConfirmDeleteJenjangId] = useState<string | null>(null);
 
   useEffect(() => {
-    setUrutanJenjang(jenjangList.length + 1);
+    setUrutanJenjang(String(jenjangList.length + 1));
   }, [jenjangList.length]);
 
   const sortedJenjang = useMemo(
@@ -498,7 +498,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       await onCreateKamar({
         daerahId: selectedDaerahId,
         namaKamar: namaKamar.trim(),
-        kapasitas: Number(kapasitasKamar) || 12,
+        kapasitas: Math.max(1, Math.min(100, Number(kapasitasKamar) || 12)),
       });
       setNamaKamar('');
     } catch (err) {
@@ -513,7 +513,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
     setErrorMsg(null);
     setBusy(true);
     try {
-      await onUpdateKamar(id, editKamarData);
+      await onUpdateKamar(id, {
+        namaKamar: editKamarData.namaKamar.trim(),
+        kapasitas: Math.max(1, Math.min(100, Number(editKamarData.kapasitas) || 12)),
+      });
       setEditingKamarId(null);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui kamar.');
@@ -542,7 +545,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       await onCreateJenjang({
         namaJenjang: namaJenjang.trim(),
         kode: kodeJenjang.trim().toUpperCase(),
-        urutan: Number(urutanJenjang) || jenjangList.length + 1,
+        urutan: Math.max(1, Math.min(99, Number(urutanJenjang) || jenjangList.length + 1)),
         aktif: aktifJenjang,
       });
       setNamaJenjang('');
@@ -564,7 +567,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
         ...editJenjangData,
         namaJenjang: editJenjangData.namaJenjang.trim(),
         kode: editJenjangData.kode.trim().toUpperCase(),
-        urutan: Number(editJenjangData.urutan) || 1,
+        urutan: Math.max(1, Number(editJenjangData.urutan) || 1),
       });
       setEditingJenjangId(null);
     } catch (err) {
@@ -600,7 +603,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       await onCreateMapel({
         kode: kodeMapel.trim().toUpperCase() || undefined,
         namaPelajaran: namaPelajaran.trim(),
-        kkm: Number.isFinite(kkmVal) ? Math.max(0, Math.min(100, Math.round(kkmVal))) : 75,
+        kkm:
+          kkmMapel.trim() !== '' && Number.isFinite(kkmVal)
+            ? Math.max(0, Math.min(100, Math.round(kkmVal)))
+            : 75,
       });
       setKodeMapel('');
       setNamaPelajaran('');
@@ -621,7 +627,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       await onUpdateMapel(id, {
         kode: editMapelData.kode.trim().toUpperCase() || undefined,
         namaPelajaran: editMapelData.namaPelajaran.trim(),
-        kkm: Number.isFinite(kkmVal) ? Math.max(0, Math.min(100, Math.round(kkmVal))) : 75,
+        kkm:
+          editMapelData.kkm.trim() !== '' && Number.isFinite(kkmVal)
+            ? Math.max(0, Math.min(100, Math.round(kkmVal)))
+            : 75,
       });
       setEditingMapelId(null);
     } catch (err) {
@@ -906,11 +915,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     Kapasitas (Opsional)
                   </label>
                   <input
-                    type="number"
-                    min={1}
-                    max={500}
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
                     value={kapasitasKelas}
-                    onChange={(e) => setKapasitasKelas(e.target.value)}
+                    onChange={(e) => setKapasitasKelas(e.target.value.replace(/[^0-9]/g, ''))}
                     placeholder="Contoh: 25"
                     className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
@@ -1037,14 +1046,14 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                               Kapasitas (Opsional)
                             </label>
                             <input
-                              type="number"
-                              min={1}
-                              max={500}
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
                               value={editKelasData.kapasitas}
                               onChange={(e) =>
                                 setEditKelasData({
                                   ...editKelasData,
-                                  kapasitas: e.target.value,
+                                  kapasitas: e.target.value.replace(/[^0-9]/g, ''),
                                 })
                               }
                               placeholder="Opsional"
@@ -1381,11 +1390,12 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                         Kapasitas Santri
                       </label>
                       <input
-                        type="number"
-                        min={1}
-                        max={100}
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
                         value={kapasitasKamar}
-                        onChange={(e) => setKapasitasKamar(Number(e.target.value))}
+                        onChange={(e) => setKapasitasKamar(e.target.value.replace(/[^0-9]/g, ''))}
+                        placeholder="12"
                         className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                       />
                     </div>
@@ -1435,14 +1445,17 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                 className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs font-semibold"
                               />
                               <input
-                                type="number"
+                                type="text"
+                                inputMode="numeric"
+                                pattern="[0-9]*"
                                 value={editKamarData.kapasitas}
                                 onChange={(e) =>
                                   setEditKamarData({
                                     ...editKamarData,
-                                    kapasitas: Number(e.target.value) || 12,
+                                    kapasitas: e.target.value.replace(/[^0-9]/g, ''),
                                   })
                                 }
+                                placeholder="12"
                                 className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
                               />
                               <div className="flex justify-end gap-1.5">
@@ -1480,7 +1493,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       setEditingKamarId(km.id);
                                       setEditKamarData({
                                         namaKamar: km.namaKamar,
-                                        kapasitas: km.kapasitas,
+                                        kapasitas: String(km.kapasitas ?? 12),
                                       });
                                     }}
                                     className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#132B23] hover:text-[#0B3D2E] dark:hover:text-[#E8C55A]"
@@ -1554,11 +1567,12 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     Urutan Tampil
                   </label>
                   <input
-                    type="number"
-                    min={1}
-                    max={99}
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
                     value={urutanJenjang}
-                    onChange={(e) => setUrutanJenjang(Number(e.target.value))}
+                    onChange={(e) => setUrutanJenjang(e.target.value.replace(/[^0-9]/g, ''))}
+                    placeholder="1"
                     className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
@@ -1615,15 +1629,17 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                             <>
                               <td className="px-3.5 py-2.5">
                                 <input
-                                  type="number"
-                                  min={1}
+                                  type="text"
+                                  inputMode="numeric"
+                                  pattern="[0-9]*"
                                   value={editJenjangData.urutan}
                                   onChange={(e) =>
                                     setEditJenjangData({
                                       ...editJenjangData,
-                                      urutan: Number(e.target.value) || 1,
+                                      urutan: e.target.value.replace(/[^0-9]/g, ''),
                                     })
                                   }
+                                  placeholder="1"
                                   className="w-16 rounded-lg border border-slate-300 dark:border-[#214237] px-2 py-1 text-xs"
                                 />
                               </td>
@@ -1739,7 +1755,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                           setEditJenjangData({
                                             namaJenjang: j.namaJenjang,
                                             kode: j.kode,
-                                            urutan: j.urutan,
+                                            urutan: String(j.urutan ?? 1),
                                             aktif: j.aktif,
                                           });
                                         }}
@@ -1818,11 +1834,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     KKM / Standar Nilai
                   </label>
                   <input
-                    type="number"
-                    min={0}
-                    max={100}
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
                     value={kkmMapel}
-                    onChange={(e) => setKkmMapel(e.target.value)}
+                    onChange={(e) => setKkmMapel(e.target.value.replace(/[^0-9]/g, ''))}
                     placeholder="75"
                     className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
@@ -1952,16 +1968,17 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                               KKM / Standar Nilai
                             </label>
                             <input
-                              type="number"
-                              min={0}
-                              max={100}
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
                               value={editMapelData.kkm}
                               onChange={(e) =>
                                 setEditMapelData({
                                   ...editMapelData,
-                                  kkm: e.target.value,
+                                  kkm: e.target.value.replace(/[^0-9]/g, ''),
                                 })
                               }
+                              placeholder="75"
                               className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
                             />
                           </div>
