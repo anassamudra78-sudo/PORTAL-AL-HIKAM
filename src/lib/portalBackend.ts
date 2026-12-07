@@ -282,6 +282,20 @@ function writeStateToLocalStorage(state: PortalStoreState): void {
   }
 }
 
+function formatSupabaseError(err: unknown): string {
+  if (err && typeof err === 'object') {
+    const e = err as { code?: unknown; message?: unknown; details?: unknown; hint?: unknown };
+    const parts: string[] = [];
+    if (typeof e.code === 'string' && e.code.trim()) parts.push(`[${e.code.trim()}]`);
+    if (typeof e.message === 'string' && e.message.trim()) parts.push(e.message.trim());
+    if (typeof e.details === 'string' && e.details.trim()) parts.push(`(${e.details.trim()})`);
+    if (typeof e.hint === 'string' && e.hint.trim()) parts.push(`Hint: ${e.hint.trim()}`);
+    if (parts.length > 0) return parts.join(' ');
+  }
+  if (err instanceof Error && err.message) return err.message;
+  return 'Koneksi Supabase tidak tersedia.';
+}
+
 async function syncKeysToSupabase(
   state: PortalStoreState,
   keys: Iterable<string>
@@ -307,12 +321,13 @@ async function syncKeysToSupabase(
       .from('portal_collections')
       .upsert(payload, { onConflict: 'key' });
     if (error) {
-      console.warn('[Supabase] Menyimpan ke cache lokal (upsert dilewati):', error.message);
-      return { ok: false, error: error.message };
+      const formatted = formatSupabaseError(error);
+      console.warn('[Supabase] Menyimpan ke cache lokal (upsert gagal):', formatted);
+      return { ok: false, error: formatted };
     }
     return { ok: true };
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Koneksi Supabase tidak tersedia.';
+    const message = formatSupabaseError(err);
     console.warn('[Supabase] Koneksi tidak tersedia, perubahan tersimpan di localStorage:', err);
     return { ok: false, error: message };
   }
@@ -401,12 +416,9 @@ async function refreshCollectionsFromSupabase(
       .in('key', uniqueKeys);
 
     if (error) {
-      supabaseReadError = error.message || 'Gagal membaca data dari Supabase.';
+      supabaseReadError = formatSupabaseError(error);
       if (throwOnError) {
-        throw new BackendHttpError(
-          'Gagal memuat data SDM terbaru dari server Supabase. Silakan periksa koneksi internet Anda.',
-          502
-        );
+        throw new BackendHttpError(`Gagal membaca data dari Supabase: ${supabaseReadError}`, 502);
       }
       return { ok: false, error: supabaseReadError };
     }
@@ -441,13 +453,10 @@ async function refreshCollectionsFromSupabase(
     if (err instanceof BackendHttpError) {
       throw err;
     }
-    const message = err instanceof Error ? err.message : 'Koneksi Supabase tidak tersedia.';
+    const message = formatSupabaseError(err);
     supabaseReadError = message;
     if (throwOnError) {
-      throw new BackendHttpError(
-        'Gagal memuat data SDM terbaru dari server Supabase. Silakan periksa koneksi internet Anda.',
-        502
-      );
+      throw new BackendHttpError(`Gagal membaca data dari Supabase: ${message}`, 502);
     }
     return { ok: false, error: message };
   }
@@ -476,7 +485,7 @@ async function initializeStore(): Promise<PortalStoreState> {
         .select('key, data');
 
       if (error) {
-        supabaseReadError = error.message || 'Gagal membaca tabel portal_collections.';
+        supabaseReadError = formatSupabaseError(error);
         const fallback = localCached ?? base;
         ensureSuperadminExists(fallback);
         storeState = fallback;
@@ -525,7 +534,7 @@ async function initializeStore(): Promise<PortalStoreState> {
       writeStateToLocalStorage(base);
       return base;
     } catch (err) {
-      supabaseReadError = err instanceof Error ? err.message : 'Koneksi Supabase gagal.';
+      supabaseReadError = formatSupabaseError(err);
       const fallback = localCached ?? base;
       ensureSuperadminExists(fallback);
       storeState = fallback;
@@ -1201,6 +1210,7 @@ export async function dispatchPortalRequest<T>(
       passcodeConfigured: configured,
       superadminConfigured: configured,
       dbVerified,
+      dbError: supabaseReadError,
       supabaseConfigured: isSupabaseConfigured(),
       simulationMode: false,
     } as T;
@@ -1209,7 +1219,7 @@ export async function dispatchPortalRequest<T>(
   if (method === 'POST' && route === '/auth/setup-passcode') {
     if (supabaseReadError !== null && isSupabaseConfigured()) {
       throw new BackendHttpError(
-        'Tidak dapat memverifikasi database Supabase saat ini. Muat ulang halaman terlebih dahulu.',
+        `Gagal membaca database Supabase: ${supabaseReadError}`,
         503
       );
     }
@@ -1252,7 +1262,7 @@ export async function dispatchPortalRequest<T>(
       store.users = prevUsersSnapshot;
       writeStateToLocalStorage(store);
       throw new BackendHttpError(
-        'Gagal menyimpan kata sandi SA-001 ke database Supabase. Silakan periksa koneksi atau izin tabel Supabase.',
+        `Gagal menyimpan kata sandi SA-001 ke database Supabase: ${syncRes.error || 'Upsert ditolak.'}`,
         502
       );
     }
@@ -1335,7 +1345,7 @@ export async function dispatchPortalRequest<T>(
     if (!effectiveHash) {
       if (supabaseReadError !== null && isSupabaseConfigured()) {
         throw new BackendHttpError(
-          'Koneksi ke database Supabase belum berhasil dimuat. Muat ulang halaman lalu coba kembali.',
+          `Koneksi ke database Supabase gagal: ${supabaseReadError}`,
           503
         );
       }
@@ -2218,7 +2228,7 @@ export async function dispatchPortalRequest<T>(
       store.auditLogs = prevAuditSnapshot;
       writeStateToLocalStorage(store);
       throw new BackendHttpError(
-        'Gagal menyimpan aktivasi akun staf ke database Supabase. Silakan coba lagi.',
+        `Gagal menyimpan aktivasi akun staf ke database Supabase: ${syncRes.error || 'Upsert ditolak.'}`,
         502
       );
     }
@@ -6423,7 +6433,7 @@ export async function dispatchPortalRequest<T>(
       store.claimedPasscodeHash = prevClaimed;
       writeStateToLocalStorage(store);
       throw new BackendHttpError(
-        'Gagal menyinkronkan kata sandi baru ke database Supabase. Silakan coba lagi.',
+        `Gagal menyinkronkan kata sandi baru ke database Supabase: ${syncRes.error || 'Upsert ditolak.'}`,
         502
       );
     }

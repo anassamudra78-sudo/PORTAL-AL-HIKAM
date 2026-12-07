@@ -208,6 +208,8 @@ export function PortalLogin({
       passcodeConfigured: boolean;
       superadminConfigured?: boolean;
       dbVerified?: boolean;
+      dbError?: string | null;
+      supabaseConfigured?: boolean;
     }>('/api/auth/config')
       .then((res) => {
         if (!active) return;
@@ -218,11 +220,17 @@ export function PortalLogin({
             ? Boolean(res.superadminConfigured ?? res.passcodeConfigured)
             : true
         );
+        if (!verified && res.dbError) {
+          setError(`Koneksi Supabase gagal: ${res.dbError}`);
+        }
       })
-      .catch(() => {
+      .catch((err) => {
         if (!active) return;
         setDbVerified(false);
         setPasscodeConfigured(true);
+        if (err instanceof Error && err.message) {
+          setError(`Koneksi Supabase gagal: ${err.message}`);
+        }
       })
       .finally(() => {
         if (active) setIsLoadingAuthData(false);
