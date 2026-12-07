@@ -211,8 +211,12 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   const kelasFileInputRef = useRef<HTMLInputElement | null>(null);
   const mapelFileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const prevInitialTabRef = useRef(initialTab);
   useEffect(() => {
-    setActiveTab(initialTab);
+    if (initialTab && initialTab !== prevInitialTabRef.current) {
+      prevInitialTabRef.current = initialTab;
+      setActiveTab(initialTab);
+    }
   }, [initialTab]);
 
   // ================= STATE FORM KELAS / HALAQAH =================
