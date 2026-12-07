@@ -137,6 +137,27 @@ export async function updateMySantriPhoto(fotoUrl: string) {
   });
 }
 
+export async function updateMyAccountPhoto(fotoUrl: string) {
+  return apiRequest<{ user: UserAccount }>('/api/account/profile/photo', {
+    method: 'PATCH',
+    body: { fotoUrl },
+  });
+}
+
+export async function updateMyKitabDiampu(kitabDiampuIds: string[]) {
+  return apiRequest<{ user: UserAccount }>('/api/account/profile/kitab', {
+    method: 'PATCH',
+    body: { kitabDiampuIds },
+  });
+}
+
+export async function changeOwnPassword(currentPassword: string, newPassword: string) {
+  return apiRequest<{ ok: boolean }>('/api/admin/change-own-password', {
+    method: 'POST',
+    body: { currentPassword, newPassword },
+  });
+}
+
 export async function enrollMySantriFace(payload: {
   faceDescriptor: number[];
   faceThumbnail: string;

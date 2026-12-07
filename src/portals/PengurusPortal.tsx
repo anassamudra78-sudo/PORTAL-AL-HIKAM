@@ -56,6 +56,7 @@ import {
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatRupiah } from '../lib/format';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
+import { AkunModule, type StaffActivityStat } from '../components/account/AkunModule';
 import { PerizinanSecurityModule } from '../components/security/PerizinanSecurityModule';
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
@@ -202,11 +203,13 @@ function resolvePengurusRbac(user: UserAccount) {
 export function PengurusPortal({
   user,
   onLogout,
+  onUserUpdated,
   accessWarning,
   onDismissWarning,
 }: {
   user: UserAccount;
   onLogout: () => Promise<void>;
+  onUserUpdated?: (user: UserAccount) => void;
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
@@ -217,6 +220,7 @@ export function PengurusPortal({
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
+  const [avatarImgFailed, setAvatarImgFailed] = useState(false);
 
   const rbac = useMemo(() => resolvePengurusRbac(user), [user]);
 
@@ -417,6 +421,10 @@ export function PengurusPortal({
   useEffect(() => {
     setSelectedKomplek(resolveUserKomplek(user));
   }, [user]);
+
+  useEffect(() => {
+    setAvatarImgFailed(false);
+  }, [user.fotoUrl]);
 
   useEffect(() => {
     if (!rbac.canKasUtama && keuanganTab === 'kas_utama') {
@@ -942,9 +950,51 @@ export function PengurusPortal({
     .filter((k) => k.jenis === 'pengeluaran')
     .reduce((a, b) => a + b.nominal, 0);
 
+  const pengurusActivityStats = useMemo<StaffActivityStat[]>(() => {
+    const ym = getJakartaPeriodeNow();
+    const izinBulanIni = scopedPerizinan.filter((p) =>
+      (p.tanggalPengajuan || p.waktuKeluarAktual || '').startsWith(ym)
+    ).length;
+    const disiplinBulanIni = kedisiplinan.filter((d) => d.tanggal.startsWith(ym)).length;
+    return [
+      {
+        label: 'Izin Bulan Ini',
+        value: izinBulanIni,
+        detail: `${waitingIzinCount} aktif / menunggu`,
+      },
+      {
+        label: 'Catatan Disiplin',
+        value: disiplinBulanIni,
+        detail: `${kedisiplinan.length} total catatan`,
+      },
+      {
+        label: `Kas Santri (${kasSantriPeriode})`,
+        value: `${kasSantriData?.summary.lunasCount ?? 0}/${
+          kasSantriData?.summary.totalSantriAktif ?? 0
+        }`,
+        detail: 'Santri berstatus lunas',
+      },
+      {
+        label: 'Santri Aktif',
+        value: scopedSantri.filter((s) => s.status === 'aktif').length,
+        detail: `${kelas.length} kelas · ${pengumuman.length} info`,
+      },
+    ];
+  }, [
+    scopedPerizinan,
+    waitingIzinCount,
+    kedisiplinan,
+    kasSantriPeriode,
+    kasSantriData,
+    scopedSantri,
+    kelas.length,
+    pengumuman.length,
+  ]);
+
   return (
     <PortalShell
       user={user}
+      avatarUrl={user.fotoUrl}
       navItems={navItems}
       activeSection={section}
       onSelectSection={(id) => {
@@ -997,13 +1047,25 @@ export function PengurusPortal({
                   />
                   <div className="relative z-10 flex items-start justify-between gap-4">
                     <div className="flex items-center gap-3.5 min-w-0">
-                      <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#082C21] border-2 border-[#D4AF37] flex items-center justify-center font-display text-lg sm:text-xl font-bold text-[#D4AF37] shrink-0 shadow-sm">
-                        {user.nama
-                          .split(/\s+/)
-                          .filter(Boolean)
-                          .slice(0, 2)
-                          .map((part) => part[0]?.toUpperCase() ?? '')
-                          .join('')}
+                      <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#082C21] border-2 border-[#D4AF37] overflow-hidden flex items-center justify-center font-display text-lg sm:text-xl font-bold text-[#D4AF37] shrink-0 shadow-sm">
+                        {user.fotoUrl && !avatarImgFailed ? (
+                          <img
+                            src={user.fotoUrl}
+                            alt={`Foto ${user.nama}`}
+                            referrerPolicy="no-referrer"
+                            onError={() => setAvatarImgFailed(true)}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <span>
+                            {user.nama
+                              .split(/\s+/)
+                              .filter(Boolean)
+                              .slice(0, 2)
+                              .map((part) => part[0]?.toUpperCase() ?? '')
+                              .join('')}
+                          </span>
+                        )}
                       </div>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5 mb-1">
@@ -1139,6 +1201,12 @@ export function PengurusPortal({
                     target: 'perizinan',
                   },
                   {
+                    label: 'Data Santri',
+                    icon: Users,
+                    tint: 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 ring-1 ring-indigo-200/70',
+                    target: 'santri',
+                  },
+                  {
                     label: rbac.canKasUtama ? 'Keuangan' : 'Kas Santri',
                     icon: Wallet,
                     tint: 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 ring-1 ring-sky-200/70',
@@ -1149,12 +1217,6 @@ export function PengurusPortal({
                     icon: UserPlus,
                     tint: 'bg-orange-50 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 ring-1 ring-orange-200/70 dark:ring-orange-800/50',
                     target: 'psb',
-                  },
-                  {
-                    label: 'Data Santri',
-                    icon: Users,
-                    tint: 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 ring-1 ring-indigo-200/70',
-                    target: 'santri',
                   },
                   {
                     label: 'Jadwal',
@@ -2754,6 +2816,16 @@ export function PengurusPortal({
                 ))}
               </div>
             </div>
+          )}
+
+          {/* AKUN SAYA */}
+          {section === 'akun' && (
+            <AkunModule
+              user={user}
+              onUserUpdated={onUserUpdated}
+              mataPelajaranList={mataPelajaranList}
+              staffActivityStats={pengurusActivityStats}
+            />
           )}
         </div>
       )}

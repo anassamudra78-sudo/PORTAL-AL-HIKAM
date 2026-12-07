@@ -1287,14 +1287,14 @@ export function PortalLogin({
                   <ArrowRight className="w-4 h-4 text-[#E8C55A] shrink-0" />
                 </button>
 
-                <div className="pt-1 text-center text-xs text-slate-600 dark:text-slate-300">
-                  Wali santri belum punya akun?{' '}
+                <div className="pt-1 text-center text-xs text-slate-600 dark:text-slate-300 flex flex-col items-center gap-0.5">
+                  <span>Wali santri belum punya akun?</span>
                   <button
                     type="button"
                     onClick={() => switchWaliMode('buat_akun')}
                     className="font-bold text-[#0B3D2E] dark:text-[#E8C55A] hover:text-[#155742] dark:hover:text-[#F1D57A] hover:underline cursor-pointer"
                   >
-                    Buat Akun Wali →
+                    Buat Akun Mandiri →
                   </button>
                 </div>
               </form>
@@ -1616,7 +1616,7 @@ export function PortalLogin({
                     required
                     value={stafIdentifier}
                     onChange={(e) => setStafIdentifier(e.target.value)}
-                    placeholder="Username staf atau ID (contoh: SA-001)"
+                    placeholder="Username atau ID staf"
                     className={uniformInputClass}
                   />
                 </div>
@@ -1662,14 +1662,14 @@ export function PortalLogin({
                 <ArrowRight className="w-4 h-4 text-[#E8C55A] shrink-0" />
               </button>
 
-              <div className="pt-1 text-center text-xs text-slate-600 dark:text-slate-300">
-                Belum punya akun staf?{' '}
+              <div className="pt-1 text-center text-xs text-slate-600 dark:text-slate-300 flex flex-col items-center gap-0.5">
+                <span>Staf baru belum punya akun?</span>
                 <button
                   type="button"
                   onClick={() => switchStafMode('aktivasi_staf')}
                   className="font-bold text-[#0B3D2E] dark:text-[#E8C55A] hover:text-[#155742] dark:hover:text-[#F1D57A] hover:underline cursor-pointer"
                 >
-                  Aktivasi Akun Mandiri →
+                  Buat Akun Mandiri →
                 </button>
               </div>
             </form>
@@ -2208,201 +2208,19 @@ export function PortalLogin({
           </form>
         )}
 
-        {/* Footer Ringkas di Paling Bawah (Disembunyikan pada tab Santri & Wali) */}
-        {(activeTab === 'staf' || activeTab === 'aktivasi') && (
+        {/* Footer Ringkas Khusus Mode Aktivasi Kode Pengurus */}
+        {activeTab === 'aktivasi' && (
           <div className="mt-4 pt-3 border-t border-slate-100 dark:border-[#19332A]">
-            {activeTab === 'staf' ? (
-              <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-                <button
-                  type="button"
-                  onClick={() => switchTab('aktivasi')}
-                  className="inline-flex items-center gap-1 py-1 font-semibold text-slate-500 dark:text-slate-300 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer transition-colors"
-                >
-                  <span>Aktivasi Kode Pengurus</span>
-                </button>
-                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
-                  ·
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowDemoGuide((v) => !v)}
-                  className="inline-flex items-center gap-1 py-1 font-medium text-slate-500 dark:text-slate-300 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer transition-colors"
-                >
-                  <span>Panduan Simulasi</span>
-                  {passcodeConfigured === false && (
-                    <span
-                      className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"
-                      title="Sandi awal simulasi belum diatur"
-                    />
-                  )}
-                  {showDemoGuide ? (
-                    <ChevronUp className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                </button>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => switchTab('staf')}
-                  className="inline-flex items-center gap-1.5 min-h-[34px] font-semibold text-[#9A721A] dark:text-[#E8C55A] hover:text-[#0B3D2E] dark:hover:text-emerald-200 cursor-pointer transition-colors"
-                >
-                  <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                  <span>Kembali ke Masuk Staf</span>
-                </button>
-              </div>
-            )}
-
-            {activeTab === 'staf' && showDemoGuide && (
-            <div className="mt-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-[#0A1914] border border-slate-200 dark:border-[#1E3B31] text-xs text-slate-600 dark:text-slate-300 space-y-3">
-              {passcodeConfigured === false && (
-                <form
-                  onSubmit={handleSetupPasscode}
-                  className="p-3 rounded-xl bg-white dark:bg-[#0D201A] border border-emerald-200 dark:border-emerald-800/70 space-y-2.5"
-                >
-                  <div className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
-                    <span className="font-semibold text-[#0B3D2E] dark:text-[#E8C55A]">
-                      Atur Kata Sandi Awal Simulasi:
-                    </span>{' '}
-                    Tentukan sandi awal (min. 8 karakter) untuk akun staf, santri, dan wali aktif.
-                  </div>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      type="password"
-                      minLength={8}
-                      maxLength={72}
-                      required
-                      value={newPasscode}
-                      onChange={(e) => setNewPasscode(e.target.value)}
-                      placeholder="Minimal 8 karakter"
-                      className="flex-1 min-h-[44px] h-11 px-3 text-xs rounded-xl border border-slate-200 dark:border-[#214237] bg-slate-50 dark:bg-[#081611] text-slate-800 dark:text-slate-100 placeholder:text-slate-500/80 dark:placeholder:text-white/45 focus:bg-white dark:focus:bg-[#0D201A] focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:ring-2 focus:ring-[#D4AF37]/40 dark:focus:ring-[#D4AF37]/50"
-                    />
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className="min-h-[44px] h-11 px-3.5 rounded-xl bg-[#0B3D2E] hover:bg-[#14533E] text-white text-xs font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
-                    >
-                      {submitting ? 'Menyimpan...' : 'Aktifkan Sandi'}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              <div>
-                <div className="font-semibold text-[#0B3D2E] dark:text-emerald-200 mb-1">
-                  Staf — klik untuk isi ID &amp; Username:
-                </div>
-                <div className="space-y-1">
-                  {DEMO_REFERENCE_STAFF.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveTab('staf');
-                        setStafMode('masuk');
-                        setStafIdentifier(item.id);
-                        setError(null);
-                      }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-emerald-50 dark:hover:bg-[#132B23] flex items-center justify-between gap-2 cursor-pointer text-[11px]"
-                    >
-                      <span className="truncate">
-                        <span className="font-semibold text-slate-800 dark:text-slate-100">
-                          {item.role}
-                        </span>{' '}
-                        · {item.nama}
-                      </span>
-                      <span className="text-[#0B3D2E] dark:text-[#E8C55A] font-medium shrink-0">
-                        {item.id} / {item.username}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-slate-200 dark:border-[#1E3B31]">
-                <div className="font-semibold text-[#0B3D2E] dark:text-emerald-200 mb-1">
-                  Akun Santri &amp; Wali Aktif:
-                </div>
-                <div className="space-y-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab('santri');
-                      setSantriMode('masuk');
-                      setSantriIdentifier('202401018');
-                      setError(null);
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-emerald-50 dark:hover:bg-[#132B23] flex items-center justify-between gap-2 cursor-pointer text-[11px]"
-                  >
-                    <span className="truncate">Santri: Muhammad Farhan Al-Ayyubi</span>
-                    <span className="text-[#0B3D2E] dark:text-[#E8C55A] font-medium shrink-0">
-                      NIS 202401018
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab('wali');
-                      setWaliMode('masuk');
-                      setWaliIdentifier('wali.bambang');
-                      setError(null);
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-emerald-50 dark:hover:bg-[#132B23] flex items-center justify-between gap-2 cursor-pointer text-[11px]"
-                  >
-                    <span className="truncate">Wali: Bapak Ir. H. Bambang Hidayat</span>
-                    <span className="text-[#0B3D2E] dark:text-[#E8C55A] font-medium shrink-0">
-                      wali.bambang / 202401018
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-slate-200 dark:border-[#1E3B31]">
-                <div className="font-semibold text-[#9A721A] dark:text-[#E8C55A] mb-1">
-                  Uji Aktivasi Kode Pengurus:
-                </div>
-                <div className="space-y-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab('aktivasi');
-                      setAktivasiJenis('santri');
-                      setAktNamaSantri('Ahmad Zaki Pratama');
-                      setAktNisSantri('202401024');
-                      setKodeAktivasi('AKT-SNT-7421');
-                      setError(null);
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-amber-50 dark:hover:bg-amber-950/40 flex items-center justify-between gap-2 cursor-pointer text-[11px]"
-                  >
-                    <span className="truncate">Santri Baru: Ahmad Zaki Pratama</span>
-                    <span className="text-[#9A721A] dark:text-[#E8C55A] font-medium shrink-0">
-                      AKT-SNT-7421
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab('aktivasi');
-                      setAktivasiJenis('wali_santri');
-                      setAktNamaWali('Ibu Dra. Hj. Rahmawati Hidayat');
-                      setAktNamaAnak('Muhammad Farhan Al-Ayyubi');
-                      setAktNisAnak('202401018');
-                      setKodeAktivasi('AKT-WLI-8932');
-                      setError(null);
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-amber-50 dark:hover:bg-amber-950/40 flex items-center justify-between gap-2 cursor-pointer text-[11px]"
-                  >
-                    <span className="truncate">Wali: Ibu Dra. Hj. Rahmawati Hidayat</span>
-                    <span className="text-[#9A721A] dark:text-[#E8C55A] font-medium shrink-0">
-                      AKT-WLI-8932
-                    </span>
-                  </button>
-                </div>
-              </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => switchTab('staf')}
+                className="inline-flex items-center gap-1.5 min-h-[34px] font-semibold text-[#9A721A] dark:text-[#E8C55A] hover:text-[#0B3D2E] dark:hover:text-emerald-200 cursor-pointer transition-colors"
+              >
+                <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                <span>Kembali ke Masuk Staf</span>
+              </button>
             </div>
-            )}
           </div>
         )}
 

@@ -202,6 +202,8 @@ export interface UserAccount {
   anakIds?: string[];
   hubunganWali?: 'Ayah' | 'Ibu' | 'Wali';
   noWaWali?: string;
+  fotoUrl?: string;
+  kitabDiampuIds?: string[];
   isActivated?: boolean;
   isActive?: boolean;
 }

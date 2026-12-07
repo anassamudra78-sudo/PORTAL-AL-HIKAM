@@ -31,6 +31,7 @@ import type {
 import { apiRequest } from '../lib/api';
 import { formatDateId } from '../lib/format';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
+import { AkunModule, type StaffActivityStat } from '../components/account/AkunModule';
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
 import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
@@ -52,11 +53,13 @@ import {
 export function AsatidzPortal({
   user,
   onLogout,
+  onUserUpdated,
   accessWarning,
   onDismissWarning,
 }: {
   user: UserAccount;
   onLogout: () => Promise<void>;
+  onUserUpdated?: (user: UserAccount) => void;
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
@@ -64,6 +67,7 @@ export function AsatidzPortal({
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [avatarImgFailed, setAvatarImgFailed] = useState(false);
 
   const [kelas, setKelas] = useState<KelasRecord[]>([]);
   const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>([]);
@@ -197,10 +201,24 @@ export function AsatidzPortal({
     setHflSantriId((prev) => (prev && scopedSantriIds.has(prev) ? prev : defaultId));
   }, [scopedSantri, scopedSantriIds]);
 
-  const activeKitabList = useMemo(
-    () => mataPelajaranList.filter((m) => m.aktif !== false),
-    [mataPelajaranList]
+  useEffect(() => {
+    setAvatarImgFailed(false);
+  }, [user.fotoUrl]);
+
+  const diampuKitabSet = useMemo(
+    () => new Set(user.kitabDiampuIds ?? []),
+    [user.kitabDiampuIds]
   );
+
+  const activeKitabList = useMemo(() => {
+    const active = mataPelajaranList.filter((m) => m.aktif !== false);
+    if (diampuKitabSet.size === 0) return active;
+    return [...active].sort((a, b) => {
+      const aIn = diampuKitabSet.has(a.id) ? 0 : 1;
+      const bIn = diampuKitabSet.has(b.id) ? 0 : 1;
+      return aIn - bIn;
+    });
+  }, [mataPelajaranList, diampuKitabSet]);
 
   useEffect(() => {
     if (kelas.length > 0 && (!absKelasId || !kelas.some((k) => k.id === absKelasId))) {
@@ -491,9 +509,53 @@ export function AsatidzPortal({
     }
   };
 
+  const asatidzActivityStats = useMemo<StaffActivityStat[]>(() => {
+    const ym = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+    }).format(new Date());
+    const absensiBulanIni = scopedAbsensi.filter((a) => a.tanggal.startsWith(ym));
+    const sesiUnik = new Set(
+      absensiBulanIni.map((a) => `${a.tanggal}|${a.namaKelas}|${a.namaKitab || a.sesi}`)
+    ).size;
+    const hafalanBulanIni = scopedHafalan.filter((h) => h.tanggal.startsWith(ym)).length;
+    const laporanBulanIni = laporan.filter((l) => l.tanggal.startsWith(ym)).length;
+    return [
+      {
+        label: 'Sesi Absensi Kelas',
+        value: sesiUnik,
+        detail: `${absensiBulanIni.length} catatan kehadiran`,
+      },
+      {
+        label: 'Setoran Hafalan',
+        value: hafalanBulanIni,
+        detail: `${pendingHafalanCount} menunggu verifikasi`,
+      },
+      {
+        label: 'Laporan KBM',
+        value: laporanBulanIni,
+        detail: `${laporan.length} total laporan`,
+      },
+      {
+        label: 'Kitab Diampu',
+        value: `${diampuKitabSet.size} Kitab`,
+        detail: `${kelas.length} kelas aktif`,
+      },
+    ];
+  }, [
+    scopedAbsensi,
+    scopedHafalan,
+    pendingHafalanCount,
+    laporan,
+    diampuKitabSet.size,
+    kelas.length,
+  ]);
+
   return (
     <PortalShell
       user={user}
+      avatarUrl={user.fotoUrl}
       navItems={navItems}
       activeSection={section}
       onSelectSection={(id) => {
@@ -536,13 +598,25 @@ export function AsatidzPortal({
                   />
                   <div className="relative z-10 flex items-start justify-between gap-4">
                     <div className="flex items-center gap-3.5 min-w-0">
-                      <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#082C21] border-2 border-[#D4AF37] flex items-center justify-center font-display text-lg sm:text-xl font-bold text-[#D4AF37] shrink-0 shadow-sm">
-                        {user.nama
-                          .split(/\s+/)
-                          .filter(Boolean)
-                          .slice(0, 2)
-                          .map((part) => part[0]?.toUpperCase() ?? '')
-                          .join('')}
+                      <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#082C21] border-2 border-[#D4AF37] overflow-hidden flex items-center justify-center font-display text-lg sm:text-xl font-bold text-[#D4AF37] shrink-0 shadow-sm">
+                        {user.fotoUrl && !avatarImgFailed ? (
+                          <img
+                            src={user.fotoUrl}
+                            alt={`Foto ${user.nama}`}
+                            referrerPolicy="no-referrer"
+                            onError={() => setAvatarImgFailed(true)}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <span>
+                            {user.nama
+                              .split(/\s+/)
+                              .filter(Boolean)
+                              .slice(0, 2)
+                              .map((part) => part[0]?.toUpperCase() ?? '')
+                              .join('')}
+                          </span>
+                        )}
                       </div>
                       <div className="min-w-0">
                         <div className="text-xs font-medium text-[#D4AF37]">
@@ -978,8 +1052,10 @@ export function AsatidzPortal({
                         ) : (
                           activeKitabList.map((m) => (
                             <option key={m.id} value={m.id}>
+                              {diampuKitabSet.has(m.id) ? '★ ' : ''}
                               {m.kode ? `${m.kode} · ` : ''}
                               {m.namaPelajaran}
+                              {diampuKitabSet.has(m.id) ? ' (Diampu)' : ''}
                             </option>
                           ))
                         )}
@@ -1957,6 +2033,16 @@ export function AsatidzPortal({
                 onReload={loadData}
               />
             </div>
+          )}
+
+          {/* 9. AKUN SAYA */}
+          {section === 'akun' && (
+            <AkunModule
+              user={user}
+              onUserUpdated={onUserUpdated}
+              mataPelajaranList={mataPelajaranList}
+              staffActivityStats={asatidzActivityStats}
+            />
           )}
         </div>
       )}

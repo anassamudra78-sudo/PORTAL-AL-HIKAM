@@ -491,9 +491,19 @@ function toPublicUser(u: StoredUserRecord, state?: PortalStoreState): UserAccoun
       }
     }
   }
+  const linkedSantriFoto =
+    !publicUser.fotoUrl && publicUser.role === 'santri' && publicUser.santriId && state
+      ? state.santri.find((s) => s.id === publicUser.santriId)?.fotoUrl
+      : undefined;
+  const resolvedFotoUrl = publicUser.fotoUrl || linkedSantriFoto || undefined;
+  const kitabDiampuIds = Array.isArray(publicUser.kitabDiampuIds)
+    ? publicUser.kitabDiampuIds.filter((id): id is string => typeof id === 'string' && id.trim() !== '')
+    : undefined;
   return {
     ...publicUser,
     roles,
+    ...(resolvedFotoUrl ? { fotoUrl: resolvedFotoUrl } : { fotoUrl: undefined }),
+    ...(kitabDiampuIds && kitabDiampuIds.length > 0 ? { kitabDiampuIds } : {}),
     ...(pengurusTasks.length > 0 ? { pengurusTasks } : {}),
   };
 }
@@ -2359,6 +2369,83 @@ export async function dispatchPortalRequest<T>(
     return { user } as T;
   }
 
+  if (method === 'PATCH' && route === '/account/profile/photo') {
+    const userRecord = store.users.find((u) => u.id === user.id);
+    if (!userRecord) {
+      throw new BackendHttpError('Akun pengguna tidak ditemukan.', 404);
+    }
+    const rawFotoUrl = typeof body.fotoUrl === 'string' ? body.fotoUrl.trim() : '';
+    if (rawFotoUrl !== '' && !isAllowedFotoUrl(rawFotoUrl)) {
+      throw new BackendHttpError(
+        'Format foto profil tidak valid atau ukuran melebihi batas (maksimal 350 KB terkompresi).',
+        400
+      );
+    }
+
+    userRecord.fotoUrl = rawFotoUrl || undefined;
+    let touchedSantri = false;
+    if (userRecord.role === 'santri' && userRecord.santriId) {
+      const santriTarget = store.santri.find((s) => s.id === userRecord.santriId);
+      if (santriTarget) {
+        santriTarget.fotoUrl = rawFotoUrl;
+        touchedSantri = true;
+      }
+    }
+
+    addAuditLog(store, {
+      aksi: rawFotoUrl ? 'PERBARUI_FOTO_PROFIL' : 'HAPUS_FOTO_PROFIL',
+      kategori: 'Autentikasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: user.kodeIdentitas,
+      detail: rawFotoUrl
+        ? 'Pengguna memperbarui foto profil akun secara mandiri.'
+        : 'Pengguna menghapus foto profil akun dan kembali ke avatar inisial.',
+      status: 'berhasil',
+    });
+
+    await persistChanges(
+      store,
+      touchedSantri ? ['users', 'santri', 'auditLogs'] : ['users', 'auditLogs']
+    );
+    return { user: toPublicUser(userRecord, store) } as T;
+  }
+
+  if (method === 'PATCH' && route === '/account/profile/kitab') {
+    requireRole(user, ['asatidz', 'pengurus', 'dewan_pengasuh']);
+    const userRecord = store.users.find((u) => u.id === user.id);
+    if (!userRecord) {
+      throw new BackendHttpError('Akun staf tidak ditemukan.', 404);
+    }
+    const rawList = Array.isArray(body.kitabDiampuIds) ? body.kitabDiampuIds : [];
+    if (rawList.length > 100) {
+      throw new BackendHttpError('Maksimal 100 kitab dapat ditandai.', 400);
+    }
+    const validMapelIds = new Set(store.mataPelajaran.map((m) => m.id));
+    const deduped: string[] = [];
+    for (const item of rawList) {
+      if (typeof item === 'string' && validMapelIds.has(item) && !deduped.includes(item)) {
+        deduped.push(item);
+      }
+    }
+
+    userRecord.kitabDiampuIds = deduped;
+    addAuditLog(store, {
+      aksi: 'PERBARUI_KITAB_DIAMPU',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${deduped.length} Kitab / Mapel`,
+      detail: `Memperbarui daftar kitab/mata pelajaran yang diampu oleh ${user.nama}.`,
+      status: 'berhasil',
+    });
+
+    await persistChanges(store, ['users', 'auditLogs']);
+    return { user: toPublicUser(userRecord, store) } as T;
+  }
+
   // -------------------------------------------------------------------------
   // OVERVIEW SUMMARY
   // -------------------------------------------------------------------------
@@ -2812,7 +2899,7 @@ export async function dispatchPortalRequest<T>(
     }
 
     const rawFotoUrl = typeof body.fotoUrl === 'string' ? body.fotoUrl.trim() : '';
-    if (!isAllowedFotoUrl(rawFotoUrl)) {
+    if (rawFotoUrl !== '' && !isAllowedFotoUrl(rawFotoUrl)) {
       throw new BackendHttpError(
         'Format foto profil tidak valid atau ukuran melebihi batas (maksimal 350 KB terkompresi).',
         400
@@ -2825,18 +2912,25 @@ export async function dispatchPortalRequest<T>(
     }
 
     target.fotoUrl = rawFotoUrl;
+    const userRecord = store.users.find((u) => u.id === user.id);
+    if (userRecord) {
+      userRecord.fotoUrl = rawFotoUrl || undefined;
+    }
+
     addAuditLog(store, {
-      aksi: 'PERBARUI_FOTO_PROFIL_SANTRI',
+      aksi: rawFotoUrl ? 'PERBARUI_FOTO_PROFIL_SANTRI' : 'HAPUS_FOTO_PROFIL_SANTRI',
       kategori: 'Autentikasi',
       aktorId: user.id,
       aktorNama: user.nama,
       aktorRole: user.role,
       target: `${target.nama} (NIS ${target.nis})`,
-      detail: 'Santri memperbarui foto profil secara mandiri.',
+      detail: rawFotoUrl
+        ? 'Santri memperbarui foto profil secara mandiri.'
+        : 'Santri menghapus foto profil secara mandiri.',
       status: 'berhasil',
     });
 
-    await persistChanges(store, ['santri', 'auditLogs']);
+    await persistChanges(store, ['santri', 'users', 'auditLogs']);
     return { data: target } as T;
   }
 
@@ -3672,7 +3766,13 @@ export async function dispatchPortalRequest<T>(
   // -------------------------------------------------------------------------
 
   if (method === 'GET' && route === '/keuangan') {
-    requireRole(user, ['dewan_pengasuh', 'pengurus', 'wali_santri']);
+    requireRole(user, ['dewan_pengasuh', 'pengurus', 'wali_santri', 'santri']);
+    if (user.role === 'santri') {
+      const tagihan = user.santriId
+        ? store.tagihan.filter((t) => t.santriId === user.santriId)
+        : [];
+      return { tagihan, kas: [], kasUtamaVisible: false } as T;
+    }
     if (user.role === 'wali_santri') {
       const scopedIds = getScopedSantriIds(user) ?? [];
       const tagihan = store.tagihan.filter((t) => scopedIds.includes(t.santriId));

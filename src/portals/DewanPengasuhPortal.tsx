@@ -32,6 +32,7 @@ import type {
   KelasRecord,
   KomplekSantri,
   LaporanPembelajaranRecord,
+  MataPelajaranRecord,
   MonitoringLiburanResponse,
   NilaiRecord,
   PemantauanPulangSummary,
@@ -44,6 +45,7 @@ import type {
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatRupiah } from '../lib/format';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
+import { AkunModule, type StaffActivityStat } from '../components/account/AkunModule';
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
 import { ManajemenAkunModule } from '../components/admin/ManajemenAkunModule';
@@ -142,11 +144,13 @@ interface OverviewMetrics {
 export function DewanPengasuhPortal({
   user,
   onLogout,
+  onUserUpdated,
   accessWarning,
   onDismissWarning,
 }: {
   user: UserAccount;
   onLogout: () => Promise<void>;
+  onUserUpdated?: (user: UserAccount) => void;
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
@@ -157,12 +161,14 @@ export function DewanPengasuhPortal({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [avatarImgFailed, setAvatarImgFailed] = useState(false);
 
   const [metrics, setMetrics] = useState<OverviewMetrics | null>(null);
   const [kasUtamaVisible, setKasUtamaVisible] = useState(false);
   const [santri, setSantri] = useState<SantriRecord[]>([]);
   const [staff, setStaff] = useState<StaffRecord[]>([]);
   const [kelas, setKelas] = useState<KelasRecord[]>([]);
+  const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>([]);
   const [absensi, setAbsensi] = useState<AbsensiRecord[]>([]);
   const [perizinan, setPerizinan] = useState<PerizinanRecord[]>([]);
   const [nilai, setNilai] = useState<NilaiRecord[]>([]);
@@ -227,12 +233,15 @@ export function DewanPengasuhPortal({
     setLoading(true);
     setError(null);
     try {
-      const [ov, snt, stf, kls, abs, izn, nil, hfl, keu, ksn, kbj, lpr, dsp, pem, lib, acc, aud, jhr] =
+      const [ov, snt, stf, kls, mpl, abs, izn, nil, hfl, keu, ksn, kbj, lpr, dsp, pem, lib, acc, aud, jhr] =
         await Promise.all([
           apiRequest<{ metrics: OverviewMetrics }>('/api/overview'),
           apiRequest<{ data: SantriRecord[] }>('/api/santri'),
           apiRequest<{ data: StaffRecord[] }>('/api/staff'),
           apiRequest<{ data: KelasRecord[] }>('/api/kelas'),
+          apiRequest<{ data: MataPelajaranRecord[] }>('/api/mata-pelajaran').catch(() => ({
+            data: [] as MataPelajaranRecord[],
+          })),
           apiRequest<{ data: AbsensiRecord[] }>('/api/absensi'),
           apiRequest<{ data: PerizinanRecord[] }>('/api/perizinan'),
           apiRequest<{ data: NilaiRecord[] }>('/api/nilai'),
@@ -264,6 +273,7 @@ export function DewanPengasuhPortal({
       setSantri(snt.data);
       setStaff(stf.data);
       setKelas(kls.data);
+      setMataPelajaranList(mpl.data ?? []);
       setAbsensi(abs.data);
       setPerizinan(izn.data);
       setNilai(nil.data);
@@ -294,6 +304,10 @@ export function DewanPengasuhPortal({
   useEffect(() => {
     setSelectedKomplek(resolveUserKomplek(user));
   }, [user]);
+
+  useEffect(() => {
+    setAvatarImgFailed(false);
+  }, [user.fotoUrl]);
 
   const scopedSantri = useMemo(() => {
     if (selectedKomplek === 'Semua') return santri;
@@ -563,9 +577,38 @@ export function DewanPengasuhPortal({
         ) / 10
       : (metrics?.rataNilai ?? 0);
 
+  const pengasuhActivityStats = useMemo<StaffActivityStat[]>(() => {
+    const ym = getJakartaPeriodeNow();
+    const laporanBulanIni = laporanBelajar.filter((lp) => lp.tanggal.startsWith(ym)).length;
+    const kebijakanAktif = kebijakan.filter((kb) => kb.status === 'berlaku').length;
+    return [
+      {
+        label: 'Laporan Belajar Masuk',
+        value: laporanBulanIni,
+        detail: `${laporanBelajar.length} total laporan asatidz`,
+      },
+      {
+        label: 'Kebijakan Aktif',
+        value: kebijakanAktif,
+        detail: `${kebijakan.filter((kb) => kb.status === 'dalam_tinjauan').length} dalam tinjauan`,
+      },
+      {
+        label: 'Kepatuhan SPP',
+        value: `${kepatuhanSpp}%`,
+        detail: `${lunasCount}/${scopedTagihan.length} tagihan lunas`,
+      },
+      {
+        label: 'Santri Terpantau',
+        value: scopedSantri.filter((s) => s.status === 'aktif').length,
+        detail: `${staff.length} staf aktif`,
+      },
+    ];
+  }, [laporanBelajar, kebijakan, kepatuhanSpp, lunasCount, scopedTagihan.length, scopedSantri, staff.length]);
+
   return (
     <PortalShell
       user={user}
+      avatarUrl={user.fotoUrl}
       navItems={navItems}
       activeSection={section}
       onSelectSection={(id) => {
@@ -613,13 +656,25 @@ export function DewanPengasuhPortal({
                   />
                   <div className="relative z-10 flex items-start justify-between gap-4">
                     <div className="flex items-center gap-3.5 min-w-0">
-                      <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#082C21] border-2 border-[#D4AF37] flex items-center justify-center font-display text-lg sm:text-xl font-bold text-[#D4AF37] shrink-0 shadow-sm">
-                        {user.nama
-                          .split(/\s+/)
-                          .filter(Boolean)
-                          .slice(0, 2)
-                          .map((part) => part[0]?.toUpperCase() ?? '')
-                          .join('')}
+                      <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#082C21] border-2 border-[#D4AF37] overflow-hidden flex items-center justify-center font-display text-lg sm:text-xl font-bold text-[#D4AF37] shrink-0 shadow-sm">
+                        {user.fotoUrl && !avatarImgFailed ? (
+                          <img
+                            src={user.fotoUrl}
+                            alt={`Foto ${user.nama}`}
+                            referrerPolicy="no-referrer"
+                            onError={() => setAvatarImgFailed(true)}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <span>
+                            {user.nama
+                              .split(/\s+/)
+                              .filter(Boolean)
+                              .slice(0, 2)
+                              .map((part) => part[0]?.toUpperCase() ?? '')
+                              .join('')}
+                          </span>
+                        )}
                       </div>
                       <div className="min-w-0">
                         <div className="text-xs font-medium text-[#D4AF37]">
@@ -2009,6 +2064,16 @@ export function DewanPengasuhPortal({
               auditLogs={auditLogs}
               santriList={santri}
               onReload={loadData}
+            />
+          )}
+
+          {/* SECTION 6: AKUN SAYA */}
+          {section === 'akun' && (
+            <AkunModule
+              user={user}
+              onUserUpdated={onUserUpdated}
+              mataPelajaranList={mataPelajaranList}
+              staffActivityStats={pengasuhActivityStats}
             />
           )}
         </div>

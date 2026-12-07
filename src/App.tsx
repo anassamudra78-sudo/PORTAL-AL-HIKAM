@@ -159,7 +159,15 @@ export default function App() {
         const res = await apiRequest<{ user: UserAccount }>('/api/auth/me');
         const currentRolesKey = getUserRoles(user).join(',');
         const nextRolesKey = getUserRoles(res.user).join(',');
-        if (active && (res.user.role !== user.role || nextRolesKey !== currentRolesKey)) {
+        const currentKitabKey = (user.kitabDiampuIds ?? []).join(',');
+        const nextKitabKey = (res.user.kitabDiampuIds ?? []).join(',');
+        if (
+          active &&
+          (res.user.role !== user.role ||
+            nextRolesKey !== currentRolesKey ||
+            (res.user.fotoUrl ?? '') !== (user.fotoUrl ?? '') ||
+            nextKitabKey !== currentKitabKey)
+        ) {
           setUser(res.user);
         }
       } catch {
@@ -252,9 +260,22 @@ export default function App() {
         }
       : user;
 
+  const handleUserUpdated = (updated: UserAccount) => {
+    setUser((prev) =>
+      prev
+        ? {
+            ...prev,
+            fotoUrl: updated.fotoUrl ?? '',
+            kitabDiampuIds: updated.kitabDiampuIds ?? prev.kitabDiampuIds,
+          }
+        : updated
+    );
+  };
+
   const portalProps = {
     user: effectiveUser,
     onLogout: handleLogout,
+    onUserUpdated: handleUserUpdated,
     accessWarning,
     onDismissWarning: () => setAccessWarning(null),
   };

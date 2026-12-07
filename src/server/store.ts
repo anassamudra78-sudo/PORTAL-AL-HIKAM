@@ -2158,9 +2158,19 @@ export class PesantrenStore {
         }
       }
     }
+    const linkedSantriFoto =
+      !publicUser.fotoUrl && publicUser.role === 'santri' && publicUser.santriId
+        ? this.santri.find((s) => s.id === publicUser.santriId)?.fotoUrl
+        : undefined;
+    const resolvedFotoUrl = publicUser.fotoUrl || linkedSantriFoto || undefined;
+    const kitabDiampuIds = Array.isArray(publicUser.kitabDiampuIds)
+      ? publicUser.kitabDiampuIds.filter((id): id is string => typeof id === 'string' && id.trim() !== '')
+      : undefined;
     return {
       ...publicUser,
       roles,
+      ...(resolvedFotoUrl ? { fotoUrl: resolvedFotoUrl } : { fotoUrl: undefined }),
+      ...(kitabDiampuIds && kitabDiampuIds.length > 0 ? { kitabDiampuIds } : {}),
       ...(pengurusTasks.length > 0 ? { pengurusTasks } : {}),
     };
   }

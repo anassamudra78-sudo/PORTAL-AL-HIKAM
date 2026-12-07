@@ -29,6 +29,7 @@ import type {
   PengumumanRecord,
   PerizinanRecord,
   SantriRecord,
+  TagihanRecord,
   UserAccount,
 } from '../shared/types';
 import { apiRequest, updateMySantriPhoto } from '../lib/api';
@@ -39,6 +40,7 @@ import {
   getPerizinanStatusLabel,
 } from '../lib/format';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
+import { AkunModule } from '../components/account/AkunModule';
 import {
   BackToBerandaButton,
   DataPanel,
@@ -55,11 +57,13 @@ import {
 export function SantriPortal({
   user,
   onLogout,
+  onUserUpdated,
   accessWarning,
   onDismissWarning,
 }: {
   user: UserAccount;
   onLogout: () => Promise<void>;
+  onUserUpdated?: (user: UserAccount) => void;
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
@@ -80,6 +84,7 @@ export function SantriPortal({
   const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>([]);
   const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>([]);
   const [perizinan, setPerizinan] = useState<PerizinanRecord[]>([]);
+  const [tagihan, setTagihan] = useState<TagihanRecord[]>([]);
   const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -123,6 +128,7 @@ export function SantriPortal({
       const uploaded = await uploadSantriPhoto(file, profil.nis || profil.nama);
       const updated = await updateMySantriPhoto(uploaded.url);
       setProfil(updated.data);
+      onUserUpdated?.({ ...user, fotoUrl: updated.data.fotoUrl ?? uploaded.url });
       setPhotoImgFailed(false);
       setPhotoStatus({
         type: 'ok',
@@ -148,7 +154,7 @@ export function SantriPortal({
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [snt, jdw, jpl, abs, nil, hfl, pgm, dsp, izn, lib] = await Promise.all([
+      const [snt, jdw, jpl, abs, nil, hfl, pgm, dsp, izn, keu, lib] = await Promise.all([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
         apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian'),
         apiRequest<{ data: JadwalPelajaranItem[] }>('/api/jadwal-pelajaran'),
@@ -158,6 +164,9 @@ export function SantriPortal({
         apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman'),
         apiRequest<{ data: KedisiplinanRecord[] }>('/api/kedisiplinan'),
         apiRequest<{ data: PerizinanRecord[] }>('/api/perizinan'),
+        apiRequest<{ tagihan: TagihanRecord[] }>('/api/keuangan').catch(() => ({
+          tagihan: [] as TagihanRecord[],
+        })),
         apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring'),
       ]);
       setProfil(snt.data[0] ?? null);
@@ -169,6 +178,7 @@ export function SantriPortal({
       setPengumuman(pgm.data);
       setKedisiplinan(dsp.data);
       setPerizinan(izn.data);
+      setTagihan(keu.tagihan ?? []);
       setLiburanData(lib);
       setSelectedDate(lib.tanggalTerpilih);
     } finally {
@@ -179,6 +189,12 @@ export function SantriPortal({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const activePhotoUrl = profil?.fotoUrl || user.fotoUrl || '';
+
+  useEffect(() => {
+    setPhotoImgFailed(false);
+  }, [activePhotoUrl]);
 
   // Auto-reset otomatis tepat saat pergantian tanggal pukul 00:00 atau saat layar HP/tab kembali dibuka
   useEffect(() => {
@@ -327,6 +343,7 @@ export function SantriPortal({
   return (
     <PortalShell
       user={user}
+      avatarUrl={activePhotoUrl}
       navItems={navItems}
       activeSection={section}
       onSelectSection={(id) => {
@@ -368,9 +385,9 @@ export function SantriPortal({
                   <div className="relative z-10 flex items-start justify-between gap-4">
                     <div className="flex items-center gap-3.5 min-w-0">
                       <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#082C21] border-2 border-[#D4AF37] overflow-hidden flex items-center justify-center font-display text-lg sm:text-xl font-bold text-[#D4AF37] shrink-0 shadow-sm">
-                        {profil.fotoUrl && !photoImgFailed ? (
+                        {activePhotoUrl && !photoImgFailed ? (
                           <img
-                            src={profil.fotoUrl}
+                            src={activePhotoUrl}
                             alt={`Foto ${profil.nama}`}
                             referrerPolicy="no-referrer"
                             onError={() => setPhotoImgFailed(true)}
@@ -1690,6 +1707,22 @@ export function SantriPortal({
                 ))}
               </div>
             </div>
+          )}
+
+          {/* 6. AKUN SAYA */}
+          {section === 'akun' && (
+            <AkunModule
+              user={user}
+              onUserUpdated={onUserUpdated}
+              santriProfile={profil}
+              nilaiList={nilai}
+              absensiList={absensi}
+              hafalanList={hafalan}
+              tagihanList={tagihan.filter((t) => !profil || t.santriId === profil.id)}
+              onSantriPhotoSynced={(url) =>
+                setProfil((prev) => (prev ? { ...prev, fotoUrl: url } : prev))
+              }
+            />
           )}
         </div>
       )}

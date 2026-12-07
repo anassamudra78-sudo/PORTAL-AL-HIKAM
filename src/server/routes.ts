@@ -1682,6 +1682,84 @@ export function createApiRouter(): Router {
     res.json({ user: req.user });
   });
 
+  router.patch('/account/profile/photo', requireAuth, (req: AuthenticatedRequest, res) => {
+    const userRecord = store.users.find((u) => u.id === req.user!.id);
+    if (!userRecord) {
+      res.status(404).json({ error: 'Akun pengguna tidak ditemukan.' });
+      return;
+    }
+    const rawFotoUrl = typeof req.body?.fotoUrl === 'string' ? req.body.fotoUrl.trim() : '';
+    if (rawFotoUrl !== '' && !isAllowedFotoUrl(rawFotoUrl)) {
+      res.status(400).json({
+        error:
+          'Format foto profil tidak valid atau ukuran melebihi batas (maksimal 350 KB terkompresi).',
+      });
+      return;
+    }
+
+    userRecord.fotoUrl = rawFotoUrl || undefined;
+    if (userRecord.role === 'santri' && userRecord.santriId) {
+      const santriTarget = store.santri.find((s) => s.id === userRecord.santriId);
+      if (santriTarget) {
+        santriTarget.fotoUrl = rawFotoUrl;
+      }
+    }
+
+    store.addAuditLog({
+      aksi: rawFotoUrl ? 'PERBARUI_FOTO_PROFIL' : 'HAPUS_FOTO_PROFIL',
+      kategori: 'Autentikasi',
+      aktorId: req.user!.id,
+      aktorNama: req.user!.nama,
+      aktorRole: req.user!.role,
+      target: req.user!.kodeIdentitas,
+      detail: rawFotoUrl
+        ? 'Pengguna memperbarui foto profil akun secara mandiri.'
+        : 'Pengguna menghapus foto profil akun dan kembali ke avatar inisial.',
+      status: 'berhasil',
+    });
+
+    res.json({ user: store.toPublicUser(userRecord) });
+  });
+
+  router.patch(
+    '/account/profile/kitab',
+    requireAuth,
+    requireRole(['asatidz', 'pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const userRecord = store.users.find((u) => u.id === req.user!.id);
+      if (!userRecord) {
+        res.status(404).json({ error: 'Akun staf tidak ditemukan.' });
+        return;
+      }
+      const rawList = Array.isArray(req.body?.kitabDiampuIds) ? req.body.kitabDiampuIds : [];
+      if (rawList.length > 100) {
+        res.status(400).json({ error: 'Maksimal 100 kitab dapat ditandai.' });
+        return;
+      }
+      const validMapelIds = new Set(store.mataPelajaran.map((m) => m.id));
+      const deduped: string[] = [];
+      for (const item of rawList) {
+        if (typeof item === 'string' && validMapelIds.has(item) && !deduped.includes(item)) {
+          deduped.push(item);
+        }
+      }
+
+      userRecord.kitabDiampuIds = deduped;
+      store.addAuditLog({
+        aksi: 'PERBARUI_KITAB_DIAMPU',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${deduped.length} Kitab / Mapel`,
+        detail: `Memperbarui daftar kitab/mata pelajaran yang diampu oleh ${req.user!.nama}.`,
+        status: 'berhasil',
+      });
+
+      res.json({ user: store.toPublicUser(userRecord) });
+    }
+  );
+
   // =========================================================================
   // OVERVIEW SUMMARY (ROLE-SCOPED)
   // =========================================================================
@@ -2147,7 +2225,7 @@ export function createApiRouter(): Router {
       }
 
       const rawFotoUrl = typeof req.body?.fotoUrl === 'string' ? req.body.fotoUrl.trim() : '';
-      if (!isAllowedFotoUrl(rawFotoUrl)) {
+      if (rawFotoUrl !== '' && !isAllowedFotoUrl(rawFotoUrl)) {
         res.status(400).json({
           error:
             'Format foto profil tidak valid atau ukuran melebihi batas (maksimal 350 KB terkompresi).',
@@ -2162,14 +2240,20 @@ export function createApiRouter(): Router {
       }
 
       target.fotoUrl = rawFotoUrl;
+      const userRecord = store.users.find((u) => u.id === req.user!.id);
+      if (userRecord) {
+        userRecord.fotoUrl = rawFotoUrl || undefined;
+      }
       store.addAuditLog({
-        aksi: 'PERBARUI_FOTO_PROFIL_SANTRI',
+        aksi: rawFotoUrl ? 'PERBARUI_FOTO_PROFIL_SANTRI' : 'HAPUS_FOTO_PROFIL_SANTRI',
         kategori: 'Autentikasi',
         aktorId: req.user!.id,
         aktorNama: req.user!.nama,
         aktorRole: req.user!.role,
         target: `${target.nama} (NIS ${target.nis})`,
-        detail: 'Santri memperbarui foto profil secara mandiri.',
+        detail: rawFotoUrl
+          ? 'Santri memperbarui foto profil secara mandiri.'
+          : 'Santri menghapus foto profil secara mandiri.',
         status: 'berhasil',
       });
 
@@ -3066,9 +3150,20 @@ export function createApiRouter(): Router {
   router.get(
     '/keuangan',
     requireAuth,
-    requireRole(['dewan_pengasuh', 'pengurus', 'wali_santri']),
+    requireRole(['dewan_pengasuh', 'pengurus', 'wali_santri', 'santri']),
     (req: AuthenticatedRequest, res) => {
       const user = req.user!;
+      if (user.role === 'santri') {
+        const tagihan = user.santriId
+          ? store.tagihan.filter((t) => t.santriId === user.santriId)
+          : [];
+        res.json({
+          tagihan,
+          kas: [],
+          kasUtamaVisible: false,
+        });
+        return;
+      }
       if (user.role === 'wali_santri') {
         const scopedIds = getScopedSantriIds(user) ?? [];
         const tagihan = store.tagihan.filter((t) => scopedIds.includes(t.santriId));

@@ -29,6 +29,7 @@ import type {
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatDateTimeId, formatRupiah } from '../lib/format';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
+import { AkunModule } from '../components/account/AkunModule';
 import { PerizinanSecurityModule } from '../components/security/PerizinanSecurityModule';
 import {
   BackToBerandaButton,
@@ -170,11 +171,13 @@ function formatClock(totalMinutes: number): string {
 export function WaliSantriPortal({
   user,
   onLogout,
+  onUserUpdated,
   accessWarning,
   onDismissWarning,
 }: {
   user: UserAccount;
   onLogout: () => Promise<void>;
+  onUserUpdated?: (user: UserAccount) => void;
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
@@ -183,6 +186,7 @@ export function WaliSantriPortal({
   const [selectedChildId, setSelectedChildId] = useState<string>('');
   const [payNotice, setPayNotice] = useState<string | null>(null);
   const [childImgFailed, setChildImgFailed] = useState(false);
+  const [userImgFailed, setUserImgFailed] = useState(false);
 
   const [now, setNow] = useState<Date>(() => new Date());
   const [simTime, setSimTime] = useState<string>('LIVE');
@@ -262,6 +266,10 @@ export function WaliSantriPortal({
   useEffect(() => {
     setChildImgFailed(false);
   }, [selectedChildId]);
+
+  useEffect(() => {
+    setUserImgFailed(false);
+  }, [user.fotoUrl]);
 
   useEffect(() => {
     if (allowedAnakList.length === 0) return;
@@ -536,6 +544,7 @@ export function WaliSantriPortal({
   return (
     <PortalShell
       user={user}
+      avatarUrl={user.fotoUrl}
       navItems={navItems}
       activeSection={section}
       onSelectSection={setSection}
@@ -590,7 +599,15 @@ export function WaliSantriPortal({
                   <div className="relative z-10 flex items-start justify-between gap-4">
                     <div className="flex items-center gap-3.5 min-w-0">
                       <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#082C21] border-2 border-[#D4AF37] overflow-hidden flex items-center justify-center font-display text-lg sm:text-xl font-bold text-[#D4AF37] shrink-0 shadow-sm">
-                        {activeChild.fotoUrl && !childImgFailed ? (
+                        {user.fotoUrl && !userImgFailed ? (
+                          <img
+                            src={user.fotoUrl}
+                            alt={`Foto ${user.nama}`}
+                            referrerPolicy="no-referrer"
+                            onError={() => setUserImgFailed(true)}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : activeChild.fotoUrl && !childImgFailed ? (
                           <img
                             src={activeChild.fotoUrl}
                             alt={`Foto ${activeChild.nama}`}
@@ -600,7 +617,7 @@ export function WaliSantriPortal({
                           />
                         ) : (
                           <span>
-                            {activeChild.nama
+                            {user.nama
                               .split(/\s+/)
                               .filter(Boolean)
                               .slice(0, 2)
@@ -1622,6 +1639,19 @@ export function WaliSantriPortal({
                 ))}
               </div>
             </div>
+          )}
+
+          {/* 7. AKUN SAYA */}
+          {section === 'akun' && (
+            <AkunModule
+              user={user}
+              onUserUpdated={onUserUpdated}
+              santriProfile={activeChild}
+              nilaiList={childNilai}
+              absensiList={childAbsensi}
+              hafalanList={childHafalan}
+              tagihanList={childTagihan}
+            />
           )}
         </div>
       )}

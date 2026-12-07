@@ -5,6 +5,7 @@ import {
   Menu,
   Moon,
   Sun,
+  User,
 } from 'lucide-react';
 import type { UserAccount } from '../../shared/types';
 import { getRoleDisplayLabel } from '../../lib/format';
@@ -28,6 +29,7 @@ function getMobileShortLabel(item: NavItem): string {
 
 export function PortalShell({
   user,
+  avatarUrl,
   navItems,
   activeSection,
   onSelectSection,
@@ -37,6 +39,7 @@ export function PortalShell({
   children,
 }: {
   user: UserAccount;
+  avatarUrl?: string | null;
   navItems: NavItem[];
   activeSection: string;
   onSelectSection: (id: string) => void;
@@ -46,11 +49,57 @@ export function PortalShell({
   children: React.ReactNode;
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [theme, setTheme] = useTheme();
   const isDark = theme === 'dark';
 
-  const activeNav = navItems.find((item) => item.id === activeSection) ?? navItems[0];
-  const mobileBottomItems = navItems.slice(0, 5);
+  const effectiveAvatarUrl = (avatarUrl ?? user.fotoUrl ?? '').trim();
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [effectiveAvatarUrl]);
+
+  const activeNav =
+    activeSection === 'akun'
+      ? { id: 'akun', label: 'Akun Saya', shortLabel: 'Akun' }
+      : navItems.find((item) => item.id === activeSection) ?? navItems[0];
+  const mobilePrimaryItems = navItems.filter((item) => item.id !== 'akun').slice(0, 4);
+
+  const renderAccountAvatarIcon = (isActive: boolean, placement: 'sidebar' | 'bottom') => {
+    if (effectiveAvatarUrl && !avatarFailed) {
+      return (
+        <img
+          src={effectiveAvatarUrl}
+          alt=""
+          referrerPolicy="no-referrer"
+          onError={() => setAvatarFailed(true)}
+          className={`w-5 h-5 rounded-full object-cover shrink-0 ${
+            isActive
+              ? 'ring-2 ring-[#D4AF37]'
+              : placement === 'sidebar'
+              ? 'ring-1 ring-[#9EC3B2]/60'
+              : 'ring-1 ring-[#597067]/40 dark:ring-slate-500/60'
+          }`}
+        />
+      );
+    }
+
+    return (
+      <span
+        className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border ${
+          isActive
+            ? placement === 'sidebar'
+              ? 'border-[#D4AF37] bg-[#D4AF37]/20 text-[#D4AF37]'
+              : 'border-[#0B3D2E] dark:border-[#E8C55A] bg-[#0B3D2E]/10 dark:bg-[#D4AF37]/20 text-[#0B3D2E] dark:text-[#E8C55A]'
+            : placement === 'sidebar'
+            ? 'border-[#9EC3B2]/50 bg-[#082C21]/70 text-[#9EC3B2]'
+            : 'border-[#597067]/45 dark:border-slate-500/60 bg-slate-100 dark:bg-[#132B23] text-[#597067] dark:text-slate-400'
+        }`}
+      >
+        <User className="w-3 h-3" />
+      </span>
+    );
+  };
 
   useBodyScrollLock(mobileMenuOpen);
 
@@ -140,6 +189,23 @@ export function PortalShell({
             </button>
           );
         })}
+
+        <div className="pt-2 mt-2 border-t border-[#185643]">
+          <button
+            type="button"
+            onClick={() => handleNavClick('akun')}
+            className={`relative w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left rounded-xl text-sm transition-colors cursor-pointer min-h-[44px] ${
+              activeSection === 'akun'
+                ? 'bg-[#14533E] text-white font-semibold ring-1 ring-[#D4AF37]/60 shadow-xs'
+                : 'text-[#D8ECE2] hover:bg-[#114A38] hover:text-white font-normal'
+            }`}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              {renderAccountAvatarIcon(activeSection === 'akun', 'sidebar')}
+              <span className="leading-snug text-left">Akun Saya</span>
+            </span>
+          </button>
+        </div>
       </nav>
 
       {/* Bottom Authenticated User Info & Logout */}
@@ -311,16 +377,18 @@ export function PortalShell({
         </main>
       </div>
 
-      {/* Anchored Clean Mobile Bottom Navigation Bar (< 768px, max 5 primary icons, 1-word labels) */}
+      {/* Anchored Clean Mobile Bottom Navigation Bar (< 768px, 4 primary tabs + Akun di pojok kanan) */}
       <nav
         aria-label="Menu Utama Ponsel"
         className="md:hidden fixed bottom-0 inset-x-0 bg-white dark:bg-[#0D201A] border-t border-slate-200/80 dark:border-[#1E3B31] h-16 z-40"
       >
         <div
           className="grid h-full px-1 items-center"
-          style={{ gridTemplateColumns: `repeat(${mobileBottomItems.length}, minmax(0, 1fr))` }}
+          style={{
+            gridTemplateColumns: `repeat(${mobilePrimaryItems.length + 1}, minmax(0, 1fr))`,
+          }}
         >
-          {mobileBottomItems.map((item) => {
+          {mobilePrimaryItems.map((item) => {
             const Icon = item.icon;
             const isActive = item.id === activeSection;
             const shortLabel = getMobileShortLabel(item);
@@ -367,6 +435,36 @@ export function PortalShell({
               </button>
             );
           })}
+
+          {/* Tab Pojok Kanan Bawah: Akun */}
+          <button
+            type="button"
+            onClick={() => handleNavClick('akun')}
+            className={`relative h-full min-h-[44px] px-1 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer min-w-0 ${
+              activeSection === 'akun'
+                ? 'text-[#0B3D2E] dark:text-[#E8C55A]'
+                : 'text-[#597067] dark:text-slate-400 hover:text-[#0B3D2E] dark:hover:text-emerald-200'
+            }`}
+          >
+            {activeSection === 'akun' && (
+              <span
+                className="absolute top-0 w-8 h-0.5 rounded-full bg-[#D4AF37]"
+                aria-hidden="true"
+              />
+            )}
+            <div className="relative flex items-center justify-center">
+              {renderAccountAvatarIcon(activeSection === 'akun', 'bottom')}
+            </div>
+            <span
+              className={`text-[11px] leading-none whitespace-nowrap ${
+                activeSection === 'akun'
+                  ? 'font-bold text-[#0B3D2E] dark:text-[#E8C55A]'
+                  : 'font-medium text-[#526B61] dark:text-slate-400'
+              }`}
+            >
+              Akun
+            </span>
+          </button>
         </div>
       </nav>
     </div>
