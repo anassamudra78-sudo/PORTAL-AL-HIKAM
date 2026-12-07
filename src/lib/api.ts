@@ -238,6 +238,8 @@ export interface StaffOnboardingOptionItem {
   nama: string;
   ranah: 'dewan_pengasuh' | 'pengurus' | 'asatidz';
   ranahList?: ('dewan_pengasuh' | 'pengurus' | 'asatidz')[];
+  role?: string;
+  roles?: string[];
   jabatan: string;
   bidang: string;
   bidangPengurus: string;
@@ -255,8 +257,11 @@ export interface StaffOnboardingPreviewResponse {
   suggestedUsername: string;
 }
 
-export async function fetchStaffOnboardingOptions() {
-  return apiRequest<StaffOnboardingOptionsResponse>('/api/auth/staff-onboarding/options');
+export async function fetchStaffOnboardingOptions(forceRefresh = false) {
+  const path = forceRefresh
+    ? '/api/auth/staff-onboarding/options?refresh=1'
+    : '/api/auth/staff-onboarding/options';
+  return apiRequest<StaffOnboardingOptionsResponse>(path);
 }
 
 export async function previewStaffOnboarding(

@@ -382,6 +382,77 @@ function ensureSuperadminExists(state: PortalStoreState): boolean {
   return true;
 }
 
+async function refreshCollectionsFromSupabase(
+  state: PortalStoreState,
+  keys: string[],
+  throwOnError = false
+): Promise<{ ok: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client || !isSupabaseConfigured()) {
+    return { ok: true };
+  }
+  const uniqueKeys = Array.from(new Set(keys));
+  if (uniqueKeys.length === 0) return { ok: true };
+
+  try {
+    const { data: rows, error } = await client
+      .from('portal_collections')
+      .select('key, data')
+      .in('key', uniqueKeys);
+
+    if (error) {
+      supabaseReadError = error.message || 'Gagal membaca data dari Supabase.';
+      if (throwOnError) {
+        throw new BackendHttpError(
+          'Gagal memuat data SDM terbaru dari server Supabase. Silakan periksa koneksi internet Anda.',
+          502
+        );
+      }
+      return { ok: false, error: supabaseReadError };
+    }
+
+    supabaseReadError = null;
+    if (Array.isArray(rows) && rows.length > 0) {
+      for (const row of rows as Array<{ key: string; data: unknown }>) {
+        if (row.key === 'system_meta' && row.data && typeof row.data === 'object') {
+          const meta = row.data as { claimedPasscodeHash?: string | null };
+          if (meta.claimedPasscodeHash) {
+            state.claimedPasscodeHash = meta.claimedPasscodeHash;
+          }
+        } else if ((COLLECTION_KEYS as readonly string[]).includes(row.key) && row.data != null) {
+          (state as unknown as Record<string, unknown>)[row.key] = row.data;
+        }
+      }
+      if (uniqueKeys.includes('users')) {
+        ensureSuperadminExists(state);
+        const saRecord = state.users.find(
+          (u) => u.role === 'superadmin' || u.kodeIdentitas === 'SA-001'
+        );
+        if (saRecord && !saRecord.passwordHash && state.claimedPasscodeHash) {
+          saRecord.passwordHash = state.claimedPasscodeHash;
+          saRecord.isActivated = true;
+          saRecord.isActive = true;
+        }
+      }
+      writeStateToLocalStorage(state);
+    }
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof BackendHttpError) {
+      throw err;
+    }
+    const message = err instanceof Error ? err.message : 'Koneksi Supabase tidak tersedia.';
+    supabaseReadError = message;
+    if (throwOnError) {
+      throw new BackendHttpError(
+        'Gagal memuat data SDM terbaru dari server Supabase. Silakan periksa koneksi internet Anda.',
+        502
+      );
+    }
+    return { ok: false, error: message };
+  }
+}
+
 async function persistChanges(
   state: PortalStoreState,
   keys: Iterable<string>
@@ -686,8 +757,6 @@ function getEffectivePasscodeHash(state: PortalStoreState, u: StoredUserRecord):
 function getEnrichedStaffList(state: PortalStoreState): StaffRecord[] {
   const normalizeId = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, '');
   return state.staff.map((st) => {
-    const ranahList = getStaffRanahList(st);
-    const ranah: StaffRanah = ranahList[0];
     const matchedUser =
       (st.linkedUserId ? state.users.find((u) => u.id === st.linkedUserId) : undefined) ??
       state.users.find(
@@ -696,11 +765,39 @@ function getEnrichedStaffList(state: PortalStoreState): StaffRecord[] {
             (r) => r === 'dewan_pengasuh' || r === 'pengurus' || r === 'asatidz'
           ) && normalizeId(u.kodeIdentitas) === normalizeId(st.nip)
       );
+    const stWithLegacy = st as StaffRecord & { roles?: unknown; role?: unknown; status?: unknown };
+    const hasExplicitRanah =
+      (Array.isArray(stWithLegacy.ranahList) && stWithLegacy.ranahList.length > 0) ||
+      (Array.isArray(stWithLegacy.roles) && stWithLegacy.roles.length > 0) ||
+      Boolean(stWithLegacy.ranah) ||
+      Boolean(stWithLegacy.role);
+    const ranahList = hasExplicitRanah
+      ? getStaffRanahList(stWithLegacy)
+      : matchedUser
+      ? getStaffRanahList({
+          ranah: st.ranah,
+          ranahList: st.ranahList,
+          kategori: st.kategori,
+          roles: matchedUser.roles,
+          role: matchedUser.role,
+        })
+      : getStaffRanahList(stWithLegacy);
+    const ranah: StaffRanah = ranahList[0];
     const matchedTasks = matchedUser
       ? extractValidPengurusTasks(matchedUser.pengurusTasks)
       : [];
     const staffTasks = extractValidPengurusTasks(st.pengurusTasks);
     const resolvedTasks = matchedTasks.length > 0 ? matchedTasks : staffTasks;
+    const hasPassword = Boolean(matchedUser?.passwordHash && matchedUser.passwordHash.trim() !== '');
+    const rawStatus =
+      typeof stWithLegacy.status === 'string'
+        ? stWithLegacy.status.trim().toLowerCase()
+        : '';
+    const isExplicitPending =
+      rawStatus === 'menunggu' || rawStatus === 'pending' || rawStatus === 'belum_aktif';
+    const isActivated = Boolean(
+      matchedUser && matchedUser.isActivated && hasPassword && !isExplicitPending
+    );
     return {
       ...st,
       ranah,
@@ -708,7 +805,7 @@ function getEnrichedStaffList(state: PortalStoreState): StaffRecord[] {
       bidangPengurus: matchedUser?.bidangPengurus ?? st.bidangPengurus,
       ...(resolvedTasks.length > 0 ? { pengurusTasks: resolvedTasks } : { pengurusTasks: undefined }),
       linkedUserId: matchedUser?.id ?? st.linkedUserId ?? null,
-      isActivated: Boolean(matchedUser && matchedUser.isActivated),
+      isActivated,
       username: matchedUser?.username ?? st.username ?? null,
     };
   });
@@ -1861,6 +1958,11 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Terlalu banyak permintaan. Coba lagi sebentar.', 429);
     }
 
+    const forceRefresh = query.get('refresh') === '1';
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['staff', 'users'], forceRefresh);
+    }
+
     const enriched = getEnrichedStaffList(store);
     const eligible = enriched
       .filter((st) => !st.isActivated)
@@ -1872,6 +1974,8 @@ export async function dispatchPortalRequest<T>(
           nama: st.nama,
           ranah: ranahList[0],
           ranahList,
+          role: ranahList[0],
+          roles: ranahList,
           jabatan: st.jabatan,
           bidang: st.bidang,
           bidangPengurus: st.bidangPengurus ?? '',
@@ -1888,6 +1992,10 @@ export async function dispatchPortalRequest<T>(
   if (method === 'POST' && route === '/auth/staff-onboarding/preview') {
     if (!checkPublicReadRateLimit('staff-onboarding-prev:client', 60, 60_000)) {
       throw new BackendHttpError('Terlalu banyak permintaan. Coba lagi sebentar.', 429);
+    }
+
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['staff', 'users'], false);
     }
 
     const staffId = cleanStr(body.staffId, 60);
@@ -1968,6 +2076,14 @@ export async function dispatchPortalRequest<T>(
         429
       );
     }
+
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['staff', 'users'], false);
+    }
+
+    const prevUsersSnapshot = store.users.map((u) => ({ ...u }));
+    const prevStaffSnapshot = store.staff.map((s) => ({ ...s }));
+    const prevAuditSnapshot = [...store.auditLogs];
 
     const enrichedMatch = getEnrichedStaffList(store).find(
       (s) => s.id === staffId && getStaffRanahList(s).includes(ranah)
@@ -2094,7 +2210,18 @@ export async function dispatchPortalRequest<T>(
       status: 'berhasil',
     });
 
-    await persistChanges(store, ['users', 'staff', 'auditLogs']);
+    const syncRes = await persistChanges(store, ['users', 'staff', 'auditLogs']);
+    if (isSupabaseConfigured() && !syncRes.ok) {
+      revokeSessionToken(nextToken);
+      store.users = prevUsersSnapshot;
+      store.staff = prevStaffSnapshot;
+      store.auditLogs = prevAuditSnapshot;
+      writeStateToLocalStorage(store);
+      throw new BackendHttpError(
+        'Gagal menyimpan aktivasi akun staf ke database Supabase. Silakan coba lagi.',
+        502
+      );
+    }
     return { token: nextToken, user: publicUser } as T;
   }
 
@@ -6309,14 +6436,20 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'GET' && route === '/admin/sdm') {
     requireRole(user, ['superadmin', 'dewan_pengasuh', 'pengurus']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['staff', 'users'], false);
+    }
     return { data: getEnrichedStaffList(store) } as T;
   }
 
   if (method === 'POST' && route === '/admin/sdm') {
     requireRole(user, ['superadmin']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['staff', 'users'], true);
+    }
     const nama = cleanStr(body.nama, 120);
     const nipRaw = cleanStr(body.nip, 40).toUpperCase();
-    const ranahList = extractValidStaffRanahList(body.ranahList ?? body.ranah);
+    const ranahList = extractValidStaffRanahList(body.ranahList ?? body.roles ?? body.ranah ?? body.role);
     const jabatan = cleanStr(body.jabatan, 100);
     const bidang = cleanStr(body.bidang, 100);
     const bidangPengurus = cleanStr(body.bidangPengurus, 100);
@@ -6350,6 +6483,9 @@ export async function dispatchPortalRequest<T>(
         : primaryRanah === 'asatidz'
         ? 'asatidz'
         : 'pengurus';
+
+    const prevStaffSnapshot = store.staff.map((s) => ({ ...s }));
+    const prevAuditSnapshot = [...store.auditLogs];
 
     const created: StaffRecord = {
       id: genId('stf'),
@@ -6395,7 +6531,18 @@ export async function dispatchPortalRequest<T>(
       status: 'berhasil',
     });
 
-    await persistChanges(store, ['staff', 'auditLogs']);
+    const syncRes = await persistChanges(store, ['staff', 'auditLogs']);
+    if (isSupabaseConfigured() && !syncRes.ok) {
+      store.staff = prevStaffSnapshot;
+      store.auditLogs = prevAuditSnapshot;
+      writeStateToLocalStorage(store);
+      throw new BackendHttpError(
+        `Gagal menyimpan SDM "${created.nama}" ke database Supabase${
+          syncRes.error ? ` (${syncRes.error})` : ''
+        }. Silakan periksa koneksi atau izin tabel Supabase.`,
+        502
+      );
+    }
     const enriched = getEnrichedStaffList(store).find((s) => s.id === created.id) ?? created;
     return { data: enriched } as T;
   }
@@ -6403,11 +6550,18 @@ export async function dispatchPortalRequest<T>(
   const sdmIdMatch = route.match(/^\/admin\/sdm\/([^/]+)$/);
   if (method === 'PATCH' && sdmIdMatch) {
     requireRole(user, ['superadmin']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['staff', 'users'], true);
+    }
     const id = decodeURIComponent(sdmIdMatch[1]);
     const target = store.staff.find((s) => s.id === id);
     if (!target) {
       throw new BackendHttpError('Data SDM tidak ditemukan.', 404);
     }
+
+    const prevStaffSnapshot = store.staff.map((s) => ({ ...s }));
+    const prevUsersSnapshot = store.users.map((u) => ({ ...u }));
+    const prevAuditSnapshot = [...store.auditLogs];
 
     if (typeof body.nama === 'string' && body.nama.trim()) {
       target.nama = cleanStr(body.nama, 120);
@@ -6421,13 +6575,23 @@ export async function dispatchPortalRequest<T>(
       }
       target.nip = nextNip;
     }
-    if (body.ranahList !== undefined || body.ranah !== undefined) {
-      const nextRanahList = extractValidStaffRanahList(body.ranahList ?? body.ranah);
+    if (
+      body.ranahList !== undefined ||
+      body.roles !== undefined ||
+      body.ranah !== undefined ||
+      body.role !== undefined
+    ) {
+      const nextRanahList = extractValidStaffRanahList(
+        body.ranahList ?? body.roles ?? body.ranah ?? body.role
+      );
       if (nextRanahList.length === 0) {
         throw new BackendHttpError('Minimal 1 ranah portal wajib dipilih.', 400);
       }
       target.ranahList = nextRanahList;
       target.ranah = nextRanahList[0];
+      const legacyTarget = target as StaffRecord & { roles?: StaffRanah[]; role?: StaffRanah };
+      if (legacyTarget.roles !== undefined) legacyTarget.roles = nextRanahList;
+      if (legacyTarget.role !== undefined) legacyTarget.role = nextRanahList[0];
       target.kategori =
         nextRanahList[0] === 'dewan_pengasuh'
           ? 'pengasuh'
@@ -6513,18 +6677,35 @@ export async function dispatchPortalRequest<T>(
       status: 'berhasil',
     });
 
-    await persistChanges(store, dirty);
+    const syncRes = await persistChanges(store, dirty);
+    if (isSupabaseConfigured() && !syncRes.ok) {
+      store.staff = prevStaffSnapshot;
+      store.users = prevUsersSnapshot;
+      store.auditLogs = prevAuditSnapshot;
+      writeStateToLocalStorage(store);
+      throw new BackendHttpError(
+        `Gagal memperbarui data SDM di database Supabase${
+          syncRes.error ? ` (${syncRes.error})` : ''
+        }. Silakan coba lagi.`,
+        502
+      );
+    }
     const enriched = getEnrichedStaffList(store).find((s) => s.id === target.id) ?? target;
     return { data: enriched } as T;
   }
 
   if (method === 'DELETE' && sdmIdMatch) {
     requireRole(user, ['superadmin']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['staff', 'users'], true);
+    }
     const id = decodeURIComponent(sdmIdMatch[1]);
     const idx = store.staff.findIndex((s) => s.id === id);
     if (idx === -1) {
       throw new BackendHttpError('Data SDM tidak ditemukan.', 404);
     }
+    const prevStaffSnapshot = store.staff.map((s) => ({ ...s }));
+    const prevAuditSnapshot = [...store.auditLogs];
     const [removed] = store.staff.splice(idx, 1);
     addAuditLog(store, {
       aksi: 'HAPUS_MASTER_SDM',
@@ -6536,7 +6717,18 @@ export async function dispatchPortalRequest<T>(
       detail: 'Menghapus entri dari Master SDM Pesantren.',
       status: 'peringatan',
     });
-    await persistChanges(store, ['staff', 'auditLogs']);
+    const syncRes = await persistChanges(store, ['staff', 'auditLogs']);
+    if (isSupabaseConfigured() && !syncRes.ok) {
+      store.staff = prevStaffSnapshot;
+      store.auditLogs = prevAuditSnapshot;
+      writeStateToLocalStorage(store);
+      throw new BackendHttpError(
+        `Gagal menghapus data SDM di database Supabase${
+          syncRes.error ? ` (${syncRes.error})` : ''
+        }. Silakan coba lagi.`,
+        502
+      );
+    }
     return { deleted: removed } as T;
   }
 

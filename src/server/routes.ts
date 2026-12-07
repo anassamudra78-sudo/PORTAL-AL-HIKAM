@@ -917,6 +917,8 @@ export function createApiRouter(): Router {
           nama: st.nama,
           ranah: ranahList[0],
           ranahList,
+          role: ranahList[0],
+          roles: ranahList,
           jabatan: st.jabatan,
           bidang: st.bidang,
           bidangPengurus: st.bidangPengurus ?? '',
@@ -982,7 +984,7 @@ export function createApiRouter(): Router {
     });
   });
 
-  router.post('/auth/staff-onboarding/complete', (req, res) => {
+  router.post('/auth/staff-onboarding/complete', async (req, res) => {
     const staffId = cleanStr(req.body?.staffId, 60);
     const ranah = cleanStr(req.body?.ranah, 30) as StaffRanah;
     const bidangPengurusRaw = cleanStr(req.body?.bidangPengurus, 100);
@@ -1138,6 +1140,7 @@ export function createApiRouter(): Router {
       status: 'berhasil',
     });
 
+    await store.flushNow();
     res.status(200).json({ token, user: publicUser });
   });
 
@@ -5840,10 +5843,12 @@ export function createApiRouter(): Router {
     '/admin/sdm',
     requireAuth,
     requireRole(['superadmin']),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const nama = cleanStr(req.body?.nama, 120);
       const nipRaw = cleanStr(req.body?.nip, 40).toUpperCase();
-      const ranahList = extractValidStaffRanahList(req.body?.ranahList ?? req.body?.ranah);
+      const ranahList = extractValidStaffRanahList(
+        req.body?.ranahList ?? req.body?.roles ?? req.body?.ranah ?? req.body?.role
+      );
       const jabatan = cleanStr(req.body?.jabatan, 100);
       const bidang = cleanStr(req.body?.bidang, 100);
       const bidangPengurus = cleanStr(req.body?.bidangPengurus, 100);
@@ -5924,6 +5929,7 @@ export function createApiRouter(): Router {
         status: 'berhasil',
       });
 
+      await store.flushNow();
       const enriched = store.getEnrichedStaffList().find((s) => s.id === created.id) ?? created;
       res.status(201).json({ data: enriched });
     }
@@ -5933,7 +5939,7 @@ export function createApiRouter(): Router {
     '/admin/sdm/:id',
     requireAuth,
     requireRole(['superadmin']),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const target = store.staff.find((s) => s.id === req.params.id);
       if (!target) {
         res.status(404).json({ error: 'Data SDM tidak ditemukan.' });
@@ -5955,9 +5961,14 @@ export function createApiRouter(): Router {
         }
         target.nip = nextNip;
       }
-      if (req.body?.ranahList !== undefined || req.body?.ranah !== undefined) {
+      if (
+        req.body?.ranahList !== undefined ||
+        req.body?.roles !== undefined ||
+        req.body?.ranah !== undefined ||
+        req.body?.role !== undefined
+      ) {
         const nextRanahList = extractValidStaffRanahList(
-          req.body?.ranahList ?? req.body?.ranah
+          req.body?.ranahList ?? req.body?.roles ?? req.body?.ranah ?? req.body?.role
         );
         if (nextRanahList.length === 0) {
           res.status(400).json({ error: 'Minimal 1 ranah portal wajib dipilih.' });
@@ -5965,6 +5976,9 @@ export function createApiRouter(): Router {
         }
         target.ranahList = nextRanahList;
         target.ranah = nextRanahList[0];
+        const legacyTarget = target as StaffRecord & { roles?: StaffRanah[]; role?: StaffRanah };
+        if (legacyTarget.roles !== undefined) legacyTarget.roles = nextRanahList;
+        if (legacyTarget.role !== undefined) legacyTarget.role = nextRanahList[0];
         target.kategori =
           nextRanahList[0] === 'dewan_pengasuh'
             ? 'pengasuh'
@@ -6048,6 +6062,7 @@ export function createApiRouter(): Router {
         status: 'berhasil',
       });
 
+      await store.flushNow();
       const enriched = store.getEnrichedStaffList().find((s) => s.id === target.id) ?? target;
       res.json({ data: enriched });
     }
@@ -6057,7 +6072,7 @@ export function createApiRouter(): Router {
     '/admin/sdm/:id',
     requireAuth,
     requireRole(['superadmin']),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const idx = store.staff.findIndex((s) => s.id === req.params.id);
       if (idx === -1) {
         res.status(404).json({ error: 'Data SDM tidak ditemukan.' });
@@ -6074,6 +6089,7 @@ export function createApiRouter(): Router {
         detail: 'Menghapus entri dari Master SDM Pesantren.',
         status: 'peringatan',
       });
+      await store.flushNow();
       res.json({ deleted: removed });
     }
   );

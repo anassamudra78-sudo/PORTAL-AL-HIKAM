@@ -144,13 +144,29 @@ export function normalizeStaffRanahList(
 }
 
 export function getStaffRanahList(
-  staff: Pick<StaffRecord, 'ranah' | 'ranahList' | 'kategori'>
+  staff: Pick<StaffRecord, 'ranah' | 'ranahList' | 'kategori'> & {
+    roles?: unknown;
+    role?: unknown;
+  }
 ): StaffRanah[] {
-  const combined =
-    Array.isArray(staff.ranahList) && staff.ranahList.length > 0
-      ? staff.ranahList
-      : staff.ranah;
-  return normalizeStaffRanahList(combined, staff.kategori);
+  const fromRanahList = extractValidStaffRanahList(staff.ranahList);
+  const fromRoles = extractValidStaffRanahList(staff.roles);
+  const fromRanah = extractValidStaffRanahList(staff.ranah);
+  const fromRole = extractValidStaffRanahList(staff.role);
+
+  if (fromRanahList.length > 0) {
+    return fromRanahList;
+  }
+  if (fromRoles.length > 0) {
+    return fromRoles;
+  }
+  if (fromRanah.length > 0) {
+    return fromRanah;
+  }
+  if (fromRole.length > 0) {
+    return fromRole;
+  }
+  return normalizeStaffRanahList(undefined, staff.kategori);
 }
 
 export function getUserRoles(user: Pick<UserAccount, 'role' | 'roles'>): UserRole[] {

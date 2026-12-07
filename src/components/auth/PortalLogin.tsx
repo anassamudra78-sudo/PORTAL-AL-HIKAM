@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -24,7 +24,10 @@ import {
   UserPlus,
 } from 'lucide-react';
 import type { UserAccount } from '../../shared/types';
-import { PENGURUS_BIDANG_OPTIONS } from '../../shared/types';
+import {
+  extractValidStaffRanahList,
+  PENGURUS_BIDANG_OPTIONS,
+} from '../../shared/types';
 import { useTheme } from '../../lib/theme';
 import { usePWAInstall } from '../../lib/usePWAInstall';
 import { CustomSelect } from '../ui/Primitives';
@@ -252,13 +255,45 @@ export function PortalLogin({
     }
   }, [activeTab, santriMode, onboardingOptions, loadingOptions]);
 
-  const loadStaffOptions = async () => {
+  const staffOptionsFetchedRef = useRef(false);
+  const refreshTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+      }
+    };
+  }, []);
+
+  const loadStaffOptions = async (isManualRefresh = false) => {
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
     setLoadingStaffOptions(true);
     setError(null);
+    if (isManualRefresh) {
+      setInfo('Memuat data SDM dari server...');
+    }
     try {
-      const data = await fetchStaffOnboardingOptions();
+      const data = await fetchStaffOnboardingOptions(true);
       setStaffOptions(data);
+      if (selectedStaffId && !data.staf.some((s) => s.id === selectedStaffId)) {
+        setSelectedStaffId('');
+        setStaffPreview(null);
+      }
+      if (isManualRefresh) {
+        setInfo('Data SDM diperbarui');
+        refreshTimerRef.current = window.setTimeout(() => {
+          setInfo((prev) => (prev === 'Data SDM diperbarui' ? null : prev));
+          refreshTimerRef.current = null;
+        }, 3500);
+      }
     } catch (err) {
+      if (isManualRefresh) {
+        setInfo(null);
+      }
       setError(
         err instanceof Error
           ? err.message
@@ -269,17 +304,34 @@ export function PortalLogin({
     }
   };
 
+  const handleRefreshSdm = () => {
+    if (loadingStaffOptions) return;
+    void loadStaffOptions(true);
+  };
+
   useEffect(() => {
-    if (activeTab === 'staf' && stafMode === 'aktivasi_staf' && !staffOptions && !loadingStaffOptions) {
-      void loadStaffOptions();
+    if (activeTab === 'staf' && stafMode === 'aktivasi_staf') {
+      if (!staffOptionsFetchedRef.current && !loadingStaffOptions) {
+        staffOptionsFetchedRef.current = true;
+        void loadStaffOptions(false);
+      }
+    } else {
+      staffOptionsFetchedRef.current = false;
     }
-  }, [activeTab, stafMode, staffOptions, loadingStaffOptions]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, stafMode]);
 
   const filteredStaffOptions = useMemo(() => {
     if (!staffOptions || !Array.isArray(staffOptions.staf)) return [];
     return staffOptions.staf.filter((st) => {
-      const list = Array.isArray(st.ranahList) && st.ranahList.length > 0 ? st.ranahList : [st.ranah];
-      return list.includes(staffRanah);
+      const fromRanahList = extractValidStaffRanahList(st.ranahList);
+      const fromRoles = extractValidStaffRanahList(st.roles);
+      const fromRanah = extractValidStaffRanahList(st.ranah);
+      const fromRole = extractValidStaffRanahList(st.role);
+      const combined = Array.from(
+        new Set([...fromRanahList, ...fromRoles, ...fromRanah, ...fromRole])
+      );
+      return combined.includes(staffRanah);
     });
   }, [staffOptions, staffRanah]);
 
@@ -1805,11 +1857,13 @@ export function PortalLogin({
                 </label>
                 <button
                   type="button"
-                  onClick={() => void loadStaffOptions()}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B3D2E] dark:text-[#E8C55A] hover:text-[#9A721A] cursor-pointer"
+                  onClick={handleRefreshSdm}
+                  disabled={loadingStaffOptions}
+                  aria-label="Muat ulang daftar SDM dari server"
+                  className="relative z-20 inline-flex items-center gap-1 py-1 px-2 -mr-2 rounded-lg text-[11px] font-semibold text-[#0B3D2E] dark:text-[#E8C55A] hover:text-[#9A721A] hover:bg-emerald-50/80 dark:hover:bg-emerald-950/60 active:scale-95 transition-all cursor-pointer disabled:opacity-60"
                 >
-                  <RefreshCw className={`w-3 h-3 ${loadingStaffOptions ? 'animate-spin' : ''}`} />
-                  <span>Muat Ulang</span>
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingStaffOptions ? 'animate-spin' : ''}`} />
+                  <span>{loadingStaffOptions ? 'Memuat...' : 'Muat Ulang'}</span>
                 </button>
               </div>
               <CustomSelect

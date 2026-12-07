@@ -765,8 +765,6 @@ export class PesantrenStore {
   public getEnrichedStaffList(): StaffRecord[] {
     const normalizeId = (s: string) => s.trim().toLowerCase().replace(/[\s-]+/g, '');
     return this.staff.map((st) => {
-      const ranahList = getStaffRanahList(st);
-      const ranah: StaffRanah = ranahList[0];
       const matchedUser =
         (st.linkedUserId ? this.users.find((u) => u.id === st.linkedUserId) : undefined) ??
         this.users.find(
@@ -775,11 +773,39 @@ export class PesantrenStore {
               (r) => r === 'dewan_pengasuh' || r === 'pengurus' || r === 'asatidz'
             ) && normalizeId(u.kodeIdentitas) === normalizeId(st.nip)
         );
+      const stWithLegacy = st as StaffRecord & { roles?: unknown; role?: unknown; status?: unknown };
+      const hasExplicitRanah =
+        (Array.isArray(stWithLegacy.ranahList) && stWithLegacy.ranahList.length > 0) ||
+        (Array.isArray(stWithLegacy.roles) && stWithLegacy.roles.length > 0) ||
+        Boolean(stWithLegacy.ranah) ||
+        Boolean(stWithLegacy.role);
+      const ranahList = hasExplicitRanah
+        ? getStaffRanahList(stWithLegacy)
+        : matchedUser
+        ? getStaffRanahList({
+            ranah: st.ranah,
+            ranahList: st.ranahList,
+            kategori: st.kategori,
+            roles: matchedUser.roles,
+            role: matchedUser.role,
+          })
+        : getStaffRanahList(stWithLegacy);
+      const ranah: StaffRanah = ranahList[0];
       const matchedTasks = matchedUser
         ? extractValidPengurusTasks(matchedUser.pengurusTasks)
         : [];
       const staffTasks = extractValidPengurusTasks(st.pengurusTasks);
       const resolvedTasks = matchedTasks.length > 0 ? matchedTasks : staffTasks;
+      const hasPassword = Boolean(matchedUser?.passwordHash && matchedUser.passwordHash.trim() !== '');
+      const rawStatus =
+        typeof stWithLegacy.status === 'string'
+          ? stWithLegacy.status.trim().toLowerCase()
+          : '';
+      const isExplicitPending =
+        rawStatus === 'menunggu' || rawStatus === 'pending' || rawStatus === 'belum_aktif';
+      const isActivated = Boolean(
+        matchedUser && matchedUser.isActivated && hasPassword && !isExplicitPending
+      );
       return {
         ...st,
         ranah,
@@ -787,7 +813,7 @@ export class PesantrenStore {
         bidangPengurus: matchedUser?.bidangPengurus ?? st.bidangPengurus,
         ...(resolvedTasks.length > 0 ? { pengurusTasks: resolvedTasks } : { pengurusTasks: undefined }),
         linkedUserId: matchedUser?.id ?? st.linkedUserId ?? null,
-        isActivated: Boolean(matchedUser && matchedUser.isActivated),
+        isActivated,
         username: matchedUser?.username ?? st.username ?? null,
       };
     });
