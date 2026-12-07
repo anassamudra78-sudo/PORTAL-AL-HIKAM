@@ -264,7 +264,8 @@ export function PengurusPortal({
   const [importingSantri, setImportingSantri] = useState(false);
   const santriFileInputRef = useRef<HTMLInputElement | null>(null);
   const [adminTab, setAdminTab] = useState<'santri' | 'staf' | 'wali' | 'kelas_kamar'>('santri');
-  const [masterInitialTab, setMasterInitialTab] = useState<MasterManagerTab>('kelas');
+  const [activeMasterSubTab, setActiveMasterSubTab] = useState<MasterManagerTab>('kelas');
+  const [selectedAsramaId, setSelectedAsramaId] = useState<string>('');
   const [keuanganTab, setKeuanganTab] = useState<'kas_utama' | 'kas_santri'>(() =>
     resolvePengurusRbac(user).canKasUtama ? 'kas_utama' : 'kas_santri'
   );
@@ -325,8 +326,12 @@ export function PengurusPortal({
     setKasSantriData(res);
   }, []);
 
+  const hasLoadedRef = useRef(false);
+
   const loadData = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) {
+      setLoading(true);
+    }
     try {
       const [
         snt,
@@ -409,6 +414,7 @@ export function PengurusPortal({
       setAbsensi(abs.data);
       setNilai(nil.data);
       setHafalan(hfl.data);
+      hasLoadedRef.current = true;
     } finally {
       setLoading(false);
     }
@@ -1882,7 +1888,11 @@ export function PengurusPortal({
 
               {adminTab === 'kelas_kamar' && (
                 <KelasAsramaManager
-                  initialTab={masterInitialTab}
+                  initialTab={activeMasterSubTab}
+                  activeTab={activeMasterSubTab}
+                  onTabChange={setActiveMasterSubTab}
+                  selectedAsramaId={selectedAsramaId}
+                  onSelectAsramaId={setSelectedAsramaId}
                   kelasList={kelas}
                   daerahList={daerahAsrama}
                   kamarList={kamarAsrama}
@@ -1934,7 +1944,7 @@ export function PengurusPortal({
                 onCreateSantri={handleCreateSantriPsb}
                 onUpdateSantriStatus={handleActivateSantri}
                 onOpenMasterSetup={(tab) => {
-                  setMasterInitialTab(tab);
+                  setActiveMasterSubTab(tab);
                   setAdminTab('kelas_kamar');
                   setSection('santri');
                 }}

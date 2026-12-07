@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Building2,
@@ -45,6 +45,10 @@ export interface BulkImportSummary {
 
 interface KelasAsramaManagerProps {
   initialTab?: MasterManagerTab;
+  activeTab?: MasterManagerTab;
+  onTabChange?: (tab: MasterManagerTab) => void;
+  selectedAsramaId?: string;
+  onSelectAsramaId?: (id: string) => void;
   kelasList: KelasRecord[];
   daerahList: DaerahAsramaRecord[];
   kamarList: KamarAsramaRecord[];
@@ -174,6 +178,10 @@ const KATEGORI_MAPEL: MataPelajaranRecord['kategori'][] = [
 
 export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   initialTab = 'kelas',
+  activeTab: controlledActiveTab,
+  onTabChange,
+  selectedAsramaId: controlledSelectedAsramaId,
+  onSelectAsramaId,
   kelasList,
   daerahList,
   kamarList,
@@ -203,19 +211,31 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   onUpdateJadwal,
   onDeleteJadwal,
 }) => {
-  const [activeTab, setActiveTab] = useState<MasterManagerTab>(initialTab);
+  const [internalActiveTab, setInternalActiveTab] = useState<MasterManagerTab>(
+    controlledActiveTab ?? initialTab
+  );
+  const activeTab = controlledActiveTab ?? internalActiveTab;
+  const handleSelectTab = useCallback(
+    (tab: MasterManagerTab) => {
+      setInternalActiveTab(tab);
+      onTabChange?.(tab);
+    },
+    [onTabChange]
+  );
+
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const kelasFileInputRef = useRef<HTMLInputElement | null>(null);
   const mapelFileInputRef = useRef<HTMLInputElement | null>(null);
+  const kamarInputRef = useRef<HTMLInputElement | null>(null);
 
   const prevInitialTabRef = useRef(initialTab);
   useEffect(() => {
     if (initialTab && initialTab !== prevInitialTabRef.current) {
       prevInitialTabRef.current = initialTab;
-      setActiveTab(initialTab);
+      setInternalActiveTab(initialTab);
     }
   }, [initialTab]);
 
@@ -235,7 +255,15 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   const [namaDaerah, setNamaDaerah] = useState('');
   const [komplek, setKomplek] = useState<'Putra' | 'Putri'>('Putra');
   const [pembinaDaerah, setPembinaDaerah] = useState('');
-  const [selectedDaerahId, setSelectedDaerahId] = useState<string>('');
+  const [internalSelectedAsramaId, setInternalSelectedAsramaId] = useState<string>('');
+  const selectedAsramaId = controlledSelectedAsramaId ?? internalSelectedAsramaId;
+  const setSelectedAsramaId = useCallback(
+    (id: string) => {
+      setInternalSelectedAsramaId(id);
+      onSelectAsramaId?.(id);
+    },
+    [onSelectAsramaId]
+  );
 
   const [editingDaerahId, setEditingDaerahId] = useState<string | null>(null);
   const [editDaerahData, setEditDaerahData] = useState({
@@ -255,16 +283,21 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   });
 
   useEffect(() => {
-    if (daerahList.length > 0 && !daerahList.some((d) => d.id === selectedDaerahId)) {
-      setSelectedDaerahId(daerahList[0].id);
-    } else if (daerahList.length === 0) {
-      setSelectedDaerahId('');
+    if (daerahList.length > 0 && !daerahList.some((d) => d.id === selectedAsramaId)) {
+      setSelectedAsramaId(daerahList[0].id);
+    } else if (daerahList.length === 0 && selectedAsramaId !== '') {
+      setSelectedAsramaId('');
     }
-  }, [daerahList, selectedDaerahId]);
+  }, [daerahList, selectedAsramaId, setSelectedAsramaId]);
+
+  const selectedDaerah = useMemo(
+    () => daerahList.find((d) => d.id === selectedAsramaId) ?? null,
+    [daerahList, selectedAsramaId]
+  );
 
   const kamarForSelectedDaerah = useMemo(
-    () => kamarList.filter((k) => k.daerahId === selectedDaerahId),
-    [kamarList, selectedDaerahId]
+    () => kamarList.filter((k) => k.daerahId === selectedAsramaId),
+    [kamarList, selectedAsramaId]
   );
 
   // ================= STATE FORM JENJANG PENDIDIKAN =================
@@ -495,16 +528,19 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   // ================= HANDLER NAMA KAMAR =================
   const handleAddKamar = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedDaerahId || !namaKamar.trim()) return;
+    if (!selectedAsramaId || !namaKamar.trim()) return;
     setErrorMsg(null);
     setBusy(true);
     try {
       await onCreateKamar({
-        daerahId: selectedDaerahId,
+        daerahId: selectedAsramaId,
         namaKamar: namaKamar.trim(),
         kapasitas: Math.max(1, Math.min(100, Number(kapasitasKamar) || 12)),
       });
       setNamaKamar('');
+      requestAnimationFrame(() => {
+        kamarInputRef.current?.focus({ preventScroll: true });
+      });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menambah kamar.');
     } finally {
@@ -783,7 +819,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
         <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 dark:bg-[#132B23] p-1">
           <button
             type="button"
-            onClick={() => setActiveTab('kelas')}
+            onClick={() => handleSelectTab('kelas')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
               activeTab === 'kelas'
                 ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-sm'
@@ -795,7 +831,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('asrama')}
+            onClick={() => handleSelectTab('asrama')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
               activeTab === 'asrama'
                 ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-sm'
@@ -807,7 +843,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('jenjang')}
+            onClick={() => handleSelectTab('jenjang')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
               activeTab === 'jenjang'
                 ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-sm'
@@ -819,7 +855,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('mapel')}
+            onClick={() => handleSelectTab('mapel')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
               activeTab === 'mapel'
                 ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-sm'
@@ -831,7 +867,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('jadwal')}
+            onClick={() => handleSelectTab('jadwal')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
               activeTab === 'jadwal'
                 ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-sm'
@@ -1216,14 +1252,14 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
             ) : (
               <div className="space-y-2">
                 {daerahList.map((d) => {
-                  const isSelected = d.id === selectedDaerahId;
+                  const isSelected = d.id === selectedAsramaId;
                   const totalKamar = kamarList.filter((km) => km.daerahId === d.id).length;
                   const isEditing = editingDaerahId === d.id;
 
                   return (
                     <div
                       key={d.id}
-                      onClick={() => !isEditing && setSelectedDaerahId(d.id)}
+                      onClick={() => !isEditing && setSelectedAsramaId(d.id)}
                       className={`cursor-pointer rounded-xl border p-3 transition ${
                         isSelected
                           ? 'border-[#0B3D2E] dark:border-[#D4AF37]/70 bg-[#0B3D2E]/5 dark:bg-emerald-950/60'
@@ -1352,11 +1388,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                 <DoorOpen className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200" />
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   2. Daftar Nama Kamar{' '}
-                  {selectedDaerahId
-                    ? `— ${
-                        daerahList.find((d) => d.id === selectedDaerahId)?.namaDaerah || ''
-                      }`
-                    : ''}
+                  {selectedDaerah ? `— ${selectedDaerah.namaDaerah}` : ''}
                 </h3>
               </div>
               <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -1364,7 +1396,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
               </span>
             </div>
 
-            {!selectedDaerahId ? (
+            {!selectedAsramaId ? (
               <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#1E3B31] py-12 text-center text-xs text-slate-500 dark:text-slate-400">
                 Buat dan pilih salah satu <strong>Daerah / Asrama</strong> di panel kiri untuk
                 mengelola nama-nama kamarnya.
@@ -1381,6 +1413,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                         Nama / Nomor Kamar *
                       </label>
                       <input
+                        ref={kamarInputRef}
                         type="text"
                         required
                         value={namaKamar}
