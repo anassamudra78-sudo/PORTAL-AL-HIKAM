@@ -738,7 +738,7 @@ export function PortalLogin({
 
       {/* Pendar Cahaya Radial Emas Hangat */}
       <div
-        className="pointer-events-none fixed top-10 left-1/2 -translate-x-1/2 w-80 h-80 rounded-full bg-[#D4AF37]/15 blur-3xl"
+        className="pointer-events-none fixed top-10 left-1/2 -translate-x-1/2 w-80 h-80 rounded-full bg-[#D4AF37]/15 blur-3xl lg:hidden"
         aria-hidden="true"
       />
 
@@ -753,11 +753,15 @@ export function PortalLogin({
                 "url(\"data:image/svg+xml,%3Csvg width='56' height='56' viewBox='0 0 56 56' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23E8C55A' stroke-width='1'%3E%3Cpath d='M28 2L34 22L54 28L34 34L28 54L22 34L2 28L22 22Z'/%3E%3Crect x='18' y='18' width='20' height='20' transform='rotate(45 28 28)'/%3E%3Ccircle cx='28' cy='28' r='4'/%3E%3C/g%3E%3C/svg%3E\")",
             }}
           />
+          <div
+            className="hidden lg:block lg:absolute lg:inset-0 lg:pointer-events-none lg:z-0 lg:bg-[radial-gradient(circle_at_center,rgba(212,175,55,0.14)_0%,transparent_75%)]"
+            aria-hidden="true"
+          />
 
           <div className="flex flex-col items-center text-center lg:relative lg:z-10 lg:items-center lg:text-center">
             <div className="relative">
               <div
-                className="absolute -inset-6 rounded-full bg-[#D4AF37]/15 blur-3xl pointer-events-none"
+                className="absolute -inset-6 rounded-full bg-[#D4AF37]/15 blur-3xl pointer-events-none lg:hidden"
                 aria-hidden="true"
               />
               <div className="relative w-20 h-20 md:w-28 md:h-28 landscape:w-20 landscape:h-20 lg:w-28 lg:h-28 lg:mx-auto lg:mb-4 flex items-center justify-center">
