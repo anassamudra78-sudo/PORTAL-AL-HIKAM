@@ -1113,22 +1113,14 @@ export function PengurusPortal({
                         )}
                       </div>
                       <div className="min-w-0">
-                        <div className="mb-1">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#FCEBA8] text-[11px] font-semibold max-w-full truncate">
-                            {primaryHeroBadge}
-                          </span>
-                        </div>
                         <div className="text-xs font-medium text-[#D4AF37]">
-                          Assalamu&apos;alaikum,{' '}
-                          {user.jabatan.toLowerCase().includes('administrator')
-                            ? 'Pengurus Pesantren'
-                            : user.jabatan}
+                          Assalamu&apos;alaikum,
                         </div>
                         <h1 className="font-display text-lg sm:text-xl font-bold text-white leading-snug mt-0.5 truncate">
                           {user.nama}
                         </h1>
-                        <p className="text-xs text-[#D6ECE2] mt-0.5 leading-snug">
-                          {user.unit} · ID <span className="font-mono font-semibold text-white">{user.kodeIdentitas}</span>
+                        <p className="text-xs text-[#D6ECE2] mt-0.5 leading-snug truncate">
+                          {primaryHeroBadge} · ID <span className="font-mono font-semibold text-white">{user.kodeIdentitas}</span>
                         </p>
                       </div>
                     </div>
