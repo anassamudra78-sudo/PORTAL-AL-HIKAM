@@ -82,3 +82,87 @@
   display: none;
 }
 
+@keyframes goldShimmer {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.text-gold-shimmer {
+  color: #FCD34D;
+}
+
+.text-white-shimmer {
+  color: #FFFFFF;
+}
+
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .text-gold-shimmer {
+    background: linear-gradient(90deg, #FCD34D 0%, #FEF08A 45%, #D97706 55%, #FCD34D 100%);
+    background-size: 220% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    animation: goldShimmer 6s ease-in-out infinite;
+  }
+
+  .text-white-shimmer {
+    background: linear-gradient(90deg, #FFFFFF 0%, #FFFFFF 35%, #FEF3C7 50%, #FDE68A 55%, #FFFFFF 70%, #FFFFFF 100%);
+    background-size: 220% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    animation: goldShimmer 6s ease-in-out infinite;
+  }
+}
+
+@keyframes mottoBreath {
+  0%, 100% {
+    opacity: 0.85;
+    transform: scale(1);
+    text-shadow: none;
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.015);
+    text-shadow: 0 0 14px rgba(252, 211, 77, 0.25);
+  }
+}
+
+@keyframes serviceBreath {
+  0%, 100% {
+    opacity: 0.82;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.01);
+  }
+}
+
+.animate-motto-breath {
+  transform-origin: center;
+  animation: mottoBreath 6s ease-in-out infinite;
+}
+
+.animate-service-breath {
+  transform-origin: center;
+  animation: serviceBreath 6s ease-in-out 3s infinite;
+}
+
+@media (min-width: 768px) {
+  .animate-motto-breath,
+  .animate-service-breath {
+    transform-origin: left center;
+  }
+}
+
+
