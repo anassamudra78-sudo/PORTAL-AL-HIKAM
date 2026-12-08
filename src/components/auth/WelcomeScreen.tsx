@@ -17,11 +17,11 @@ export function WelcomeScreen({ onEnterPortal }: { onEnterPortal: () => void }) 
     const rafId = window.requestAnimationFrame(() => {
       setStageLogo(true);
     });
-    const tSalam = window.setTimeout(() => setStageSalam(true), 550);
-    const tTitle = window.setTimeout(() => setStageTitle(true), 1100);
-    const tInstansi = window.setTimeout(() => setStageInstansi(true), 1650);
-    const tMotto = window.setTimeout(() => setStageMotto(true), 2200);
-    const tActions = window.setTimeout(() => setStageActions(true), 2750);
+    const tSalam = window.setTimeout(() => setStageSalam(true), 650);
+    const tTitle = window.setTimeout(() => setStageTitle(true), 1300);
+    const tInstansi = window.setTimeout(() => setStageInstansi(true), 1950);
+    const tMotto = window.setTimeout(() => setStageMotto(true), 2600);
+    const tActions = window.setTimeout(() => setStageActions(true), 3250);
 
     return () => {
       window.cancelAnimationFrame(rafId);
@@ -81,7 +81,7 @@ export function WelcomeScreen({ onEnterPortal }: { onEnterPortal: () => void }) 
             </div>
           </div>
 
-          {/* Tahap 2 (Delay 550ms): Salam Pesantren */}
+          {/* Tahap 2 (Delay 650ms): Salam Arab & Latin */}
           <div
             className={`mt-3.5 sm:mt-5 transition-all duration-1000 ease-out ${
               stageSalam ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
@@ -102,45 +102,45 @@ export function WelcomeScreen({ onEnterPortal }: { onEnterPortal: () => void }) 
 
         {/* Kolom Kanan: Kartu Sambutan Lengkap & Tombol Unduhan */}
         <section className="w-full border border-amber-400/20 bg-emerald-950/40 backdrop-blur-md rounded-2xl p-5 sm:p-6 md:p-8 shadow-[0_24px_60px_rgba(0,0,0,0.32)] text-center md:text-left">
-          {/* Tahap 3 (Delay 1100ms): Judul Utama Sambutan */}
+          {/* Tahap 3 (Delay 1300ms): Judul Utama Sambutan */}
           <div
             className={`transition-all duration-1000 ease-out ${
               stageTitle ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
             }`}
           >
-            <h1 className="font-display text-xl sm:text-2xl md:text-3xl font-bold text-white leading-snug">
+            <h1 className="font-display text-[clamp(16px,4.5vw,19px)] sm:text-2xl md:text-[clamp(19px,2.2vw,28px)] font-bold text-white whitespace-nowrap leading-snug">
               Selamat Datang di Portal Al-Hikam
             </h1>
           </div>
 
-          {/* Tahap 4 (Delay 1650ms): Nama Instansi */}
+          {/* Tahap 4 (Delay 1950ms): Subjudul Nama Instansi */}
           <div
             className={`transition-all duration-1000 ease-out ${
               stageInstansi ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
             }`}
           >
-            <p className="text-sm sm:text-base md:text-lg font-semibold text-amber-300/95 mt-1">
+            <p className="text-xs sm:text-sm md:text-base font-semibold text-amber-300/95 mt-1">
               Pondok Pesantren Al-Hikam Kemayoran
             </p>
           </div>
 
-          {/* Tahap 5 (Delay 2200ms): Dua Baris Motto & Keterangan Layanan */}
+          {/* Tahap 5 (Delay 2600ms): Motto & Layanan Digitalisasi Terpadu */}
           <div
             className={`mt-3.5 pt-3.5 border-t border-amber-400/20 transition-all duration-1000 ease-out ${
               stageMotto ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
             }`}
           >
-            <p className="text-xs sm:text-sm md:text-base text-emerald-50 font-medium leading-relaxed">
+            <p className="text-xs sm:text-sm md:text-[15px] text-emerald-50 font-medium leading-relaxed">
               Membangun Generasi yang Religius, Berilmu, dan Berakhlak Mulia
             </p>
-            <p className="text-[11px] sm:text-xs md:text-sm text-emerald-200/80 mt-2 leading-relaxed">
+            <p className="text-[11px] sm:text-xs md:text-sm text-emerald-200/80 mt-1.5 leading-relaxed">
               Layanan Digitalisasi Terpadu, Menghubungkan Seluruh Keluarga Ponpes Al-Hikam Kemayoran
             </p>
           </div>
 
-          {/* Tahap 6 (Delay 2750ms): Blok Tombol Aksi */}
+          {/* Tahap 6 (Delay 3250ms): Blok Tombol Aksi */}
           <div
-            className={`mt-5 pt-4 border-t border-amber-400/15 space-y-2.5 transition-all duration-1000 ease-out ${
+            className={`mt-5 pt-4 border-t border-amber-400/15 text-center transition-all duration-1000 ease-out ${
               stageActions ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
             }`}
           >
@@ -149,31 +149,29 @@ export function WelcomeScreen({ onEnterPortal }: { onEnterPortal: () => void }) 
               target="_blank"
               rel="noopener noreferrer"
               download="app-debug.apk"
-              className="w-full min-h-[44px] py-2.5 px-5 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#E5C158] to-[#D4AF37] text-[#051F17] font-bold text-xs sm:text-sm shadow-[0_10px_28px_rgba(212,175,55,0.28)] hover:brightness-105 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 transition-all flex items-center justify-center gap-2 text-center"
+              className="py-2 px-4 text-xs sm:text-sm font-semibold rounded-xl w-full max-w-[250px] mx-auto bg-gradient-to-r from-[#D4AF37] via-[#E5C158] to-[#D4AF37] text-[#051F17] shadow-[0_8px_22px_rgba(212,175,55,0.26)] hover:brightness-105 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 transition-all flex items-center justify-center gap-2 text-center"
             >
               <Download className="w-4 h-4 shrink-0" />
               <span>Unduh Aplikasi Android (.APK)</span>
             </a>
 
-            <div className="flex justify-center md:justify-start">
-              <button
-                type="button"
-                onClick={() => setShowInstallGuideModal(true)}
-                className="min-h-[40px] py-2 px-4 rounded-xl border border-amber-400/30 bg-emerald-950/50 hover:bg-emerald-900/60 text-amber-200 hover:text-amber-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]/60 transition-colors cursor-pointer w-full sm:w-auto"
-              >
-                <BookOpen className="w-3.5 h-3.5 shrink-0 text-[#D4AF37]" />
-                <span>Lihat Panduan Instalasi</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setShowInstallGuideModal(true)}
+              className="py-1.5 px-4 text-[11px] sm:text-xs font-semibold rounded-xl w-full max-w-[250px] mx-auto mt-2 border border-amber-400/30 bg-emerald-950/50 hover:bg-emerald-900/60 text-amber-200 hover:text-amber-100 flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]/60 transition-colors cursor-pointer"
+            >
+              <BookOpen className="w-3.5 h-3.5 shrink-0 text-[#D4AF37]" />
+              <span>Lihat Panduan Instalasi</span>
+            </button>
 
-            <div className="pt-1 text-center md:text-left">
+            <div className="text-center">
               <button
                 type="button"
                 onClick={onEnterPortal}
-                className="inline-flex items-center justify-center md:justify-start gap-1.5 min-h-[38px] text-xs sm:text-sm font-medium text-emerald-100/90 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]/60 rounded-lg px-1 transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center gap-1 text-[11px] sm:text-xs mt-3 leading-snug font-medium text-emerald-100/90 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]/60 rounded-lg px-2 py-1 transition-colors cursor-pointer"
               >
                 <span>Sudah terpasang atau login lewat browser? Masuk ke Portal</span>
-                <ArrowRight className="w-4 h-4 shrink-0 text-[#D4AF37]" />
+                <ArrowRight className="w-3.5 h-3.5 shrink-0 text-[#D4AF37]" />
               </button>
             </div>
           </div>
