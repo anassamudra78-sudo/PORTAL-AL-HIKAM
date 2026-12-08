@@ -225,6 +225,44 @@ export function PengurusPortal({
 
   const rbac = useMemo(() => resolvePengurusRbac(user), [user]);
 
+  const primaryHeroBadge = useMemo(() => {
+    if (rbac.isSuperadminPreview) {
+      return 'Akses Penuh Superadmin';
+    }
+    const rawJabatan = (user.jabatan || '').trim();
+    const normalizedJabatan = rawJabatan.toLowerCase();
+    const isGenericOrEmptyJabatan =
+      !rawJabatan ||
+      rawJabatan === '-' ||
+      rawJabatan === '—' ||
+      normalizedJabatan === 'pengurus' ||
+      normalizedJabatan === 'pengurus pesantren' ||
+      normalizedJabatan === 'pengurus pondok' ||
+      normalizedJabatan === 'anggota pengurus' ||
+      normalizedJabatan.includes('administrator');
+
+    if (!isGenericOrEmptyJabatan) {
+      return rawJabatan;
+    }
+
+    const rawBidang = (user.bidangPengurus || '').trim();
+    if (rawBidang) {
+      return rawBidang;
+    }
+
+    if (!rbac.isDefaultFullAccess && rbac.activeTasks.length > 0) {
+      return PENGURUS_TASK_LABELS[rbac.activeTasks[0]];
+    }
+
+    return 'Pengurus Pesantren';
+  }, [
+    rbac.isSuperadminPreview,
+    rbac.isDefaultFullAccess,
+    rbac.activeTasks,
+    user.jabatan,
+    user.bidangPengurus,
+  ]);
+
   const [santri, setSantri] = useState<SantriRecord[]>([]);
   const [staff, setStaff] = useState<StaffRecord[]>([]);
   const [kelas, setKelas] = useState<KelasRecord[]>([]);
@@ -1075,20 +1113,10 @@ export function PengurusPortal({
                         )}
                       </div>
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#FCEBA8] text-[11px] font-semibold">
-                            {rbac.bidangLabel}
+                        <div className="mb-1">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#FCEBA8] text-[11px] font-semibold max-w-full truncate">
+                            {primaryHeroBadge}
                           </span>
-                          {!rbac.isSuperadminPreview &&
-                            !rbac.isDefaultFullAccess &&
-                            rbac.activeTasks.map((task) => (
-                              <span
-                                key={task}
-                                className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/10 border border-white/15 text-[#E5F3EC] text-[10px] font-semibold"
-                              >
-                                {PENGURUS_TASK_LABELS[task]}
-                              </span>
-                            ))}
                         </div>
                         <div className="text-xs font-medium text-[#D4AF37]">
                           Assalamu&apos;alaikum,{' '}
