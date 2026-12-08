@@ -5,8 +5,12 @@ const rawAnonKey = (import.meta.env ? import.meta.env.VITE_SUPABASE_ANON_KEY : u
   | string
   | undefined;
 
-export const SUPABASE_URL = (rawUrl || '').trim().replace(/\/+$/, '');
-export const SUPABASE_ANON_KEY = (rawAnonKey || '').trim();
+export const SUPABASE_URL = (rawUrl || 'https://wlklwierujftnbqseviv.supabase.co')
+  .trim()
+  .replace(/\/+$/, '');
+export const SUPABASE_ANON_KEY = (
+  rawAnonKey || 'sb_publishable_lCgWxulpD0JLVR10YUIlCA_qwuH0SgV'
+).trim();
 
 export function isSupabaseConfigured(): boolean {
   return Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
