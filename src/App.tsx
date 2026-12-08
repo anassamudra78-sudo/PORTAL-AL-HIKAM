@@ -8,6 +8,7 @@ import { getUserRoles, type SantriRecord, type UserAccount, type UserRole } from
 import { apiRequest, getAuthToken, logoutSession, syncAllCollections } from './lib/api';
 import { getRoleDisplayLabel } from './lib/format';
 import { PortalLogin } from './components/auth/PortalLogin';
+import { WelcomeScreen } from './components/auth/WelcomeScreen';
 import { DewanPengasuhPortal } from './portals/DewanPengasuhPortal';
 import { WaliSantriPortal } from './portals/WaliSantriPortal';
 import { SantriPortal } from './portals/SantriPortal';
@@ -77,6 +78,12 @@ function enforceCanonicalPortalUrl(
 }
 
 export default function App() {
+  const isNativeApp =
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
+    );
+  const [hasEnteredPortal, setHasEnteredPortal] = useState<boolean>(() => isNativeApp);
   const [user, setUser] = useState<UserAccount | null>(null);
   const [accessWarning, setAccessWarning] = useState<string | null>(null);
 
@@ -219,6 +226,9 @@ export default function App() {
   };
 
   if (!user) {
+    if (!isNativeApp && !hasEnteredPortal && !accessWarning) {
+      return <WelcomeScreen onEnterPortal={() => setHasEnteredPortal(true)} />;
+    }
     return (
       <PortalLogin
         onAuthenticated={handleAuthenticated}
