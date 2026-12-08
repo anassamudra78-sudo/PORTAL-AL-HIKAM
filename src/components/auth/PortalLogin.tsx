@@ -14,6 +14,7 @@ import {
   Lock,
   Moon,
   Phone,
+  QrCode,
   RefreshCw,
   ShieldCheck,
   Smartphone,
@@ -22,6 +23,7 @@ import {
   UserCheck,
   UserCog,
   UserPlus,
+  X,
 } from 'lucide-react';
 import type { UserAccount } from '../../shared/types';
 import {
@@ -102,6 +104,49 @@ function computeWaliUsernamePreview(fullName: string, nisAnak: string): string {
   return '';
 }
 
+const APK_RELEASE_DOWNLOAD_URL =
+  'https://github.com/anassamudra78-sudo/PORTAL-AL-HIKAM/releases/download/latest/app-debug.apk';
+const PORTAL_WEB_URL = 'https://portal-al-hikam.vercel.app';
+
+// Matriks QR Code Version 3-M (29x29) terverifikasi untuk https://portal-al-hikam.vercel.app
+const PORTAL_QR_MATRIX_ROWS = [
+  '11111110010001001111001111111',
+  '10000010110100111111101000001',
+  '10111010010011101000101011101',
+  '10111010011011110001001011101',
+  '10111010110100100111001011101',
+  '10000010011011000011101000001',
+  '11111110101010101010101111111',
+  '00000000010111101100000000000',
+  '10101010011100111101100010010',
+  '11011101101100110110111001001',
+  '11010111011001001100001010111',
+  '11011101001100010101000000010',
+  '10100010100000000101111101011',
+  '11111101000011001100111001001',
+  '00101111011110101000110001011',
+  '00000100111111110111010101010',
+  '11000010011000100101101101011',
+  '01011101000110101110111001101',
+  '10001010111111000110010100011',
+  '01010100100010010101100011010',
+  '10100110111000001101111110000',
+  '00000000110001001101100010111',
+  '11111110010010101111101011011',
+  '10000010001001101111100011011',
+  '10111010110010111100111110001',
+  '10111010010001100101000110111',
+  '10111010110101101001000111001',
+  '10000010001000011111110100010',
+  '11111110110100111101111011011',
+] as const;
+
+const PORTAL_QR_PATH_D = PORTAL_QR_MATRIX_ROWS.flatMap((row, y) =>
+  row.split('').map((cell, x) => (cell === '1' ? `M${x},${y}h1v1h-1z` : ''))
+)
+  .filter(Boolean)
+  .join('');
+
 export function PortalLogin({
   onAuthenticated,
   externalNotice,
@@ -115,6 +160,10 @@ export function PortalLogin({
   const isDark = theme === 'dark';
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSInstallGuide, setShowIOSInstallGuide] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const isNativeApp =
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
 
   const [activeTab, setActiveTab] = useState<LoginTab>('santri');
   const [santriMode, setSantriMode] = useState<SantriAuthMode>('masuk');
@@ -2396,34 +2445,60 @@ export function PortalLogin({
           </div>
         )}
 
-        {/* Banner Mungil Pasang Aplikasi Android / iOS (Hanya tampil jika tersedia & belum standalone) */}
-        {!isInstalled && (isInstallable || isIOS) && (
-          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-[#19332A]">
-            {isInstallable ? (
+        {/* Panduan Instalasi APK & QR Unduhan (Disembunyikan sepenuhnya saat dibuka dari APK native Capacitor) */}
+        {!isNativeApp && (
+          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-[#19332A] space-y-2.5">
+            <div className="flex flex-wrap items-stretch gap-2">
+              <a
+                href={APK_RELEASE_DOWNLOAD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                download="app-debug.apk"
+                className="flex-1 min-w-[200px] min-h-[42px] py-2 px-3 rounded-xl bg-gradient-to-r from-[#0B3D2E] via-[#104D3A] to-[#16634B] border border-[#D4AF37]/40 text-white text-xs font-semibold shadow-sm hover:brightness-110 transition-all inline-flex items-center justify-center gap-1.5 text-center"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0 text-[#E8C55A]" />
+                <span>Unduh Aplikasi Android (.APK)</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setShowQrModal(true)}
+                className="min-h-[42px] py-2 px-3 rounded-xl bg-slate-50 dark:bg-[#081611] hover:bg-emerald-50 dark:hover:bg-[#10261F] border border-slate-200 dark:border-[#1E3B31] text-xs font-semibold text-[#0B3D2E] dark:text-[#E8C55A] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+              >
+                <QrCode className="w-3.5 h-3.5 shrink-0" />
+                <span>QR Unduhan</span>
+              </button>
+            </div>
+
+            <ol className="px-3 py-2.5 rounded-xl bg-slate-50/90 dark:bg-[#081611] border border-slate-200/80 dark:border-[#1E3B31] text-[11px] text-slate-600 dark:text-slate-300 space-y-1 leading-relaxed">
+              <li>
+                <span className="font-semibold text-[#0B3D2E] dark:text-emerald-200">Langkah 1:</span>{' '}
+                Ketuk Unduh Aplikasi Android (.APK) dan tunggu hingga selesai.
+              </li>
+              <li>
+                <span className="font-semibold text-[#0B3D2E] dark:text-emerald-200">Langkah 2:</span>{' '}
+                Buka file <span className="font-mono font-medium">app-debug.apk</span> dari folder Unduhan (Download).
+              </li>
+              <li>
+                <span className="font-semibold text-[#0B3D2E] dark:text-emerald-200">Langkah 3:</span>{' '}
+                Jika muncul notifikasi Google Play Protect, ketuk <span className="font-medium">Detail selengkapnya</span> lalu pilih <span className="font-medium">Tetap instal</span>.
+              </li>
+            </ol>
+
+            {!isInstalled && isInstallable && (
               <button
                 type="button"
                 onClick={() => void install()}
-                className="w-full py-2.5 px-3.5 rounded-xl bg-gradient-to-r from-[#0B3D2E]/10 via-[#16634B]/10 to-[#D4AF37]/15 dark:from-[#14533E]/60 dark:to-[#132B23] hover:from-[#0B3D2E]/15 hover:to-[#D4AF37]/25 border border-[#0B3D2E]/20 dark:border-[#D4AF37]/40 flex items-center justify-between gap-2.5 text-left transition cursor-pointer"
+                className="w-full py-2 px-3 rounded-xl bg-emerald-50/80 dark:bg-[#0B241D] hover:bg-emerald-100/70 dark:hover:bg-[#103329] border border-emerald-200/70 dark:border-[#1E3B31] flex items-center justify-between gap-2 text-xs font-semibold text-[#0B3D2E] dark:text-emerald-200 transition cursor-pointer"
               >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-8 h-8 rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] text-[#E8C55A] flex items-center justify-center shrink-0">
-                    <Smartphone className="w-4 h-4" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-xs font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
-                      Pasang Aplikasi di HP Android
-                    </span>
-                    <span className="block text-[10.5px] text-slate-500 dark:text-slate-300 truncate">
-                      Akses cepat langsung dari layar utama HP
-                    </span>
-                  </span>
+                <span className="inline-flex items-center gap-2">
+                  <Smartphone className="w-3.5 h-3.5 text-[#C99A2E] dark:text-[#E8C55A]" />
+                  <span>Pasang Pintasan Web (PWA) di Browser</span>
                 </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B3D2E] dark:bg-[#D4AF37] text-white dark:text-[#06211A] text-[11px] font-semibold shrink-0">
-                  <Download className="w-3 h-3" />
-                  <span>Pasang</span>
-                </span>
+                <span className="text-[11px] text-[#0B3D2E] dark:text-[#E8C55A]">Pasang</span>
               </button>
-            ) : (
+            )}
+
+            {!isInstalled && !isInstallable && isIOS && (
               <div className="space-y-2">
                 <button
                   type="button"
@@ -2451,6 +2526,69 @@ export function PortalLogin({
           </div>
         </div>
       </div>
+
+      {/* Modal Popup QR Unduhan */}
+      {!isNativeApp && showQrModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="qr-unduhan-title"
+          onClick={() => setShowQrModal(false)}
+        >
+          <div
+            className="w-full max-w-xs rounded-2xl bg-white dark:bg-[#0D201A] border border-emerald-900/15 dark:border-[#D4AF37]/35 p-5 shadow-2xl text-center space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3
+                id="qr-unduhan-title"
+                className="font-sans text-sm font-bold text-[#0B3D2E] dark:text-emerald-200"
+              >
+                QR Unduhan Portal Al-Hikam
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowQrModal(false)}
+                aria-label="Tutup modal QR Unduhan"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-[#0B3D2E] dark:text-slate-300 dark:hover:text-[#E8C55A] hover:bg-slate-100 dark:hover:bg-[#132B23] transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Pindai kode QR ini dengan kamera HP untuk membuka halaman unduhan Portal Al-Hikam:
+            </p>
+
+            <div className="inline-flex items-center justify-center p-3 rounded-xl bg-white border border-slate-200 shadow-xs">
+              <svg
+                width="192"
+                height="192"
+                viewBox="-4 -4 37 37"
+                shapeRendering="crispEdges"
+                role="img"
+                aria-label={`QR Code menuju ${PORTAL_WEB_URL}`}
+              >
+                <rect x="-4" y="-4" width="37" height="37" fill="#FFFFFF" />
+                <path d={PORTAL_QR_PATH_D} fill="#051F17" />
+              </svg>
+            </div>
+
+            <div className="text-[11px] font-mono text-[#0B3D2E] dark:text-[#E8C55A] break-all">
+              {PORTAL_WEB_URL}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowQrModal(false)}
+              className="w-full py-2 px-4 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:brightness-110 text-white text-xs font-semibold border border-[#D4AF37]/40 transition cursor-pointer"
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
