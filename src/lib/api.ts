@@ -1,5 +1,9 @@
 import type { PengurusTask, UserAccount } from '../shared/types';
-import { BackendHttpError, dispatchPortalRequest } from './portalBackend';
+import {
+  BackendHttpError,
+  dispatchPortalRequest,
+  syncPortalCollectionsFromSupabase,
+} from './portalBackend';
 
 // Session token is strictly stored in volatile JS memory (never localStorage/sessionStorage)
 let authToken: string | null = null;
@@ -303,4 +307,8 @@ export async function logoutSession() {
   } finally {
     setAuthToken(null);
   }
+}
+
+export async function syncAllCollections(force = true) {
+  return syncPortalCollectionsFromSupabase(force);
 }

@@ -409,17 +409,58 @@ function ensureSuperadminExists(state: PortalStoreState): boolean {
   return true;
 }
 
+function applyRowsToStoreState(
+  state: PortalStoreState,
+  rows: Array<{ key: string; data: unknown }>,
+  ensureSuperadmin = true
+): boolean {
+  const seenKeys = new Set(rows.map((r) => r.key));
+  for (const row of rows) {
+    if (row.key === 'system_meta' && row.data && typeof row.data === 'object') {
+      const meta = row.data as { claimedPasscodeHash?: string | null };
+      if (meta.claimedPasscodeHash) {
+        state.claimedPasscodeHash = meta.claimedPasscodeHash;
+      }
+    } else if ((COLLECTION_KEYS as readonly string[]).includes(row.key) && row.data != null) {
+      (state as unknown as Record<string, unknown>)[row.key] = row.data;
+    } else if (row.key === 'spp' && !seenKeys.has('tagihan') && Array.isArray(row.data)) {
+      state.tagihan = row.data as TagihanRecord[];
+    }
+  }
+
+  let modifiedSa = false;
+  if (ensureSuperadmin) {
+    modifiedSa = ensureSuperadminExists(state);
+    const saRecord = state.users.find(
+      (u) => u.role === 'superadmin' || u.kodeIdentitas === 'SA-001'
+    );
+    if (saRecord) {
+      if (!saRecord.passwordHash && state.claimedPasscodeHash) {
+        saRecord.passwordHash = state.claimedPasscodeHash;
+        saRecord.isActivated = true;
+        saRecord.isActive = true;
+        modifiedSa = true;
+      } else if (saRecord.passwordHash && !state.claimedPasscodeHash) {
+        state.claimedPasscodeHash = saRecord.passwordHash;
+      }
+    }
+  }
+
+  writeStateToLocalStorage(state);
+  return modifiedSa;
+}
+
 async function refreshCollectionsFromSupabase(
   state: PortalStoreState,
   keys: string[],
   throwOnError = false
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; rowCount: number; error?: string }> {
   const client = getSupabaseClient();
   if (!client || !isSupabaseConfigured()) {
-    return { ok: true };
+    return { ok: true, rowCount: 0 };
   }
   const uniqueKeys = Array.from(new Set(keys));
-  if (uniqueKeys.length === 0) return { ok: true };
+  if (uniqueKeys.length === 0) return { ok: true, rowCount: 0 };
 
   try {
     const { data: rows, error } = await client
@@ -432,38 +473,18 @@ async function refreshCollectionsFromSupabase(
       if (throwOnError) {
         throw new BackendHttpError(`Gagal membaca data dari Supabase: ${supabaseReadError}`, 502);
       }
-      return { ok: false, error: supabaseReadError };
+      return { ok: false, rowCount: 0, error: supabaseReadError };
     }
 
     supabaseReadError = null;
-    if (Array.isArray(rows) && rows.length > 0) {
-      for (const row of rows as Array<{ key: string; data: unknown }>) {
-        if (row.key === 'system_meta' && row.data && typeof row.data === 'object') {
-          const meta = row.data as { claimedPasscodeHash?: string | null };
-          if (meta.claimedPasscodeHash) {
-            state.claimedPasscodeHash = meta.claimedPasscodeHash;
-          }
-        } else if ((COLLECTION_KEYS as readonly string[]).includes(row.key) && row.data != null) {
-          (state as unknown as Record<string, unknown>)[row.key] = row.data;
-        }
-      }
-      if (uniqueKeys.includes('users')) {
-        ensureSuperadminExists(state);
-        const saRecord = state.users.find(
-          (u) => u.role === 'superadmin' || u.kodeIdentitas === 'SA-001'
-        );
-        if (saRecord && !saRecord.passwordHash && state.claimedPasscodeHash) {
-          saRecord.passwordHash = state.claimedPasscodeHash;
-          saRecord.isActivated = true;
-          saRecord.isActive = true;
-        }
-      }
-      writeStateToLocalStorage(state);
+    const rowList = Array.isArray(rows) ? (rows as Array<{ key: string; data: unknown }>) : [];
+    if (rowList.length > 0) {
+      applyRowsToStoreState(state, rowList, uniqueKeys.includes('users'));
     }
     if (COLLECTION_KEYS.every((k) => uniqueKeys.includes(k))) {
       lastFullSyncAt = Date.now();
     }
-    return { ok: true };
+    return { ok: true, rowCount: rowList.length };
   } catch (err) {
     if (err instanceof BackendHttpError) {
       throw err;
@@ -473,30 +494,87 @@ async function refreshCollectionsFromSupabase(
     if (throwOnError) {
       throw new BackendHttpError(`Gagal membaca data dari Supabase: ${message}`, 502);
     }
-    return { ok: false, error: message };
+    return { ok: false, rowCount: 0, error: message };
   }
 }
+
+async function fetchAllCollectionsFromSupabase(
+  state: PortalStoreState,
+  throwOnError = false
+): Promise<{ ok: boolean; rowCount: number; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client || !isSupabaseConfigured()) {
+    return { ok: true, rowCount: 0 };
+  }
+
+  try {
+    const { data: rows, error } = await client
+      .from('portal_collections')
+      .select('key, data');
+
+    if (error) {
+      supabaseReadError = formatSupabaseError(error);
+      if (throwOnError) {
+        throw new BackendHttpError(`Gagal membaca data dari Supabase: ${supabaseReadError}`, 502);
+      }
+      return { ok: false, rowCount: 0, error: supabaseReadError };
+    }
+
+    supabaseReadError = null;
+    const rowList = Array.isArray(rows) ? (rows as Array<{ key: string; data: unknown }>) : [];
+    if (rowList.length > 0) {
+      applyRowsToStoreState(state, rowList, true);
+    }
+    lastFullSyncAt = Date.now();
+    return { ok: true, rowCount: rowList.length };
+  } catch (err) {
+    if (err instanceof BackendHttpError) {
+      throw err;
+    }
+    const message = formatSupabaseError(err);
+    supabaseReadError = message;
+    if (throwOnError) {
+      throw new BackendHttpError(`Gagal membaca data dari Supabase: ${message}`, 502);
+    }
+    return { ok: false, rowCount: 0, error: message };
+  }
+}
+
+let activeFullSyncResultPromise: Promise<{ ok: boolean; rowCount: number; error?: string }> | null =
+  null;
 
 async function refreshAllFromSupabaseIfStale(
   state: PortalStoreState,
   force = false,
   throwOnError = false
-): Promise<{ ok: boolean; error?: string }> {
-  if (!isSupabaseConfigured()) return { ok: true };
+): Promise<{ ok: boolean; rowCount: number; error?: string }> {
+  if (!isSupabaseConfigured()) return { ok: true, rowCount: 0 };
   if (!force && Date.now() - lastFullSyncAt < 2500) {
-    return { ok: true };
+    return { ok: true, rowCount: 0 };
   }
-  if (activeFullSyncPromise) {
-    return activeFullSyncPromise;
+  if (activeFullSyncResultPromise && !force) {
+    return activeFullSyncResultPromise;
   }
-  activeFullSyncPromise = refreshCollectionsFromSupabase(
-    state,
-    [...COLLECTION_KEYS, 'system_meta'],
-    throwOnError
-  ).finally(() => {
+  if (activeFullSyncPromise && !force) {
+    const res = await activeFullSyncPromise;
+    return { ok: res.ok, rowCount: 0, error: res.error };
+  }
+  const syncPromise = fetchAllCollectionsFromSupabase(state, throwOnError).finally(() => {
+    if (activeFullSyncResultPromise === syncPromise) {
+      activeFullSyncResultPromise = null;
+    }
     activeFullSyncPromise = null;
   });
-  return activeFullSyncPromise;
+  activeFullSyncResultPromise = syncPromise;
+  activeFullSyncPromise = syncPromise;
+  return syncPromise;
+}
+
+export async function syncPortalCollectionsFromSupabase(
+  force = true
+): Promise<{ ok: boolean; rowCount: number; error?: string }> {
+  const state = await getStore();
+  return refreshAllFromSupabaseIfStale(state, force, false);
 }
 
 function cloneCollectionValue<V>(val: V): V {
@@ -616,34 +694,14 @@ async function initializeStore(): Promise<PortalStoreState> {
 
       if (Array.isArray(rows) && rows.length > 0) {
         const hydrated: PortalStoreState = { ...base };
-        for (const row of rows as Array<{ key: string; data: unknown }>) {
-          if (row.key === 'system_meta' && row.data && typeof row.data === 'object') {
-            const meta = row.data as { claimedPasscodeHash?: string | null };
-            if (meta.claimedPasscodeHash) {
-              hydrated.claimedPasscodeHash = meta.claimedPasscodeHash;
-            }
-          } else if ((COLLECTION_KEYS as readonly string[]).includes(row.key) && row.data != null) {
-            (hydrated as unknown as Record<string, unknown>)[row.key] = row.data;
-          }
-        }
-        const addedSa = ensureSuperadminExists(hydrated);
-        const saRecord = hydrated.users.find(
-          (u) => u.role === 'superadmin' || u.kodeIdentitas === 'SA-001'
+        const modifiedSa = applyRowsToStoreState(
+          hydrated,
+          rows as Array<{ key: string; data: unknown }>,
+          true
         );
-        let syncedSaFromMeta = false;
-        if (saRecord) {
-          if (!saRecord.passwordHash && hydrated.claimedPasscodeHash) {
-            saRecord.passwordHash = hydrated.claimedPasscodeHash;
-            saRecord.isActivated = true;
-            saRecord.isActive = true;
-            syncedSaFromMeta = true;
-          } else if (saRecord.passwordHash && !hydrated.claimedPasscodeHash) {
-            hydrated.claimedPasscodeHash = saRecord.passwordHash;
-          }
-        }
         storeState = hydrated;
-        writeStateToLocalStorage(hydrated);
-        if (addedSa || syncedSaFromMeta) {
+        lastFullSyncAt = Date.now();
+        if (modifiedSa) {
           await syncKeysToSupabase(hydrated, ['users']);
         }
         return hydrated;
@@ -652,6 +710,7 @@ async function initializeStore(): Promise<PortalStoreState> {
       // Tabel Supabase kosong -> mulai bersih dari base (hanya akun SA-001 & koleksi kosong) tanpa auto-seed dummy
       ensureSuperadminExists(base);
       storeState = base;
+      lastFullSyncAt = Date.now();
       writeStateToLocalStorage(base);
       return base;
     } catch (err) {
@@ -1313,6 +1372,10 @@ export async function dispatchPortalRequest<T>(
   const urlObj = new URL(rawPath, 'https://portal.alhikam.local');
   const route = urlObj.pathname.replace(/^\/api/, '') || '/';
   const query = urlObj.searchParams;
+
+  if (method === 'GET' && route !== '/auth/config' && route !== '/auth/me') {
+    await refreshAllFromSupabaseIfStale(store, query.get('refresh') === '1', false);
+  }
 
   // -------------------------------------------------------------------------
   // AUTHENTICATION, ONBOARDING & SESSION ROUTES

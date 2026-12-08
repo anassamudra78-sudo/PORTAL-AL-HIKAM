@@ -37,7 +37,7 @@ import {
   type UserAccount,
   type UserRole,
 } from '../shared/types';
-import { apiRequest } from '../lib/api';
+import { apiRequest, syncAllCollections } from '../lib/api';
 import { useTheme } from '../lib/theme';
 import { Modal } from '../components/ui/Primitives';
 
@@ -132,16 +132,27 @@ export function SuperadminPortal({
     auditLogs: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [savingPass, setSavingPass] = useState(false);
 
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => {
+      setToast(null);
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
   const loadAuditOverview = async () => {
     setLoading(true);
     try {
-      const [accRes, sdmRes, izinRes, keuRes, hflRes, absRes, logRes] = await Promise.all([
+      const [santriRes, accRes, sdmRes, izinRes, keuRes, hflRes, absRes, logRes] = await Promise.all([
+        apiRequest<{ data: SantriRecord[] }>('/api/santri'),
         apiRequest<{ data: AdminAccountView[] }>('/api/admin/accounts'),
         apiRequest<{ data: StaffRecord[] }>('/api/admin/sdm'),
         apiRequest<{ data: unknown[] }>('/api/perizinan'),
@@ -153,7 +164,7 @@ export function SuperadminPortal({
       setAccounts(accRes.data);
       setSdmList(sdmRes.data);
       setStats({
-        santri: santriList.length,
+        santri: santriRes.data.length,
         perizinan: izinRes.data.length,
         tagihan: keuRes.tagihan.length,
         hafalan: hflRes.data.length,
@@ -167,6 +178,34 @@ export function SuperadminPortal({
       });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleRefreshAllData = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setFeedback(null);
+    try {
+      const syncRes = await syncAllCollections(true);
+      await Promise.all([onRefreshSantri(), loadAuditOverview()]);
+      if (!syncRes.ok) {
+        setToast({
+          type: 'err',
+          text: syncRes.error || 'Gagal menyegarkan data dari Supabase.',
+        });
+      } else {
+        setToast({
+          type: 'ok',
+          text: `Data berhasil disegarkan dari Supabase (${syncRes.rowCount} koleksi).`,
+        });
+      }
+    } catch (err) {
+      setToast({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Gagal menyegarkan data dari Supabase.',
+      });
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -397,11 +436,12 @@ export function SuperadminPortal({
             </button>
             <button
               type="button"
-              onClick={() => void loadAuditOverview()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium transition cursor-pointer"
+              disabled={refreshing || loading}
+              onClick={() => void handleRefreshAllData()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-60 text-xs font-medium transition cursor-pointer"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Segarkan Data
+              <RefreshCw className={`w-3.5 h-3.5 ${loading || refreshing ? 'animate-spin' : ''}`} />
+              {refreshing ? 'Menyegarkan...' : 'Segarkan Data'}
             </button>
             <button
               type="button"
@@ -1214,6 +1254,25 @@ export function SuperadminPortal({
           </div>
         </form>
       </Modal>
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl shadow-xl border flex items-center gap-2.5 text-xs font-semibold ${
+            toast.type === 'ok'
+              ? 'bg-[#0B3D2E] border-[#D4AF37]/60 text-white'
+              : 'bg-rose-700 border-rose-400/60 text-white'
+          }`}
+        >
+          {toast.type === 'ok' ? (
+            <CheckCircle2 className="w-4 h-4 text-[#D4AF37] shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 text-amber-200 shrink-0" />
+          )}
+          <span>{toast.text}</span>
+        </div>
+      )}
     </div>
   );
 }

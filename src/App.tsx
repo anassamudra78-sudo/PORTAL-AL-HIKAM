@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import { getUserRoles, type SantriRecord, type UserAccount, type UserRole } from './shared/types';
-import { apiRequest, getAuthToken, logoutSession } from './lib/api';
+import { apiRequest, getAuthToken, logoutSession, syncAllCollections } from './lib/api';
 import { getRoleDisplayLabel } from './lib/format';
 import { PortalLogin } from './components/auth/PortalLogin';
 import { DewanPengasuhPortal } from './portals/DewanPengasuhPortal';
@@ -95,6 +95,10 @@ export default function App() {
       // abaikan jika data santri masih kosong
     }
   };
+
+  useEffect(() => {
+    void syncAllCollections(false);
+  }, []);
 
   useEffect(() => {
     if (!user) {
