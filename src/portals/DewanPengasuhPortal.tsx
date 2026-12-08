@@ -44,6 +44,7 @@ import type {
   TagihanRecord,
   UserAccount,
 } from '../shared/types';
+import { getStaffRanahList } from '../shared/types';
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatRupiah } from '../lib/format';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
@@ -142,6 +143,56 @@ interface OverviewMetrics {
     jumlahLunasPeriode: number;
     totalSantriAktif: number;
   } | null;
+}
+
+type StaffWithLegacyFields = StaffRecord & {
+  role?: unknown;
+  roles?: unknown;
+};
+
+function isAsatidzStaff(st: StaffWithLegacyFields): boolean {
+  const ranahList = getStaffRanahList(st);
+  if (ranahList.includes('asatidz')) return true;
+
+  const rawValues = [
+    ...(Array.isArray(st.roles) ? st.roles : []),
+    ...(Array.isArray(st.ranahList) ? st.ranahList : []),
+    st.role,
+    st.ranah,
+    st.kategori,
+  ]
+    .filter((v): v is string => typeof v === 'string')
+    .map((v) => v.trim().toLowerCase());
+
+  return rawValues.some(
+    (r) =>
+      r === 'asatidz' ||
+      r === 'ustadz' ||
+      r === 'ustadzah' ||
+      r.includes('asatidz') ||
+      r.includes('ustadz')
+  );
+}
+
+function isPengurusPengasuhStaff(st: StaffWithLegacyFields): boolean {
+  const ranahList = getStaffRanahList(st);
+  if (ranahList.includes('pengurus') || ranahList.includes('dewan_pengasuh')) {
+    return true;
+  }
+
+  const rawValues = [
+    ...(Array.isArray(st.roles) ? st.roles : []),
+    ...(Array.isArray(st.ranahList) ? st.ranahList : []),
+    st.role,
+    st.ranah,
+    st.kategori,
+  ]
+    .filter((v): v is string => typeof v === 'string')
+    .map((v) => v.trim().toLowerCase());
+
+  return rawValues.some(
+    (r) => r === 'pengurus' || r === 'pengasuh' || r === 'dewan_pengasuh'
+  );
 }
 
 export function DewanPengasuhPortal({
@@ -432,22 +483,38 @@ export function DewanPengasuhPortal({
     );
   }, [scopedSantri, searchQuery]);
 
+  const asatidzStaffList = useMemo(
+    () => staff.filter((st) => isAsatidzStaff(st)),
+    [staff]
+  );
+
+  const pengurusPengasuhStaffList = useMemo(
+    () => staff.filter((st) => isPengurusPengasuhStaff(st)),
+    [staff]
+  );
+
   const filteredStaff = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return staff.filter((st) => {
-      const roleMatch =
-        monitorTab === 'asatidz'
-          ? st.kategori === 'asatidz'
-          : st.kategori === 'pengurus' || st.kategori === 'pengasuh';
-      if (!roleMatch) return false;
-      if (!q) return true;
+    const baseList =
+      monitorTab === 'asatidz' ? asatidzStaffList : pengurusPengasuhStaffList;
+    if (!q) return baseList;
+    return baseList.filter((st) => {
+      const nama = (st.nama ?? '').toLowerCase();
+      const nip = (st.nip ?? '').toLowerCase();
+      const jabatan = (st.jabatan ?? '').toLowerCase();
+      const bidang = (st.bidang ?? '').toLowerCase();
+      const bidangPengurus = (st.bidangPengurus ?? '').toLowerCase();
+      const kelasDiampu = (st.kelasDiampu ?? '').toLowerCase();
       return (
-        st.nama.toLowerCase().includes(q) ||
-        st.jabatan.toLowerCase().includes(q) ||
-        st.bidang.toLowerCase().includes(q)
+        nama.includes(q) ||
+        nip.includes(q) ||
+        jabatan.includes(q) ||
+        bidang.includes(q) ||
+        bidangPengurus.includes(q) ||
+        kelasDiampu.includes(q)
       );
     });
-  }, [staff, monitorTab, searchQuery]);
+  }, [monitorTab, asatidzStaffList, pengurusPengasuhStaffList, searchQuery]);
 
   const handleCreatePolicy = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1017,11 +1084,11 @@ export function DewanPengasuhPortal({
                     { id: 'santri' as const, label: `Santri (${scopedSantri.length})` },
                     {
                       id: 'asatidz' as const,
-                      label: `Asatidz (${staff.filter((s) => s.kategori === 'asatidz').length})`,
+                      label: `Asatidz (${asatidzStaffList.length})`,
                     },
                     {
                       id: 'pengurus' as const,
-                      label: `Pengurus & Pengasuh (${staff.filter((s) => s.kategori !== 'asatidz').length})`,
+                      label: `Pengurus & Pengasuh (${pengurusPengasuhStaffList.length})`,
                     },
                   ].map((tab) => (
                     <button
@@ -1229,7 +1296,7 @@ export function DewanPengasuhPortal({
                             <span className="font-semibold text-slate-700 dark:text-slate-200">
                               Bidang / Kelas Diampu:
                             </span>{' '}
-                            {st.bidang}
+                            {st.bidang || st.bidangPengurus || '-'}
                             {st.kelasDiampu ? ` · ${st.kelasDiampu}` : ''}
                           </div>
                         </div>
@@ -1261,7 +1328,7 @@ export function DewanPengasuhPortal({
                                   {st.jabatan}
                                 </td>
                                 <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">
-                                  <div>{st.bidang}</div>
+                                  <div>{st.bidang || st.bidangPengurus || '-'}</div>
                                   {st.kelasDiampu && (
                                     <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
                                       {st.kelasDiampu}

@@ -115,7 +115,7 @@ export function extractValidStaffRanahList(input: unknown): StaffRanah[] {
         ? 'dewan_pengasuh'
         : slug === 'pengurus'
         ? 'pengurus'
-        : slug === 'asatidz'
+        : slug === 'asatidz' || slug === 'ustadz' || slug === 'ustadzah'
         ? 'asatidz'
         : '';
     if (isStaffRanah(normalized) && !deduped.includes(normalized)) {
