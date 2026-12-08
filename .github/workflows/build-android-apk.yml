@@ -35,7 +35,7 @@ jobs:
           bun install
           bun run build
 
-      - name: Add Capacitor Android & Apply Al-Hikam Icon
+      - name: Add Capacitor Android & Apply Safe Al-Hikam Icon
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
@@ -51,8 +51,10 @@ jobs:
               for pattern in ["android/app/src/main/res/mipmap-*/ic_launcher*.png", "android/app/src/main/res/drawable*/ic_launcher*.png"]:
                   for target in glob.glob(pattern):
                       shutil.copyfile(src, target)
-              for xml in glob.glob("android/app/src/main/res/mipmap-anydpi-v26/*.xml"):
-                  os.remove(xml)
+              bg_xml = "android/app/src/main/res/values/ic_launcher_background.xml"
+              if os.path.exists(bg_xml):
+                  with open(bg_xml, "w") as f:
+                      f.write("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n    <color name=\"ic_launcher_background\">#FFFFFF</color>\n</resources>\n")
           '
 
       - name: Accept Android SDK Licenses & Build APK
