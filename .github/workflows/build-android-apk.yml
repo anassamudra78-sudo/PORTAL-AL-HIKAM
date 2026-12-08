@@ -28,94 +28,27 @@ jobs:
           java-version: '21'
 
       - name: Install dependencies & build web
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: |
           bun install
           bun run build
 
-      - name: Add Capacitor Android & Google Services
+      - name: Add Capacitor Android & Generate App Icons
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
           fi
+          mkdir -p assets
+          cp "LOGO AL HIKAM.png" assets/icon-only.png
+          cp "LOGO AL HIKAM.png" assets/icon-foreground.png
+          cp "LOGO AL HIKAM.png" assets/splash.png
+          npx @capacitor/assets generate --android --iconBackgroundColor '#ffffff' --splashBackgroundColor '#0B3D2E'
           if [ -f "google-services.json" ]; then
             cp google-services.json android/app/google-services.json
           fi
           npx cap sync android
-
-      - name: Generate Android launcher icons from LOGO AL HIKAM.png
-        run: |
-          python3 -c "import PIL" 2>/dev/null || python3 -m pip install --quiet pillow || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
-          python3 - << 'PY'
-          import os
-          from PIL import Image, ImageDraw
-
-          logo_path = "LOGO AL HIKAM.png"
-          res_dir = "android/app/src/main/res"
-          if not os.path.exists(logo_path):
-              raise FileNotFoundError(f"Logo not found: {logo_path}")
-
-          logo = Image.open(logo_path).convert("RGBA")
-          bbox = logo.getbbox()
-          if bbox:
-              logo = logo.crop(bbox)
-
-          values_dir = os.path.join(res_dir, "values")
-          os.makedirs(values_dir, exist_ok=True)
-          with open(os.path.join(values_dir, "ic_launcher_background.xml"), "w", encoding="utf-8") as f:
-              f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#FFFFFF</color>\n</resources>\n')
-
-          densities = {
-              "mipmap-mdpi": (48, 108),
-              "mipmap-hdpi": (72, 162),
-              "mipmap-xhdpi": (96, 216),
-              "mipmap-xxhdpi": (144, 324),
-              "mipmap-xxxhdpi": (192, 432),
-          }
-
-          def fit_logo(target_box: int) -> Image.Image:
-              w, h = logo.size
-              scale = min(target_box / w, target_box / h)
-              nw, nh = max(1, int(round(w * scale))), max(1, int(round(h * scale)))
-              return logo.resize((nw, nh), Image.Resampling.LANCZOS)
-
-          for folder, (legacy_px, fg_px) in densities.items():
-              out_dir = os.path.join(res_dir, folder)
-              os.makedirs(out_dir, exist_ok=True)
-
-              icon_bg = Image.new("RGBA", (legacy_px, legacy_px), (255, 255, 255, 255))
-              fitted = fit_logo(int(round(legacy_px * 0.80)))
-              icon_bg.paste(
-                  fitted,
-                  ((legacy_px - fitted.width) // 2, (legacy_px - fitted.height) // 2),
-                  fitted,
-              )
-              icon_bg.save(os.path.join(out_dir, "ic_launcher.png"), "PNG")
-
-              round_canvas = Image.new("RGBA", (legacy_px, legacy_px), (0, 0, 0, 0))
-              mask = Image.new("L", (legacy_px, legacy_px), 0)
-              draw = ImageDraw.Draw(mask)
-              draw.ellipse((0, 0, legacy_px - 1, legacy_px - 1), fill=255)
-              round_bg = Image.new("RGBA", (legacy_px, legacy_px), (255, 255, 255, 255))
-              fitted_round = fit_logo(int(round(legacy_px * 0.76)))
-              round_bg.paste(
-                  fitted_round,
-                  ((legacy_px - fitted_round.width) // 2, (legacy_px - fitted_round.height) // 2),
-                  fitted_round,
-              )
-              round_canvas.paste(round_bg, (0, 0), mask)
-              round_canvas.save(os.path.join(out_dir, "ic_launcher_round.png"), "PNG")
-
-              fg_canvas = Image.new("RGBA", (fg_px, fg_px), (0, 0, 0, 0))
-              fitted_fg = fit_logo(int(round(fg_px * 0.62)))
-              fg_canvas.paste(
-                  fitted_fg,
-                  ((fg_px - fitted_fg.width) // 2, (fg_px - fitted_fg.height) // 2),
-                  fitted_fg,
-              )
-              fg_canvas.save(os.path.join(out_dir, "ic_launcher_foreground.png"), "PNG")
-
-          print("Successfully generated Android launcher icons from LOGO AL HIKAM.png")
-          PY
 
       - name: Accept Android SDK Licenses & Build APK
         run: |
