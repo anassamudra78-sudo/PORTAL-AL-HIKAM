@@ -1,4 +1,5 @@
-const CACHE_NAME = 'alhikam-shell-v2';
+const SW_BUILD_VERSION = '__SW_BUILD_VERSION__';
+const CACHE_NAME = `alhikam-shell-${SW_BUILD_VERSION}`;
 const APP_SHELL_URLS = [
   './',
   './index.html',
@@ -22,21 +23,33 @@ function isBypassRequest(url) {
   if (url.hostname.includes('supabase.co') || url.hostname.includes('supabase.in')) {
     return true;
   }
+  // Jangan ganggu modul dev server Vite
+  if (
+    url.pathname.startsWith('/@') ||
+    url.pathname.startsWith('/node_modules/') ||
+    /\.(?:ts|tsx|jsx)(?:$|\?)/i.test(url.pathname)
+  ) {
+    return true;
+  }
   return false;
 }
 
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) =>
-        Promise.allSettled(
-          APP_SHELL_URLS.map((asset) =>
-            cache.add(new Request(asset, { cache: 'reload' }))
-          )
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(
+        APP_SHELL_URLS.map((asset) =>
+          cache.add(new Request(asset, { cache: 'no-store' }))
         )
       )
-      .then(() => self.skipWaiting())
+    )
   );
 });
 
@@ -47,7 +60,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key.startsWith('alhikam-shell-') && key !== CACHE_NAME)
+            .filter((key) => key !== CACHE_NAME)
             .map((oldKey) => caches.delete(oldKey))
         )
       )
@@ -66,10 +79,22 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigasi halaman: Network-first dengan fallback app shell index.html saat offline
-  if (request.mode === 'navigate') {
+  // Jangan pernah cache file Service Worker itu sendiri
+  if (url.pathname === '/sw.js' || url.pathname.endsWith('/sw.js')) {
+    return;
+  }
+
+  // Navigasi halaman & dokumen HTML: Network-First murni (anti-cache HTTP) dengan fallback offline
+  const acceptHeader = request.headers.get('accept') || '';
+  const isHtmlRequest =
+    request.mode === 'navigate' ||
+    acceptHeader.includes('text/html') ||
+    url.pathname === '/' ||
+    url.pathname.endsWith('.html');
+
+  if (isHtmlRequest) {
     event.respondWith(
-      fetch(request)
+      fetch(url.href, { cache: 'no-store', credentials: 'same-origin' })
         .then((response) => {
           if (response && response.ok && response.type === 'basic') {
             const copy = response.clone();
@@ -77,22 +102,24 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => caches.match('./index.html'))
+        .catch(() =>
+          caches.match('./index.html').then((cached) => cached || caches.match('./'))
+        )
     );
     return;
   }
 
-  // Aset statis dasar (JS, CSS, ikon, font lokal): Network-first dengan fallback cache
+  // Bundel aplikasi (JS, CSS, JSON) & aset statis lokal: Network-First dengan fallback cache
   const isStaticAsset =
     url.pathname.startsWith('/assets/') ||
-    /\.(?:js|css|png|jpg|jpeg|svg|webp|ico|woff2?|json)$/i.test(url.pathname);
+    /\.(?:js|mjs|css|png|jpg|jpeg|svg|webp|ico|woff2?|json)$/i.test(url.pathname);
 
   if (!isStaticAsset) {
     return;
   }
 
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: 'no-store' })
       .then((response) => {
         if (response && response.ok && response.type === 'basic') {
           const copy = response.clone();

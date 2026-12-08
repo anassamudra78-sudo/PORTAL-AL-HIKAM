@@ -27,6 +27,25 @@ export default defineConfig(() => {
           }
         },
       },
+      {
+        name: 'stamp-sw-build-version',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const swOutPath = path.resolve(__dirname, 'dist', 'sw.js');
+          if (fs.existsSync(swOutPath)) {
+            const buildStamp = String(Date.now());
+            const content = fs.readFileSync(swOutPath, 'utf8');
+            fs.writeFileSync(
+              swOutPath,
+              content.replace(/__SW_BUILD_VERSION__/g, buildStamp),
+              'utf8'
+            );
+          }
+        },
+      },
     ],
     resolve: {
       alias: {
