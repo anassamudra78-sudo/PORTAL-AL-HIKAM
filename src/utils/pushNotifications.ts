@@ -18,6 +18,7 @@ export interface DeviceTokenRecord {
 interface PushInitContext {
   userId: string;
   role: string;
+  manualUserAction?: boolean;
 }
 
 let activePushContext: PushInitContext | null = null;
@@ -37,7 +38,8 @@ function getOrCreateWebDeviceToken(): string {
     const generated = `${uaTag}:${randomPart}`;
     window.localStorage.setItem(WEB_DEVICE_ID_STORAGE_KEY, generated);
     return generated;
-  } catch {
+  } catch (err) {
+    console.warn(err);
     return `web-pwa:${Date.now().toString(36)}`;
   }
 }
@@ -62,7 +64,8 @@ async function fetchExistingDeviceTokens(): Promise<DeviceTokenRecord[]> {
         ? (JSON.parse(rawData) as unknown)
         : rawData;
     return Array.isArray(parsed) ? (parsed as DeviceTokenRecord[]) : [];
-  } catch {
+  } catch (err) {
+    console.warn(err);
     return [];
   }
 }
@@ -91,48 +94,66 @@ async function saveDeviceTokenToSupabase(record: DeviceTokenRecord): Promise<voi
         updated_at: new Date().toISOString(),
       }),
     });
-  } catch {
-    // Jangan pernah gagalkan proses login jika penyimpanan token notifikasi gagal
+  } catch (err) {
+    console.warn(err);
   }
 }
 
 async function ensureNativeListeners(): Promise<void> {
-  if (nativeListenersRegistered) return;
-  nativeListenersRegistered = true;
+  try {
+    if (nativeListenersRegistered) return;
+    if (!Capacitor.isPluginAvailable('PushNotifications')) return;
+    nativeListenersRegistered = true;
 
-  await PushNotifications.addListener('registration', (token) => {
-    const ctx = activePushContext;
-    if (!ctx || !token?.value) return;
-    void saveDeviceTokenToSupabase({
-      fcm_token: token.value,
-      userId: ctx.userId,
-      role: ctx.role,
-      platform: 'android-apk',
-      updatedAt: new Date().toISOString(),
+    await PushNotifications.addListener('registration', (token) => {
+      try {
+        const ctx = activePushContext;
+        if (!ctx || !token?.value) return;
+        void saveDeviceTokenToSupabase({
+          fcm_token: token.value,
+          userId: ctx.userId,
+          role: ctx.role,
+          platform: 'android-apk',
+          updatedAt: new Date().toISOString(),
+        });
+      } catch (err) {
+        console.warn(err);
+      }
     });
-  });
 
-  await PushNotifications.addListener('registrationError', () => {
-    // Abaikan error registrasi FCM agar tidak mengganggu sesi pengguna
-  });
+    await PushNotifications.addListener('registrationError', (err) => {
+      console.warn(err);
+    });
 
-  await PushNotifications.addListener('pushNotificationReceived', () => {
-    // Notifikasi diterima saat aplikasi terbuka
-  });
+    await PushNotifications.addListener('pushNotificationReceived', () => {
+      // Notifikasi diterima saat aplikasi terbuka
+    });
 
-  await PushNotifications.addListener('pushNotificationActionPerformed', () => {
-    // Pengguna mengetuk notifikasi push
-  });
+    await PushNotifications.addListener('pushNotificationActionPerformed', () => {
+      // Pengguna mengetuk notifikasi push
+    });
+  } catch (err) {
+    console.warn(err);
+  }
 }
 
 export async function initAndRegisterPushNotifications(
   context: PushInitContext
 ): Promise<void> {
-  if (typeof window === 'undefined') return;
-  activePushContext = context;
-
   try {
+    if (typeof window === 'undefined') return;
+    // Hanya jalankan registrasi push notification saat dipicu manual oleh tombol pengguna
+    if (context.manualUserAction !== true) {
+      return;
+    }
+
+    activePushContext = context;
+
     if (Capacitor.isNativePlatform()) {
+      if (!Capacitor.isPluginAvailable('PushNotifications')) {
+        return;
+      }
+
       await ensureNativeListeners();
 
       try {
@@ -144,8 +165,8 @@ export async function initAndRegisterPushNotifications(
           visibility: 1,
           vibration: true,
         });
-      } catch {
-        // Channel mungkin sudah dibuat atau tidak didukung pada versi OS tertentu
+      } catch (err) {
+        console.warn(err);
       }
 
       const permStatus = await PushNotifications.requestPermissions();
@@ -180,8 +201,8 @@ export async function initAndRegisterPushNotifications(
             tokenValue = JSON.stringify(subscription.toJSON());
           }
         }
-      } catch {
-        // Tetap gunakan identifier perangkat web-pwa jika PushSubscription belum aktif
+      } catch (err) {
+        console.warn(err);
       }
     }
 
@@ -192,7 +213,7 @@ export async function initAndRegisterPushNotifications(
       platform: 'web-ios',
       updatedAt: new Date().toISOString(),
     });
-  } catch {
-    // Pastikan inisialisasi notifikasi selalu aman dan non-blocking
+  } catch (err) {
+    console.warn(err);
   }
 }

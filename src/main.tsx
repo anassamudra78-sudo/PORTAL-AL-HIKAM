@@ -5,14 +5,19 @@ import './index.css';
 
 createRoot(document.getElementById('root')!).render(<App />);
 
-const winCapacitor = (
-  window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }
-).Capacitor;
-const isNativeCapacitor =
-  Capacitor.isNativePlatform() ||
-  Boolean(winCapacitor?.isNativePlatform?.()) ||
-  window.location.protocol === 'capacitor:' ||
-  window.location.protocol === 'file:';
+let isNativeCapacitor = false;
+try {
+  const winCapacitor = (
+    window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }
+  ).Capacitor;
+  isNativeCapacitor =
+    Capacitor.isNativePlatform() ||
+    Boolean(winCapacitor?.isNativePlatform?.()) ||
+    window.location.protocol === 'capacitor:' ||
+    window.location.protocol === 'file:';
+} catch (err) {
+  console.warn(err);
+}
 
 if ('serviceWorker' in navigator && isNativeCapacitor) {
   window.addEventListener('load', () => {

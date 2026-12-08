@@ -44,13 +44,37 @@ jobs:
             cp google-services.json android/app/google-services.json
           fi
           npx cap sync android
+          python3 -m pip install pillow --quiet || true
           python3 -c '
           import os, glob, shutil
+          from PIL import Image
           src = "LOGO AL HIKAM.png"
           if os.path.exists(src):
-              for pattern in ["android/app/src/main/res/mipmap-*/ic_launcher*.png", "android/app/src/main/res/drawable*/ic_launcher*.png"]:
+              im = Image.open(src).convert("RGBA")
+              w, h = im.size
+              side = int(max(w, h) * 1.65)
+              canvas = Image.new("RGBA", (side, side), (255, 255, 255, 0))
+              canvas.paste(im, ((side - w) // 2, (side - h) // 2), im)
+              fg_canvas = canvas.resize((432, 432), Image.LANCZOS)
+              fg_canvas.save("logo_padded.png")
+
+              legacy_side = int(max(w, h) * 1.2)
+              legacy_canvas = Image.new("RGBA", (legacy_side, legacy_side), (255, 255, 255, 255))
+              legacy_canvas.paste(im, ((legacy_side - w) // 2, (legacy_side - h) // 2), im)
+              legacy_icon = legacy_canvas.resize((192, 192), Image.LANCZOS)
+              legacy_icon.save("logo_legacy.png")
+
+              for pattern in ["android/app/src/main/res/mipmap-*/ic_launcher_foreground.png", "android/app/src/main/res/drawable*/ic_launcher_foreground.png"]:
                   for target in glob.glob(pattern):
-                      shutil.copyfile(src, target)
+                      shutil.copyfile("logo_padded.png", target)
+
+              for pattern in ["android/app/src/main/res/mipmap-*/ic_launcher.png", "android/app/src/main/res/mipmap-*/ic_launcher_round.png", "android/app/src/main/res/drawable*/ic_launcher.png", "android/app/src/main/res/drawable*/ic_launcher_round.png"]:
+                  for target in glob.glob(pattern):
+                      shutil.copyfile("logo_legacy.png", target)
+
+              os.remove("logo_padded.png")
+              os.remove("logo_legacy.png")
+
               bg_xml = "android/app/src/main/res/values/ic_launcher_background.xml"
               if os.path.exists(bg_xml):
                   with open(bg_xml, "w") as f:

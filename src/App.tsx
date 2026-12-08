@@ -7,7 +7,6 @@ import { useEffect, useState } from 'react';
 import { getUserRoles, type SantriRecord, type UserAccount, type UserRole } from './shared/types';
 import { apiRequest, getAuthToken, logoutSession, syncAllCollections } from './lib/api';
 import { getRoleDisplayLabel } from './lib/format';
-import { initAndRegisterPushNotifications } from './utils/pushNotifications';
 import { PortalLogin } from './components/auth/PortalLogin';
 import { DewanPengasuhPortal } from './portals/DewanPengasuhPortal';
 import { WaliSantriPortal } from './portals/WaliSantriPortal';
@@ -205,10 +204,6 @@ export default function App() {
     setActiveRealm(primaryRole);
     enforceCanonicalPortalUrl(primaryRole, initialRoles);
     setUser(authenticatedUser);
-    void initAndRegisterPushNotifications({
-      userId: authenticatedUser.id,
-      role: primaryRole,
-    });
   };
 
   const handleLogout = async () => {
