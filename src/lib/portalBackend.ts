@@ -409,22 +409,36 @@ function ensureSuperadminExists(state: PortalStoreState): boolean {
   return true;
 }
 
+function parseRowDataValue(raw: unknown): unknown {
+  if (typeof raw !== 'string') return raw;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return raw;
+  }
+}
+
 function applyRowsToStoreState(
   state: PortalStoreState,
-  rows: Array<{ key: string; data: unknown }>,
+  rows: Array<{ key?: unknown; data?: unknown }>,
   ensureSuperadmin = true
 ): boolean {
-  const seenKeys = new Set(rows.map((r) => r.key));
+  const seenKeys = new Set(
+    rows.map((r) => (typeof r.key === 'string' ? r.key : '')).filter(Boolean)
+  );
   for (const row of rows) {
-    if (row.key === 'system_meta' && row.data && typeof row.data === 'object') {
-      const meta = row.data as { claimedPasscodeHash?: string | null };
+    const key = typeof row.key === 'string' ? row.key : '';
+    if (!key) continue;
+    const parsedData = parseRowDataValue(row.data);
+    if (key === 'system_meta' && parsedData && typeof parsedData === 'object') {
+      const meta = parsedData as { claimedPasscodeHash?: string | null };
       if (meta.claimedPasscodeHash) {
         state.claimedPasscodeHash = meta.claimedPasscodeHash;
       }
-    } else if ((COLLECTION_KEYS as readonly string[]).includes(row.key) && row.data != null) {
-      (state as unknown as Record<string, unknown>)[row.key] = row.data;
-    } else if (row.key === 'spp' && !seenKeys.has('tagihan') && Array.isArray(row.data)) {
-      state.tagihan = row.data as TagihanRecord[];
+    } else if ((COLLECTION_KEYS as readonly string[]).includes(key) && parsedData != null) {
+      (state as unknown as Record<string, unknown>)[key] = parsedData;
+    } else if (key === 'spp' && !seenKeys.has('tagihan') && Array.isArray(parsedData)) {
+      state.tagihan = parsedData as TagihanRecord[];
     }
   }
 
@@ -465,11 +479,11 @@ async function refreshCollectionsFromSupabase(
   try {
     const { data: rows, error } = await client
       .from('portal_collections')
-      .select('key, data')
+      .select('*')
       .in('key', uniqueKeys);
 
     if (error) {
-      supabaseReadError = formatSupabaseError(error);
+      supabaseReadError = error.message || formatSupabaseError(error);
       if (throwOnError) {
         throw new BackendHttpError(`Gagal membaca data dari Supabase: ${supabaseReadError}`, 502);
       }
@@ -477,7 +491,7 @@ async function refreshCollectionsFromSupabase(
     }
 
     supabaseReadError = null;
-    const rowList = Array.isArray(rows) ? (rows as Array<{ key: string; data: unknown }>) : [];
+    const rowList = Array.isArray(rows) ? (rows as Array<{ key?: unknown; data?: unknown }>) : [];
     if (rowList.length > 0) {
       applyRowsToStoreState(state, rowList, uniqueKeys.includes('users'));
     }
@@ -510,10 +524,10 @@ async function fetchAllCollectionsFromSupabase(
   try {
     const { data: rows, error } = await client
       .from('portal_collections')
-      .select('key, data');
+      .select('*');
 
     if (error) {
-      supabaseReadError = formatSupabaseError(error);
+      supabaseReadError = error.message || formatSupabaseError(error);
       if (throwOnError) {
         throw new BackendHttpError(`Gagal membaca data dari Supabase: ${supabaseReadError}`, 502);
       }
@@ -681,10 +695,10 @@ async function initializeStore(): Promise<PortalStoreState> {
     try {
       const { data: rows, error } = await client
         .from('portal_collections')
-        .select('key, data');
+        .select('*');
 
       if (error) {
-        supabaseReadError = formatSupabaseError(error);
+        supabaseReadError = error.message || formatSupabaseError(error);
         const fallback = localCached ?? base;
         ensureSuperadminExists(fallback);
         storeState = fallback;
