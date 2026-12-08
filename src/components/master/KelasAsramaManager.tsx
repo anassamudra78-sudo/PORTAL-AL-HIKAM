@@ -33,6 +33,11 @@ import {
   parseKelasImportFile,
   parseMapelImportFile,
 } from '../../lib/spreadsheet';
+import {
+  formatJadwalTimeRange,
+  parseJadwalTimeRange,
+  timeInputToMinutes,
+} from '../../lib/jadwalUtils';
 
 export type MasterManagerTab = 'kelas' | 'asrama' | 'jenjang' | 'mapel' | 'jadwal';
 
@@ -341,7 +346,8 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
 
   // ================= STATE FORM JADWAL PELAJARAN =================
   const [jadwalHari, setJadwalHari] = useState<JadwalPelajaranItem['hari']>('Senin');
-  const [jadwalWaktu, setJadwalWaktu] = useState('07.30 – 09.00 WIB');
+  const [jadwalJamMulai, setJadwalJamMulai] = useState('07:30');
+  const [jadwalJamSelesai, setJadwalJamSelesai] = useState('09:00');
   const [jadwalKelasId, setJadwalKelasId] = useState('');
   const [jadwalMapelId, setJadwalMapelId] = useState('');
   const [jadwalMapelNama, setJadwalMapelNama] = useState('');
@@ -355,7 +361,8 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   const [editingJadwalId, setEditingJadwalId] = useState<string | null>(null);
   const [editJadwalData, setEditJadwalData] = useState<{
     hari: JadwalPelajaranItem['hari'];
-    waktu: string;
+    jamMulai: string;
+    jamSelesai: string;
     kelasId: string;
     mataPelajaran: string;
     kitab: string;
@@ -364,7 +371,8 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
     kategori: JadwalPelajaranItem['kategori'];
   }>({
     hari: 'Senin',
-    waktu: '',
+    jamMulai: '07:30',
+    jamSelesai: '09:00',
     kelasId: '',
     mataPelajaran: '',
     kitab: '',
@@ -393,6 +401,9 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
     return [...base].sort((a, b) => {
       const hariDiff = HARI_LIST.indexOf(a.hari) - HARI_LIST.indexOf(b.hari);
       if (hariDiff !== 0) return hariDiff;
+      const aMin = parseJadwalTimeRange(a.waktu)?.startMinutes ?? Number.MAX_SAFE_INTEGER;
+      const bMin = parseJadwalTimeRange(b.waktu)?.startMinutes ?? Number.MAX_SAFE_INTEGER;
+      if (aMin !== bMin) return aMin - bMin;
       return a.waktu.localeCompare(b.waktu);
     });
   }, [jadwalPelajaranList, filterHariJadwal]);
@@ -734,8 +745,20 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
 
   const handleAddJadwal = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!onCreateJadwal || !jadwalKelasId || !jadwalWaktu.trim() || !jadwalMapelNama.trim()) {
-      setErrorMsg('Hari, waktu, kelas/halaqah, dan mata pelajaran wajib diisi.');
+    if (
+      !onCreateJadwal ||
+      !jadwalKelasId ||
+      !jadwalJamMulai.trim() ||
+      !jadwalJamSelesai.trim() ||
+      !jadwalMapelNama.trim()
+    ) {
+      setErrorMsg('Hari, jam mulai, jam selesai, kelas/halaqah, dan mata pelajaran wajib diisi.');
+      return;
+    }
+    const startMin = timeInputToMinutes(jadwalJamMulai);
+    const endMin = timeInputToMinutes(jadwalJamSelesai);
+    if (startMin === null || endMin === null || endMin <= startMin) {
+      setErrorMsg('Jam selesai harus lebih akhir daripada jam mulai.');
       return;
     }
     setErrorMsg(null);
@@ -743,7 +766,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
     try {
       await onCreateJadwal({
         hari: jadwalHari,
-        waktu: jadwalWaktu.trim(),
+        waktu: formatJadwalTimeRange(jadwalJamMulai, jadwalJamSelesai),
         kelasId: jadwalKelasId,
         mataPelajaran: jadwalMapelNama.trim(),
         kitab: jadwalKitab.trim() || '-',
@@ -765,21 +788,31 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
     if (
       !onUpdateJadwal ||
       !editJadwalData.kelasId ||
-      !editJadwalData.waktu.trim() ||
+      !editJadwalData.jamMulai.trim() ||
+      !editJadwalData.jamSelesai.trim() ||
       !editJadwalData.mataPelajaran.trim()
     ) {
+      setErrorMsg('Jam mulai, jam selesai, kelas/halaqah, dan mata pelajaran wajib diisi.');
+      return;
+    }
+    const startMin = timeInputToMinutes(editJadwalData.jamMulai);
+    const endMin = timeInputToMinutes(editJadwalData.jamSelesai);
+    if (startMin === null || endMin === null || endMin <= startMin) {
+      setErrorMsg('Jam selesai harus lebih akhir daripada jam mulai.');
       return;
     }
     setErrorMsg(null);
     setBusy(true);
     try {
       await onUpdateJadwal(id, {
-        ...editJadwalData,
-        waktu: editJadwalData.waktu.trim(),
+        hari: editJadwalData.hari,
+        waktu: formatJadwalTimeRange(editJadwalData.jamMulai, editJadwalData.jamSelesai),
+        kelasId: editJadwalData.kelasId,
         mataPelajaran: editJadwalData.mataPelajaran.trim(),
         kitab: editJadwalData.kitab.trim() || '-',
         ustadzNama: editJadwalData.ustadzNama.trim(),
         ruang: editJadwalData.ruang.trim(),
+        kategori: editJadwalData.kategori,
       });
       setEditingJadwalId(null);
     } catch (err) {
@@ -2156,20 +2189,35 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     ))}
                   </select>
                 </div>
-                <div className="lg:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    Waktu *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={jadwalWaktu}
-                    onChange={(e) => setJadwalWaktu(e.target.value)}
-                    placeholder="07.30 – 09.00 WIB"
-                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
-                  />
-                </div>
                 <div className="lg:col-span-4">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        Jam Mulai *
+                      </label>
+                      <input
+                        type="time"
+                        required
+                        value={jadwalJamMulai}
+                        onChange={(e) => setJadwalJamMulai(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        Jam Selesai *
+                      </label>
+                      <input
+                        type="time"
+                        required
+                        value={jadwalJamSelesai}
+                        onChange={(e) => setJadwalJamSelesai(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="lg:col-span-3">
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Kelas / Halaqah *
                   </label>
@@ -2195,7 +2243,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     ))}
                   </select>
                 </div>
-                <div className="lg:col-span-4">
+                <div className="lg:col-span-3">
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Pilih dari Master Kitab & Materi
                   </label>
@@ -2359,18 +2407,34 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                     </option>
                                   ))}
                                 </select>
-                                <input
-                                  type="text"
-                                  value={editJadwalData.waktu}
-                                  onChange={(e) =>
-                                    setEditJadwalData({
-                                      ...editJadwalData,
-                                      waktu: e.target.value,
-                                    })
-                                  }
-                                  placeholder="Waktu"
-                                  className="rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
-                                />
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <input
+                                    type="time"
+                                    aria-label="Jam Mulai"
+                                    title="Jam Mulai"
+                                    value={editJadwalData.jamMulai}
+                                    onChange={(e) =>
+                                      setEditJadwalData({
+                                        ...editJadwalData,
+                                        jamMulai: e.target.value,
+                                      })
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2 py-1.5 font-mono text-xs"
+                                  />
+                                  <input
+                                    type="time"
+                                    aria-label="Jam Selesai"
+                                    title="Jam Selesai"
+                                    value={editJadwalData.jamSelesai}
+                                    onChange={(e) =>
+                                      setEditJadwalData({
+                                        ...editJadwalData,
+                                        jamSelesai: e.target.value,
+                                      })
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2 py-1.5 font-mono text-xs"
+                                  />
+                                </div>
                                 <select
                                   value={editJadwalData.kelasId}
                                   onChange={(e) =>
@@ -2519,10 +2583,12 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => {
+                                          const parsed = parseJadwalTimeRange(jp.waktu);
                                           setEditingJadwalId(jp.id);
                                           setEditJadwalData({
                                             hari: jp.hari,
-                                            waktu: jp.waktu,
+                                            jamMulai: parsed?.startTime ?? '07:30',
+                                            jamSelesai: parsed?.endTime ?? '09:00',
                                             kelasId: jp.kelasId,
                                             mataPelajaran: jp.mataPelajaran,
                                             kitab: jp.kitab,

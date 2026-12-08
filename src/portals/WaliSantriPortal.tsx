@@ -16,7 +16,9 @@ import type {
   HafalanRecord,
   JadwalHarianItem,
   JadwalPelajaranItem,
+  JenjangRecord,
   KedisiplinanRecord,
+  KelasRecord,
   MonitoringLiburanResponse,
   NilaiRecord,
   PemantauanPulangSummary,
@@ -31,6 +33,7 @@ import { formatDateId, formatDateTimeId, formatRupiah } from '../lib/format';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { AkunModule } from '../components/account/AkunModule';
 import { PerizinanSecurityModule } from '../components/security/PerizinanSecurityModule';
+import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
 import {
   BackToBerandaButton,
   DataPanel,
@@ -199,6 +202,8 @@ export function WaliSantriPortal({
   const [perizinan, setPerizinan] = useState<PerizinanRecord[]>([]);
   const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>([]);
   const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>([]);
+  const [kelasList, setKelasList] = useState<KelasRecord[]>([]);
+  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>([]);
   const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>([]);
   const [jadwalHarian, setJadwalHarian] = useState<JadwalHarianItem[]>(DEFAULT_JADWAL_HARIAN);
   const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(null);
@@ -212,7 +217,7 @@ export function WaliSantriPortal({
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [snt, abs, hfl, nil, keu, izn, pgm, dsp, jpl, jhr, pem, lib] = await Promise.all([
+      const [snt, abs, hfl, nil, keu, izn, pgm, dsp, kls, jnj, jpl, jhr, pem, lib] = await Promise.all([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
         apiRequest<{ data: AbsensiRecord[] }>('/api/absensi'),
         apiRequest<{ data: HafalanRecord[] }>('/api/hafalan'),
@@ -221,6 +226,12 @@ export function WaliSantriPortal({
         apiRequest<{ data: PerizinanRecord[] }>('/api/perizinan'),
         apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman'),
         apiRequest<{ data: KedisiplinanRecord[] }>('/api/kedisiplinan'),
+        apiRequest<{ data: KelasRecord[] }>('/api/kelas').catch(() => ({
+          data: [] as KelasRecord[],
+        })),
+        apiRequest<{ data: JenjangRecord[] }>('/api/jenjang').catch(() => ({
+          data: [] as JenjangRecord[],
+        })),
         apiRequest<{ data: JadwalPelajaranItem[] }>('/api/jadwal-pelajaran').catch(() => ({
           data: [] as JadwalPelajaranItem[],
         })),
@@ -238,6 +249,8 @@ export function WaliSantriPortal({
       setPerizinan(izn.data);
       setPengumuman(pgm.data);
       setKedisiplinan(dsp.data);
+      setKelasList(kls.data ?? []);
+      setJenjangList(jnj.data ?? []);
       setJadwalPelajaran(jpl.data);
       if (jhr.data && jhr.data.length > 0) {
         setJadwalHarian(jhr.data);
@@ -703,6 +716,14 @@ export function WaliSantriPortal({
                   </button>
                 </div>
               </div>
+
+              <JadwalHariIniTickerCard
+                jadwalList={jadwalPelajaran}
+                kelasList={kelasList}
+                jenjangList={jenjangList}
+                liburanData={liburanData}
+                highlightKelasId={activeChild.kelasId}
+              />
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
               <div

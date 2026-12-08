@@ -53,6 +53,7 @@ import {
   type TagihanRecord,
   type UserAccount,
 } from '../shared/types';
+import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatRupiah } from '../lib/format';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
@@ -1181,6 +1182,13 @@ export function PengurusPortal({
                   </button>
                 </div>
               </div>
+
+              <JadwalHariIniTickerCard
+                jadwalList={jadwalPelajaranList}
+                kelasList={kelas}
+                jenjangList={jenjangList}
+                liburanData={liburanData}
+              />
 
               {/* Grid Ikon Aplikasi Pastel (Difilter Sesuai RBAC Bidang) */}
               <div

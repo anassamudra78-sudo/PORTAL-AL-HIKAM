@@ -25,6 +25,8 @@ import type {
   AuditLogRecord,
   HafalanRecord,
   JadwalHarianItem,
+  JadwalPelajaranItem,
+  JenjangRecord,
   KasRecord,
   KasSantriRecord,
   KebijakanRecord,
@@ -50,6 +52,7 @@ import { PemantauanSantriPulangModule } from '../components/pemantauan/Pemantaua
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
 import { ManajemenAkunModule } from '../components/admin/ManajemenAkunModule';
 import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
+import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
 import {
   SantriCountDrilldownCard,
   resolveUserKomplek,
@@ -168,6 +171,8 @@ export function DewanPengasuhPortal({
   const [santri, setSantri] = useState<SantriRecord[]>([]);
   const [staff, setStaff] = useState<StaffRecord[]>([]);
   const [kelas, setKelas] = useState<KelasRecord[]>([]);
+  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>([]);
+  const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>([]);
   const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>([]);
   const [absensi, setAbsensi] = useState<AbsensiRecord[]>([]);
   const [perizinan, setPerizinan] = useState<PerizinanRecord[]>([]);
@@ -233,12 +238,18 @@ export function DewanPengasuhPortal({
     setLoading(true);
     setError(null);
     try {
-      const [ov, snt, stf, kls, mpl, abs, izn, nil, hfl, keu, ksn, kbj, lpr, dsp, pem, lib, acc, aud, jhr] =
+      const [ov, snt, stf, kls, jnj, jpl, mpl, abs, izn, nil, hfl, keu, ksn, kbj, lpr, dsp, pem, lib, acc, aud, jhr] =
         await Promise.all([
           apiRequest<{ metrics: OverviewMetrics }>('/api/overview'),
           apiRequest<{ data: SantriRecord[] }>('/api/santri'),
           apiRequest<{ data: StaffRecord[] }>('/api/staff'),
           apiRequest<{ data: KelasRecord[] }>('/api/kelas'),
+          apiRequest<{ data: JenjangRecord[] }>('/api/jenjang').catch(() => ({
+            data: [] as JenjangRecord[],
+          })),
+          apiRequest<{ data: JadwalPelajaranItem[] }>('/api/jadwal-pelajaran').catch(() => ({
+            data: [] as JadwalPelajaranItem[],
+          })),
           apiRequest<{ data: MataPelajaranRecord[] }>('/api/mata-pelajaran').catch(() => ({
             data: [] as MataPelajaranRecord[],
           })),
@@ -273,6 +284,8 @@ export function DewanPengasuhPortal({
       setSantri(snt.data);
       setStaff(stf.data);
       setKelas(kls.data);
+      setJenjangList(jnj.data ?? []);
+      setJadwalPelajaran(jpl.data ?? []);
       setMataPelajaranList(mpl.data ?? []);
       setAbsensi(abs.data);
       setPerizinan(izn.data);
@@ -776,6 +789,13 @@ export function DewanPengasuhPortal({
                   </div>
                 </div>
               </div>
+
+              <JadwalHariIniTickerCard
+                jadwalList={jadwalPelajaran}
+                kelasList={kelas}
+                jenjangList={jenjangList}
+                liburanData={liburanData}
+              />
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
               <div

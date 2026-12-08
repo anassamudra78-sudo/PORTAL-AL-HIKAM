@@ -17,6 +17,7 @@ import type {
   AbsensiRecord,
   HafalanRecord,
   JadwalPelajaranItem,
+  JenjangRecord,
   KedisiplinanRecord,
   KelasRecord,
   LaporanPembelajaranRecord,
@@ -35,6 +36,7 @@ import { AkunModule, type StaffActivityStat } from '../components/account/AkunMo
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
 import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
+import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
 import {
   SantriCountDrilldownCard,
   resolveUserKomplek,
@@ -70,6 +72,7 @@ export function AsatidzPortal({
   const [avatarImgFailed, setAvatarImgFailed] = useState(false);
 
   const [kelas, setKelas] = useState<KelasRecord[]>([]);
+  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>([]);
   const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>([]);
   const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>([]);
   const [santri, setSantri] = useState<SantriRecord[]>([]);
@@ -146,8 +149,11 @@ export function AsatidzPortal({
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [kls, mpl, jpl, snt, abs, nil, hfl, lpr, izn, dsp, pem, lib] = await Promise.all([
+      const [kls, jnj, mpl, jpl, snt, abs, nil, hfl, lpr, izn, dsp, pem, lib] = await Promise.all([
         apiRequest<{ data: KelasRecord[] }>('/api/kelas'),
+        apiRequest<{ data: JenjangRecord[] }>('/api/jenjang').catch(() => ({
+          data: [] as JenjangRecord[],
+        })),
         apiRequest<{ data: MataPelajaranRecord[] }>('/api/mata-pelajaran'),
         apiRequest<{ data: JadwalPelajaranItem[] }>('/api/jadwal-pelajaran'),
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
@@ -161,6 +167,7 @@ export function AsatidzPortal({
         apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring'),
       ]);
       setKelas(kls.data);
+      setJenjangList(jnj.data ?? []);
       setMataPelajaranList(mpl.data ?? []);
       setJadwalPelajaran(jpl.data);
       setSantri(snt.data);
@@ -703,6 +710,13 @@ export function AsatidzPortal({
                   </div>
                 </div>
               </div>
+
+              <JadwalHariIniTickerCard
+                jadwalList={jadwalPelajaran}
+                kelasList={kelas}
+                jenjangList={jenjangList}
+                liburanData={liburanData}
+              />
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
               <div
