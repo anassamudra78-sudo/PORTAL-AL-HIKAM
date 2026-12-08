@@ -188,6 +188,13 @@ export function sortJadwalByJenjangKelas(
 
   const sortedJenjang = [...jenjangList].sort((a, b) => a.urutan - b.urutan);
 
+  const matchesToken = (haystack: string, token: string): boolean => {
+    if (!haystack || !token) return false;
+    if (haystack === token) return true;
+    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`).test(haystack);
+  };
+
   const resolveJenjangOrder = (item: JadwalPelajaranItem, program: string): number => {
     if (sortedJenjang.length === 0) return Number.MAX_SAFE_INTEGER;
     const namaKelasLower = item.namaKelas.trim().toLowerCase();
@@ -195,9 +202,10 @@ export function sortJadwalByJenjangKelas(
       const jName = j.namaJenjang.trim().toLowerCase();
       const jKode = j.kode.trim().toLowerCase();
       if (
-        (program && (program === jName || program === jKode || program.includes(jName))) ||
-        (jName && namaKelasLower.includes(jName)) ||
-        (jKode && namaKelasLower.includes(jKode))
+        matchesToken(program, jName) ||
+        matchesToken(program, jKode) ||
+        matchesToken(namaKelasLower, jName) ||
+        matchesToken(namaKelasLower, jKode)
       ) {
         return j.urutan;
       }
