@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "736239612107",
+    "project_id": "portal-al-hikam",
+    "storage_bucket": "portal-al-hikam.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:736239612107:android:bc03a0c6e7de3603c92b4e",
+        "android_client_info": {
+          "package_name": "id.ponpesalhikam.portal"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA1lq2PNQUtjcunyf3sH54VAVKg-7ciVpk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
