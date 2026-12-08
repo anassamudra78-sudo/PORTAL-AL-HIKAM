@@ -35,20 +35,25 @@ jobs:
           bun install
           bun run build
 
-      - name: Add Capacitor Android & Generate App Icons
+      - name: Add Capacitor Android & Apply Al-Hikam Icon
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
           fi
-          mkdir -p assets
-          cp "LOGO AL HIKAM.png" assets/icon-only.png
-          cp "LOGO AL HIKAM.png" assets/icon-foreground.png
-          cp "LOGO AL HIKAM.png" assets/splash.png
-          npx @capacitor/assets generate --android --iconBackgroundColor '#ffffff' --splashBackgroundColor '#0B3D2E'
           if [ -f "google-services.json" ]; then
             cp google-services.json android/app/google-services.json
           fi
           npx cap sync android
+          python3 -c '
+          import os, glob, shutil
+          src = "LOGO AL HIKAM.png"
+          if os.path.exists(src):
+              for pattern in ["android/app/src/main/res/mipmap-*/ic_launcher*.png", "android/app/src/main/res/drawable*/ic_launcher*.png"]:
+                  for target in glob.glob(pattern):
+                      shutil.copyfile(src, target)
+              for xml in glob.glob("android/app/src/main/res/mipmap-anydpi-v26/*.xml"):
+                  os.remove(xml)
+          '
 
       - name: Accept Android SDK Licenses & Build APK
         run: |
