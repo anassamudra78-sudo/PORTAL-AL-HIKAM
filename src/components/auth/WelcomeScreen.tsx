@@ -4,13 +4,40 @@ import { ArrowRight, BookOpen, Download, X } from 'lucide-react';
 const APK_RELEASE_DOWNLOAD_URL =
   'https://github.com/anassamudra78-sudo/PORTAL-AL-HIKAM/releases/download/latest/app-debug.apk';
 
+const TITLE_WORDS = ['Selamat', 'Datang', 'di', 'Portal', 'Al-Hikam'] as const;
+const TITLE_WORD_DELAY_CLASSES = [
+  '[animation-delay:0ms]',
+  '[animation-delay:220ms]',
+  '[animation-delay:440ms]',
+  '[animation-delay:660ms]',
+  '[animation-delay:880ms]',
+] as const;
+
+const MOTTO_TEXT = 'Membangun Generasi yang Religius, Berilmu, dan Berakhlak Mulia';
+const MOTTO_WORDS_WITH_OFFSETS = (() => {
+  const words = MOTTO_TEXT.split(' ');
+  let charCursor = 0;
+  return words.map((word) => {
+    const startOffset = charCursor;
+    charCursor += word.length;
+    return { word, startOffset };
+  });
+})();
+
+const SERVICE_TEXT =
+  'Layanan Digitalisasi Terpadu, Menghubungkan Seluruh Keluarga Ponpes Al-Hikam Kemayoran';
+const SERVICE_WORDS = SERVICE_TEXT.split(' ');
+
 export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnterPortal }) => {
   const [stageLogo, setStageLogo] = useState(false);
-  const [stageSalam, setStageSalam] = useState(false);
+  const [stageSalamArab, setStageSalamArab] = useState(false);
+  const [stageSalamLatin, setStageSalamLatin] = useState(false);
   const [stageTitle, setStageTitle] = useState(false);
   const [stageInstansi, setStageInstansi] = useState(false);
   const [stageMotto, setStageMotto] = useState(false);
   const [stageMottoSettled, setStageMottoSettled] = useState(false);
+  const [stageService, setStageService] = useState(false);
+  const [stageServiceSettled, setStageServiceSettled] = useState(false);
   const [stageActions, setStageActions] = useState(false);
   const [showInstallGuideModal, setShowInstallGuideModal] = useState(false);
 
@@ -18,20 +45,26 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
     const rafId = window.requestAnimationFrame(() => {
       setStageLogo(true);
     });
-    const tSalam = window.setTimeout(() => setStageSalam(true), 650);
-    const tTitle = window.setTimeout(() => setStageTitle(true), 1300);
-    const tInstansi = window.setTimeout(() => setStageInstansi(true), 1950);
-    const tMotto = window.setTimeout(() => setStageMotto(true), 2600);
-    const tMottoSettled = window.setTimeout(() => setStageMottoSettled(true), 3600);
-    const tActions = window.setTimeout(() => setStageActions(true), 3250);
+    const tSalamArab = window.setTimeout(() => setStageSalamArab(true), 1000);
+    const tSalamLatin = window.setTimeout(() => setStageSalamLatin(true), 2100);
+    const tTitle = window.setTimeout(() => setStageTitle(true), 3200);
+    const tInstansi = window.setTimeout(() => setStageInstansi(true), 4500);
+    const tMotto = window.setTimeout(() => setStageMotto(true), 5300);
+    const tMottoSettled = window.setTimeout(() => setStageMottoSettled(true), 7150);
+    const tService = window.setTimeout(() => setStageService(true), 7100);
+    const tServiceSettled = window.setTimeout(() => setStageServiceSettled(true), 8250);
+    const tActions = window.setTimeout(() => setStageActions(true), 8100);
 
     return () => {
       window.cancelAnimationFrame(rafId);
-      window.clearTimeout(tSalam);
+      window.clearTimeout(tSalamArab);
+      window.clearTimeout(tSalamLatin);
       window.clearTimeout(tTitle);
       window.clearTimeout(tInstansi);
       window.clearTimeout(tMotto);
       window.clearTimeout(tMottoSettled);
+      window.clearTimeout(tService);
+      window.clearTimeout(tServiceSettled);
       window.clearTimeout(tActions);
     };
   }, []);
@@ -48,7 +81,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
   }, [showInstallGuideModal]);
 
   return (
-    <div className="relative min-h-[100dvh] w-full bg-gradient-to-br from-[#051F17] via-[#0B3D2E] to-[#13523F] text-white flex items-center justify-center px-4 py-4 sm:px-6 md:px-10 md:py-6 overflow-x-hidden overflow-y-auto">
+    <div className="font-welcome-jakarta relative min-h-[100dvh] w-full bg-gradient-to-br from-[#051F17] via-[#0B3D2E] to-[#13523F] text-white flex items-center justify-center px-4 py-4 sm:px-6 md:px-10 md:py-6 overflow-x-hidden overflow-y-auto">
       {/* Ornamen Geometris Islami Transparan Tipis */}
       <div
         className="fixed inset-0 pointer-events-none opacity-[0.06]"
@@ -68,107 +101,144 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
       <main className="relative z-10 w-full max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-8 lg:gap-12 items-center">
         {/* Kolom Kiri: Logo Al-Hikam & Salam Pesantren */}
         <section className="flex flex-col items-center text-center">
-          {/* Tahap 1 (Delay 0ms): Logo Muncul Blur-to-Sharp */}
-          <div
-            className={`transition-all duration-1000 ease-out ${
-              stageLogo
-                ? 'opacity-100 translate-y-0 blur-[0px]'
-                : 'opacity-0 translate-y-3 blur-[4px]'
-            }`}
-          >
+          {/* Tahap 1 (Delay 0ms): Logo Muncul Mekar Agung dengan Cahaya Emas */}
+          <div className={stageLogo ? 'animate-logo-majestic' : 'opacity-0'}>
             <div className="w-[72px] h-[72px] sm:w-24 sm:h-24 md:w-28 md:h-28 lg:w-32 lg:h-32 mx-auto flex items-center justify-center">
               <img
                 src="/logo-alhikam.png"
                 alt="Logo Pondok Pesantren Al-Hikam Kemayoran"
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-contain drop-shadow-[0_0_20px_rgba(212,175,55,0.4)]"
+                className="w-full h-full object-contain"
               />
             </div>
           </div>
 
-          {/* Tahap 2 (Delay 650ms): Salam Arab (gold shimmer) & Latin */}
-          <div
-            className={`mt-3 sm:mt-4 transition-all duration-1000 ease-out ${
-              stageSalam
-                ? 'opacity-100 translate-y-0 blur-[0px]'
-                : 'opacity-0 translate-y-3 blur-[4px]'
-            }`}
-          >
-            <p
-              dir="rtl"
-              lang="ar"
-              className="text-gold-shimmer font-semibold text-xl sm:text-2xl md:text-[26px] leading-relaxed pb-0.5"
-            >
-              اَلسَّلَامُ عَلَيْكُمْ وَرَحْمَةُ اللهِ وَبَرَكَاتُهُ
-            </p>
-            <p className="text-emerald-100/95 text-xs sm:text-sm md:text-base mt-1 font-medium tracking-wide">
-              Assalamu&apos;alaikum Warahmatullahi Wabarakatuh
-            </p>
+          {/* Tahap 2A (Delay 1000ms): Salam Arab Mengalir Kanan ke Kiri */}
+          <div className="mt-3 sm:mt-4">
+            <div className={stageSalamArab ? 'animate-rtl-calligraphy' : 'opacity-0'}>
+              <p
+                dir="rtl"
+                lang="ar"
+                className="font-arabic-pesantren text-gold-shimmer text-2xl sm:text-3xl md:text-4xl font-bold py-2 px-1"
+              >
+                اَلسَّلَامُ عَلَيْكُمْ وَرَحْمَةُ اللهِ وَبَرَكَاتُهُ
+              </p>
+            </div>
+
+            {/* Tahap 2B (Delay 2100ms): Salam Latin Mengalir Kiri ke Kanan */}
+            <div className={`mt-0.5 ${stageSalamLatin ? 'animate-ltr-greeting' : 'opacity-0'}`}>
+              <p className="text-emerald-100/95 text-xs sm:text-sm md:text-base font-medium tracking-wide">
+                Assalamu&apos;alaikum Warahmatullahi Wabarakatuh
+              </p>
+            </div>
           </div>
         </section>
 
         {/* Kolom Kanan: Kartu Sambutan Lengkap & Tombol Unduhan */}
         <section className="w-full border border-amber-400/20 bg-emerald-950/40 backdrop-blur-md rounded-2xl p-4 sm:p-6 md:p-7 shadow-[0_24px_60px_rgba(0,0,0,0.32)] text-center md:text-left">
-          {/* Tahap 3 (Delay 1300ms): Judul Utama Sambutan */}
-          <div
-            className={`transition-all duration-1000 ease-out ${
-              stageTitle
-                ? 'opacity-100 translate-y-0 blur-[0px]'
-                : 'opacity-0 translate-y-3 blur-[4px]'
-            }`}
+          {/* Tahap 3 (Delay 3200ms): Judul Utama Kata per Kata */}
+          <h1
+            aria-label="Selamat Datang di Portal Al-Hikam"
+            className="font-display text-[clamp(17px,4.8vw,22px)] sm:text-2xl md:text-3xl font-extrabold tracking-tight whitespace-nowrap leading-snug pr-1 inline-flex flex-nowrap items-baseline justify-center md:justify-start gap-x-[0.26em]"
           >
-            <h1 className="font-display text-[clamp(17px,4.8vw,22px)] sm:text-2xl md:text-3xl font-extrabold tracking-tight whitespace-nowrap text-white-shimmer leading-snug pr-1">
-              Selamat Datang di Portal Al-Hikam
-            </h1>
-          </div>
+            {TITLE_WORDS.map((word, index) => (
+              <span
+                key={word}
+                aria-hidden="true"
+                className={`inline-block ${
+                  stageTitle
+                    ? `animate-word-pop ${TITLE_WORD_DELAY_CLASSES[index]}`
+                    : 'opacity-0'
+                }`}
+              >
+                <span className="inline-block text-white-shimmer pr-[0.04em]">{word}</span>
+              </span>
+            ))}
+          </h1>
 
-          {/* Tahap 4 (Delay 1950ms): Subjudul Nama Instansi + Garis Pemisah Emas */}
-          <div
-            className={`transition-all duration-1000 ease-out ${
-              stageInstansi
-                ? 'opacity-100 translate-y-0 blur-[0px]'
-                : 'opacity-0 translate-y-3 blur-[4px]'
-            }`}
-          >
-            <p className="text-sm sm:text-base md:text-lg font-semibold text-amber-300 mt-1">
+          {/* Tahap 4 (Delay 4500ms): Subjudul Instansi & Garis Tirai Emas */}
+          <div>
+            <p
+              className={`text-sm sm:text-base md:text-lg font-semibold text-amber-300 mt-1 transition-opacity duration-1000 ease-out ${
+                stageInstansi ? 'opacity-100' : 'opacity-0'
+              }`}
+            >
               Pondok Pesantren Al-Hikam Kemayoran
             </p>
             <div
-              className="mt-3 h-px w-full bg-gradient-to-r from-transparent via-amber-400/65 to-transparent md:from-amber-400/65 md:via-[#D4AF37]/50 md:to-transparent animate-pulse"
+              className={`mt-3 h-px w-full origin-center bg-gradient-to-r from-transparent via-[#D4AF37]/85 to-transparent md:from-amber-400/75 md:via-[#D4AF37]/70 md:to-transparent transition-transform duration-[1300ms] ease-out ${
+                stageInstansi ? 'scale-x-100' : 'scale-x-0'
+              }`}
               aria-hidden="true"
             />
           </div>
 
-          {/* Tahap 5 (Delay 2600ms): Motto & Layanan Digitalisasi Terpadu */}
-          <div
-            className={`mt-3 transition-all duration-1000 ease-out ${
-              stageMotto
-                ? 'opacity-100 translate-y-0 blur-[0px]'
-                : 'opacity-0 translate-y-3 blur-[4px]'
-            }`}
-          >
+          {/* Tahap 5 (Delay 5300ms): Motto Pesantren Huruf demi Huruf */}
+          <div className="mt-3">
             <p
+              aria-label={MOTTO_TEXT}
               className={`text-[15px] sm:text-base md:text-lg text-white font-medium leading-snug ${
                 stageMottoSettled ? 'animate-motto-breath' : ''
               }`}
             >
-              Membangun Generasi yang Religius, Berilmu, dan Berakhlak Mulia
+              {MOTTO_WORDS_WITH_OFFSETS.map(({ word, startOffset }, wordIdx) => (
+                <React.Fragment key={`${word}-${wordIdx}`}>
+                  {wordIdx > 0 && ' '}
+                  <span aria-hidden="true" className="inline-block whitespace-nowrap">
+                    {Array.from(word).map((char, charIdx) => (
+                      <span
+                        key={charIdx}
+                        className={`inline-block ${
+                          stageMotto ? 'animate-letter-wave' : 'opacity-0'
+                        }`}
+                        style={
+                          stageMotto
+                            ? { animationDelay: `${(startOffset + charIdx) * 25}ms` }
+                            : undefined
+                        }
+                      >
+                        {char}
+                      </span>
+                    ))}
+                  </span>
+                </React.Fragment>
+              ))}
             </p>
+
+            {/* Tahap 6 (Delay 7100ms): Penjelasan Layanan Per Kata Cepat */}
             <p
+              aria-label={SERVICE_TEXT}
               className={`text-sm sm:text-[15px] md:text-base text-emerald-50/95 mt-2 leading-snug ${
-                stageMottoSettled ? 'animate-service-breath' : ''
+                stageServiceSettled ? 'animate-service-breath' : ''
               }`}
             >
-              Layanan Digitalisasi Terpadu, Menghubungkan Seluruh Keluarga Ponpes Al-Hikam Kemayoran
+              {SERVICE_WORDS.map((word, wordIdx) => (
+                <React.Fragment key={`${word}-${wordIdx}`}>
+                  {wordIdx > 0 && ' '}
+                  <span
+                    aria-hidden="true"
+                    className={`inline-block ${
+                      stageService ? 'animate-word-gentle' : 'opacity-0'
+                    }`}
+                    style={
+                      stageService
+                        ? { animationDelay: `${wordIdx * 65}ms` }
+                        : undefined
+                    }
+                  >
+                    {word}
+                  </span>
+                </React.Fragment>
+              ))}
             </p>
           </div>
 
-          {/* Tahap 6 (Delay 3250ms): Blok Tombol Aksi */}
+          {/* Tahap 7 (Delay 8100ms): Blok Tombol Aksi */}
           <div
             className={`mt-3.5 pt-3.5 border-t border-amber-400/15 text-center transition-all duration-1000 ease-out ${
               stageActions
-                ? 'opacity-100 translate-y-0 blur-[0px]'
-                : 'opacity-0 translate-y-3 blur-[4px]'
+                ? 'opacity-100 translate-y-0 scale-100'
+                : 'opacity-0 translate-y-3 scale-95'
             }`}
           >
             <a
