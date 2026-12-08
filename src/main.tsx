@@ -1,10 +1,31 @@
-import {createRoot} from 'react-dom/client';
+import { createRoot } from 'react-dom/client';
+import { Capacitor } from '@capacitor/core';
 import App from './App.tsx';
 import './index.css';
 
 createRoot(document.getElementById('root')!).render(<App />);
 
-if ('serviceWorker' in navigator) {
+const winCapacitor = (
+  window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }
+).Capacitor;
+const isNativeCapacitor =
+  Capacitor.isNativePlatform() ||
+  Boolean(winCapacitor?.isNativePlatform?.()) ||
+  window.location.protocol === 'capacitor:' ||
+  window.location.protocol === 'file:';
+
+if ('serviceWorker' in navigator && isNativeCapacitor) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((registrations) =>
+        Promise.all(registrations.map((registration) => registration.unregister()))
+      )
+      .catch(() => {
+        // Abaikan jika WebView tidak mengizinkan akses serviceWorker
+      });
+  });
+} else if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     let hadController = Boolean(navigator.serviceWorker.controller);
     let hasReloaded = false;

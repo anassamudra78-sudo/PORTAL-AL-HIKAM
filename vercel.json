@@ -1,5 +1,7 @@
 {
   "rewrites": [
+    { "source": "/portal/(assets/.*)", "destination": "/$1" },
+    { "source": "/portal/(.*\\.(?:png|svg|json|js|css|ico|webmanifest))", "destination": "/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
