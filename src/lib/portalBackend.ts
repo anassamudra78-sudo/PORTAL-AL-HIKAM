@@ -7,7 +7,13 @@ import {
   type PortalStoreState,
   type StoredUserRecord,
 } from './defaultSeedData';
-import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
+const SUPABASE_REST_URL =
+  'https://wlklwierujftnbqseviv.supabase.co/rest/v1/portal_collections';
+const SUPABASE_API_KEY = 'sb_publishable_lCgWxulpD0JLVR10YUIlCA_qwuH0SgV';
+
+function isSupabaseConfigured(): boolean {
+  return Boolean(SUPABASE_REST_URL && SUPABASE_API_KEY);
+}
 import {
   jadwalBelongsToKelas,
   kamarBelongsToDaerah,
@@ -308,13 +314,32 @@ function formatSupabaseError(err: unknown): string {
   return 'Koneksi Supabase tidak tersedia.';
 }
 
+async function parseSupabaseRestError(res: Response): Promise<string> {
+  try {
+    const text = await res.text();
+    if (text) {
+      try {
+        const parsed = JSON.parse(text) as { message?: unknown; error?: unknown };
+        if (typeof parsed.message === 'string' && parsed.message.trim()) {
+          return parsed.message.trim();
+        }
+        if (typeof parsed.error === 'string' && parsed.error.trim()) {
+          return parsed.error.trim();
+        }
+      } catch {
+        return text.slice(0, 300);
+      }
+    }
+  } catch {
+    // Abaikan jika gagal membaca body error
+  }
+  return `HTTP ${res.status} ${res.statusText || 'Error'}`.trim();
+}
+
 async function syncKeysToSupabase(
   state: PortalStoreState,
   keys: Iterable<string>
 ): Promise<{ ok: boolean; error?: string }> {
-  const client = getSupabaseClient();
-  if (!client) return { ok: true };
-
   const uniqueKeys = Array.from(new Set(keys));
   if (uniqueKeys.length === 0) return { ok: true };
 
@@ -329,13 +354,19 @@ async function syncKeysToSupabase(
   }));
 
   try {
-    const { error } = await client
-      .from('portal_collections')
-      .upsert(payload, { onConflict: 'key' });
-    if (error) {
-      const formatted = formatSupabaseError(error);
-      console.warn('[Supabase] Menyimpan ke cache lokal (upsert gagal):', formatted);
-      return { ok: false, error: formatted };
+    const response = await fetch(`${SUPABASE_REST_URL}?on_conflict=key`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_API_KEY,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=representation',
+      },
+      body: JSON.stringify(payload.length === 1 ? payload[0] : payload),
+    });
+    if (!response.ok) {
+      const errMsg = await parseSupabaseRestError(response);
+      console.warn('[Supabase] Menyimpan ke cache lokal (upsert gagal):', errMsg);
+      return { ok: false, error: errMsg };
     }
     return { ok: true };
   } catch (err) {
@@ -469,35 +500,32 @@ async function refreshCollectionsFromSupabase(
   keys: string[],
   throwOnError = false
 ): Promise<{ ok: boolean; rowCount: number; error?: string }> {
-  const client = getSupabaseClient();
-  if (!client || !isSupabaseConfigured()) {
-    return { ok: true, rowCount: 0 };
-  }
   const uniqueKeys = Array.from(new Set(keys));
   if (uniqueKeys.length === 0) return { ok: true, rowCount: 0 };
 
   try {
-    const { data: rows, error } = await client
-      .from('portal_collections')
-      .select('*')
-      .in('key', uniqueKeys);
+    const response = await fetch(`${SUPABASE_REST_URL}?select=key,data`, {
+      headers: {
+        apikey: SUPABASE_API_KEY,
+        Accept: 'application/json',
+      },
+    });
 
-    if (error) {
-      supabaseReadError = error.message || formatSupabaseError(error);
+    if (!response.ok) {
+      supabaseReadError = await parseSupabaseRestError(response);
       if (throwOnError) {
         throw new BackendHttpError(`Gagal membaca data dari Supabase: ${supabaseReadError}`, 502);
       }
       return { ok: false, rowCount: 0, error: supabaseReadError };
     }
 
+    const rows = (await response.json()) as unknown;
     supabaseReadError = null;
     const rowList = Array.isArray(rows) ? (rows as Array<{ key?: unknown; data?: unknown }>) : [];
     if (rowList.length > 0) {
-      applyRowsToStoreState(state, rowList, uniqueKeys.includes('users'));
+      applyRowsToStoreState(state, rowList, true);
     }
-    if (COLLECTION_KEYS.every((k) => uniqueKeys.includes(k))) {
-      lastFullSyncAt = Date.now();
-    }
+    lastFullSyncAt = Date.now();
     return { ok: true, rowCount: rowList.length };
   } catch (err) {
     if (err instanceof BackendHttpError) {
@@ -516,26 +544,25 @@ async function fetchAllCollectionsFromSupabase(
   state: PortalStoreState,
   throwOnError = false
 ): Promise<{ ok: boolean; rowCount: number; error?: string }> {
-  const client = getSupabaseClient();
-  if (!client || !isSupabaseConfigured()) {
-    return { ok: true, rowCount: 0 };
-  }
-
   try {
-    const { data: rows, error } = await client
-      .from('portal_collections')
-      .select('*');
+    const response = await fetch(`${SUPABASE_REST_URL}?select=key,data`, {
+      headers: {
+        apikey: SUPABASE_API_KEY,
+        Accept: 'application/json',
+      },
+    });
 
-    if (error) {
-      supabaseReadError = error.message || formatSupabaseError(error);
+    if (!response.ok) {
+      supabaseReadError = await parseSupabaseRestError(response);
       if (throwOnError) {
         throw new BackendHttpError(`Gagal membaca data dari Supabase: ${supabaseReadError}`, 502);
       }
       return { ok: false, rowCount: 0, error: supabaseReadError };
     }
 
+    const rows = (await response.json()) as unknown;
     supabaseReadError = null;
-    const rowList = Array.isArray(rows) ? (rows as Array<{ key: string; data: unknown }>) : [];
+    const rowList = Array.isArray(rows) ? (rows as Array<{ key?: unknown; data?: unknown }>) : [];
     if (rowList.length > 0) {
       applyRowsToStoreState(state, rowList, true);
     }
@@ -688,60 +715,55 @@ function nextSequentialCode(
 async function initializeStore(): Promise<PortalStoreState> {
   const localCached = readStateFromLocalStorage();
   const base = createDefaultSeedData();
-  const client = getSupabaseClient();
   supabaseReadError = null;
 
-  if (client && isSupabaseConfigured()) {
-    try {
-      const { data: rows, error } = await client
-        .from('portal_collections')
-        .select('*');
+  try {
+    const response = await fetch(`${SUPABASE_REST_URL}?select=key,data`, {
+      headers: {
+        apikey: SUPABASE_API_KEY,
+        Accept: 'application/json',
+      },
+    });
 
-      if (error) {
-        supabaseReadError = error.message || formatSupabaseError(error);
-        const fallback = localCached ?? base;
-        ensureSuperadminExists(fallback);
-        storeState = fallback;
-        writeStateToLocalStorage(fallback);
-        return fallback;
-      }
-
-      if (Array.isArray(rows) && rows.length > 0) {
-        const hydrated: PortalStoreState = { ...base };
-        const modifiedSa = applyRowsToStoreState(
-          hydrated,
-          rows as Array<{ key: string; data: unknown }>,
-          true
-        );
-        storeState = hydrated;
-        lastFullSyncAt = Date.now();
-        if (modifiedSa) {
-          await syncKeysToSupabase(hydrated, ['users']);
-        }
-        return hydrated;
-      }
-
-      // Tabel Supabase kosong -> mulai bersih dari base (hanya akun SA-001 & koleksi kosong) tanpa auto-seed dummy
-      ensureSuperadminExists(base);
-      storeState = base;
-      lastFullSyncAt = Date.now();
-      writeStateToLocalStorage(base);
-      return base;
-    } catch (err) {
-      supabaseReadError = formatSupabaseError(err);
+    if (!response.ok) {
+      supabaseReadError = await parseSupabaseRestError(response);
       const fallback = localCached ?? base;
       ensureSuperadminExists(fallback);
       storeState = fallback;
       writeStateToLocalStorage(fallback);
       return fallback;
     }
-  }
 
-  const fallback = localCached ?? base;
-  ensureSuperadminExists(fallback);
-  storeState = fallback;
-  writeStateToLocalStorage(fallback);
-  return fallback;
+    const rows = (await response.json()) as unknown;
+    if (Array.isArray(rows) && rows.length > 0) {
+      const hydrated: PortalStoreState = { ...base };
+      const modifiedSa = applyRowsToStoreState(
+        hydrated,
+        rows as Array<{ key?: unknown; data?: unknown }>,
+        true
+      );
+      storeState = hydrated;
+      lastFullSyncAt = Date.now();
+      if (modifiedSa) {
+        await syncKeysToSupabase(hydrated, ['users']);
+      }
+      return hydrated;
+    }
+
+    // Tabel Supabase kosong -> mulai bersih dari base (hanya akun SA-001 & koleksi kosong) tanpa auto-seed dummy
+    ensureSuperadminExists(base);
+    storeState = base;
+    lastFullSyncAt = Date.now();
+    writeStateToLocalStorage(base);
+    return base;
+  } catch (err) {
+    supabaseReadError = formatSupabaseError(err);
+    const fallback = localCached ?? base;
+    ensureSuperadminExists(fallback);
+    storeState = fallback;
+    writeStateToLocalStorage(fallback);
+    return fallback;
+  }
 }
 
 async function getStore(): Promise<PortalStoreState> {
