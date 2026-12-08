@@ -7,10 +7,10 @@ const APK_RELEASE_DOWNLOAD_URL =
 const TITLE_WORDS = ['Selamat', 'Datang', 'di', 'Portal', 'Al-Hikam'] as const;
 const TITLE_WORD_DELAY_CLASSES = [
   '[animation-delay:0ms]',
-  '[animation-delay:220ms]',
-  '[animation-delay:440ms]',
-  '[animation-delay:660ms]',
-  '[animation-delay:880ms]',
+  '[animation-delay:260ms]',
+  '[animation-delay:520ms]',
+  '[animation-delay:780ms]',
+  '[animation-delay:1040ms]',
 ] as const;
 
 const MOTTO_TEXT = 'Membangun Generasi yang Religius, Berilmu, dan Berakhlak Mulia';
@@ -45,15 +45,15 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
     const rafId = window.requestAnimationFrame(() => {
       setStageLogo(true);
     });
-    const tSalamArab = window.setTimeout(() => setStageSalamArab(true), 1000);
-    const tSalamLatin = window.setTimeout(() => setStageSalamLatin(true), 2100);
-    const tTitle = window.setTimeout(() => setStageTitle(true), 3200);
-    const tInstansi = window.setTimeout(() => setStageInstansi(true), 4500);
-    const tMotto = window.setTimeout(() => setStageMotto(true), 5300);
-    const tMottoSettled = window.setTimeout(() => setStageMottoSettled(true), 7150);
-    const tService = window.setTimeout(() => setStageService(true), 7100);
-    const tServiceSettled = window.setTimeout(() => setStageServiceSettled(true), 8250);
-    const tActions = window.setTimeout(() => setStageActions(true), 8100);
+    const tSalamArab = window.setTimeout(() => setStageSalamArab(true), 1500);
+    const tSalamLatin = window.setTimeout(() => setStageSalamLatin(true), 3400);
+    const tTitle = window.setTimeout(() => setStageTitle(true), 5000);
+    const tInstansi = window.setTimeout(() => setStageInstansi(true), 6600);
+    const tMotto = window.setTimeout(() => setStageMotto(true), 7600);
+    const tMottoSettled = window.setTimeout(() => setStageMottoSettled(true), 9900);
+    const tService = window.setTimeout(() => setStageService(true), 9900);
+    const tServiceSettled = window.setTimeout(() => setStageServiceSettled(true), 11250);
+    const tActions = window.setTimeout(() => setStageActions(true), 11800);
 
     return () => {
       window.cancelAnimationFrame(rafId);
@@ -101,19 +101,23 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
       <main className="relative z-10 w-full max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-8 lg:gap-12 items-center">
         {/* Kolom Kiri: Logo Al-Hikam & Salam Pesantren */}
         <section className="flex flex-col items-center text-center">
-          {/* Tahap 1 (Delay 0ms): Logo Muncul Mekar Agung dengan Cahaya Emas */}
+          {/* Tahap 1 (Delay 0ms): Logo Muncul Mekar Agung dengan Pancaran Cahaya Emas */}
           <div className={stageLogo ? 'animate-logo-majestic' : 'opacity-0'}>
-            <div className="w-[72px] h-[72px] sm:w-24 sm:h-24 md:w-28 md:h-28 lg:w-32 lg:h-32 mx-auto flex items-center justify-center">
+            <div className="relative w-[72px] h-[72px] sm:w-24 sm:h-24 md:w-28 md:h-28 lg:w-32 lg:h-32 mx-auto flex items-center justify-center">
+              <div
+                className="absolute -inset-6 rounded-full bg-amber-400/20 blur-2xl pointer-events-none animate-pulse"
+                aria-hidden="true"
+              />
               <img
                 src="/logo-alhikam.png"
                 alt="Logo Pondok Pesantren Al-Hikam Kemayoran"
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-contain"
+                className="relative z-10 w-full h-full object-contain"
               />
             </div>
           </div>
 
-          {/* Tahap 2A (Delay 1000ms): Salam Arab Mengalir Kanan ke Kiri */}
+          {/* Tahap 2A (Delay 1500ms): Salam Arab Mengalir Kanan ke Kiri */}
           <div className="mt-3 sm:mt-4">
             <div className={stageSalamArab ? 'animate-rtl-calligraphy' : 'opacity-0'}>
               <p
@@ -125,7 +129,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
               </p>
             </div>
 
-            {/* Tahap 2B (Delay 2100ms): Salam Latin Mengalir Kiri ke Kanan */}
+            {/* Tahap 2B (Delay 3400ms): Salam Latin Mengalir Kiri ke Kanan */}
             <div className={`mt-0.5 ${stageSalamLatin ? 'animate-ltr-greeting' : 'opacity-0'}`}>
               <p className="text-emerald-100/95 text-xs sm:text-sm md:text-base font-medium tracking-wide">
                 Assalamu&apos;alaikum Warahmatullahi Wabarakatuh
@@ -136,7 +140,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
 
         {/* Kolom Kanan: Kartu Sambutan Lengkap & Tombol Unduhan */}
         <section className="w-full border border-amber-400/20 bg-emerald-950/40 backdrop-blur-md rounded-2xl p-4 sm:p-6 md:p-7 shadow-[0_24px_60px_rgba(0,0,0,0.32)] text-center md:text-left">
-          {/* Tahap 3 (Delay 3200ms): Judul Utama Kata per Kata */}
+          {/* Tahap 3 (Delay 5000ms): Judul Utama Kata per Kata */}
           <h1
             aria-label="Selamat Datang di Portal Al-Hikam"
             className="font-display text-[clamp(17px,4.8vw,22px)] sm:text-2xl md:text-3xl font-extrabold tracking-tight whitespace-nowrap leading-snug pr-1 inline-flex flex-nowrap items-baseline justify-center md:justify-start gap-x-[0.26em]"
@@ -156,7 +160,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
             ))}
           </h1>
 
-          {/* Tahap 4 (Delay 4500ms): Subjudul Instansi & Garis Tirai Emas */}
+          {/* Tahap 4 (Delay 6600ms): Subjudul Instansi & Garis Tirai Emas */}
           <div>
             <p
               className={`text-sm sm:text-base md:text-lg font-semibold text-amber-300 mt-1 transition-opacity duration-1000 ease-out ${
@@ -166,14 +170,14 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
               Pondok Pesantren Al-Hikam Kemayoran
             </p>
             <div
-              className={`mt-3 h-px w-full origin-center bg-gradient-to-r from-transparent via-[#D4AF37]/85 to-transparent md:from-amber-400/75 md:via-[#D4AF37]/70 md:to-transparent transition-transform duration-[1300ms] ease-out ${
+              className={`mt-3 h-px w-full origin-center bg-gradient-to-r from-transparent via-[#D4AF37]/85 to-transparent md:from-amber-400/75 md:via-[#D4AF37]/70 md:to-transparent transition-transform duration-[1500ms] ease-out ${
                 stageInstansi ? 'scale-x-100' : 'scale-x-0'
               }`}
               aria-hidden="true"
             />
           </div>
 
-          {/* Tahap 5 (Delay 5300ms): Motto Pesantren Huruf demi Huruf */}
+          {/* Tahap 5 (Delay 7600ms): Motto Pesantren Huruf demi Huruf */}
           <div className="mt-3">
             <p
               aria-label={MOTTO_TEXT}
@@ -193,7 +197,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
                         }`}
                         style={
                           stageMotto
-                            ? { animationDelay: `${(startOffset + charIdx) * 25}ms` }
+                            ? { animationDelay: `${(startOffset + charIdx) * 32}ms` }
                             : undefined
                         }
                       >
@@ -205,7 +209,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
               ))}
             </p>
 
-            {/* Tahap 6 (Delay 7100ms): Penjelasan Layanan Per Kata Cepat */}
+            {/* Tahap 6 (Delay 9900ms): Penjelasan Layanan Per Kata */}
             <p
               aria-label={SERVICE_TEXT}
               className={`text-sm sm:text-[15px] md:text-base text-emerald-50/95 mt-2 leading-snug ${
@@ -222,7 +226,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
                     }`}
                     style={
                       stageService
-                        ? { animationDelay: `${wordIdx * 65}ms` }
+                        ? { animationDelay: `${wordIdx * 85}ms` }
                         : undefined
                     }
                   >
@@ -233,9 +237,9 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
             </p>
           </div>
 
-          {/* Tahap 7 (Delay 8100ms): Blok Tombol Aksi */}
+          {/* Tahap 7 (Delay 11800ms): Blok Tombol Aksi dengan Jeda Lega */}
           <div
-            className={`mt-3.5 pt-3.5 border-t border-amber-400/15 text-center transition-all duration-1000 ease-out ${
+            className={`mt-6 sm:mt-7 pt-4 border-t border-amber-400/15 text-center transition-all duration-[900ms] ease-out ${
               stageActions
                 ? 'opacity-100 translate-y-0 scale-100'
                 : 'opacity-0 translate-y-3 scale-95'

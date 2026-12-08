@@ -183,7 +183,7 @@
   100% {
     opacity: 1;
     transform: scale(1);
-    filter: brightness(1) drop-shadow(0 6px 16px rgba(0, 0, 0, 0.35));
+    filter: brightness(1.03) drop-shadow(0 0 18px rgba(212, 175, 55, 0.38));
   }
 }
 
@@ -253,23 +253,23 @@
 }
 
 .animate-logo-majestic {
-  animation: logoMajesticIn 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: logoMajesticIn 2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-rtl-calligraphy {
-  animation: rtlCalligraphyReveal 2.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: rtlCalligraphyReveal 3.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-ltr-greeting {
-  animation: ltrGreetingReveal 1.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: ltrGreetingReveal 2.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-word-pop {
-  animation: wordPopIn 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: wordPopIn 1s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-letter-wave {
-  animation: letterWaveIn 0.45s ease-out both;
+  animation: letterWaveIn 0.6s ease-out both;
 }
 
 .animate-word-gentle {
