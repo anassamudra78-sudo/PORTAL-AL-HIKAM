@@ -222,7 +222,7 @@ export function PengurusPortal({
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
-  const { kpiGridClass, threeCardGridClass, shortcutGridClass } = useAdaptiveLayout(true);
+  const { kpiGridClass, threeCardGridClass } = useAdaptiveLayout(true);
   const [section, setSection] = useState('ringkasan');
   const [selectedKomplek, setSelectedKomplek] = useState<'Putra' | 'Putri' | 'Semua'>(() =>
     resolveUserKomplek(user)
@@ -1251,7 +1251,7 @@ export function PengurusPortal({
 
               {/* Grid Ikon Aplikasi Pastel (Difilter Sesuai RBAC Bidang) */}
               <div
-                className={shortcutGridClass}
+                className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 sm:gap-3"
                 aria-label="Pintasan Cepat Pengurus"
               >
                 {[

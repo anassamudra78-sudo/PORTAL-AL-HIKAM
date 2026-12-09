@@ -69,7 +69,7 @@ export function AsatidzPortal({
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
-  const { kpiGridClass, threeCardGridClass, shortcutGridClass, contentWidth } =
+  const { kpiGridClass, threeCardGridClass, contentWidth } =
     useAdaptiveLayout(true);
   const [section, setSection] = useState('kelas');
   const [loading, setLoading] = useState(true);
@@ -736,7 +736,7 @@ export function AsatidzPortal({
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
               <div
-                className={shortcutGridClass}
+                className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 sm:gap-3"
                 aria-label="Pintasan Cepat Asatidz"
               >
                 {[

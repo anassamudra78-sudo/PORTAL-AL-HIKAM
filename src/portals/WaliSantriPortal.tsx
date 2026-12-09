@@ -35,7 +35,6 @@ import {
   useNotificationInbox,
 } from '../lib/notificationsRead';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
-import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
 import { AkunModule } from '../components/account/AkunModule';
 import { PerizinanSecurityModule } from '../components/security/PerizinanSecurityModule';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
@@ -190,7 +189,6 @@ export function WaliSantriPortal({
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
-  const { shortcutGridClass } = useAdaptiveLayout(true);
   const [section, setSection] = useState('perkembangan');
   const [loading, setLoading] = useState(true);
   const [selectedChildId, setSelectedChildId] = useState<string>('');
@@ -743,7 +741,7 @@ export function WaliSantriPortal({
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
               <div
-                className={shortcutGridClass}
+                className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 sm:gap-3"
                 aria-label="Pintasan Cepat Wali Santri"
               >
                 {[

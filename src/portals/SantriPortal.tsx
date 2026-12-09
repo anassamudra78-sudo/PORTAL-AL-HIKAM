@@ -73,7 +73,7 @@ export function SantriPortal({
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
-  const { threeCardGridClass, shortcutGridClass } = useAdaptiveLayout(true);
+  const { threeCardGridClass } = useAdaptiveLayout(true);
   const [section, setSection] = useState('beranda');
   const [loading, setLoading] = useState(true);
   const [jadwalTab, setJadwalTab] = useState<'harian' | 'pelajaran'>('harian');
@@ -502,7 +502,7 @@ export function SantriPortal({
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
               <div
-                className={shortcutGridClass}
+                className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 sm:gap-3"
                 aria-label="Pintasan Cepat Santri"
               >
                 {[

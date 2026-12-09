@@ -212,7 +212,7 @@ export function DewanPengasuhPortal({
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
-  const { threeCardGridClass, shortcutGridClass } = useAdaptiveLayout(true);
+  const { threeCardGridClass } = useAdaptiveLayout(true);
   const [section, setSection] = useState('ringkasan');
   const [selectedKomplek, setSelectedKomplek] = useState<KomplekSantri | 'Semua'>(() =>
     resolveUserKomplek(user)
@@ -881,7 +881,7 @@ export function DewanPengasuhPortal({
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
               <div
-                className={shortcutGridClass}
+                className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 sm:gap-3"
                 aria-label="Pintasan Cepat Dewan Pengasuh"
               >
                 {[
