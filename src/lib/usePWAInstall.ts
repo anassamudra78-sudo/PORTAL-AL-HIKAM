@@ -1,38 +1,65 @@
 import { useEffect, useState } from 'react';
 
-interface BeforeInstallPromptEvent extends Event {
+export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-let cachedDeferredPrompt: BeforeInstallPromptEvent | null = null;
-let cachedAppInstalled = false;
+declare global {
+  interface Window {
+    __deferredPwaPrompt?: BeforeInstallPromptEvent | null;
+    __pwaInstalled?: boolean;
+  }
+}
+
+let cachedDeferredPrompt: BeforeInstallPromptEvent | null =
+  typeof window !== 'undefined' ? window.__deferredPwaPrompt ?? null : null;
+let cachedAppInstalled =
+  typeof window !== 'undefined' ? Boolean(window.__pwaInstalled) : false;
 
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e: Event) => {
     e.preventDefault();
-    cachedDeferredPrompt = e as BeforeInstallPromptEvent;
+    const promptEv = e as BeforeInstallPromptEvent;
+    cachedDeferredPrompt = promptEv;
+    window.__deferredPwaPrompt = promptEv;
   });
   window.addEventListener('appinstalled', () => {
     cachedAppInstalled = true;
     cachedDeferredPrompt = null;
+    window.__pwaInstalled = true;
+    window.__deferredPwaPrompt = null;
   });
 }
 
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(
-    () => cachedDeferredPrompt
+    () =>
+      deferredPromptOrGlobal()
   );
-  const [isInstalled, setIsInstalled] = useState(() => cachedAppInstalled);
+  const [isInstalled, setIsInstalled] = useState(
+    () => cachedAppInstalled || (typeof window !== 'undefined' && Boolean(window.__pwaInstalled))
+  );
   const [isIOS, setIsIOS] = useState(false);
+
+  function deferredPromptOrGlobal(): BeforeInstallPromptEvent | null {
+    if (cachedDeferredPrompt) return cachedDeferredPrompt;
+    if (typeof window !== 'undefined' && window.__deferredPwaPrompt) {
+      cachedDeferredPrompt = window.__deferredPwaPrompt;
+      return window.__deferredPwaPrompt;
+    }
+    return null;
+  }
 
   useEffect(() => {
     const standalone =
       window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    setIsInstalled(standalone || cachedAppInstalled);
-    if (cachedDeferredPrompt) {
-      setDeferredPrompt(cachedDeferredPrompt);
+    setIsInstalled(standalone || cachedAppInstalled || Boolean(window.__pwaInstalled));
+
+    const existingPrompt = deferredPromptOrGlobal();
+    if (existingPrompt) {
+      setDeferredPrompt(existingPrompt);
     }
 
     const ua = window.navigator.userAgent.toLowerCase();
@@ -40,13 +67,17 @@ export function usePWAInstall() {
 
     const onBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
-      cachedDeferredPrompt = e as BeforeInstallPromptEvent;
-      setDeferredPrompt(cachedDeferredPrompt);
+      const promptEv = e as BeforeInstallPromptEvent;
+      cachedDeferredPrompt = promptEv;
+      window.__deferredPwaPrompt = promptEv;
+      setDeferredPrompt(promptEv);
     };
 
     const onAppInstalled = () => {
       cachedAppInstalled = true;
       cachedDeferredPrompt = null;
+      window.__pwaInstalled = true;
+      window.__deferredPwaPrompt = null;
       setIsInstalled(true);
       setDeferredPrompt(null);
     };
@@ -60,29 +91,41 @@ export function usePWAInstall() {
     };
   }, []);
 
+  const clearPrompt = () => {
+    cachedDeferredPrompt = null;
+    if (typeof window !== 'undefined') {
+      window.__deferredPwaPrompt = null;
+    }
+    setDeferredPrompt(null);
+  };
+
   const install = async () => {
-    const promptEvent = deferredPrompt ?? cachedDeferredPrompt;
+    const promptEvent = deferredPrompt ?? deferredPromptOrGlobal();
     if (!promptEvent) return false;
     try {
       await promptEvent.prompt();
       const { outcome } = await promptEvent.userChoice;
-      cachedDeferredPrompt = null;
-      setDeferredPrompt(null);
+      clearPrompt();
       if (outcome === 'accepted') {
         cachedAppInstalled = true;
+        if (typeof window !== 'undefined') {
+          window.__pwaInstalled = true;
+        }
         setIsInstalled(true);
         return true;
       }
       return false;
     } catch {
-      cachedDeferredPrompt = null;
-      setDeferredPrompt(null);
+      clearPrompt();
       return false;
     }
   };
 
+  const activePrompt = deferredPrompt ?? deferredPromptOrGlobal();
+
   return {
-    isInstallable: Boolean(deferredPrompt),
+    deferredPrompt: activePrompt,
+    isInstallable: Boolean(activePrompt),
     isInstalled,
     isIOS,
     install,

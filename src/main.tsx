@@ -31,7 +31,7 @@ if ('serviceWorker' in navigator && isNativeCapacitor) {
       });
   });
 } else if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
+  const registerPrimaryPwaSw = () => {
     let hadController = Boolean(navigator.serviceWorker.controller);
     let hasReloaded = false;
 
@@ -46,7 +46,7 @@ if ('serviceWorker' in navigator && isNativeCapacitor) {
     });
 
     navigator.serviceWorker
-      .register('./sw.js', { scope: './', updateViaCache: 'none' })
+      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
       .then((registration) => {
         if (registration.waiting) {
           registration.waiting.postMessage({ type: 'SKIP_WAITING' });
@@ -83,5 +83,11 @@ if ('serviceWorker' in navigator && isNativeCapacitor) {
       .catch(() => {
         // Abaikan jika browser memblokir Service Worker pada mode privasi/iframe tertentu
       });
-  });
+  };
+
+  if (document.readyState === 'complete') {
+    registerPrimaryPwaSw();
+  } else {
+    window.addEventListener('load', registerPrimaryPwaSw, { once: true });
+  }
 }
