@@ -21,7 +21,9 @@ interface DeviceTokenEntry {
   [key: string]: unknown;
 }
 
-const DEFAULT_PORTAL_URL = 'https://portal-al-hikam.vercel.app/';
+const appUrl = 'https://portal-al-hikam.vercel.app';
+const DEFAULT_PORTAL_URL = `${appUrl}/`;
+const DEFAULT_PORTAL_ICON_URL = `${appUrl}/logo-alhikam.png`;
 const DEFAULT_SUPABASE_URL = 'https://wlklwierujftnbqseviv.supabase.co';
 const DEFAULT_SUPABASE_API_KEY = 'sb_publishable_lCgWxulpD0JLVR10YUIlCA_qwuH0SgV';
 const DEVICE_TOKENS_KEY = 'deviceTokens';
@@ -40,12 +42,41 @@ function cleanText(value: unknown, maxLen: number): string {
   return value.trim().slice(0, maxLen);
 }
 
+function cleanEnvValue(raw: string | undefined): string {
+  return (raw || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+}
+
+function resolveSafeSupabaseUrl(): string {
+  const candidates = [
+    process.env.SUPABASE_URL,
+    process.env.VITE_SUPABASE_URL,
+    DEFAULT_SUPABASE_URL,
+  ];
+  for (const candidate of candidates) {
+    const trimmed = cleanEnvValue(candidate).replace(/\/+$/, '');
+    if (!trimmed) continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.origin;
+      }
+    } catch {
+      console.warn('[FCM] URL Supabase pada environment tidak valid dan dilewati.');
+    }
+  }
+  return DEFAULT_SUPABASE_URL;
+}
+
 function sanitizePortalUrl(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) {
     return DEFAULT_PORTAL_URL;
   }
   try {
-    const parsed = new URL(value.trim());
+    const raw = value.trim();
+    const parsed = raw.startsWith('/') ? new URL(raw, appUrl) : new URL(raw);
     if (
       parsed.protocol === 'https:' &&
       parsed.hostname === 'portal-al-hikam.vercel.app'
@@ -53,7 +84,7 @@ function sanitizePortalUrl(value: unknown): string {
       return parsed.toString();
     }
   } catch {
-    // Abaikan URL tidak valid dan gunakan default
+    // Abaikan URL tidak valid dan gunakan default HTTPS lengkap
   }
   return DEFAULT_PORTAL_URL;
 }
@@ -74,14 +105,19 @@ function normalizeTargetRoles(raw: unknown): string[] {
   return valid;
 }
 
-function extractEntryToken(entry: DeviceTokenEntry | null | undefined): string {
+function extractRawEntryToken(entry: DeviceTokenEntry | null | undefined): string {
   if (!entry || typeof entry !== 'object') return '';
-  const raw =
-    typeof entry.token === 'string'
-      ? entry.token.trim()
-      : typeof entry.fcm_token === 'string'
-      ? entry.fcm_token.trim()
-      : '';
+  if (typeof entry.token === 'string' && entry.token.trim()) {
+    return entry.token.trim();
+  }
+  if (typeof entry.fcm_token === 'string' && entry.fcm_token.trim()) {
+    return entry.fcm_token.trim();
+  }
+  return '';
+}
+
+function extractEntryToken(entry: DeviceTokenEntry | null | undefined): string {
+  const raw = extractRawEntryToken(entry);
   if (!raw || raw.startsWith('web-pwa:') || raw.startsWith('ios-pwa:')) {
     return '';
   }
@@ -103,10 +139,12 @@ function getFirebaseAdminApp(): App | null {
   if (getApps().length > 0) {
     return getApp();
   }
-  const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim();
-  const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || '').trim();
-  const privateKeyRaw = process.env.FIREBASE_PRIVATE_KEY || '';
-  const privateKey = privateKeyRaw.replace(/\\n/g, '\n').trim();
+  const projectId = cleanEnvValue(process.env.FIREBASE_PROJECT_ID);
+  const clientEmail = cleanEnvValue(process.env.FIREBASE_CLIENT_EMAIL);
+  const privateKey = cleanEnvValue(process.env.FIREBASE_PRIVATE_KEY)
+    .replace(/\\n/g, '\n')
+    .replace(/\r/g, '')
+    .trim();
 
   if (!projectId || !clientEmail || !privateKey) {
     return null;
@@ -180,19 +218,12 @@ export async function handleSendNotificationRequest(
       return;
     }
 
-    const supabaseUrl = (
-      process.env.SUPABASE_URL ||
-      process.env.VITE_SUPABASE_URL ||
-      DEFAULT_SUPABASE_URL
-    )
-      .trim()
-      .replace(/\/+$/, '');
-    const supabaseKey = (
-      process.env.SUPABASE_SERVICE_ROLE_KEY ||
-      process.env.VITE_SUPABASE_ANON_KEY ||
-      process.env.SUPABASE_ANON_KEY ||
-      DEFAULT_SUPABASE_API_KEY
-    ).trim();
+    const supabaseUrl = resolveSafeSupabaseUrl();
+    const supabaseKey =
+      cleanEnvValue(process.env.SUPABASE_SERVICE_ROLE_KEY) ||
+      cleanEnvValue(process.env.VITE_SUPABASE_ANON_KEY) ||
+      cleanEnvValue(process.env.SUPABASE_ANON_KEY) ||
+      DEFAULT_SUPABASE_API_KEY;
 
     if (!supabaseUrl || !supabaseKey) {
       res.status(200).json({
@@ -247,7 +278,7 @@ export async function handleSendNotificationRequest(
     const tokens = Array.from(new Set(matchedEntries.map(extractEntryToken).filter(Boolean)));
 
     if (tokens.length === 0) {
-      res.status(200).json({ ok: true, sentCount: 0, failureCount: 0 });
+      res.status(200).json({ ok: true, sentCount: 0, failureCount: 0, cleanedCount: 0 });
       return;
     }
 
@@ -255,6 +286,7 @@ export async function handleSendNotificationRequest(
     let sentCount = 0;
     let failureCount = 0;
     const staleTokens: string[] = [];
+    const errorDetails: Array<{ tokenSuffix: string; code: string; message: string }> = [];
 
     for (let i = 0; i < tokens.length; i += 500) {
       const chunk = tokens.slice(i, i + 500);
@@ -275,14 +307,13 @@ export async function handleSendNotificationRequest(
             title,
             body: messageBody,
             sound: 'default',
-            clickAction: targetUrl,
           },
         },
         webpush: {
           notification: {
             title,
             body: messageBody,
-            icon: '/logo-alhikam.png',
+            icon: DEFAULT_PORTAL_ICON_URL,
             requireInteraction: true,
           },
           fcmOptions: {
@@ -294,25 +325,41 @@ export async function handleSendNotificationRequest(
       sentCount += batchResult.successCount;
       failureCount += batchResult.failureCount;
 
+      const batchErrors: Array<{ tokenSuffix: string; code: string; message: string }> = [];
       batchResult.responses.forEach((resp, idx) => {
-        const code = resp.error?.code;
-        if (
-          !resp.success &&
-          (code === 'messaging/registration-token-not-registered' ||
-            code === 'messaging/invalid-registration-token')
-        ) {
-          staleTokens.push(chunk[idx]);
+        if (!resp.success) {
+          const rawToken = chunk[idx] || '';
+          const tokenSuffix = rawToken.length > 8 ? `...${rawToken.slice(-8)}` : '***';
+          const code = resp.error?.code || 'unknown';
+          const message = resp.error?.message || 'Unknown FCM error';
+          const detail = { tokenSuffix, code, message };
+          batchErrors.push(detail);
+          errorDetails.push(detail);
+
+          if (
+            code === 'messaging/registration-token-not-registered' ||
+            code === 'messaging/invalid-registration-token'
+          ) {
+            staleTokens.push(rawToken);
+          }
         }
+      });
+
+      console.info('[FCM] sendEachForMulticast batch summary:', {
+        batchSize: chunk.length,
+        successCount: batchResult.successCount,
+        failureCount: batchResult.failureCount,
+        errors: batchErrors,
       });
     }
 
     if (staleTokens.length > 0) {
       const staleSet = new Set(staleTokens);
       const cleanedEntries = entries.filter((entry) => {
-        const t = extractEntryToken(entry);
-        return t && !staleSet.has(t);
+        const rawToken = extractRawEntryToken(entry);
+        return rawToken && !staleSet.has(rawToken);
       });
-      await fetch(`${collectionsUrl}?on_conflict=key`, {
+      const cleanupRes = await fetch(`${collectionsUrl}?on_conflict=key`, {
         method: 'POST',
         headers: {
           ...buildSupabaseHeaders(supabaseKey),
@@ -324,14 +371,28 @@ export async function handleSendNotificationRequest(
           data: cleanedEntries,
           updated_at: new Date().toISOString(),
         }),
-      }).catch(() => undefined);
+      }).catch((cleanupErr) => {
+        console.warn('[FCM] Gagal membersihkan token kedaluwarsa di Supabase:', cleanupErr);
+        return null;
+      });
+
+      if (cleanupRes && !cleanupRes.ok) {
+        console.warn('[FCM] Respons cleanup deviceTokens tidak OK:', cleanupRes.status);
+      }
     }
+
+    console.info('[FCM] Multicast selesai:', {
+      successCount: sentCount,
+      failureCount,
+      cleanedCount: staleTokens.length,
+    });
 
     res.status(200).json({
       ok: true,
       sentCount,
       failureCount,
       cleanedCount: staleTokens.length,
+      ...(errorDetails.length > 0 ? { errorDetails } : {}),
     });
   } catch (err) {
     console.error('Error sending FCM multicast:', err);
