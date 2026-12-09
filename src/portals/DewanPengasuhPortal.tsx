@@ -290,8 +290,12 @@ export function DewanPengasuhPortal({
     setSelectedLiburanDate(lib.tanggalTerpilih);
   }, []);
 
+  const hasLoadedRef = useRef(false);
+
   const loadData = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [ov, snt, stf, kls, jnj, jpl, mpl, abs, izn, nil, hfl, keu, ksn, kbj, lpr, dsp, pem, lib, acc, aud, jhr, pgm] =
@@ -363,6 +367,7 @@ export function DewanPengasuhPortal({
       setAuditLogs(aud.data);
       setJadwalHarian(jhr.data);
       setPengumuman(pgm.data ?? []);
+      hasLoadedRef.current = true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat data Dewan Pengasuh.');
     } finally {

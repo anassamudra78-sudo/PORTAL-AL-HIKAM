@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
 import {
   AlertCircle,
   AlertTriangle,
@@ -517,7 +518,7 @@ export function LoadingSkeleton({ rows = 4 }: { rows?: number }) {
 }
 
 /**
- * Renders a deterministic scannable-style SVG QR matrix for simulated santri cards.
+ * Renders a real scannable SVG QR code for santri cards & gate scanners.
  */
 export function DeterministicQR({
   value,
@@ -526,49 +527,35 @@ export function DeterministicQR({
   value: string;
   size?: number;
 }) {
-  const grid = 15;
-  let hash = 2166136261;
-  for (let i = 0; i < value.length; i++) {
-    hash ^= value.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-
-  const cells: boolean[][] = Array.from({ length: grid }, (_, r) =>
-    Array.from({ length: grid }, (_, c) => {
-      const inFinder =
-        (r < 5 && c < 5) || (r < 5 && c >= grid - 5) || (r >= grid - 5 && c < 5);
-      if (inFinder) {
-        const lr = r >= grid - 5 ? r - (grid - 5) : r;
-        const lc = c >= grid - 5 ? c - (grid - 5) : c;
-        if (lr === 0 || lr === 4 || lc === 0 || lc === 4) return true;
-        if (lr >= 2 && lr <= 2 && lc >= 2 && lc <= 2) return true;
-        return false;
-      }
-      const bit = ((hash + r * 31 + c * 17 + r * c * 7) >>> 0) % 11;
-      return bit < 5;
-    })
+  const safeValue = (value || 'ALHIKAM-QR').trim() || 'ALHIKAM-QR';
+  const qr = QRCode.create(safeValue, { errorCorrectionLevel: 'M' });
+  const moduleCount = qr.modules.size;
+  const margin = 2;
+  const totalModules = moduleCount + margin * 2;
+  const cells: boolean[][] = Array.from({ length: moduleCount }, (_, r) =>
+    Array.from({ length: moduleCount }, (_, c) => Boolean(qr.modules.get(r, c)))
   );
-
-  const cellSize = size / grid;
 
   return (
     <svg
       width={size}
       height={size}
-      viewBox={`0 0 ${size} ${size}`}
-      className="bg-white p-2 border border-[#DCE5E0] rounded-md shrink-0"
+      viewBox={`0 0 ${totalModules} ${totalModules}`}
+      shapeRendering="crispEdges"
+      className="bg-white border border-[#DCE5E0] rounded-md shrink-0"
       role="img"
-      aria-label={`QR Code ${value}`}
+      aria-label={`QR Code ${safeValue}`}
     >
+      <rect x={0} y={0} width={totalModules} height={totalModules} fill="#FFFFFF" />
       {cells.map((row, r) =>
         row.map((filled, c) =>
           filled ? (
             <rect
               key={`${r}-${c}`}
-              x={c * cellSize}
-              y={r * cellSize}
-              width={cellSize + 0.2}
-              height={cellSize + 0.2}
+              x={c + margin}
+              y={r + margin}
+              width={1}
+              height={1}
               fill="#0C3B2E"
             />
           ) : null

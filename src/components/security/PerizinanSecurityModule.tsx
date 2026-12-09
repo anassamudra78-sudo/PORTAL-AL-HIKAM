@@ -13,6 +13,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { FaceGatewayPanel } from './FaceGatewayPanel';
+import { PosGerbangTerminal } from './PosGerbangTerminal';
 import type {
   PerizinanRecord,
   SantriRecord,
@@ -1542,42 +1543,15 @@ export function PerizinanSecurityModule({
         )}
       </Modal>
 
-      {/* Modal Pos Gerbang · Universal Station Pemindai & Pendaftaran Wajah */}
-      <Modal
+      {/* Terminal Layar Penuh Pos Gerbang · Gateway Terpadu (Wajah + QR Simultan) */}
+      <PosGerbangTerminal
         open={posGerbangOpen}
         onClose={() => setPosGerbangOpen(false)}
-        title="Pos Gerbang · Gateway Pemindai Wajah"
-        subtitle={`Petugas Piket Aktif: ${user.nama} (${user.kodeIdentitas}) · Pilih Verifikasi Gerbang atau Daftar Wajah santri.`}
-        maxWidth="max-w-2xl"
-      >
-        <div className="space-y-4">
-          <FaceGatewayPanel
-            user={user}
-            santriList={santriList}
-            perizinanList={perizinanList}
-            initialTab="verifikasi"
-            onSantriEnrolled={async () => {
-              await onReload();
-            }}
-            onVerifySuccess={async ({ izin, phase }) => {
-              await submitGateVerification({
-                izin,
-                phase,
-                metodeOverride: 'face_recognition',
-              });
-            }}
-          />
-          <div className="flex justify-end pt-2 border-t border-[#E7EEEA] dark:border-[#1E3B31]">
-            <button
-              type="button"
-              onClick={() => setPosGerbangOpen(false)}
-              className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold text-[#4C635A] dark:text-slate-300 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
-            >
-              Tutup Pos Gerbang
-            </button>
-          </div>
-        </div>
-      </Modal>
+        user={user}
+        santriList={santriList}
+        perizinanList={perizinanList}
+        onReload={onReload}
+      />
     </div>
   );
 }

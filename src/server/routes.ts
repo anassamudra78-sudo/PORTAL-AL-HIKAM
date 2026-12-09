@@ -2801,6 +2801,57 @@ export function createApiRouter(): Router {
     }
   );
 
+  router.post(
+    '/gate/scan-log',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      if (!canApproveOrVerifyIzin(req.user!)) {
+        res.status(403).json({
+          error:
+            'Akses Khusus Divisi Keamanan: Pencatatan aktivitas Pos Gerbang hanya untuk Dewan Pengasuh atau Pengurus Keamanan & Gerbang.',
+        });
+        return;
+      }
+
+      const santriId = cleanStr(req.body?.santriId, 60);
+      const santri = store.santri.find((s) => s.id === santriId);
+      if (!santri) {
+        res.status(404).json({ error: 'Data santri tidak ditemukan.' });
+        return;
+      }
+
+      const metode = cleanStr(req.body?.metode, 30) as VerificationMethod;
+      if (!['qr_code', 'face_recognition'].includes(metode)) {
+        res.status(400).json({ error: 'Metode verifikasi gerbang tidak valid.' });
+        return;
+      }
+
+      const statusIzinLabel = cleanStr(req.body?.statusIzinLabel, 120) || 'Di Dalam Pondok';
+      const petugasNama =
+        cleanStr(req.body?.petugasIdentitas, 120) || formatApproverIdentity(req.user!);
+      const confidence =
+        typeof req.body?.confidence === 'number' && !Number.isNaN(req.body.confidence)
+          ? Math.round(req.body.confidence)
+          : null;
+      const waktuAktual =
+        cleanStr(req.body?.waktuAktual, 40) || new Date().toISOString().slice(0, 19);
+      const methodLabel = metode === 'face_recognition' ? 'Verifikasi Wajah' : 'Verifikasi QR';
+
+      const logEntry = store.addAuditLog({
+        aksi: 'VERIFIKASI_GERBANG',
+        kategori: 'Perizinan',
+        aktorId: req.user!.id,
+        aktorNama: petugasNama,
+        aktorRole: req.user!.role,
+        target: `${santri.nama} (NIS ${santri.nis})`,
+        detail: `Pos Gerbang · Metode: ${methodLabel}${confidence !== null ? ` (${confidence}%)` : ''} | Status Izin: ${statusIzinLabel} | Waktu: ${waktuAktual}`,
+        status: 'berhasil',
+      });
+      res.status(201).json({ data: logEntry });
+    }
+  );
+
   // =========================================================================
   // HAFALAN ROUTES
   // =========================================================================

@@ -4207,6 +4207,49 @@ export async function dispatchPortalRequest<T>(
     return { data: izin } as T;
   }
 
+  if (method === 'POST' && route === '/gate/scan-log') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (!canApproveOrVerifyIzin(user)) {
+      throw new BackendHttpError(
+        'Akses Khusus Divisi Keamanan: Pencatatan aktivitas Pos Gerbang hanya untuk Dewan Pengasuh atau Pengurus Keamanan & Gerbang.',
+        403
+      );
+    }
+    const santriId = normalizeRefId(cleanStr(body.santriId, 60));
+    const santri = store.santri.find((s) => normalizeRefId(s.id) === santriId);
+    if (!santri) {
+      throw new BackendHttpError('Data santri tidak ditemukan.', 404);
+    }
+
+    const metode = cleanStr(body.metode, 30) as VerificationMethod;
+    if (!['qr_code', 'face_recognition'].includes(metode)) {
+      throw new BackendHttpError('Metode verifikasi gerbang tidak valid.', 400);
+    }
+
+    const statusIzinLabel = cleanStr(body.statusIzinLabel, 120) || 'Di Dalam Pondok';
+    const petugasNama = cleanStr(body.petugasIdentitas, 120) || formatApproverIdentity(user);
+    const confidence =
+      typeof body.confidence === 'number' && !Number.isNaN(body.confidence)
+        ? Math.round(body.confidence)
+        : null;
+    const waktuAktual = cleanStr(body.waktuAktual, 40) || new Date().toISOString().slice(0, 19);
+    const methodLabel = metode === 'face_recognition' ? 'Verifikasi Wajah' : 'Verifikasi QR';
+
+    const snapshotGateLog = captureCollectionSnapshot(store, ['auditLogs']);
+    const logEntry = addAuditLog(store, {
+      aksi: 'VERIFIKASI_GERBANG',
+      kategori: 'Perizinan',
+      aktorId: user.id,
+      aktorNama: petugasNama,
+      aktorRole: user.role,
+      target: `${santri.nama} (NIS ${santri.nis})`,
+      detail: `Pos Gerbang · Metode: ${methodLabel}${confidence !== null ? ` (${confidence}%)` : ''} | Status Izin: ${statusIzinLabel} | Waktu: ${waktuAktual}`,
+      status: 'berhasil',
+    });
+    await persistOrThrow(store, ['auditLogs'], snapshotGateLog, 'Menyimpan log Pos Gerbang');
+    return { data: logEntry } as T;
+  }
+
   // -------------------------------------------------------------------------
   // HAFALAN ROUTES
   // -------------------------------------------------------------------------
