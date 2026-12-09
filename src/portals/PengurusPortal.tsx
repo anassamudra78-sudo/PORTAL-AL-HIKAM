@@ -3192,6 +3192,7 @@ export function PengurusPortal({
       <NotificationBellModal
         open={notifModalOpen}
         onClose={() => setNotifModalOpen(false)}
+        user={user}
         notifications={visiblePengumuman}
         unreadCount={unreadCount}
         isRead={isRead}

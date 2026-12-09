@@ -2264,6 +2264,7 @@ export function DewanPengasuhPortal({
       <NotificationBellModal
         open={notifModalOpen}
         onClose={() => setNotifModalOpen(false)}
+        user={user}
         notifications={visiblePengumuman}
         unreadCount={unreadCount}
         isRead={isRead}

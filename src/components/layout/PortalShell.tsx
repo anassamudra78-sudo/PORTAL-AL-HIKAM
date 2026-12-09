@@ -10,7 +10,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import type { UserAccount } from '../../shared/types';
+import { getUserRoles, type UserAccount } from '../../shared/types';
 import { getRoleDisplayLabel } from '../../lib/format';
 import { useTheme } from '../../lib/theme';
 import { AlHikamEmblem } from '../ornaments/IslamicPattern';
@@ -100,42 +100,39 @@ export function PortalShell({
 
     let active = true;
     let unsubscribe: () => void = () => {};
+    const userRoles = getUserRoles(user);
 
-    const delayTimer = window.setTimeout(() => {
+    void syncGrantedWebFcmToken({
+      userId: user.id,
+      nama: user.nama,
+      role: user.authenticatedRole ?? user.role,
+      roles: userRoles,
+    });
+
+    void listenForegroundPushMessages((payload) => {
       if (!active) return;
-
-      void syncGrantedWebFcmToken({
-        userId: user.id,
-        nama: user.nama,
-        role: user.authenticatedRole ?? user.role,
-      });
-
-      void listenForegroundPushMessages((payload) => {
-        if (!active) return;
-        const title =
-          payload.notification?.title ||
-          payload.data?.title ||
-          'Portal Al-Hikam Kemayoran';
-        const body =
-          payload.notification?.body ||
-          payload.data?.body ||
-          'Ada informasi terbaru dari Pondok Pesantren Al-Hikam.';
-        setForegroundToast({ title, body });
-      }).then((unsub) => {
-        if (active) {
-          unsubscribe = unsub;
-        } else {
-          unsub();
-        }
-      });
-    }, 1500);
+      const title =
+        payload.notification?.title ||
+        payload.data?.title ||
+        'Portal Al-Hikam Kemayoran';
+      const body =
+        payload.notification?.body ||
+        payload.data?.body ||
+        'Ada informasi terbaru dari Pondok Pesantren Al-Hikam.';
+      setForegroundToast({ title, body });
+    }).then((unsub) => {
+      if (active) {
+        unsubscribe = unsub;
+      } else {
+        unsub();
+      }
+    });
 
     return () => {
       active = false;
-      window.clearTimeout(delayTimer);
       unsubscribe();
     };
-  }, [isNativeRuntime, notifPermission, user.id, user.nama, user.role]);
+  }, [isNativeRuntime, notifPermission, user]);
 
   useEffect(() => {
     if (!foregroundToast) return;
@@ -161,13 +158,16 @@ export function PortalShell({
         userId: user.id,
         nama: user.nama,
         role: user.authenticatedRole ?? user.role,
+        roles: getUserRoles(user),
         manualUserAction: true,
       });
       setNotifPermission(result.permission);
-      if (result.permission === 'granted') {
+      if (result.permission === 'granted' && result.ok) {
         setPushConnectedNotice(
           'Perangkat Anda berhasil terhubung untuk menerima notifikasi penting Pondok Pesantren Al-Hikam.'
         );
+      } else if (result.error) {
+        setPushConnectedNotice(result.error);
       }
     } finally {
       setActivatingPush(false);

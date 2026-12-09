@@ -1,4 +1,5 @@
 import { hashPasswordBrowser, verifyPasswordBrowser } from './clientCrypto';
+import { fetchMatchedDeviceTokensForRoles } from '../utils/pushNotifications';
 import {
   COLLECTION_KEYS,
   createDefaultSeedData,
@@ -84,11 +85,17 @@ function fireAndForgetPushNotification(payload: {
     return;
   }
   try {
-    void fetch('/api/send-notification', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }).catch(() => {
+    void (async () => {
+      const tokens = await fetchMatchedDeviceTokensForRoles(payload.targetRoles);
+      await fetch('/api/send-notification', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...payload,
+          tokens,
+        }),
+      });
+    })().catch(() => {
       // Abaikan kesalahan jaringan notifikasi agar tidak mengganggu transaksi utama
     });
   } catch {

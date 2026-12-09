@@ -109,8 +109,14 @@ function normalizeTargetRoles(raw: unknown): string[] {
   return valid;
 }
 
-function extractRawEntryToken(entry: DeviceTokenEntry | null | undefined): string {
-  if (!entry || typeof entry !== 'object') return '';
+function extractRawEntryToken(
+  entry: DeviceTokenEntry | string | null | undefined
+): string {
+  if (!entry) return '';
+  if (typeof entry === 'string') {
+    return entry.trim();
+  }
+  if (typeof entry !== 'object') return '';
   if (typeof entry.token === 'string' && entry.token.trim()) {
     return entry.token.trim();
   }
@@ -120,7 +126,7 @@ function extractRawEntryToken(entry: DeviceTokenEntry | null | undefined): strin
   return '';
 }
 
-function extractEntryToken(entry: DeviceTokenEntry | null | undefined): string {
+function extractEntryToken(entry: DeviceTokenEntry | string | null | undefined): string {
   const raw = extractRawEntryToken(entry);
   if (!raw || raw.startsWith('web-pwa:') || raw.startsWith('ios-pwa:')) {
     return '';
@@ -270,7 +276,7 @@ export default async function handler(
         DEFAULT_SUPABASE_API_KEY
     );
 
-    let entries: DeviceTokenEntry[] = [];
+    let entries: Array<DeviceTokenEntry | string> = [];
     let dbTokens: string[] = [];
     const collectionsUrl = `${supabaseUrl}/rest/v1/portal_collections`;
 
@@ -312,12 +318,15 @@ export default async function handler(
         }
 
         entries = Array.isArray(parsedEntries)
-          ? (parsedEntries as DeviceTokenEntry[])
+          ? (parsedEntries as Array<DeviceTokenEntry | string>)
           : [];
 
         const matchedEntries =
           targetRoles.length > 0
             ? entries.filter((entry) => {
+                if (typeof entry === 'string') {
+                  return Boolean(entry.trim());
+                }
                 const entryRole =
                   typeof entry?.role === 'string' ? entry.role.trim().toLowerCase() : '';
                 const entryRoles = Array.isArray((entry as { roles?: unknown }).roles)

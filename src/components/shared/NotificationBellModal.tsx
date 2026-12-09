@@ -1,7 +1,27 @@
-import React, { useEffect, useState } from 'react';
-import { Bell, Check, CheckCheck, ChevronDown, ChevronUp } from 'lucide-react';
-import type { PengumumanRecord } from '../../shared/types';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Bell,
+  BellRing,
+  Check,
+  CheckCheck,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  RefreshCw,
+} from 'lucide-react';
+import {
+  getUserRoles,
+  type PengumumanRecord,
+  type UserAccount,
+} from '../../shared/types';
 import { formatDateId, getRoleDisplayLabel } from '../../lib/format';
+import {
+  FCM_TOKEN_UPDATED_EVENT,
+  getCachedLocalFcmToken,
+  initAndRegisterPushNotifications,
+  isNativeCapacitorRuntime,
+  isRealFcmToken,
+} from '../../utils/pushNotifications';
 import { EmptyState, Modal, StatusIndicator } from '../ui/Primitives';
 
 function formatTargetPeran(target: PengumumanRecord['targetPeran']): string {
@@ -18,6 +38,7 @@ function formatTargetPeran(target: PengumumanRecord['targetPeran']): string {
 export function NotificationBellModal({
   open,
   onClose,
+  user,
   notifications,
   unreadCount,
   isRead,
@@ -27,6 +48,7 @@ export function NotificationBellModal({
 }: {
   open: boolean;
   onClose: () => void;
+  user: Pick<UserAccount, 'id' | 'nama' | 'role' | 'roles' | 'authenticatedRole'>;
   notifications: PengumumanRecord[];
   unreadCount: number;
   isRead: (id: string) => boolean;
@@ -35,12 +57,111 @@ export function NotificationBellModal({
   onOpenPengumumanPage?: () => void;
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [isNativeRuntime] = useState(() => isNativeCapacitorRuntime());
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    typeof window !== 'undefined' && 'Notification' in window
+      ? Notification.permission
+      : 'unsupported'
+  );
+  const [registeredToken, setRegisteredToken] = useState<string | null>(
+    () => getCachedLocalFcmToken()?.token ?? null
+  );
+  const [pushLoading, setPushLoading] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+
+  const syncTokenStatus = useCallback(() => {
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      setNotifPermission(Notification.permission);
+    }
+    const cached = getCachedLocalFcmToken();
+    setRegisteredToken(cached && isRealFcmToken(cached.token) ? cached.token : null);
+  }, []);
 
   useEffect(() => {
     if (!open) {
       setExpandedId(null);
+      setPushFeedback(null);
+      return;
     }
-  }, [open]);
+    syncTokenStatus();
+  }, [open, syncTokenStatus]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleTokenUpdated = () => syncTokenStatus();
+    const handleStorage = () => syncTokenStatus();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncTokenStatus();
+      }
+    };
+
+    window.addEventListener(FCM_TOKEN_UPDATED_EVENT, handleTokenUpdated);
+    window.addEventListener('storage', handleStorage);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener(FCM_TOKEN_UPDATED_EVENT, handleTokenUpdated);
+      window.removeEventListener('storage', handleStorage);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [syncTokenStatus]);
+
+  useEffect(() => {
+    if (!pushFeedback) return;
+    const timer = window.setTimeout(() => setPushFeedback(null), 5500);
+    return () => window.clearTimeout(timer);
+  }, [pushFeedback]);
+
+  const isTokenActive = Boolean(
+    registeredToken &&
+      isRealFcmToken(registeredToken) &&
+      (isNativeRuntime || notifPermission === 'granted')
+  );
+
+  const handleActivateOrRefreshPush = async (isRefresh: boolean) => {
+    if (pushLoading) return;
+    setPushLoading(true);
+    setPushFeedback(null);
+    try {
+      const result = await initAndRegisterPushNotifications({
+        userId: user.id,
+        nama: user.nama,
+        role: user.authenticatedRole ?? user.role,
+        roles: getUserRoles(user),
+        manualUserAction: true,
+      });
+      syncTokenStatus();
+
+      if (result.ok && (result.token || isNativeRuntime)) {
+        if (result.token) {
+          setRegisteredToken(result.token);
+        }
+        setPushFeedback({
+          type: 'ok',
+          text: isRefresh
+            ? 'Token notifikasi HP berhasil diperbarui & tersimpan.'
+            : 'Notifikasi HP berhasil diaktifkan dan tersimpan!',
+        });
+      } else if (result.permission === 'denied') {
+        setPushFeedback({
+          type: 'err',
+          text: 'Izin notifikasi ditolak di browser. Silakan izinkan pada setelan situs.',
+        });
+      } else {
+        setPushFeedback({
+          type: 'err',
+          text:
+            result.error ||
+            'Belum dapat mendaftarkan token notifikasi perangkat. Silakan coba lagi.',
+        });
+      }
+    } finally {
+      setPushLoading(false);
+    }
+  };
 
   const handleItemClick = (item: PengumumanRecord) => {
     if (!isRead(item.id)) {
@@ -199,18 +320,91 @@ export function NotificationBellModal({
           </div>
         )}
 
-        {onOpenPengumumanPage && (
-          <div className="pt-2 border-t border-slate-100 dark:border-[#19332A] flex justify-end">
-            <button
-              type="button"
-              onClick={onOpenPengumumanPage}
-              className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-semibold text-[#0B3D2E] dark:text-emerald-200 bg-[#EDF5F0] dark:bg-[#132B23] hover:bg-[#DCECE3] dark:hover:bg-[#1B3B30] transition-colors cursor-pointer"
+        {/* Baris Status Push Notification Perangkat */}
+        <div className="pt-3 border-t border-slate-100 dark:border-[#19332A] space-y-2">
+          {pushFeedback && (
+            <div
+              role="status"
+              className={`px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-2 ${
+                pushFeedback.type === 'ok'
+                  ? 'bg-[#E5F3EC] dark:bg-[#0D2E23] text-[#0B3D2E] dark:text-emerald-200 border border-[#1C6B54]/25 dark:border-[#2E7D60]/50'
+                  : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border border-amber-300/60 dark:border-amber-700/50'
+              }`}
             >
-              <Bell className="w-3.5 h-3.5 text-[#D4AF37]" />
-              <span>Buka Halaman Pengumuman</span>
-            </button>
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{pushFeedback.text}</span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            {isTokenActive ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E5F3EC] dark:bg-[#103025] border border-[#1C6B54]/25 dark:border-[#2E7D60]/50 text-[#0B3D2E] dark:text-emerald-200 text-xs font-semibold">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" aria-hidden="true" />
+                  <span>Notifikasi HP Aktif</span>
+                </span>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={pushLoading}
+                    onClick={() => {
+                      void handleActivateOrRefreshPush(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-semibold text-[#0B3D2E] dark:text-[#E8C55A] bg-[#EDF5F0] dark:bg-[#132B23] hover:bg-[#DCECE3] dark:hover:bg-[#1B3B30] border border-[#0B3D2E]/15 dark:border-[#D4AF37]/30 disabled:opacity-60 transition-colors cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${pushLoading ? 'animate-spin' : ''}`} />
+                    <span>{pushLoading ? 'Memperbarui...' : 'Perbarui Token'}</span>
+                  </button>
+
+                  {onOpenPengumumanPage && (
+                    <button
+                      type="button"
+                      onClick={onOpenPengumumanPage}
+                      className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-semibold text-[#0B3D2E] dark:text-emerald-200 bg-[#EDF5F0] dark:bg-[#132B23] hover:bg-[#DCECE3] dark:hover:bg-[#1B3B30] transition-colors cursor-pointer"
+                    >
+                      <Bell className="w-3.5 h-3.5 text-[#D4AF37]" />
+                      <span>Halaman Pengumuman</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <span className="text-xs text-[#597067] dark:text-slate-300">
+                  {notifPermission === 'denied'
+                    ? 'Izin notifikasi perangkat diblokir browser'
+                    : 'Notifikasi HP belum aktif di perangkat ini'}
+                </span>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={pushLoading}
+                    onClick={() => {
+                      void handleActivateOrRefreshPush(false);
+                    }}
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#0B3D2E] via-[#135440] to-[#0B3D2E] text-white border border-[#D4AF37]/60 text-xs font-bold shadow-xs hover:brightness-110 disabled:opacity-60 transition-all cursor-pointer"
+                  >
+                    <BellRing className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    <span>{pushLoading ? 'Mengaktifkan...' : 'Aktifkan Notifikasi HP'}</span>
+                  </button>
+
+                  {onOpenPengumumanPage && (
+                    <button
+                      type="button"
+                      onClick={onOpenPengumumanPage}
+                      className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold text-[#0B3D2E] dark:text-emerald-200 bg-[#EDF5F0] dark:bg-[#132B23] hover:bg-[#DCECE3] dark:hover:bg-[#1B3B30] transition-colors cursor-pointer"
+                    >
+                      <Bell className="w-3.5 h-3.5 text-[#D4AF37]" />
+                      <span>Halaman Pengumuman</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
           </div>
-        )}
+        </div>
       </div>
     </Modal>
   );

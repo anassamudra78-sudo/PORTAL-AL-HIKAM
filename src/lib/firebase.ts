@@ -51,34 +51,76 @@ export async function getFirebaseMessaging(): Promise<Messaging | null> {
   return messagingInstancePromise;
 }
 
+async function waitForServiceWorkerActive(
+  registration: ServiceWorkerRegistration
+): Promise<ServiceWorkerRegistration> {
+  if (registration.active) {
+    return registration;
+  }
+  const worker = registration.installing || registration.waiting;
+  if (!worker) {
+    return registration;
+  }
+  if (worker.state === 'activated') {
+    return registration;
+  }
+  await new Promise<void>((resolve) => {
+    const timer = window.setTimeout(resolve, 6000);
+    const onStateChange = () => {
+      if (worker.state === 'activated' || worker.state === 'redundant') {
+        worker.removeEventListener('statechange', onStateChange);
+        window.clearTimeout(timer);
+        resolve();
+      }
+    };
+    worker.addEventListener('statechange', onStateChange);
+  });
+  return registration;
+}
+
 export async function registerFirebaseMessagingServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
     return null;
   }
-  // Gunakan scope khusus FCM agar berdampingan aman tanpa menggantikan PWA Service Worker (/sw.js) di scope '/'
-  return navigator.serviceWorker.register('/firebase-messaging-sw.js', {
+  // Daftarkan Service Worker FCM dan tunggu hingga aktif siap menerima push subscription
+  const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js', {
     scope: '/firebase-cloud-messaging-push-scope',
     updateViaCache: 'none',
   });
+  await Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise((resolve) => window.setTimeout(resolve, 4000)),
+  ]);
+  return waitForServiceWorkerActive(registration);
 }
 
 export async function requestFcmToken(): Promise<string | null> {
-  const messaging = await getFirebaseMessaging();
-  if (!messaging) {
-    return null;
+  try {
+    const messaging = await getFirebaseMessaging();
+    if (!messaging) {
+      return null;
+    }
+    const [{ getToken }, serviceWorkerRegistration] = await Promise.all([
+      import('firebase/messaging'),
+      registerFirebaseMessagingServiceWorker(),
+    ]);
+    if (!serviceWorkerRegistration) {
+      return null;
+    }
+    const envVapidKey = (
+      (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+        ?.VITE_FIREBASE_VAPID_KEY || ''
+    ).trim();
+    const vapidKey = envVapidKey || FCM_VAPID_KEY;
+    const token = await getToken(messaging, {
+      vapidKey,
+      serviceWorkerRegistration,
+    });
+    return token ? token.trim() : null;
+  } catch (err) {
+    console.error('[FCM CLIENT REGISTER ERROR]:', err);
+    throw err;
   }
-  const [{ getToken }, serviceWorkerRegistration] = await Promise.all([
-    import('firebase/messaging'),
-    registerFirebaseMessagingServiceWorker(),
-  ]);
-  if (!serviceWorkerRegistration) {
-    return null;
-  }
-  const token = await getToken(messaging, {
-    vapidKey: FCM_VAPID_KEY,
-    serviceWorkerRegistration,
-  });
-  return token || null;
 }
 
 export async function subscribeFcmForegroundMessages(
