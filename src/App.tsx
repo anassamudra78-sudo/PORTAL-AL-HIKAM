@@ -83,7 +83,17 @@ export default function App() {
     Boolean(
       (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
     );
-  const [hasEnteredPortal, setHasEnteredPortal] = useState<boolean>(() => isNativeApp);
+  const [isStandalonePwa, setIsStandalonePwa] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      (typeof window.matchMedia === 'function' &&
+        window.matchMedia('(display-mode: standalone)').matches) ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true
+    );
+  });
+  const [hasEnteredPortal, setHasEnteredPortal] = useState<boolean>(
+    () => isNativeApp || isStandalonePwa
+  );
   const [user, setUser] = useState<UserAccount | null>(null);
   const [accessWarning, setAccessWarning] = useState<string | null>(null);
 
@@ -102,6 +112,31 @@ export default function App() {
       // abaikan jika data santri masih kosong
     }
   };
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mediaQuery = window.matchMedia('(display-mode: standalone)');
+    const syncStandaloneMode = () => {
+      const standalone =
+        mediaQuery.matches ||
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+      if (standalone) {
+        setIsStandalonePwa(true);
+        setHasEnteredPortal(true);
+      }
+    };
+    syncStandaloneMode();
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', syncStandaloneMode);
+    }
+    window.addEventListener('appinstalled', syncStandaloneMode);
+    return () => {
+      if (typeof mediaQuery.removeEventListener === 'function') {
+        mediaQuery.removeEventListener('change', syncStandaloneMode);
+      }
+      window.removeEventListener('appinstalled', syncStandaloneMode);
+    };
+  }, []);
 
   useEffect(() => {
     void syncAllCollections(false);
@@ -226,7 +261,7 @@ export default function App() {
   };
 
   if (!user) {
-    if (!isNativeApp && !hasEnteredPortal && !accessWarning) {
+    if (!isNativeApp && !isStandalonePwa && !hasEnteredPortal && !accessWarning) {
       return <WelcomeScreen onEnterPortal={() => setHasEnteredPortal(true)} />;
     }
     return (
