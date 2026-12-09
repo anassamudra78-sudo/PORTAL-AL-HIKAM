@@ -73,7 +73,7 @@ export function SantriPortal({
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
-  const { kpiGridClass, threeCardGridClass, shortcutGridClass } = useAdaptiveLayout(true);
+  const { threeCardGridClass, shortcutGridClass } = useAdaptiveLayout(true);
   const [section, setSection] = useState('beranda');
   const [loading, setLoading] = useState(true);
   const [jadwalTab, setJadwalTab] = useState<'harian' | 'pelajaran'>('harian');
@@ -576,7 +576,7 @@ export function SantriPortal({
                 })}
               </div>
 
-              <div className={kpiGridClass}>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <MetricTile
                   label="Kegiatan Hari Ini"
                   value={

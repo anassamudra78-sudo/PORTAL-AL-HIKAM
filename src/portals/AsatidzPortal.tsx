@@ -798,7 +798,7 @@ export function AsatidzPortal({
                 })}
               </div>
 
-              <div className={kpiGridClass}>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <SantriCountDrilldownCard user={user} santriList={santri} />
                 <MetricTile
                   label="Kelas & Halaqah"

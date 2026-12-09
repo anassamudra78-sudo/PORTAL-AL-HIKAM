@@ -212,7 +212,7 @@ export function DewanPengasuhPortal({
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
-  const { kpiGridClass, threeCardGridClass, shortcutGridClass } = useAdaptiveLayout(true);
+  const { threeCardGridClass, shortcutGridClass } = useAdaptiveLayout(true);
   const [section, setSection] = useState('ringkasan');
   const [selectedKomplek, setSelectedKomplek] = useState<KomplekSantri | 'Semua'>(() =>
     resolveUserKomplek(user)
@@ -944,7 +944,7 @@ export function DewanPengasuhPortal({
               </div>
 
               {/* Primary KPI Strip */}
-              <div className={kpiGridClass}>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <SantriCountDrilldownCard
                   user={user}
                   santriList={santri}

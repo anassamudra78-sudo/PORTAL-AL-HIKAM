@@ -190,7 +190,7 @@ export function WaliSantriPortal({
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
-  const { kpiGridClass, shortcutGridClass } = useAdaptiveLayout(true);
+  const { shortcutGridClass } = useAdaptiveLayout(true);
   const [section, setSection] = useState('perkembangan');
   const [loading, setLoading] = useState(true);
   const [selectedChildId, setSelectedChildId] = useState<string>('');
@@ -805,7 +805,7 @@ export function WaliSantriPortal({
                 })}
               </div>
 
-              <div className={kpiGridClass}>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <MetricTile
                   label="Capaian Hafalan"
                   value={`${activeChild.capaianJuz}/${activeChild.targetJuz} Juz`}
