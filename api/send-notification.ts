@@ -357,6 +357,8 @@ export default async function handler(
       res.status(200).json({
         success: true,
         ok: true,
+        tokenCount: 0,
+        successCount: 0,
         sentCount: 0,
         failureCount: 0,
         cleanedCount: 0,
@@ -465,6 +467,8 @@ export default async function handler(
     res.status(200).json({
       success: true,
       ok: true,
+      tokenCount: tokens.length,
+      successCount: sentCount,
       sentCount,
       failureCount,
       cleanedCount: staleTokens.length,

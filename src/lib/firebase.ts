@@ -11,7 +11,7 @@ export const firebaseConfig = {
 };
 
 export const FCM_VAPID_KEY =
-  'BJ_RHXy6bo55v7TTEAb4kj2Dmb7XaXri_q9jUYL8U9Ngb8duSFzc6Fp5dYvUsh5GtAtUXqPh53if86METU4oXbs';
+  'BJ_RHXy6bo55v7TTEAb4kj2Dmb7XaXri_q9jUYL8U9Ngb8duSFzc6Fp5dYvUsH5GtAtUXqPh53if86METU4oXbs';
 
 let appInstancePromise: Promise<FirebaseApp> | null = null;
 let messagingInstancePromise: Promise<Messaging | null> | null = null;
@@ -115,27 +115,27 @@ export async function requestFcmToken(): Promise<string | null> {
           'Firebase Messaging tidak didukung oleh browser atau WebView ini.'
       );
     }
-    const [{ getToken }, serviceWorkerRegistration] = await Promise.all([
+    const [{ getToken }, registration] = await Promise.all([
       import('firebase/messaging'),
       registerFirebaseMessagingServiceWorker(),
     ]);
-    if (!serviceWorkerRegistration) {
+    if (!registration) {
       throw new Error('Service Worker /firebase-messaging-sw.js belum siap.');
     }
     const envVapidKey = (
       (import.meta as unknown as { env?: Record<string, string | undefined> }).env
         ?.VITE_FIREBASE_VAPID_KEY || ''
     ).trim();
-    const vapidKey =
+    const VAPID_KEY =
       envVapidKey && !envVapidKey.includes('<') && !envVapidKey.includes('>')
         ? envVapidKey
         : FCM_VAPID_KEY;
-    if (!vapidKey || vapidKey.includes('<') || vapidKey.includes('>')) {
+    if (!VAPID_KEY || VAPID_KEY.includes('<') || VAPID_KEY.includes('>')) {
       throw new Error('VAPID Key Firebase belum terkonfigurasi dengan benar.');
     }
     const token = await getToken(messaging, {
-      vapidKey,
-      serviceWorkerRegistration,
+      vapidKey: VAPID_KEY,
+      serviceWorkerRegistration: registration,
     });
     const cleanToken = token ? token.trim() : '';
     if (!cleanToken) {

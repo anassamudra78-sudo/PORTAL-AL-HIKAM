@@ -16,11 +16,40 @@ import { useTheme } from '../../lib/theme';
 import { AlHikamEmblem } from '../ornaments/IslamicPattern';
 import { resetBodyScrollLock, useBodyScrollLock } from '../ui/Primitives';
 import {
+  FCM_TOKEN_UPDATED_EVENT,
   initAndRegisterPushNotifications,
   isNativeCapacitorRuntime,
   listenForegroundPushMessages,
   syncGrantedWebFcmToken,
 } from '../../utils/pushNotifications';
+
+function playForegroundNotificationChime(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(660, now);
+    osc.frequency.setValueAtTime(880, now + 0.09);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.36);
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 500);
+  } catch {
+    // Abaikan jika browser memblokir autoplay audio sebelum interaksi
+  }
+}
 
 export interface NavItem {
   id: string;
@@ -89,8 +118,10 @@ export function PortalShell({
       setNotifPermission(Notification.permission);
     };
     syncPermission();
+    window.addEventListener(FCM_TOKEN_UPDATED_EVENT, syncPermission);
     document.addEventListener('visibilitychange', syncPermission);
     return () => {
+      window.removeEventListener(FCM_TOKEN_UPDATED_EVENT, syncPermission);
       document.removeEventListener('visibilitychange', syncPermission);
     };
   }, []);
@@ -120,6 +151,19 @@ export function PortalShell({
         payload.data?.body ||
         'Ada informasi terbaru dari Pondok Pesantren Al-Hikam.';
       setForegroundToast({ title, body });
+      playForegroundNotificationChime();
+      try {
+        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+          new Notification(title, {
+            body,
+            icon: '/logo.png',
+            badge: '/logo.png',
+            tag: payload.data?.tag || 'alhikam-fcm-foreground',
+          });
+        }
+      } catch {
+        // Beberapa browser mobile mewajibkan showNotification via ServiceWorker; abaikan fallback Web Notification
+      }
     }).then((unsub) => {
       if (active) {
         unsubscribe = unsub;

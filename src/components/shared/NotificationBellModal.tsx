@@ -166,30 +166,55 @@ export function NotificationBellModal({
       const savedToken = result.token || getCachedLocalFcmToken()?.token || '';
       if (savedToken) {
         setRegisteredToken(savedToken);
+        const successMsg = `SUKSES TOKEN TERSIMPAN: ${savedToken.slice(0, 20)}...`;
         setPushFeedback({
           type: 'ok',
-          text: `Token tersimpan: ${savedToken.slice(0, 15)}...`,
+          text: successMsg,
         });
+        try {
+          window.alert(successMsg);
+        } catch {
+          // Abaikan jika dialog alert diblokir
+        }
       } else if (isNativeRuntime) {
+        const nativeMsg = 'Registrasi notifikasi perangkat Android aktif & tersimpan.';
         setPushFeedback({
           type: 'ok',
-          text: 'Registrasi notifikasi perangkat Android aktif & tersimpan.',
+          text: nativeMsg,
         });
+        try {
+          window.alert(`SUKSES TOKEN TERSIMPAN: ${nativeMsg}`);
+        } catch {
+          // Abaikan jika dialog alert diblokir
+        }
       } else {
         throw new Error('Token FCM kosong setelah proses registrasi.');
       }
     } catch (err: unknown) {
       syncTokenStatus();
-      const rawMessage =
-        err instanceof Error
-          ? err.message
-          : typeof err === 'string'
-          ? err
-          : String(err);
+      const errObj = err as { message?: unknown } | null | undefined;
+      let rawMessage =
+        typeof errObj?.message === 'string' && errObj.message.trim()
+          ? errObj.message.trim()
+          : '';
+      if (!rawMessage) {
+        try {
+          const serialized = JSON.stringify(err);
+          rawMessage = serialized && serialized !== '{}' ? serialized : String(err);
+        } catch {
+          rawMessage = String(err);
+        }
+      }
+      const failMsg = `GAGAL DAFTAR TOKEN: ${rawMessage}`;
       setPushFeedback({
         type: 'err',
-        text: `Gagal daftar token: ${rawMessage}`,
+        text: failMsg,
       });
+      try {
+        window.alert(failMsg);
+      } catch {
+        // Abaikan jika dialog alert diblokir
+      }
     } finally {
       setPushLoading(false);
     }
@@ -423,7 +448,7 @@ export function NotificationBellModal({
                     className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#0B3D2E] via-[#135440] to-[#0B3D2E] text-white border border-[#D4AF37]/60 text-xs font-bold shadow-xs hover:brightness-110 disabled:opacity-60 transition-all cursor-pointer"
                   >
                     <BellRing className="w-3.5 h-3.5 text-[#D4AF37]" />
-                    <span>{pushLoading ? 'Mengaktifkan...' : 'Aktifkan Notifikasi HP'}</span>
+                    <span>{pushLoading ? 'Mendaftarkan...' : 'Daftarkan HP untuk Push Notif'}</span>
                   </button>
 
                   {onOpenPengumumanPage && (

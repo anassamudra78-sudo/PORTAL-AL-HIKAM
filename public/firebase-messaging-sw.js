@@ -43,14 +43,14 @@ messaging.onBackgroundMessage((payload) => {
 
   const options = {
     body,
-    icon: '/pwa-192x192.png',
-    badge: '/pwa-192x192.png',
+    icon: '/logo.png',
+    badge: '/logo.png',
     vibrate: [200, 100, 200],
     tag: data.tag || 'alhikam-fcm-notification',
     renotify: true,
-    data: {
+    data: Object.assign({}, data, {
       url: targetUrl,
-    },
+    }),
   };
 
   return self.registration.showNotification(title, options);
