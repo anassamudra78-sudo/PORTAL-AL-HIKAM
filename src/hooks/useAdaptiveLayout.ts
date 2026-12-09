@@ -41,8 +41,8 @@ function readViewportSnapshot(): ViewportSnapshot {
     };
   }
 
-  const width = Math.round(window.innerWidth || document.documentElement.clientWidth || 1280);
-  const height = Math.round(window.innerHeight || document.documentElement.clientHeight || 800);
+  const width = window.innerWidth || document.documentElement.clientWidth || 1280;
+  const height = window.innerHeight || document.documentElement.clientHeight || 800;
   const isFinePointer =
     typeof window.matchMedia === 'function'
       ? window.matchMedia('(pointer: fine)').matches
@@ -59,15 +59,16 @@ export function computeAdaptiveLayout(
 ): AdaptiveLayoutState {
   const isLandscape = width > height;
 
-  // Desktop / Tablet Landscape: width >= 1024 OR (width >= 768 && isLandscape)
-  // Mobile / Tablet Portrait: width < 768 OR (width < 1024 && !isLandscape)
-  const showSidebar = width >= 1024 || (width >= 768 && isLandscape);
+  const isLandscapeTabletOrDesktop =
+    (width > height && width >= 600) || width >= 1024 || isFinePointer;
+
+  const showSidebar = isLandscapeTabletOrDesktop;
   const showBottomNav = !showSidebar;
 
   let deviceMode: AdaptiveDeviceMode = 'mobile';
-  if (width >= 1024) {
+  if (width >= 1024 || isFinePointer) {
     deviceMode = 'desktop';
-  } else if (width >= 768 && isLandscape) {
+  } else if (width > height && width >= 600) {
     deviceMode = 'tablet_landscape';
   } else if (width >= 768) {
     deviceMode = 'tablet_portrait';
@@ -112,7 +113,7 @@ export function computeAdaptiveLayout(
 }
 
 export function useAdaptiveLayout(hasSidebarShell = true): AdaptiveLayoutState {
-  const [snapshot, setSnapshot] = useState<ViewportSnapshot>(readViewportSnapshot);
+  const [snapshot, setSnapshot] = useState<ViewportSnapshot>(() => readViewportSnapshot());
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -138,12 +139,18 @@ export function useAdaptiveLayout(hasSidebarShell = true): AdaptiveLayoutState {
       if (orientationTimer !== null) {
         window.clearTimeout(orientationTimer);
       }
-      // Mobile/tablet browsers sometimes finalize innerWidth/innerHeight slightly after orientationchange
+      // Mobile/tablet browsers sometimes finalize innerWidth/innerHeight slightly after orientation events
       orientationTimer = window.setTimeout(sync, 80);
     };
 
     window.addEventListener('resize', sync, { passive: true });
     window.addEventListener('orientationchange', handleOrientation, { passive: true });
+
+    const screenOrientation =
+      typeof screen !== 'undefined' && screen.orientation ? screen.orientation : null;
+    if (screenOrientation && typeof screenOrientation.addEventListener === 'function') {
+      screenOrientation.addEventListener('change', handleOrientation);
+    }
 
     const vv = window.visualViewport;
     if (vv) {
@@ -171,6 +178,9 @@ export function useAdaptiveLayout(hasSidebarShell = true): AdaptiveLayoutState {
       }
       window.removeEventListener('resize', sync);
       window.removeEventListener('orientationchange', handleOrientation);
+      if (screenOrientation && typeof screenOrientation.removeEventListener === 'function') {
+        screenOrientation.removeEventListener('change', handleOrientation);
+      }
       if (vv) {
         vv.removeEventListener('resize', sync);
       }

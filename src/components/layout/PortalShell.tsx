@@ -416,13 +416,13 @@ export function PortalShell({
     >
       {/* Desktop & Tablet Landscape Fixed Emerald Sidebar (w-64) */}
       {showSidebar && (
-        <aside className="w-64 shrink-0 h-full overflow-y-auto overscroll-contain border-r border-transparent dark:border-[#19332A]">
+        <aside className="flex flex-col w-64 shrink-0 h-full overflow-y-auto overscroll-contain border-r border-transparent dark:border-[#19332A]">
           {renderSidebarContent()}
         </aside>
       )}
 
       {/* Mobile & Tablet Portrait Drawer for Full Menu Access */}
-      {showBottomNav && mobileMenuOpen && (
+      {!showSidebar && mobileMenuOpen && (
         <div
           className="fixed inset-0 z-50 flex overscroll-contain touch-pan-y"
           role="dialog"
@@ -443,7 +443,7 @@ export function PortalShell({
       {/* Main Workspace Area */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full overflow-hidden">
         {/* Mobile & Tablet Portrait Top App Bar */}
-        {showBottomNav && (
+        {!showSidebar && (
           <header className="shrink-0 h-14 bg-white dark:bg-[#0D201A] border-b border-slate-200/80 dark:border-[#1E3B31] px-3 sm:px-5 flex items-center justify-between gap-2 z-30">
             <div className="flex items-center gap-2 min-w-0">
               <button
@@ -494,7 +494,7 @@ export function PortalShell({
 
         {/* Desktop & Tablet Landscape Title Header (h-16) */}
         {showSidebar && (
-          <header className="flex shrink-0 z-20 h-16 bg-white dark:bg-[#0D201A] border-b border-slate-200/80 dark:border-[#1E3B31] px-6 lg:px-8 items-center justify-between gap-4">
+          <header className="flex shrink-0 z-20 h-16 bg-white dark:bg-[#0D201A] border-b border-slate-200/80 dark:border-[#1E3B31] px-4 sm:px-6 lg:px-8 items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <h2 className="font-display text-lg font-bold text-[#0B3D2E] dark:text-emerald-100 truncate">
                 {activeNav?.label ?? getRoleDisplayLabel(user.role)}
@@ -563,7 +563,7 @@ export function PortalShell({
 
         {/* Content Viewport (hanya area tengah yang bergulir mulus antara Top App Bar dan Bottom Navigation Bar) */}
         <main
-          className={`flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y w-full ${
+          className={`flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y w-full ${
             showBottomNav ? 'pb-24' : 'pb-8'
           }`}
           style={{ WebkitOverflowScrolling: 'touch' }}
@@ -648,7 +648,7 @@ export function PortalShell({
       </div>
 
       {/* Anchored Mobile & Tablet Portrait Bottom Navigation Bar */}
-      {showBottomNav && (
+      {!showSidebar && (
         <nav
           aria-label="Menu Utama Ponsel"
           className="fixed bottom-0 inset-x-0 bg-white dark:bg-[#0D201A] border-t border-slate-200/80 dark:border-[#1E3B31] h-16 z-40"
