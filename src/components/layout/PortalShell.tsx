@@ -101,33 +101,38 @@ export function PortalShell({
     let active = true;
     let unsubscribe: () => void = () => {};
 
-    void syncGrantedWebFcmToken({
-      userId: user.id,
-      nama: user.nama,
-      role: user.role,
-    });
-
-    void listenForegroundPushMessages((payload) => {
+    const delayTimer = window.setTimeout(() => {
       if (!active) return;
-      const title =
-        payload.notification?.title ||
-        payload.data?.title ||
-        'Portal Al-Hikam Kemayoran';
-      const body =
-        payload.notification?.body ||
-        payload.data?.body ||
-        'Ada informasi terbaru dari Pondok Pesantren Al-Hikam.';
-      setForegroundToast({ title, body });
-    }).then((unsub) => {
-      if (active) {
-        unsubscribe = unsub;
-      } else {
-        unsub();
-      }
-    });
+
+      void syncGrantedWebFcmToken({
+        userId: user.id,
+        nama: user.nama,
+        role: user.role,
+      });
+
+      void listenForegroundPushMessages((payload) => {
+        if (!active) return;
+        const title =
+          payload.notification?.title ||
+          payload.data?.title ||
+          'Portal Al-Hikam Kemayoran';
+        const body =
+          payload.notification?.body ||
+          payload.data?.body ||
+          'Ada informasi terbaru dari Pondok Pesantren Al-Hikam.';
+        setForegroundToast({ title, body });
+      }).then((unsub) => {
+        if (active) {
+          unsubscribe = unsub;
+        } else {
+          unsub();
+        }
+      });
+    }, 1500);
 
     return () => {
       active = false;
+      window.clearTimeout(delayTimer);
       unsubscribe();
     };
   }, [isNativeRuntime, notifPermission, user.id, user.nama, user.role]);

@@ -1,12 +1,87 @@
-import type { PengurusTask, UserAccount } from '../shared/types';
+import { getUserRoles, type PengurusTask, type UserAccount, type UserRole } from '../shared/types';
 import {
   BackendHttpError,
   dispatchPortalRequest,
   syncPortalCollectionsFromSupabase,
 } from './portalBackend';
 
-// Session token is strictly stored in volatile JS memory (never localStorage/sessionStorage)
-let authToken: string | null = null;
+export const PERSISTED_SESSION_STORAGE_KEY = 'alhikam_auth_session_v1';
+
+export interface PersistedPortalSession {
+  token: string;
+  user: UserAccount;
+  role: UserRole;
+  portal: UserRole;
+  loginAt: string;
+}
+
+export function getPersistedSession(): PersistedPortalSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PERSISTED_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedPortalSession>;
+    if (
+      !parsed ||
+      typeof parsed.token !== 'string' ||
+      !parsed.token.trim() ||
+      !parsed.user ||
+      typeof parsed.user.id !== 'string' ||
+      typeof parsed.user.role !== 'string'
+    ) {
+      return null;
+    }
+    const allowedRoles = getUserRoles(parsed.user);
+    const defaultPortal = allowedRoles[0] ?? parsed.user.role;
+    const portal =
+      typeof parsed.portal === 'string' &&
+      (parsed.user.role === 'superadmin' || allowedRoles.includes(parsed.portal as UserRole))
+        ? (parsed.portal as UserRole)
+        : defaultPortal;
+    return {
+      token: parsed.token,
+      user: parsed.user,
+      role: parsed.role ?? parsed.user.role,
+      portal,
+      loginAt: typeof parsed.loginAt === 'string' ? parsed.loginAt : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function savePersistedSession(session: PersistedPortalSession): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PERSISTED_SESSION_STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    // Abaikan jika penyimpanan lokal dibatasi
+  }
+}
+
+export function updatePersistedSessionPortal(portal: UserRole, updatedUser?: UserAccount): void {
+  const existing = getPersistedSession();
+  if (!existing) return;
+  const nextUser = updatedUser ?? existing.user;
+  savePersistedSession({
+    ...existing,
+    user: nextUser,
+    role: nextUser.role,
+    portal,
+  });
+}
+
+export function clearPersistedSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(PERSISTED_SESSION_STORAGE_KEY);
+  } catch {
+    // Abaikan jika penyimpanan lokal dibatasi
+  }
+}
+
+let authToken: string | null =
+  typeof window !== 'undefined' ? getPersistedSession()?.token ?? null : null;
 
 export function setAuthToken(token: string | null): void {
   authToken = token;
@@ -55,6 +130,14 @@ export async function loginStaf(identifier: string, password: string) {
     body: { ranah: 'staf', identifier, password },
   });
   setAuthToken(res.token);
+  const initialPortal = getUserRoles(res.user)[0] ?? res.user.role;
+  savePersistedSession({
+    token: res.token,
+    user: res.user,
+    role: res.user.role,
+    portal: initialPortal,
+    loginAt: new Date().toISOString(),
+  });
   return res.user;
 }
 
@@ -69,6 +152,13 @@ export async function loginSantri(usernameOrNis: string, password: string) {
     },
   });
   setAuthToken(res.token);
+  savePersistedSession({
+    token: res.token,
+    user: res.user,
+    role: res.user.role,
+    portal: res.user.role,
+    loginAt: new Date().toISOString(),
+  });
   return res.user;
 }
 
@@ -131,6 +221,13 @@ export async function completeSantriOnboarding(
     }
   );
   setAuthToken(res.token);
+  savePersistedSession({
+    token: res.token,
+    user: res.user,
+    role: res.user.role,
+    portal: res.user.role,
+    loginAt: new Date().toISOString(),
+  });
   return res.user;
 }
 
@@ -191,6 +288,13 @@ export async function loginWali(identifier: string, password: string) {
     body: { identifier, password },
   });
   setAuthToken(res.token);
+  savePersistedSession({
+    token: res.token,
+    user: res.user,
+    role: res.user.role,
+    portal: res.user.role,
+    loginAt: new Date().toISOString(),
+  });
   return res.user;
 }
 
@@ -207,6 +311,13 @@ export async function apiRegisterWali(payload: {
     body: payload,
   });
   setAuthToken(res.token);
+  savePersistedSession({
+    token: res.token,
+    user: res.user,
+    role: res.user.role,
+    portal: res.user.role,
+    loginAt: new Date().toISOString(),
+  });
   return res.user;
 }
 
@@ -233,6 +344,13 @@ export async function activateAccount(
     body: payload,
   });
   setAuthToken(res.token);
+  savePersistedSession({
+    token: res.token,
+    user: res.user,
+    role: res.user.role,
+    portal: res.user.role,
+    loginAt: new Date().toISOString(),
+  });
   return res.user;
 }
 
@@ -292,6 +410,14 @@ export async function completeStaffOnboarding(payload: {
     }
   );
   setAuthToken(res.token);
+  const initialPortal = getUserRoles(res.user)[0] ?? res.user.role;
+  savePersistedSession({
+    token: res.token,
+    user: res.user,
+    role: res.user.role,
+    portal: initialPortal,
+    loginAt: new Date().toISOString(),
+  });
   return res.user;
 }
 

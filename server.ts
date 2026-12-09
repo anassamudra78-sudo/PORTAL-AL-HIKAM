@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
 import { createApiRouter } from './src/server/routes.ts';
 import { store } from './src/server/store.ts';
+import { handleSendNotificationRequest } from './api/send-notification.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,6 +25,11 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     next();
+  });
+
+  // Server-side FCM multicast endpoint (mirrors Vercel serverless route)
+  app.post('/api/send-notification', (req, res) => {
+    void handleSendNotificationRequest(req, res);
   });
 
   // Mount RBAC-protected Pesantren API

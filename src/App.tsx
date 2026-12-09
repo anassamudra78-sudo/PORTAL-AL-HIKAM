@@ -5,7 +5,18 @@
 
 import { useEffect, useState } from 'react';
 import { getUserRoles, type SantriRecord, type UserAccount, type UserRole } from './shared/types';
-import { apiRequest, getAuthToken, logoutSession, syncAllCollections } from './lib/api';
+import {
+  ApiError,
+  apiRequest,
+  clearPersistedSession,
+  getAuthToken,
+  getPersistedSession,
+  logoutSession,
+  savePersistedSession,
+  syncAllCollections,
+  updatePersistedSessionPortal,
+} from './lib/api';
+import { removeDeviceFcmTokenOnLogout } from './utils/pushNotifications';
 import { getRoleDisplayLabel } from './lib/format';
 import { PortalLogin } from './components/auth/PortalLogin';
 import { WelcomeScreen } from './components/auth/WelcomeScreen';
@@ -91,13 +102,28 @@ export default function App() {
       (window.navigator as unknown as { standalone?: boolean }).standalone === true
     );
   });
+  const [initialPersistedSession] = useState(() => getPersistedSession());
   const [hasEnteredPortal, setHasEnteredPortal] = useState<boolean>(
-    () => isNativeApp || isStandalonePwa
+    () => isNativeApp || isStandalonePwa || Boolean(initialPersistedSession)
   );
-  const [user, setUser] = useState<UserAccount | null>(null);
+  const [user, setUser] = useState<UserAccount | null>(
+    () => initialPersistedSession?.user ?? null
+  );
   const [accessWarning, setAccessWarning] = useState<string | null>(null);
 
-  const [activeRealm, setActiveRealm] = useState<UserRole>('superadmin');
+  const [activeRealm, setActiveRealm] = useState<UserRole>(() => {
+    if (initialPersistedSession) {
+      const allowed = getUserRoles(initialPersistedSession.user);
+      if (
+        initialPersistedSession.user.role === 'superadmin' ||
+        allowed.includes(initialPersistedSession.portal)
+      ) {
+        return initialPersistedSession.portal;
+      }
+      return allowed[0] ?? initialPersistedSession.user.role;
+    }
+    return 'superadmin';
+  });
   const [santriList, setSantriList] = useState<SantriRecord[]>([]);
   const [selectedSantriId, setSelectedSantriId] = useState<string>('');
 
@@ -194,6 +220,7 @@ export default function App() {
     const verifySession = async () => {
       if (!getAuthToken()) {
         if (active) {
+          clearPersistedSession();
           setUser(null);
           setAccessWarning(
             'Sesi Anda telah berakhir atau belum terautentikasi. Silakan login kembali.'
@@ -215,14 +242,16 @@ export default function App() {
             nextKitabKey !== currentKitabKey)
         ) {
           setUser(res.user);
+          updatePersistedSessionPortal(activeRealm, res.user);
         }
-      } catch {
-        if (active) {
+      } catch (err) {
+        if (active && err instanceof ApiError && err.status === 401) {
           try {
             await logoutSession();
           } catch {
             // Abaikan kegagalan revoke sesi yang sudah kedaluwarsa
           }
+          clearPersistedSession();
           setUser(null);
           setAccessWarning(
             'Sesi Anda telah berakhir atau dicabut oleh administrator. Silakan login kembali.'
@@ -237,18 +266,34 @@ export default function App() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [user]);
+  }, [user, activeRealm]);
 
   const handleAuthenticated = (authenticatedUser: UserAccount) => {
     setAccessWarning(null);
     const initialRoles = getUserRoles(authenticatedUser);
     const primaryRole = initialRoles[0];
     setActiveRealm(primaryRole);
+    const activeToken = getAuthToken();
+    if (activeToken) {
+      savePersistedSession({
+        token: activeToken,
+        user: authenticatedUser,
+        role: authenticatedUser.role,
+        portal: primaryRole,
+        loginAt: new Date().toISOString(),
+      });
+    }
     enforceCanonicalPortalUrl(primaryRole, initialRoles);
     setUser(authenticatedUser);
   };
 
   const handleLogout = async () => {
+    try {
+      await removeDeviceFcmTokenOnLogout();
+    } catch {
+      // Tetap lanjutkan proses keluar
+    }
+    clearPersistedSession();
     try {
       await logoutSession();
     } catch {
@@ -287,6 +332,12 @@ export default function App() {
     setAccessWarning(null);
     enforceCanonicalPortalUrl(nextRole, userRoles);
     setActiveRealm(nextRole);
+    updatePersistedSessionPortal(nextRole);
+  };
+
+  const handleSelectSuperadminRealm = (nextRole: UserRole) => {
+    setActiveRealm(nextRole);
+    updatePersistedSessionPortal(nextRole);
   };
 
   const effectiveUser: UserAccount =
@@ -310,15 +361,17 @@ export default function App() {
       : user;
 
   const handleUserUpdated = (updated: UserAccount) => {
-    setUser((prev) =>
-      prev
+    setUser((prev) => {
+      const nextUser = prev
         ? {
             ...prev,
             fotoUrl: updated.fotoUrl ?? '',
             kitabDiampuIds: updated.kitabDiampuIds ?? prev.kitabDiampuIds,
           }
-        : updated
-    );
+        : updated;
+      updatePersistedSessionPortal(activeRealm, nextUser);
+      return nextUser;
+    });
   };
 
   const portalProps = {
@@ -338,7 +391,7 @@ export default function App() {
             santriList={santriList}
             selectedSantriId={selectedSantriId}
             onSelectSantriId={setSelectedSantriId}
-            onEnterRealm={(realm) => setActiveRealm(realm)}
+            onEnterRealm={(realm) => handleSelectSuperadminRealm(realm)}
             onLogout={handleLogout}
             onRefreshSantri={loadSantriForSuperadmin}
           />
@@ -372,7 +425,7 @@ export default function App() {
                     <button
                       key={tab.role}
                       type="button"
-                      onClick={() => setActiveRealm(tab.role)}
+                      onClick={() => handleSelectSuperadminRealm(tab.role)}
                       className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
                         active
                           ? 'bg-[#D4AF37] text-[#0B3D2E]'

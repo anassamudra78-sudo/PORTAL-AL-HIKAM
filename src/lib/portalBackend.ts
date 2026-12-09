@@ -72,6 +72,28 @@ export class BackendHttpError extends Error {
   }
 }
 
+function fireAndForgetPushNotification(payload: {
+  title: string;
+  body: string;
+  targetRoles?: string[] | 'semua';
+  url?: string;
+}): void {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') {
+    return;
+  }
+  try {
+    void fetch('/api/send-notification', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).catch(() => {
+      // Abaikan kesalahan jaringan notifikasi agar tidak mengganggu transaksi utama
+    });
+  } catch {
+    // Abaikan agar tetap non-blocking
+  }
+}
+
 const LOCAL_STORAGE_STORE_KEY = 'alhikam_portal_store_v1';
 
 // =========================================================================
@@ -223,17 +245,67 @@ function verifySessionToken(token: string | null | undefined): {
   role: UserRole;
 } | null {
   if (!token || revokedTokens.has(token)) return null;
-  const session = activeSessions.get(token);
-  if (!session) return null;
+  let session = activeSessions.get(token);
   const now = Date.now();
-  if (now > session.exp) {
-    activeSessions.delete(token);
-    return null;
+
+  if (!session && typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem('alhikam_auth_session_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          token?: string;
+          user?: { id?: string; role?: UserRole };
+          loginAt?: string;
+        };
+        if (
+          parsed &&
+          parsed.token === token &&
+          parsed.user &&
+          typeof parsed.user.id === 'string' &&
+          typeof parsed.user.role === 'string'
+        ) {
+          const issuedAt = parsed.loginAt ? Date.parse(parsed.loginAt) || now : now;
+          session = {
+            token,
+            userId: parsed.user.id,
+            role: parsed.user.role,
+            issuedAt,
+            lastSeenAt: now,
+            exp: now + TOKEN_TTL_MS,
+          };
+          activeSessions.set(token, session);
+        }
+      }
+    } catch {
+      // Abaikan kegagalan parsing localStorage
+    }
   }
-  if (now - session.lastSeenAt > IDLE_TIMEOUT_MS) {
-    activeSessions.delete(token);
-    return null;
+
+  if (!session) return null;
+
+  // Perpanjang masa berlaku sesi selama masih aktif tersimpan (hanya berakhir saat logout manual / dicabut admin)
+  let isPersisted = false;
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem('alhikam_auth_session_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { token?: string };
+        isPersisted = parsed?.token === token;
+      }
+    } catch {
+      isPersisted = false;
+    }
   }
+
+  if (!isPersisted) {
+    if (now > session.exp || now - session.lastSeenAt > IDLE_TIMEOUT_MS) {
+      activeSessions.delete(token);
+      return null;
+    }
+  } else {
+    session.exp = now + TOKEN_TTL_MS;
+  }
+
   session.lastSeenAt = now;
   return { userId: session.userId, role: session.role };
 }
@@ -3783,6 +3855,17 @@ export async function dispatchPortalRequest<T>(
       });
     }
     await persistOrThrow(store, izinDirty, izinSnapshot, 'Menyimpan pengajuan izin');
+    fireAndForgetPushNotification({
+      title: autoApproved
+        ? `Izin Santri Dicatat: ${record.namaSantri}`
+        : `Permohonan Izin Baru: ${record.namaSantri}`,
+      body: autoApproved
+        ? `${record.jenisIzin} (${record.kodeIzin}) ke ${record.tujuan} telah dicatat dengan status disetujui.`
+        : `${record.jenisIzin} (${record.kodeIzin}) ke ${record.tujuan} menunggu persetujuan pengurus/pengasuh.`,
+      targetRoles: autoApproved
+        ? ['wali_santri', 'santri', 'dewan_pengasuh']
+        : ['dewan_pengasuh', 'pengurus'],
+    });
     return { data: record } as T;
   }
 
@@ -3842,6 +3925,14 @@ export async function dispatchPortalRequest<T>(
       snapshotDecision,
       'Menyimpan keputusan izin'
     );
+    fireAndForgetPushNotification({
+      title:
+        decision === 'disetujui'
+          ? `Izin Disetujui: ${izin.namaSantri}`
+          : `Izin Ditolak: ${izin.namaSantri}`,
+      body: `${izin.jenisIzin} (${izin.kodeIzin}) telah ${decision} oleh ${approverIdentity}.`,
+      targetRoles: ['wali_santri', 'santri', 'pengurus'],
+    });
     return { data: izin } as T;
   }
 
@@ -3936,6 +4027,11 @@ export async function dispatchPortalRequest<T>(
       snapshotCheckout,
       'Menyimpan verifikasi keluar'
     );
+    fireAndForgetPushNotification({
+      title: `Santri Keluar Pondok: ${izin.namaSantri}`,
+      body: `${izin.jenisIzin} (${izin.kodeIzin}) telah diverifikasi keluar gerbang pada ${waktuAktual}.`,
+      targetRoles: ['wali_santri', 'santri', 'dewan_pengasuh'],
+    });
     return { data: izin } as T;
   }
 
@@ -4056,6 +4152,14 @@ export async function dispatchPortalRequest<T>(
       snapshotCheckin,
       'Menyimpan verifikasi kembali'
     );
+    fireAndForgetPushNotification({
+      title: `Santri Kembali ke Pondok: ${izin.namaSantri}`,
+      body:
+        lateMinutes > 0
+          ? `${izin.namaSantri} (${izin.kodeIzin}) tercatat kembali dengan keterlambatan ${lateMinutes} menit.`
+          : `${izin.namaSantri} (${izin.kodeIzin}) telah kembali ke pondok tepat waktu.`,
+      targetRoles: ['wali_santri', 'santri', 'dewan_pengasuh'],
+    });
     return { data: izin } as T;
   }
 
@@ -4871,6 +4975,11 @@ export async function dispatchPortalRequest<T>(
 
     store.pengumuman.unshift(record);
     await persistOrThrow(store, ['pengumuman'], snapshotPengumuman, 'Menyimpan pengumuman');
+    fireAndForgetPushNotification({
+      title: `Pengumuman Pondok: ${record.judul}`,
+      body: record.isi,
+      targetRoles: record.targetPeran === 'semua' ? [] : record.targetPeran,
+    });
     return { data: record } as T;
   }
 

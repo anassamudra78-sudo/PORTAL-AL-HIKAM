@@ -1,12 +1,5 @@
-import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
-import {
-  getMessaging,
-  getToken,
-  isSupported,
-  onMessage,
-  type MessagePayload,
-  type Messaging,
-} from 'firebase/messaging';
+import type { FirebaseApp } from 'firebase/app';
+import type { MessagePayload, Messaging } from 'firebase/messaging';
 
 export const firebaseConfig = {
   apiKey: 'AIzaSyCEF8AN0mCbyL5mMWhvtuxAX3Axz-IjzB0',
@@ -20,10 +13,18 @@ export const firebaseConfig = {
 export const FCM_VAPID_KEY =
   'BJ_RHXy6bo55v7TTEAb4kj2Dmb7XaXri_q9jUYL8U9Ngb8duSFzc6Fp5dYvUsh5GtAtUXqPh53if86METU4oXbs';
 
-export const firebaseApp: FirebaseApp =
-  getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-
+let appInstancePromise: Promise<FirebaseApp> | null = null;
 let messagingInstancePromise: Promise<Messaging | null> | null = null;
+
+async function getFirebaseAppLazy(): Promise<FirebaseApp> {
+  if (!appInstancePromise) {
+    appInstancePromise = (async () => {
+      const { getApp, getApps, initializeApp } = await import('firebase/app');
+      return getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+    })();
+  }
+  return appInstancePromise;
+}
 
 export async function getFirebaseMessaging(): Promise<Messaging | null> {
   if (typeof window === 'undefined') {
@@ -32,11 +33,15 @@ export async function getFirebaseMessaging(): Promise<Messaging | null> {
   if (!messagingInstancePromise) {
     messagingInstancePromise = (async () => {
       try {
+        const [{ getMessaging, isSupported }, app] = await Promise.all([
+          import('firebase/messaging'),
+          getFirebaseAppLazy(),
+        ]);
         const supported = await isSupported();
         if (!supported) {
           return null;
         }
-        return getMessaging(firebaseApp);
+        return getMessaging(app);
       } catch (err) {
         console.warn('FCM messaging is not supported in this browser:', err);
         return null;
@@ -51,11 +56,10 @@ export async function registerFirebaseMessagingServiceWorker(): Promise<ServiceW
     return null;
   }
   // Gunakan scope khusus FCM agar berdampingan aman tanpa menggantikan PWA Service Worker (/sw.js) di scope '/'
-  const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js', {
+  return navigator.serviceWorker.register('/firebase-messaging-sw.js', {
     scope: '/firebase-cloud-messaging-push-scope',
     updateViaCache: 'none',
   });
-  return registration;
 }
 
 export async function requestFcmToken(): Promise<string | null> {
@@ -63,7 +67,10 @@ export async function requestFcmToken(): Promise<string | null> {
   if (!messaging) {
     return null;
   }
-  const serviceWorkerRegistration = await registerFirebaseMessagingServiceWorker();
+  const [{ getToken }, serviceWorkerRegistration] = await Promise.all([
+    import('firebase/messaging'),
+    registerFirebaseMessagingServiceWorker(),
+  ]);
   if (!serviceWorkerRegistration) {
     return null;
   }
@@ -81,5 +88,6 @@ export async function subscribeFcmForegroundMessages(
   if (!messaging) {
     return () => {};
   }
+  const { onMessage } = await import('firebase/messaging');
   return onMessage(messaging, handler);
 }
