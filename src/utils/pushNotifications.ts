@@ -127,7 +127,41 @@ function extractRecordToken(item: unknown): string {
   return '';
 }
 
-async function fetchExistingDeviceTokens(): Promise<Array<DeviceTokenRecord | string>> {
+function formatErrorMessage(err: unknown): string {
+  if (!err) return 'Kesalahan tidak diketahui';
+  if (typeof err === 'string') return err.trim() || 'Kesalahan tidak diketahui';
+  if (err instanceof Error) return err.message || String(err);
+  if (typeof err === 'object') {
+    const obj = err as {
+      message?: unknown;
+      details?: unknown;
+      hint?: unknown;
+      code?: unknown;
+    };
+    const parts = [obj.message, obj.details, obj.hint, obj.code ? `code: ${String(obj.code)}` : '']
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      .map((v) => v.trim());
+    if (parts.length > 0) return parts.join(' | ');
+  }
+  return String(err);
+}
+
+function buildRestHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = {
+    apikey: SUPABASE_ANON_KEY,
+    Accept: 'application/json',
+    ...extra,
+  };
+  if (SUPABASE_ANON_KEY.startsWith('eyJ')) {
+    headers.Authorization = `Bearer ${SUPABASE_ANON_KEY}`;
+  }
+  return headers;
+}
+
+async function fetchExistingDeviceTokens(options?: {
+  throwOnError?: boolean;
+}): Promise<Array<DeviceTokenRecord | string>> {
+  const throwOnError = Boolean(options?.throwOnError);
   try {
     const supabase = getSupabaseClient();
     if (supabase) {
@@ -139,6 +173,9 @@ async function fetchExistingDeviceTokens(): Promise<Array<DeviceTokenRecord | st
 
       if (error) {
         console.error('[FCM CLIENT REGISTER ERROR]: Gagal membaca deviceTokens:', error);
+        if (throwOnError) {
+          throw new Error(`Supabase select deviceTokens gagal: ${formatErrorMessage(error)}`);
+        }
         return [];
       }
       const rawData = row?.data;
@@ -152,14 +189,16 @@ async function fetchExistingDeviceTokens(): Promise<Array<DeviceTokenRecord | st
     const res = await fetch(
       `${SUPABASE_REST_URL}?select=key,data&key=eq.${encodeURIComponent(DEVICE_TOKENS_KEY)}`,
       {
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-          Accept: 'application/json',
-        },
+        headers: buildRestHeaders(),
       }
     );
-    if (!res.ok) return [];
+    if (!res.ok) {
+      const errText = await res.text().catch(() => res.statusText);
+      if (throwOnError) {
+        throw new Error(`Supabase GET deviceTokens (${res.status}): ${errText || res.statusText}`);
+      }
+      return [];
+    }
     const rows = (await res.json()) as Array<{ key?: unknown; data?: unknown }>;
     if (!Array.isArray(rows) || rows.length === 0) return [];
     const rawData = rows[0]?.data;
@@ -170,6 +209,9 @@ async function fetchExistingDeviceTokens(): Promise<Array<DeviceTokenRecord | st
     return Array.isArray(parsed) ? (parsed as Array<DeviceTokenRecord | string>) : [];
   } catch (err) {
     console.error('[FCM CLIENT REGISTER ERROR]: Gagal membaca deviceTokens:', err);
+    if (throwOnError) {
+      throw err instanceof Error ? err : new Error(formatErrorMessage(err));
+    }
     return [];
   }
 }
@@ -178,58 +220,50 @@ async function upsertDeviceTokensCollection(
   updatedTokens: Array<DeviceTokenRecord | string>
 ): Promise<boolean> {
   const updatedAt = new Date().toISOString();
-  try {
-    const supabase = getSupabaseClient();
-    if (supabase) {
-      const { error } = await supabase.from('portal_collections').upsert(
-        {
-          key: DEVICE_TOKENS_KEY,
-          data: updatedTokens,
-          updated_at: updatedAt,
-        },
-        { onConflict: 'key' }
-      );
-      if (error) {
-        console.error(
-          '[FCM CLIENT REGISTER ERROR]: Gagal upsert deviceTokens ke portal_collections:',
-          error
-        );
-        return false;
-      }
-      return true;
-    }
-
-    const res = await fetch(`${SUPABASE_REST_URL}?on_conflict=key`, {
-      method: 'POST',
-      headers: {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-        'Content-Type': 'application/json',
-        Prefer: 'resolution=merge-duplicates,return=representation',
-      },
-      body: JSON.stringify({
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    const { error } = await supabase.from('portal_collections').upsert(
+      {
         key: DEVICE_TOKENS_KEY,
         data: updatedTokens,
         updated_at: updatedAt,
-      }),
-    });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => res.statusText);
+      },
+      { onConflict: 'key' }
+    );
+    if (error) {
       console.error(
-        '[FCM CLIENT REGISTER ERROR]: Respons REST upsert portal_collections gagal:',
-        res.status,
-        errText
+        '[FCM CLIENT REGISTER ERROR]: Gagal upsert deviceTokens ke portal_collections:',
+        error
       );
-      return false;
+      throw new Error(`Supabase upsert deviceTokens gagal: ${formatErrorMessage(error)}`);
     }
     return true;
-  } catch (err) {
-    console.error(
-      '[FCM CLIENT REGISTER ERROR]: Exception saat upsert deviceTokens ke portal_collections:',
-      err
-    );
-    return false;
   }
+
+  const res = await fetch(`${SUPABASE_REST_URL}?on_conflict=key`, {
+    method: 'POST',
+    headers: buildRestHeaders({
+      'Content-Type': 'application/json',
+      Prefer: 'resolution=merge-duplicates,return=representation',
+    }),
+    body: JSON.stringify({
+      key: DEVICE_TOKENS_KEY,
+      data: updatedTokens,
+      updated_at: updatedAt,
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => res.statusText);
+    console.error(
+      '[FCM CLIENT REGISTER ERROR]: Respons REST upsert portal_collections gagal:',
+      res.status,
+      errText
+    );
+    throw new Error(
+      `Supabase REST upsert deviceTokens (${res.status}): ${errText || res.statusText}`
+    );
+  }
+  return true;
 }
 
 async function upsertBackupFcmTokensTable(record: DeviceTokenRecord): Promise<void> {
@@ -255,7 +289,9 @@ async function upsertBackupFcmTokensTable(record: DeviceTokenRecord): Promise<vo
 
 async function saveDeviceTokenToSupabase(record: DeviceTokenRecord): Promise<boolean> {
   const normalizedToken = (record.token || record.fcm_token || '').trim();
-  if (!isRealFcmToken(normalizedToken)) return false;
+  if (!isRealFcmToken(normalizedToken)) {
+    throw new Error('Token FCM yang diterima kosong atau tidak valid.');
+  }
 
   const nowIso = record.updatedAt || new Date().toISOString();
   const displayName = (record.userName ?? record.nama ?? record.name ?? '').trim();
@@ -272,23 +308,18 @@ async function saveDeviceTokenToSupabase(record: DeviceTokenRecord): Promise<boo
     updatedAt: nowIso,
   };
 
+  const existing = await fetchExistingDeviceTokens({ throwOnError: true });
+  const filtered = existing.filter((item) => {
+    const existingToken = extractRecordToken(item);
+    if (!isRealFcmToken(existingToken)) return false;
+    if (existingToken === normalizedRecord.token) return false;
+    return true;
+  });
+  const updatedTokens = [normalizedRecord, ...filtered].slice(0, 500);
+  await upsertDeviceTokensCollection(updatedTokens);
   cacheDeviceTokenLocally(normalizedRecord);
-  try {
-    const existing = await fetchExistingDeviceTokens();
-    const filtered = existing.filter((item) => {
-      const existingToken = extractRecordToken(item);
-      if (!isRealFcmToken(existingToken)) return false;
-      if (existingToken === normalizedRecord.token) return false;
-      return true;
-    });
-    const updatedTokens = [normalizedRecord, ...filtered].slice(0, 500);
-    const saved = await upsertDeviceTokensCollection(updatedTokens);
-    await upsertBackupFcmTokensTable(normalizedRecord);
-    return saved;
-  } catch (err) {
-    console.error('[FCM CLIENT REGISTER ERROR]: Gagal menyimpan deviceTokens ke Supabase:', err);
-    return false;
-  }
+  await upsertBackupFcmTokensTable(normalizedRecord);
+  return true;
 }
 
 export async function fetchMatchedDeviceTokensForRoles(
@@ -377,6 +408,8 @@ async function ensureNativeListeners(): Promise<void> {
           roles: ctx.roles,
           platform: 'android-apk',
           updatedAt: new Date().toISOString(),
+        }).catch((err) => {
+          console.error('[FCM CLIENT REGISTER ERROR]:', err);
         });
       } catch (err) {
         console.error('[FCM CLIENT REGISTER ERROR]:', err);
@@ -410,11 +443,21 @@ export async function syncGrantedWebFcmToken(context: {
     isNativeCapacitorRuntime() ||
     !('Notification' in window)
   ) {
-    return { ok: false, permission: 'unsupported', token: null };
+    return {
+      ok: false,
+      permission: 'unsupported',
+      token: null,
+      error: 'Browser/perangkat ini tidak mendukung Web Notification API.',
+    };
   }
 
   if (Notification.permission !== 'granted') {
-    return { ok: false, permission: Notification.permission, token: null };
+    return {
+      ok: false,
+      permission: Notification.permission,
+      token: null,
+      error: `Izin notifikasi belum berstatus granted (status saat ini: ${Notification.permission}).`,
+    };
   }
 
   let tokenValue: string | null = null;
@@ -426,7 +469,7 @@ export async function syncGrantedWebFcmToken(context: {
       ok: false,
       permission: 'granted',
       token: null,
-      error: err instanceof Error ? err.message : 'Gagal memperoleh token FCM dari browser.',
+      error: formatErrorMessage(err),
     };
   }
 
@@ -440,25 +483,33 @@ export async function syncGrantedWebFcmToken(context: {
     };
   }
 
-  const saved = await saveDeviceTokenToSupabase({
-    token: tokenValue!,
-    fcm_token: tokenValue!,
-    userId: context.userId,
-    userName: context.nama,
-    nama: context.nama,
-    name: context.nama,
-    role: context.role,
-    roles: context.roles,
-    platform: 'web-fcm',
-    updatedAt: new Date().toISOString(),
-  });
-
-  return {
-    ok: saved,
-    permission: 'granted',
-    token: tokenValue,
-    error: saved ? undefined : 'Token didapat namun gagal disimpan ke Supabase deviceTokens.',
-  };
+  try {
+    await saveDeviceTokenToSupabase({
+      token: tokenValue!,
+      fcm_token: tokenValue!,
+      userId: context.userId,
+      userName: context.nama,
+      nama: context.nama,
+      name: context.nama,
+      role: context.role,
+      roles: context.roles,
+      platform: 'web-fcm',
+      updatedAt: new Date().toISOString(),
+    });
+    return {
+      ok: true,
+      permission: 'granted',
+      token: tokenValue,
+    };
+  } catch (err) {
+    console.error('[FCM CLIENT REGISTER ERROR]:', err);
+    return {
+      ok: false,
+      permission: 'granted',
+      token: tokenValue,
+      error: formatErrorMessage(err),
+    };
+  }
 }
 
 export async function initAndRegisterPushNotifications(
@@ -510,7 +561,12 @@ export async function initAndRegisterPushNotifications(
 
     // Mode Web / PWA (Android Chrome, Desktop, & iPhone Safari PWA)
     if (!('Notification' in window)) {
-      return { ok: false, permission: 'unsupported', token: null };
+      return {
+        ok: false,
+        permission: 'unsupported',
+        token: null,
+        error: 'Browser/perangkat ini tidak mendukung Web Notification.',
+      };
     }
 
     let permission = Notification.permission;
@@ -525,7 +581,7 @@ export async function initAndRegisterPushNotifications(
         error:
           permission === 'denied'
             ? 'Izin notifikasi ditolak di pengaturan browser.'
-            : 'Izin notifikasi belum disetujui.',
+            : `Izin notifikasi belum disetujui (status: ${permission}).`,
       };
     }
 
@@ -544,7 +600,7 @@ export async function initAndRegisterPushNotifications(
           ? Notification.permission
           : 'unsupported',
       token: null,
-      error: err instanceof Error ? err.message : 'Gagal mengaktifkan notifikasi',
+      error: formatErrorMessage(err),
     };
   }
 }

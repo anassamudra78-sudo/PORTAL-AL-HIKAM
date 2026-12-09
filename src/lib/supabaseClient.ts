@@ -10,7 +10,7 @@ export const SUPABASE_URL = (rawUrl || 'https://wlklwierujftnbqseviv.supabase.co
   .replace(/\/+$/, '');
 export const SUPABASE_ANON_KEY = (
   rawAnonKey ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Indsa2x3aWVydWpmdG5icXNldml2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxMzI1OTAsImV4cCI6MjExMTcwODU5MH0.0prhWZkK6eP0hFDU0Isby1-WBvew4drVaC4tlFwf8bs'
+  'sb_publishable_lCgWxulpD0JLVR10YUIlCA_qwuH0SgV'
 ).trim();
 
 export function isSupabaseConfigured(): boolean {

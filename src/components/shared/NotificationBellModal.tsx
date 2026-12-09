@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Bell,
   BellRing,
   Check,
@@ -111,7 +112,8 @@ export function NotificationBellModal({
 
   useEffect(() => {
     if (!pushFeedback) return;
-    const timer = window.setTimeout(() => setPushFeedback(null), 5500);
+    const duration = pushFeedback.type === 'err' ? 12000 : 7000;
+    const timer = window.setTimeout(() => setPushFeedback(null), duration);
     return () => window.clearTimeout(timer);
   }, [pushFeedback]);
 
@@ -121,11 +123,28 @@ export function NotificationBellModal({
       (isNativeRuntime || notifPermission === 'granted')
   );
 
-  const handleActivateOrRefreshPush = async (isRefresh: boolean) => {
+  const handleActivateOrRefreshPush = async (_isRefresh: boolean) => {
     if (pushLoading) return;
     setPushLoading(true);
     setPushFeedback(null);
     try {
+      if (!isNativeRuntime) {
+        if (typeof window === 'undefined' || !('Notification' in window)) {
+          throw new Error('Browser/perangkat ini tidak mendukung Web Notification API.');
+        }
+        if (Notification.permission === 'default') {
+          const requested = await Notification.requestPermission();
+          setNotifPermission(requested);
+        }
+        if (Notification.permission !== 'granted') {
+          throw new Error(
+            Notification.permission === 'denied'
+              ? 'Izin notifikasi ditolak di browser (permission: denied).'
+              : `Izin notifikasi belum diberikan (status: ${Notification.permission}).`
+          );
+        }
+      }
+
       const result = await initAndRegisterPushNotifications({
         userId: user.id,
         nama: user.nama,
@@ -135,29 +154,42 @@ export function NotificationBellModal({
       });
       syncTokenStatus();
 
-      if (result.ok && (result.token || isNativeRuntime)) {
-        if (result.token) {
-          setRegisteredToken(result.token);
-        }
+      if (!result.ok) {
+        throw new Error(
+          result.error ||
+            (result.permission === 'denied'
+              ? 'Izin notifikasi ditolak di browser.'
+              : 'Gagal mendaftarkan atau menyimpan token FCM ke Supabase.')
+        );
+      }
+
+      const savedToken = result.token || getCachedLocalFcmToken()?.token || '';
+      if (savedToken) {
+        setRegisteredToken(savedToken);
         setPushFeedback({
           type: 'ok',
-          text: isRefresh
-            ? 'Token notifikasi HP berhasil diperbarui & tersimpan.'
-            : 'Notifikasi HP berhasil diaktifkan dan tersimpan!',
+          text: `Token tersimpan: ${savedToken.slice(0, 15)}...`,
         });
-      } else if (result.permission === 'denied') {
+      } else if (isNativeRuntime) {
         setPushFeedback({
-          type: 'err',
-          text: 'Izin notifikasi ditolak di browser. Silakan izinkan pada setelan situs.',
+          type: 'ok',
+          text: 'Registrasi notifikasi perangkat Android aktif & tersimpan.',
         });
       } else {
-        setPushFeedback({
-          type: 'err',
-          text:
-            result.error ||
-            'Belum dapat mendaftarkan token notifikasi perangkat. Silakan coba lagi.',
-        });
+        throw new Error('Token FCM kosong setelah proses registrasi.');
       }
+    } catch (err: unknown) {
+      syncTokenStatus();
+      const rawMessage =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'string'
+          ? err
+          : String(err);
+      setPushFeedback({
+        type: 'err',
+        text: `Gagal daftar token: ${rawMessage}`,
+      });
     } finally {
       setPushLoading(false);
     }
@@ -324,15 +356,19 @@ export function NotificationBellModal({
         <div className="pt-3 border-t border-slate-100 dark:border-[#19332A] space-y-2">
           {pushFeedback && (
             <div
-              role="status"
-              className={`px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-2 ${
+              role={pushFeedback.type === 'err' ? 'alert' : 'status'}
+              className={`px-3 py-2.5 rounded-xl text-xs font-medium flex items-start gap-2 break-words ${
                 pushFeedback.type === 'ok'
                   ? 'bg-[#E5F3EC] dark:bg-[#0D2E23] text-[#0B3D2E] dark:text-emerald-200 border border-[#1C6B54]/25 dark:border-[#2E7D60]/50'
-                  : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border border-amber-300/60 dark:border-amber-700/50'
+                  : 'bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200 border border-rose-300/80 dark:border-rose-700/60'
               }`}
             >
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              <span>{pushFeedback.text}</span>
+              {pushFeedback.type === 'ok' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              )}
+              <span className="min-w-0 flex-1 leading-relaxed">{pushFeedback.text}</span>
             </div>
           )}
 

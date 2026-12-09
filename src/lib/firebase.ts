@@ -26,8 +26,11 @@ async function getFirebaseAppLazy(): Promise<FirebaseApp> {
   return appInstancePromise;
 }
 
+let lastMessagingUnsupportedReason: string | null = null;
+
 export async function getFirebaseMessaging(): Promise<Messaging | null> {
   if (typeof window === 'undefined') {
+    lastMessagingUnsupportedReason = 'Lingkungan window tidak tersedia.';
     return null;
   }
   if (!messagingInstancePromise) {
@@ -39,10 +42,15 @@ export async function getFirebaseMessaging(): Promise<Messaging | null> {
         ]);
         const supported = await isSupported();
         if (!supported) {
+          lastMessagingUnsupportedReason =
+            'Firebase Messaging tidak didukung pada browser/konteks ini (pastikan HTTPS atau jalankan melalui browser/PWA yang mendukung Push API).';
           return null;
         }
+        lastMessagingUnsupportedReason = null;
         return getMessaging(app);
       } catch (err) {
+        lastMessagingUnsupportedReason =
+          err instanceof Error ? err.message : String(err);
         console.warn('FCM messaging is not supported in this browser:', err);
         return null;
       }
@@ -80,10 +88,10 @@ async function waitForServiceWorkerActive(
 
 export async function registerFirebaseMessagingServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
-    return null;
+    throw new Error('Browser tidak mendukung Service Worker untuk push notification.');
   }
-  // Daftarkan Service Worker FCM dan tunggu hingga aktif siap menerima push subscription
-  const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js', {
+  // Daftarkan Service Worker FCM dengan scope khusus agar tidak menimpa sw.js utama dan memicu reload halaman
+  const reg = await navigator.serviceWorker.register('/firebase-messaging-sw.js', {
     scope: '/firebase-cloud-messaging-push-scope',
     updateViaCache: 'none',
   });
@@ -91,32 +99,49 @@ export async function registerFirebaseMessagingServiceWorker(): Promise<ServiceW
     navigator.serviceWorker.ready,
     new Promise((resolve) => window.setTimeout(resolve, 4000)),
   ]);
-  return waitForServiceWorkerActive(registration);
+  const activeReg = await waitForServiceWorkerActive(reg);
+  if (!activeReg) {
+    throw new Error('Registrasi /firebase-messaging-sw.js gagal.');
+  }
+  return activeReg;
 }
 
 export async function requestFcmToken(): Promise<string | null> {
   try {
     const messaging = await getFirebaseMessaging();
     if (!messaging) {
-      return null;
+      throw new Error(
+        lastMessagingUnsupportedReason ||
+          'Firebase Messaging tidak didukung oleh browser atau WebView ini.'
+      );
     }
     const [{ getToken }, serviceWorkerRegistration] = await Promise.all([
       import('firebase/messaging'),
       registerFirebaseMessagingServiceWorker(),
     ]);
     if (!serviceWorkerRegistration) {
-      return null;
+      throw new Error('Service Worker /firebase-messaging-sw.js belum siap.');
     }
     const envVapidKey = (
       (import.meta as unknown as { env?: Record<string, string | undefined> }).env
         ?.VITE_FIREBASE_VAPID_KEY || ''
     ).trim();
-    const vapidKey = envVapidKey || FCM_VAPID_KEY;
+    const vapidKey =
+      envVapidKey && !envVapidKey.includes('<') && !envVapidKey.includes('>')
+        ? envVapidKey
+        : FCM_VAPID_KEY;
+    if (!vapidKey || vapidKey.includes('<') || vapidKey.includes('>')) {
+      throw new Error('VAPID Key Firebase belum terkonfigurasi dengan benar.');
+    }
     const token = await getToken(messaging, {
       vapidKey,
       serviceWorkerRegistration,
     });
-    return token ? token.trim() : null;
+    const cleanToken = token ? token.trim() : '';
+    if (!cleanToken) {
+      throw new Error('Firebase getToken() tidak mengembalikan token perangkat.');
+    }
+    return cleanToken;
   } catch (err) {
     console.error('[FCM CLIENT REGISTER ERROR]:', err);
     throw err;
