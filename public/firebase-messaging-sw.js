@@ -3,7 +3,7 @@ importScripts('https://www.gstatic.com/firebasejs/11.6.0/firebase-app-compat.js'
 importScripts('https://www.gstatic.com/firebasejs/11.6.0/firebase-messaging-compat.js');
 
 const firebaseConfig = {
-  apiKey: 'AIzaSyCEF8AN0mCbyL5mMWhvtuxAX3Axz-IjzB0',
+  apiKey: 'AIzaSyCEF8AN0mCbyL5mMwHvtuxAX3Axz-IjzB0',
   authDomain: 'portal-al-hikam.firebaseapp.com',
   projectId: 'portal-al-hikam',
   storageBucket: 'portal-al-hikam.firebasestorage.app',

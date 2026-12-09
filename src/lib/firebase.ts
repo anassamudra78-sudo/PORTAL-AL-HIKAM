@@ -2,7 +2,7 @@ import type { FirebaseApp } from 'firebase/app';
 import type { MessagePayload, Messaging } from 'firebase/messaging';
 
 export const firebaseConfig = {
-  apiKey: 'AIzaSyCEF8AN0mCbyL5mMWhvtuxAX3Axz-IjzB0',
+  apiKey: 'AIzaSyCEF8AN0mCbyL5mMwHvtuxAX3Axz-IjzB0',
   authDomain: 'portal-al-hikam.firebaseapp.com',
   projectId: 'portal-al-hikam',
   storageBucket: 'portal-al-hikam.firebasestorage.app',
@@ -10,8 +10,9 @@ export const firebaseConfig = {
   appId: '1:736239612107:web:43d9c14b06e12f14c92b4e',
 };
 
-export const FCM_VAPID_KEY =
+export const VAPID_KEY =
   'BJ_RHXy6bo55v7TTEAb4kj2Dmb7XaXri_q9jUYL8U9Ngb8duSFzc6Fp5dYvUsH5GtAtUXqPh53if86METU4oXbs';
+export const FCM_VAPID_KEY = VAPID_KEY;
 
 let appInstancePromise: Promise<FirebaseApp> | null = null;
 let messagingInstancePromise: Promise<Messaging | null> | null = null;
@@ -121,17 +122,6 @@ export async function requestFcmToken(): Promise<string | null> {
     ]);
     if (!registration) {
       throw new Error('Service Worker /firebase-messaging-sw.js belum siap.');
-    }
-    const envVapidKey = (
-      (import.meta as unknown as { env?: Record<string, string | undefined> }).env
-        ?.VITE_FIREBASE_VAPID_KEY || ''
-    ).trim();
-    const VAPID_KEY =
-      envVapidKey && !envVapidKey.includes('<') && !envVapidKey.includes('>')
-        ? envVapidKey
-        : FCM_VAPID_KEY;
-    if (!VAPID_KEY || VAPID_KEY.includes('<') || VAPID_KEY.includes('>')) {
-      throw new Error('VAPID Key Firebase belum terkonfigurasi dengan benar.');
     }
     const token = await getToken(messaging, {
       vapidKey: VAPID_KEY,
