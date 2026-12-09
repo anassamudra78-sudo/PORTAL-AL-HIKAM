@@ -5,7 +5,6 @@ import {
   requestFcmToken,
   subscribeFcmForegroundMessages,
 } from '../lib/firebase';
-import { getSupabaseClient } from '../lib/supabaseClient';
 
 const SUPABASE_REST_URL =
   'https://wlklwierujftnbqseviv.supabase.co/rest/v1/portal_collections';
@@ -15,9 +14,11 @@ const WEB_DEVICE_ID_STORAGE_KEY = 'alhikam_web_push_device_id';
 const FCM_TOKEN_CACHE_STORAGE_KEY = 'alhikam_fcm_device_token';
 
 export interface DeviceTokenRecord {
-  fcm_token: string;
+  token: string;
+  fcm_token?: string;
   userId: string;
   nama?: string;
+  name?: string;
   role: string;
   platform: 'android-apk' | 'web-ios' | 'web-fcm';
   updatedAt: string;
@@ -69,8 +70,26 @@ export function getCachedLocalFcmToken(): DeviceTokenRecord | null {
   try {
     const raw = window.localStorage.getItem(FCM_TOKEN_CACHE_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as DeviceTokenRecord;
-    return parsed && typeof parsed.fcm_token === 'string' ? parsed : null;
+    const parsed = JSON.parse(raw) as Partial<DeviceTokenRecord>;
+    const tokenVal =
+      typeof parsed?.token === 'string'
+        ? parsed.token.trim()
+        : typeof parsed?.fcm_token === 'string'
+        ? parsed.fcm_token.trim()
+        : '';
+    if (!tokenVal || typeof parsed?.userId !== 'string' || typeof parsed?.role !== 'string') {
+      return null;
+    }
+    return {
+      token: tokenVal,
+      fcm_token: tokenVal,
+      userId: parsed.userId,
+      nama: parsed.nama,
+      name: parsed.name ?? parsed.nama,
+      role: parsed.role,
+      platform: parsed.platform ?? 'web-fcm',
+      updatedAt: parsed.updatedAt ?? new Date().toISOString(),
+    };
   } catch {
     return null;
   }
@@ -122,69 +141,63 @@ async function fetchExistingDeviceTokens(): Promise<DeviceTokenRecord[]> {
   }
 }
 
-async function upsertTokenToFcmTokensTable(record: DeviceTokenRecord): Promise<boolean> {
-  try {
-    const supabase = getSupabaseClient();
-    if (!supabase) return false;
-    const { error } = await supabase
-      .from('fcm_tokens')
-      .upsert(
-        {
-          user_id: record.userId,
-          role: record.role,
-          name: record.nama || '',
-          token: record.fcm_token,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'token' }
-      );
-    if (error) {
-      console.warn('Gagal upsert token ke tabel fcm_tokens:', error.message);
-      return false;
-    }
-    return true;
-  } catch (err) {
-    console.warn(err);
-    return false;
-  }
+function extractRecordToken(item: unknown): string {
+  if (!item || typeof item !== 'object') return '';
+  const obj = item as { token?: unknown; fcm_token?: unknown };
+  if (typeof obj.token === 'string' && obj.token.trim()) return obj.token.trim();
+  if (typeof obj.fcm_token === 'string' && obj.fcm_token.trim()) return obj.fcm_token.trim();
+  return '';
+}
+
+async function upsertDeviceTokensCollection(updatedTokens: DeviceTokenRecord[]): Promise<boolean> {
+  const res = await fetch(`${SUPABASE_REST_URL}?on_conflict=key`, {
+    method: 'POST',
+    headers: {
+      apikey: SUPABASE_API_KEY,
+      'Content-Type': 'application/json',
+      Prefer: 'resolution=merge-duplicates,return=representation',
+    },
+    body: JSON.stringify({
+      key: DEVICE_TOKENS_KEY,
+      data: updatedTokens,
+      updated_at: new Date().toISOString(),
+    }),
+  });
+  return res.ok;
 }
 
 async function saveDeviceTokenToSupabase(record: DeviceTokenRecord): Promise<boolean> {
-  cacheDeviceTokenLocally(record);
-  const fcmTablePromise = upsertTokenToFcmTokensTable(record);
-  const legacyPromise = (async () => {
-    try {
-      const existing = await fetchExistingDeviceTokens();
-      const filtered = existing.filter(
-        (item) =>
-          item &&
-          item.fcm_token !== record.fcm_token &&
-          !(item.userId === record.userId && item.platform === record.platform)
-      );
-      const updatedTokens = [record, ...filtered].slice(0, 500);
+  const normalizedToken = (record.token || record.fcm_token || '').trim();
+  if (!normalizedToken) return false;
 
-      const res = await fetch(`${SUPABASE_REST_URL}?on_conflict=key`, {
-        method: 'POST',
-        headers: {
-          apikey: SUPABASE_API_KEY,
-          'Content-Type': 'application/json',
-          Prefer: 'resolution=merge-duplicates,return=representation',
-        },
-        body: JSON.stringify({
-          key: DEVICE_TOKENS_KEY,
-          data: updatedTokens,
-          updated_at: new Date().toISOString(),
-        }),
-      });
-      return res.ok;
-    } catch (err) {
-      console.warn(err);
-      return false;
-    }
-  })();
+  const normalizedRecord: DeviceTokenRecord = {
+    token: normalizedToken,
+    fcm_token: normalizedToken,
+    userId: record.userId,
+    nama: record.nama,
+    name: record.name ?? record.nama ?? '',
+    role: record.role,
+    platform: record.platform,
+    updatedAt: record.updatedAt || new Date().toISOString(),
+  };
 
-  const [fcmSaved, legacySaved] = await Promise.all([fcmTablePromise, legacyPromise]);
-  return fcmSaved || legacySaved;
+  cacheDeviceTokenLocally(normalizedRecord);
+  try {
+    const existing = await fetchExistingDeviceTokens();
+    const filtered = existing.filter((item) => {
+      if (!item || typeof item !== 'object') return false;
+      const existingToken = extractRecordToken(item);
+      if (!existingToken) return false;
+      if (existingToken === normalizedRecord.token) return false;
+      if (item.userId && item.userId === normalizedRecord.userId) return false;
+      return true;
+    });
+    const updatedTokens = [normalizedRecord, ...filtered].slice(0, 500);
+    return await upsertDeviceTokensCollection(updatedTokens);
+  } catch (err) {
+    console.warn('Gagal menyimpan deviceTokens ke portal_collections:', err);
+    return false;
+  }
 }
 
 async function ensureNativeListeners(): Promise<void> {
@@ -198,9 +211,11 @@ async function ensureNativeListeners(): Promise<void> {
         const ctx = activePushContext;
         if (!ctx || !token?.value) return;
         void saveDeviceTokenToSupabase({
+          token: token.value,
           fcm_token: token.value,
           userId: ctx.userId,
           nama: ctx.nama,
+          name: ctx.nama,
           role: ctx.role,
           platform: 'android-apk',
           updatedAt: new Date().toISOString(),
@@ -252,9 +267,11 @@ export async function syncGrantedWebFcmToken(context: {
 
   if (tokenValue) {
     const saved = await saveDeviceTokenToSupabase({
+      token: tokenValue,
       fcm_token: tokenValue,
       userId: context.userId,
       nama: context.nama,
+      name: context.nama,
       role: context.role,
       platform: 'web-fcm',
       updatedAt: new Date().toISOString(),
@@ -268,9 +285,11 @@ export async function syncGrantedWebFcmToken(context: {
 
   const fallbackToken = getOrCreateWebDeviceFallbackToken();
   cacheDeviceTokenLocally({
+    token: fallbackToken,
     fcm_token: fallbackToken,
     userId: context.userId,
     nama: context.nama,
+    name: context.nama,
     role: context.role,
     platform: 'web-ios',
     updatedAt: new Date().toISOString(),
@@ -369,13 +388,18 @@ export async function removeDeviceFcmTokenOnLogout(): Promise<void> {
   if (typeof window === 'undefined') return;
   try {
     const cached = getCachedLocalFcmToken();
-    const token = cached?.fcm_token?.trim();
+    const token = (cached?.token || cached?.fcm_token || '').trim();
     window.localStorage.removeItem(FCM_TOKEN_CACHE_STORAGE_KEY);
     if (!token) return;
 
-    const supabase = getSupabaseClient();
-    if (!supabase) return;
-    await supabase.from('fcm_tokens').delete().eq('token', token);
+    const existing = await fetchExistingDeviceTokens();
+    const remaining = existing.filter((item) => {
+      const existingToken = extractRecordToken(item);
+      return Boolean(existingToken && existingToken !== token);
+    });
+    if (remaining.length !== existing.length) {
+      await upsertDeviceTokensCollection(remaining);
+    }
   } catch (err) {
     console.warn('Gagal menghapus token FCM saat logout:', err);
   }

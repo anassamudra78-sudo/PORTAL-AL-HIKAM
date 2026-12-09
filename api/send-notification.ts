@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { cert, getApp, getApps, initializeApp, type App } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
-import { createClient } from '@supabase/supabase-js';
 
 interface NotificationApiRequest extends IncomingMessage {
   body?: unknown;
@@ -12,7 +11,21 @@ interface NotificationApiResponse extends ServerResponse {
   json: (payload: unknown) => void;
 }
 
+interface DeviceTokenEntry {
+  token?: unknown;
+  fcm_token?: unknown;
+  role?: unknown;
+  nama?: unknown;
+  name?: unknown;
+  userId?: unknown;
+  [key: string]: unknown;
+}
+
 const DEFAULT_PORTAL_URL = 'https://portal-al-hikam.vercel.app/';
+const DEFAULT_SUPABASE_URL = 'https://wlklwierujftnbqseviv.supabase.co';
+const DEFAULT_SUPABASE_API_KEY = 'sb_publishable_lCgWxulpD0JLVR10YUIlCA_qwuH0SgV';
+const DEVICE_TOKENS_KEY = 'deviceTokens';
+
 const VALID_ROLES = new Set([
   'superadmin',
   'dewan_pengasuh',
@@ -59,6 +72,31 @@ function normalizeTargetRoles(raw: unknown): string[] {
     }
   }
   return valid;
+}
+
+function extractEntryToken(entry: DeviceTokenEntry | null | undefined): string {
+  if (!entry || typeof entry !== 'object') return '';
+  const raw =
+    typeof entry.token === 'string'
+      ? entry.token.trim()
+      : typeof entry.fcm_token === 'string'
+      ? entry.fcm_token.trim()
+      : '';
+  if (!raw || raw.startsWith('web-pwa:') || raw.startsWith('ios-pwa:')) {
+    return '';
+  }
+  return raw;
+}
+
+function buildSupabaseHeaders(apiKey: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    apikey: apiKey,
+    Accept: 'application/json',
+  };
+  if (apiKey.startsWith('eyJ')) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+  return headers;
 }
 
 function getFirebaseAdminApp(): App | null {
@@ -143,14 +181,17 @@ export async function handleSendNotificationRequest(
     }
 
     const supabaseUrl = (
-      process.env.VITE_SUPABASE_URL ||
       process.env.SUPABASE_URL ||
-      ''
-    ).trim();
+      process.env.VITE_SUPABASE_URL ||
+      DEFAULT_SUPABASE_URL
+    )
+      .trim()
+      .replace(/\/+$/, '');
     const supabaseKey = (
-      process.env.VITE_SUPABASE_ANON_KEY ||
       process.env.SUPABASE_SERVICE_ROLE_KEY ||
-      ''
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      process.env.SUPABASE_ANON_KEY ||
+      DEFAULT_SUPABASE_API_KEY
     ).trim();
 
     if (!supabaseUrl || !supabaseKey) {
@@ -162,28 +203,48 @@ export async function handleSendNotificationRequest(
       return;
     }
 
-    const supabase = createClient(supabaseUrl, supabaseKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
+    const collectionsUrl = `${supabaseUrl}/rest/v1/portal_collections`;
+    const fetchRes = await fetch(
+      `${collectionsUrl}?select=key,data&key=eq.${encodeURIComponent(DEVICE_TOKENS_KEY)}`,
+      {
+        method: 'GET',
+        headers: buildSupabaseHeaders(supabaseKey),
+      }
+    );
 
-    let query = supabase.from('fcm_tokens').select('token, role, user_id');
-    if (targetRoles.length > 0) {
-      query = query.in('role', targetRoles);
-    }
-
-    const { data: rows, error: dbError } = await query;
-    if (dbError) {
-      res.status(500).json({ error: `Gagal membaca token FCM: ${dbError.message}` });
+    if (!fetchRes.ok) {
+      const errText = await fetchRes.text().catch(() => fetchRes.statusText);
+      res.status(500).json({
+        error: `Gagal membaca deviceTokens dari portal_collections: ${errText || fetchRes.status}`,
+      });
       return;
     }
 
-    const tokens = Array.from(
-      new Set(
-        (rows || [])
-          .map((r) => (typeof r?.token === 'string' ? r.token.trim() : ''))
-          .filter(Boolean)
-      )
-    );
+    const rows = (await fetchRes.json()) as Array<{ key?: unknown; data?: unknown }>;
+    const rawData = Array.isArray(rows) && rows.length > 0 ? rows[0]?.data : null;
+    let parsedEntries: unknown = rawData;
+    if (typeof rawData === 'string') {
+      try {
+        parsedEntries = JSON.parse(rawData) as unknown;
+      } catch {
+        parsedEntries = [];
+      }
+    }
+
+    const entries: DeviceTokenEntry[] = Array.isArray(parsedEntries)
+      ? (parsedEntries as DeviceTokenEntry[])
+      : [];
+
+    const matchedEntries =
+      targetRoles.length > 0
+        ? entries.filter((entry) => {
+            const entryRole =
+              typeof entry?.role === 'string' ? entry.role.trim().toLowerCase() : '';
+            return Boolean(entryRole && targetRoles.includes(entryRole));
+          })
+        : entries;
+
+    const tokens = Array.from(new Set(matchedEntries.map(extractEntryToken).filter(Boolean)));
 
     if (tokens.length === 0) {
       res.status(200).json({ ok: true, sentCount: 0, failureCount: 0 });
@@ -211,19 +272,21 @@ export async function handleSendNotificationRequest(
         android: {
           priority: 'high',
           notification: {
+            title,
+            body: messageBody,
             sound: 'default',
             clickAction: targetUrl,
           },
         },
         webpush: {
-          fcmOptions: {
-            link: targetUrl,
-          },
           notification: {
             title,
             body: messageBody,
-            icon: '/pwa-192x192.png',
-            badge: '/pwa-192x192.png',
+            icon: '/logo-alhikam.png',
+            requireInteraction: true,
+          },
+          fcmOptions: {
+            link: targetUrl,
           },
         },
       });
@@ -244,7 +307,24 @@ export async function handleSendNotificationRequest(
     }
 
     if (staleTokens.length > 0) {
-      await supabase.from('fcm_tokens').delete().in('token', staleTokens);
+      const staleSet = new Set(staleTokens);
+      const cleanedEntries = entries.filter((entry) => {
+        const t = extractEntryToken(entry);
+        return t && !staleSet.has(t);
+      });
+      await fetch(`${collectionsUrl}?on_conflict=key`, {
+        method: 'POST',
+        headers: {
+          ...buildSupabaseHeaders(supabaseKey),
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates',
+        },
+        body: JSON.stringify({
+          key: DEVICE_TOKENS_KEY,
+          data: cleanedEntries,
+          updated_at: new Date().toISOString(),
+        }),
+      }).catch(() => undefined);
     }
 
     res.status(200).json({

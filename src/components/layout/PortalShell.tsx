@@ -107,7 +107,7 @@ export function PortalShell({
       void syncGrantedWebFcmToken({
         userId: user.id,
         nama: user.nama,
-        role: user.role,
+        role: user.authenticatedRole ?? user.role,
       });
 
       void listenForegroundPushMessages((payload) => {
@@ -160,7 +160,7 @@ export function PortalShell({
       const result = await initAndRegisterPushNotifications({
         userId: user.id,
         nama: user.nama,
-        role: user.role,
+        role: user.authenticatedRole ?? user.role,
         manualUserAction: true,
       });
       setNotifPermission(result.permission);
