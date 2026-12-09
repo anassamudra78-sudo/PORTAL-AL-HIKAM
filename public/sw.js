@@ -27,6 +27,7 @@ function isBypassRequest(url) {
   if (
     url.pathname.startsWith('/@') ||
     url.pathname.startsWith('/node_modules/') ||
+    (url.pathname.startsWith('/src/') && url.pathname.endsWith('.css')) ||
     /\.(?:ts|tsx|jsx)(?:$|\?)/i.test(url.pathname)
   ) {
     return true;

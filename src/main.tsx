@@ -76,7 +76,9 @@ if ('serviceWorker' in navigator && isNativeCapacitor) {
             checkForUpdate();
           }
         });
+        window.addEventListener('focus', checkForUpdate);
         window.addEventListener('online', checkForUpdate);
+        window.setInterval(checkForUpdate, 5 * 60 * 1000);
       })
       .catch(() => {
         // Abaikan jika browser memblokir Service Worker pada mode privasi/iframe tertentu
