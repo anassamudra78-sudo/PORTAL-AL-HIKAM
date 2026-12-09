@@ -30,10 +30,12 @@ import type {
 } from '../shared/types';
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatDateTimeId, formatRupiah } from '../lib/format';
+import { useNotificationInbox } from '../lib/notificationsRead';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { AkunModule } from '../components/account/AkunModule';
 import { PerizinanSecurityModule } from '../components/security/PerizinanSecurityModule';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
+import { NotificationBellModal } from '../components/shared/NotificationBellModal';
 import {
   BackToBerandaButton,
   DataPanel,
@@ -201,6 +203,7 @@ export function WaliSantriPortal({
   const [tagihan, setTagihan] = useState<TagihanRecord[]>([]);
   const [perizinan, setPerizinan] = useState<PerizinanRecord[]>([]);
   const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>([]);
+  const [notifModalOpen, setNotifModalOpen] = useState(false);
   const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>([]);
   const [kelasList, setKelasList] = useState<KelasRecord[]>([]);
   const [jenjangList, setJenjangList] = useState<JenjangRecord[]>([]);
@@ -265,6 +268,14 @@ export function WaliSantriPortal({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const {
+    notifications: visiblePengumuman,
+    unreadCount,
+    isRead,
+    markAsRead,
+    markAllAsRead,
+  } = useNotificationInbox(user, pengumuman);
 
   // Kunci ketat daftar anak milik wali yang bersangkutan
   const allowedAnakList = useMemo(() => {
@@ -671,14 +682,14 @@ export function WaliSantriPortal({
 
                     <button
                       type="button"
-                      onClick={() => setSection('pengumuman')}
-                      aria-label="Buka Pengumuman Pesantren"
+                      onClick={() => setNotifModalOpen(true)}
+                      aria-label="Buka Pemberitahuan & Pengumuman Pesantren"
                       className="relative min-w-[44px] min-h-[44px] rounded-2xl bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
                     >
                       <Bell className="w-5 h-5 text-[#D4AF37]" />
-                      {pengumuman.length > 0 && (
+                      {unreadCount > 0 && (
                         <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D4AF37] text-[#06211A] font-mono text-[10px] font-bold flex items-center justify-center tabular-nums">
-                          {pengumuman.length}
+                          {unreadCount}
                         </span>
                       )}
                     </button>
@@ -1676,6 +1687,20 @@ export function WaliSantriPortal({
           )}
         </div>
       )}
+
+      <NotificationBellModal
+        open={notifModalOpen}
+        onClose={() => setNotifModalOpen(false)}
+        notifications={visiblePengumuman}
+        unreadCount={unreadCount}
+        isRead={isRead}
+        onMarkAsRead={markAsRead}
+        onMarkAllAsRead={markAllAsRead}
+        onOpenPengumumanPage={() => {
+          setNotifModalOpen(false);
+          setSection('pengumuman');
+        }}
+      />
     </PortalShell>
   );
 }

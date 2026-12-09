@@ -25,18 +25,21 @@ import type {
   MonitoringLiburanResponse,
   NilaiRecord,
   PemantauanPulangSummary,
+  PengumumanRecord,
   PerizinanRecord,
   SantriRecord,
   UserAccount,
 } from '../shared/types';
 import { apiRequest } from '../lib/api';
 import { formatDateId } from '../lib/format';
+import { useNotificationInbox } from '../lib/notificationsRead';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { AkunModule, type StaffActivityStat } from '../components/account/AkunModule';
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
 import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
+import { NotificationBellModal } from '../components/shared/NotificationBellModal';
 import {
   SantriCountDrilldownCard,
   resolveUserKomplek,
@@ -85,6 +88,8 @@ export function AsatidzPortal({
   const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(null);
   const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(null);
   const [selectedLiburanDate, setSelectedLiburanDate] = useState('');
+  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>([]);
+  const [notifModalOpen, setNotifModalOpen] = useState(false);
 
   // Sub-page interactive filters & refs
   const [absFilter, setAbsFilter] = useState<'semua' | 'hadir' | 'izin_sakit' | 'alpa'>('semua');
@@ -149,7 +154,7 @@ export function AsatidzPortal({
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [kls, jnj, mpl, jpl, snt, abs, nil, hfl, lpr, izn, dsp, pem, lib] = await Promise.all([
+      const [kls, jnj, mpl, jpl, snt, abs, nil, hfl, lpr, izn, dsp, pem, lib, pgm] = await Promise.all([
         apiRequest<{ data: KelasRecord[] }>('/api/kelas'),
         apiRequest<{ data: JenjangRecord[] }>('/api/jenjang').catch(() => ({
           data: [] as JenjangRecord[],
@@ -165,6 +170,9 @@ export function AsatidzPortal({
         apiRequest<{ data: KedisiplinanRecord[] }>('/api/kedisiplinan'),
         apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang'),
         apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring'),
+        apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman').catch(() => ({
+          data: [] as PengumumanRecord[],
+        })),
       ]);
       setKelas(kls.data);
       setJenjangList(jnj.data ?? []);
@@ -180,6 +188,7 @@ export function AsatidzPortal({
       setPemantauanPulang(pem);
       setLiburanData(lib);
       setSelectedLiburanDate(lib.tanggalTerpilih);
+      setPengumuman(pgm.data ?? []);
     } finally {
       setLoading(false);
     }
@@ -309,6 +318,14 @@ export function AsatidzPortal({
   const pendingHafalanCount = scopedHafalan.filter(
     (h) => h.statusVerifikasi === 'menunggu'
   ).length;
+
+  const {
+    notifications: visiblePengumuman,
+    unreadCount,
+    isRead,
+    markAsRead,
+    markAllAsRead,
+  } = useNotificationInbox(user, pengumuman);
 
   const navItems: NavItem[] = [
     { id: 'kelas', label: 'Beranda Asatidz', shortLabel: 'Beranda', icon: Home },
@@ -650,18 +667,14 @@ export function AsatidzPortal({
 
                     <button
                       type="button"
-                      onClick={() =>
-                        setSection(pendingHafalanCount > 0 ? 'hafalan' : 'pemantauan_pulang')
-                      }
-                      aria-label="Lihat Antrean Verifikasi Hafalan & Pemantauan"
+                      onClick={() => setNotifModalOpen(true)}
+                      aria-label="Buka Pemberitahuan & Pengumuman Pesantren"
                       className="relative min-w-[44px] min-h-[44px] rounded-2xl bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
                     >
                       <Bell className="w-5 h-5 text-[#D4AF37]" />
-                      {pendingHafalanCount + (scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0) >
-                        0 && (
+                      {unreadCount > 0 && (
                         <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D4AF37] text-[#06211A] font-mono text-[10px] font-bold flex items-center justify-center tabular-nums">
-                          {pendingHafalanCount +
-                            (scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0)}
+                          {unreadCount}
                         </span>
                       )}
                     </button>
@@ -2418,6 +2431,16 @@ export function AsatidzPortal({
           </div>
         </form>
       </Modal>
+
+      <NotificationBellModal
+        open={notifModalOpen}
+        onClose={() => setNotifModalOpen(false)}
+        notifications={visiblePengumuman}
+        unreadCount={unreadCount}
+        isRead={isRead}
+        onMarkAsRead={markAsRead}
+        onMarkAllAsRead={markAllAsRead}
+      />
     </PortalShell>
   );
 }

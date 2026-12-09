@@ -485,6 +485,7 @@ export interface PengumumanRecord {
   jabatanPenulis: string;
   tanggalPublikasi: string;
   prioritas: 'normal' | 'penting';
+  readBy?: string[];
 }
 
 export interface KebijakanRecord {

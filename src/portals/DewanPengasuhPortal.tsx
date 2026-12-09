@@ -38,6 +38,7 @@ import type {
   MonitoringLiburanResponse,
   NilaiRecord,
   PemantauanPulangSummary,
+  PengumumanRecord,
   PerizinanRecord,
   SantriRecord,
   StaffRecord,
@@ -47,6 +48,7 @@ import type {
 import { getStaffRanahList } from '../shared/types';
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatRupiah } from '../lib/format';
+import { useNotificationInbox } from '../lib/notificationsRead';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { AkunModule, type StaffActivityStat } from '../components/account/AkunModule';
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
@@ -54,6 +56,7 @@ import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburan
 import { ManajemenAkunModule } from '../components/admin/ManajemenAkunModule';
 import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
+import { NotificationBellModal } from '../components/shared/NotificationBellModal';
 import {
   SantriCountDrilldownCard,
   resolveUserKomplek,
@@ -245,6 +248,8 @@ export function DewanPengasuhPortal({
   const [selectedLiburanDate, setSelectedLiburanDate] = useState('');
   const [accounts, setAccounts] = useState<AdminAccountView[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
+  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>([]);
+  const [notifModalOpen, setNotifModalOpen] = useState(false);
 
   // Monitoring filter state
   const [monitorTab, setMonitorTab] = useState<'santri' | 'asatidz' | 'pengurus'>('santri');
@@ -289,7 +294,7 @@ export function DewanPengasuhPortal({
     setLoading(true);
     setError(null);
     try {
-      const [ov, snt, stf, kls, jnj, jpl, mpl, abs, izn, nil, hfl, keu, ksn, kbj, lpr, dsp, pem, lib, acc, aud, jhr] =
+      const [ov, snt, stf, kls, jnj, jpl, mpl, abs, izn, nil, hfl, keu, ksn, kbj, lpr, dsp, pem, lib, acc, aud, jhr, pgm] =
         await Promise.all([
           apiRequest<{ metrics: OverviewMetrics }>('/api/overview'),
           apiRequest<{ data: SantriRecord[] }>('/api/santri'),
@@ -324,6 +329,9 @@ export function DewanPengasuhPortal({
           apiRequest<{ data: AdminAccountView[] }>('/api/admin/accounts'),
           apiRequest<{ data: AuditLogRecord[] }>('/api/admin/audit-logs'),
           apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian'),
+          apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman').catch(() => ({
+            data: [] as PengumumanRecord[],
+          })),
         ]);
       setMetrics(ov.metrics);
       const isSuperadminPreview =
@@ -354,6 +362,7 @@ export function DewanPengasuhPortal({
       setAccounts(acc.data);
       setAuditLogs(aud.data);
       setJadwalHarian(jhr.data);
+      setPengumuman(pgm.data ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat data Dewan Pengasuh.');
     } finally {
@@ -432,6 +441,14 @@ export function DewanPengasuhPortal({
       daftar,
     };
   }, [pemantauanPulang, selectedKomplek, scopedSantriIds, scopedSantri]);
+
+  const {
+    notifications: visiblePengumuman,
+    unreadCount,
+    isRead,
+    markAsRead,
+    markAllAsRead,
+  } = useNotificationInbox(user, pengumuman);
 
   const navItems: NavItem[] = [
     { id: 'ringkasan', label: 'Beranda Pengasuh', shortLabel: 'Beranda', icon: LayoutDashboard },
@@ -777,23 +794,14 @@ export function DewanPengasuhPortal({
 
                     <button
                       type="button"
-                      onClick={() =>
-                        setSection(
-                          (scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0) > 0
-                            ? 'pemantauan_pulang'
-                            : 'kebijakan'
-                        )
-                      }
-                      aria-label="Lihat Pengawasan Kebijakan dan Pemantauan"
+                      onClick={() => setNotifModalOpen(true)}
+                      aria-label="Buka Pemberitahuan & Pengumuman Pesantren"
                       className="relative min-w-[44px] min-h-[44px] rounded-2xl bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
                     >
                       <Bell className="w-5 h-5 text-[#D4AF37]" />
-                      {kebijakan.filter((k) => k.status === 'dalam_tinjauan').length +
-                        (scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0) >
-                        0 && (
+                      {unreadCount > 0 && (
                         <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D4AF37] text-[#06211A] font-mono text-[10px] font-bold flex items-center justify-center tabular-nums">
-                          {kebijakan.filter((k) => k.status === 'dalam_tinjauan').length +
-                            (scopedPemantauanPulang?.belumKembaliSesuaiJadwal ?? 0)}
+                          {unreadCount}
                         </span>
                       )}
                     </button>
@@ -2252,6 +2260,16 @@ export function DewanPengasuhPortal({
           </div>
         </form>
       </Modal>
+
+      <NotificationBellModal
+        open={notifModalOpen}
+        onClose={() => setNotifModalOpen(false)}
+        notifications={visiblePengumuman}
+        unreadCount={unreadCount}
+        isRead={isRead}
+        onMarkAsRead={markAsRead}
+        onMarkAllAsRead={markAllAsRead}
+      />
     </PortalShell>
   );
 }

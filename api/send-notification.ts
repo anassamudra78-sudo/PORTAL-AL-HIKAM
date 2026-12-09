@@ -169,39 +169,6 @@ function buildSupabaseHeaders(apiKey: string, extraHeaders?: Record<string, stri
   return headers;
 }
 
-function getFirebaseAdminApp(): App | null {
-  if (getApps().length > 0) {
-    return getApp();
-  }
-
-  const projectId = (process.env.FIREBASE_PROJECT_ID || 'portal-al-hikam')
-    .trim()
-    .replace(/^["']|["']$/g, '')
-    .replace(/[\r\n]+/g, '')
-    .trim();
-  const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || '')
-    .trim()
-    .replace(/^["']|["']$/g, '')
-    .replace(/[\r\n]+/g, '')
-    .trim();
-  const rawKey = (process.env.FIREBASE_PRIVATE_KEY || '')
-    .trim()
-    .replace(/^["']|["']$/g, '');
-  const privateKey = rawKey.replace(/\\n/g, '\n').replace(/\r/g, '').trim();
-
-  if (!projectId || !clientEmail || !privateKey) {
-    return null;
-  }
-
-  return initializeApp({
-    credential: cert({
-      projectId,
-      clientEmail,
-      privateKey,
-    }),
-  });
-}
-
 async function readJsonBody(req: NotificationApiRequest): Promise<Record<string, unknown>> {
   if (req.body && typeof req.body === 'object') {
     return req.body as Record<string, unknown>;
@@ -225,7 +192,7 @@ async function readJsonBody(req: NotificationApiRequest): Promise<Record<string,
   }
 }
 
-export async function handleSendNotificationRequest(
+export default async function handler(
   req: NotificationApiRequest,
   res: NotificationApiResponse
 ): Promise<void> {
@@ -235,11 +202,54 @@ export async function handleSendNotificationRequest(
   }
 
   if (req.method !== 'POST') {
-    res.status(405).json({ error: 'Method not allowed. Gunakan POST.' });
+    res.status(405).json({ success: false, error: 'Method not allowed. Gunakan POST.' });
     return;
   }
 
   try {
+    const projectId = (process.env.FIREBASE_PROJECT_ID || 'portal-al-hikam')
+      .trim()
+      .replace(/^["']|["']$/g, '')
+      .replace(/[\r\n]+/g, '')
+      .trim();
+    const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || '')
+      .trim()
+      .replace(/^["']|["']$/g, '')
+      .replace(/[\r\n]+/g, '')
+      .trim();
+    const rawKey = (process.env.FIREBASE_PRIVATE_KEY || '')
+      .trim()
+      .replace(/^["']|["']$/g, '');
+    const privateKey = rawKey.replace(/\\n/g, '\n').replace(/\r/g, '').trim();
+
+    if (!projectId || !clientEmail || !privateKey) {
+      console.warn('[FCM] Kredensial Firebase Admin belum lengkap di environment server:', {
+        hasProjectId: Boolean(projectId),
+        hasClientEmail: Boolean(clientEmail),
+        hasPrivateKey: Boolean(privateKey),
+      });
+      res.status(200).json({
+        success: false,
+        ok: false,
+        skipped: true,
+        error: 'Kredensial Firebase Admin belum dikonfigurasi di environment server.',
+      });
+      return;
+    }
+
+    let firebaseApp: App;
+    if (getApps().length > 0) {
+      firebaseApp = getApp();
+    } else {
+      firebaseApp = initializeApp({
+        credential: cert({
+          projectId,
+          clientEmail,
+          privateKey,
+        }),
+      });
+    }
+
     const bodyObj = await readJsonBody(req);
     const title = cleanText(bodyObj.title, 160);
     const messageBody = cleanText(bodyObj.body, 600);
@@ -248,17 +258,7 @@ export async function handleSendNotificationRequest(
     const fallbackBodyTokens = extractTokensFromBody(bodyObj.tokens);
 
     if (!title || !messageBody) {
-      res.status(400).json({ error: 'Judul dan isi notifikasi wajib diisi.' });
-      return;
-    }
-
-    const firebaseApp = getFirebaseAdminApp();
-    if (!firebaseApp) {
-      res.status(200).json({
-        ok: false,
-        skipped: true,
-        message: 'Kredensial Firebase Admin belum dikonfigurasi di environment server.',
-      });
+      res.status(400).json({ success: false, error: 'Judul dan isi notifikasi wajib diisi.' });
       return;
     }
 
@@ -275,24 +275,28 @@ export async function handleSendNotificationRequest(
     const collectionsUrl = `${supabaseUrl}/rest/v1/portal_collections`;
 
     if (supabaseUrl && supabaseKey) {
-      const fetchRes = await fetch(
-        `${collectionsUrl}?select=key,data&key=eq.${encodeURIComponent(DEVICE_TOKENS_KEY)}`,
-        {
-          method: 'GET',
-          headers: buildSupabaseHeaders(supabaseKey),
+      let fetchRes: Response | null = null;
+      try {
+        fetchRes = await fetch(
+          `${collectionsUrl}?select=key,data&key=eq.${encodeURIComponent(DEVICE_TOKENS_KEY)}`,
+          {
+            method: 'GET',
+            headers: buildSupabaseHeaders(supabaseKey),
+          }
+        );
+      } catch (fetchErr) {
+        if (fallbackBodyTokens.length === 0) {
+          throw fetchErr;
         }
-      ).catch((fetchErr) => {
-        console.warn('[FCM] Gagal mengakses Supabase portal_collections:', fetchErr);
-        return null;
-      });
+        console.warn('[FCM] Gagal mengakses Supabase portal_collections, memakai fallback tokens:', fetchErr);
+      }
 
       if (fetchRes && !fetchRes.ok) {
         const errText = await fetchRes.text().catch(() => fetchRes.statusText);
         if (fallbackBodyTokens.length === 0) {
-          res.status(500).json({
-            error: `Gagal membaca deviceTokens dari portal_collections: ${errText || fetchRes.status}`,
-          });
-          return;
+          throw new Error(
+            `Gagal membaca deviceTokens dari portal_collections (${fetchRes.status}): ${errText || fetchRes.statusText}`
+          );
         }
         console.warn('[FCM] Membaca deviceTokens gagal, menggunakan fallback tokens dari body:', errText);
       } else if (fetchRes && fetchRes.ok) {
@@ -316,7 +320,15 @@ export async function handleSendNotificationRequest(
             ? entries.filter((entry) => {
                 const entryRole =
                   typeof entry?.role === 'string' ? entry.role.trim().toLowerCase() : '';
-                return Boolean(entryRole && targetRoles.includes(entryRole));
+                const entryRoles = Array.isArray((entry as { roles?: unknown }).roles)
+                  ? ((entry as { roles?: unknown[] }).roles ?? [])
+                      .filter((r): r is string => typeof r === 'string')
+                      .map((r) => r.trim().toLowerCase())
+                  : [];
+                return (
+                  (Boolean(entryRole) && targetRoles.includes(entryRole)) ||
+                  entryRoles.some((r) => targetRoles.includes(r))
+                );
               })
             : entries;
 
@@ -333,7 +345,13 @@ export async function handleSendNotificationRequest(
     });
 
     if (tokens.length === 0) {
-      res.status(200).json({ ok: true, sentCount: 0, failureCount: 0, cleanedCount: 0 });
+      res.status(200).json({
+        success: true,
+        ok: true,
+        sentCount: 0,
+        failureCount: 0,
+        cleanedCount: 0,
+      });
       return;
     }
 
@@ -436,18 +454,22 @@ export async function handleSendNotificationRequest(
     });
 
     res.status(200).json({
+      success: true,
       ok: true,
       sentCount,
       failureCount,
       cleanedCount: staleTokens.length,
       ...(errorDetails.length > 0 ? { errorDetails } : {}),
     });
-  } catch (err) {
-    console.error('Error sending FCM multicast:', err);
+  } catch (err: unknown) {
+    const errorObj = err as { message?: string; stack?: string } | undefined;
+    const errorMessage = errorObj?.message || String(err);
+    console.error('[FCM FATAL ERROR]:', errorMessage, errorObj?.stack);
     res.status(500).json({
-      error: err instanceof Error ? err.message : 'Gagal mengirim push notification.',
+      success: false,
+      error: errorMessage,
     });
   }
 }
 
-export default handleSendNotificationRequest;
+export { handler as handleSendNotificationRequest };
