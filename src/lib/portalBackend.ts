@@ -30,7 +30,9 @@ import {
   extractValidStaffRanahList,
   getStaffRanahList,
   getUserRoles,
+  hasProtectedLeadershipRole,
   isStaffRanah,
+  isTrueSuperadminAccount,
   userHasRole,
   type AbsensiRecord,
   type AdminAccountView,
@@ -7169,6 +7171,7 @@ export async function dispatchPortalRequest<T>(
     }
     const role = cleanStr(body.role, 30) as UserRole;
     const validRoles: UserRole[] = [
+      'superadmin',
       'dewan_pengasuh',
       'pengurus',
       'asatidz',
@@ -7177,6 +7180,27 @@ export async function dispatchPortalRequest<T>(
     ];
     if (!validRoles.includes(role)) {
       throw new BackendHttpError('Peran pengguna tidak valid.', 400);
+    }
+    if (
+      !isTrueSuperadminAccount(user) &&
+      (role === 'superadmin' || role === 'dewan_pengasuh' || role === 'pengurus')
+    ) {
+      addAuditLog(store, {
+        aksi: 'AKSES_DITOLAK_BUAT_AKUN',
+        kategori: 'Manajemen Akun',
+        aktorId: user.id,
+        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+        aktorRole: user.role,
+        target: `${cleanStr(body.nama, 120) || '-'} (${role})`,
+        detail:
+          'Penolakan RBAC: Hanya Superadmin (ID SA-001) yang berhak membuat akun Pengurus, Dewan Pengasuh, atau Superadmin.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']).catch(() => undefined);
+      throw new BackendHttpError(
+        'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak membuat akun Pengurus, Dewan Pengasuh, atau Superadmin.',
+        403
+      );
     }
 
     const nama = cleanStr(body.nama, 120);
@@ -7378,6 +7402,25 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Akun pengguna tidak ditemukan.', 404);
     }
 
+    if (!isTrueSuperadminAccount(user) && hasProtectedLeadershipRole(target)) {
+      addAuditLog(store, {
+        aksi: 'AKSES_DITOLAK_RESET_PASSWORD',
+        kategori: 'Manajemen Akun',
+        aktorId: user.id,
+        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+        aktorRole: user.role,
+        target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+        detail:
+          'Penolakan RBAC: Akun non-Superadmin dilarang mereset sandi akun Superadmin, Dewan Pengasuh, atau Pengurus.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']).catch(() => undefined);
+      throw new BackendHttpError(
+        'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak mereset sandi akun Superadmin, Dewan Pengasuh, atau Pengurus.',
+        403
+      );
+    }
+
     const newPassword = typeof body.newPassword === 'string' ? body.newPassword.trim() : '';
     const snapshotReset = captureCollectionSnapshot(store, ['users', 'auditLogs']);
 
@@ -7410,12 +7453,12 @@ export async function dispatchPortalRequest<T>(
       aksi: 'RESET_PASSWORD_ADMIN',
       kategori: 'Manajemen Akun',
       aktorId: user.id,
-      aktorNama: user.nama,
+      aktorNama: `${user.nama} (${user.kodeIdentitas})`,
       aktorRole: user.role,
-      target: `${target.nama} (${target.kodeIdentitas})`,
+      target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
       detail: target.activationCode
-        ? `Password direset dan seluruh sesi dicabut. Kode aktivasi ulang: ${target.activationCode}.`
-        : 'Password baru di-hash oleh administrator dan seluruh sesi lama dicabut.',
+        ? `Password direset oleh ${user.nama} (${user.kodeIdentitas}) dan seluruh sesi dicabut. Kode aktivasi ulang: ${target.activationCode}.`
+        : `Password baru ditetapkan oleh ${user.nama} (${user.kodeIdentitas}) dan seluruh sesi lama dicabut.`,
       status: 'peringatan',
     });
 
@@ -7492,8 +7535,29 @@ export async function dispatchPortalRequest<T>(
     if (!target) {
       throw new BackendHttpError('Akun pengguna tidak ditemukan.', 404);
     }
+    if (userHasRole(target, 'superadmin') || target.kodeIdentitas.trim().toUpperCase() === 'SA-001') {
+      throw new BackendHttpError('Akun induk Superadmin tidak dapat dinonaktifkan.', 403);
+    }
     if (target.id === user.id) {
       throw new BackendHttpError('Anda tidak dapat menonaktifkan akun Anda sendiri.', 400);
+    }
+    if (!isTrueSuperadminAccount(user) && hasProtectedLeadershipRole(target)) {
+      addAuditLog(store, {
+        aksi: 'AKSES_DITOLAK_STATUS_AKUN',
+        kategori: 'Manajemen Akun',
+        aktorId: user.id,
+        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+        aktorRole: user.role,
+        target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+        detail:
+          'Penolakan RBAC: Akun non-Superadmin dilarang mengubah status aktif akun Dewan Pengasuh atau Pengurus.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']).catch(() => undefined);
+      throw new BackendHttpError(
+        'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak menonaktifkan atau mengaktifkan akun Pengurus dan Dewan Pengasuh.',
+        403
+      );
     }
 
     const snapshotStatusAcc = captureCollectionSnapshot(store, ['users', 'auditLogs']);
@@ -7504,12 +7568,12 @@ export async function dispatchPortalRequest<T>(
       aksi: isActive ? 'AKTIFKAN_AKUN' : 'NONAKTIFKAN_AKUN',
       kategori: 'Manajemen Akun',
       aktorId: user.id,
-      aktorNama: user.nama,
+      aktorNama: `${user.nama} (${user.kodeIdentitas})`,
       aktorRole: user.role,
-      target: `${target.nama} (${target.kodeIdentitas})`,
+      target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
       detail: isActive
-        ? 'Status akun diaktifkan kembali oleh administrator.'
-        : 'Akun dinonaktifkan dan seluruh sesi aktif dicabut.',
+        ? `Status akun diaktifkan kembali oleh ${user.nama} (${user.kodeIdentitas}).`
+        : `Akun dinonaktifkan oleh ${user.nama} (${user.kodeIdentitas}) dan seluruh sesi aktif dicabut.`,
       status: isActive ? 'berhasil' : 'peringatan',
     });
 
@@ -7538,11 +7602,29 @@ export async function dispatchPortalRequest<T>(
     if (!target) {
       throw new BackendHttpError('Akun pengguna tidak ditemukan.', 404);
     }
-    if (target.role === 'superadmin') {
+    if (userHasRole(target, 'superadmin') || target.kodeIdentitas.trim().toUpperCase() === 'SA-001') {
       throw new BackendHttpError('Akun induk Superadmin tidak dapat dihapus.', 403);
     }
     if (target.id === user.id) {
       throw new BackendHttpError('Anda tidak dapat menghapus akun yang sedang digunakan.', 400);
+    }
+    if (!isTrueSuperadminAccount(user) && hasProtectedLeadershipRole(target)) {
+      addAuditLog(store, {
+        aksi: 'AKSES_DITOLAK_HAPUS_AKUN',
+        kategori: 'Manajemen Akun',
+        aktorId: user.id,
+        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+        aktorRole: user.role,
+        target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+        detail:
+          'Penolakan RBAC: Akun non-Superadmin dilarang menghapus akun Dewan Pengasuh atau Pengurus.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']).catch(() => undefined);
+      throw new BackendHttpError(
+        'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak menghapus akun Pengurus atau Dewan Pengasuh.',
+        403
+      );
     }
 
     const snapshotDelAcc = captureCollectionSnapshot(store, ['users', 'auditLogs']);
@@ -7552,10 +7634,10 @@ export async function dispatchPortalRequest<T>(
       aksi: 'HAPUS_AKUN_PENGGUNA',
       kategori: 'Manajemen Akun',
       aktorId: user.id,
-      aktorNama: user.nama,
+      aktorNama: `${user.nama} (${user.kodeIdentitas})`,
       aktorRole: user.role,
       target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
-      detail: 'Akun pengguna dihapus oleh administrator.',
+      detail: `Akun pengguna dihapus oleh ${user.nama} (${user.kodeIdentitas}).`,
       status: 'peringatan',
     });
 

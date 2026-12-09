@@ -345,6 +345,7 @@ export default function App() {
       ? {
           ...user,
           role: effectiveRole,
+          authenticatedRole: user.role,
           santriId: selectedSantriId || santriList[0]?.id,
           anakIds: selectedSantriId
             ? [selectedSantriId]
@@ -357,8 +358,12 @@ export default function App() {
       ? {
           ...user,
           role: effectiveRole,
+          authenticatedRole: user.role,
         }
-      : user;
+      : {
+          ...user,
+          authenticatedRole: user.role,
+        };
 
   const handleUserUpdated = (updated: UserAccount) => {
     setUser((prev) => {

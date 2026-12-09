@@ -6,7 +6,9 @@ import {
   extractValidStaffRanahList,
   getStaffRanahList,
   getUserRoles,
+  hasProtectedLeadershipRole,
   isStaffRanah,
+  isTrueSuperadminAccount,
   userHasRole,
   type AbsensiRecord,
   type HafalanRecord,
@@ -5381,6 +5383,7 @@ export function createApiRouter(): Router {
       }
       const role = cleanStr(req.body?.role, 30) as UserRole;
       const validRoles: UserRole[] = [
+        'superadmin',
         'dewan_pengasuh',
         'pengurus',
         'asatidz',
@@ -5389,6 +5392,27 @@ export function createApiRouter(): Router {
       ];
       if (!validRoles.includes(role)) {
         res.status(400).json({ error: 'Peran pengguna tidak valid.' });
+        return;
+      }
+      if (
+        !isTrueSuperadminAccount(req.user!) &&
+        (role === 'superadmin' || role === 'dewan_pengasuh' || role === 'pengurus')
+      ) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_BUAT_AKUN',
+          kategori: 'Manajemen Akun',
+          aktorId: req.user!.id,
+          aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+          aktorRole: req.user!.role,
+          target: `${cleanStr(req.body?.nama, 120) || '-'} (${role})`,
+          detail:
+            'Penolakan RBAC: Hanya Superadmin (ID SA-001) yang berhak membuat akun Pengurus, Dewan Pengasuh, atau Superadmin.',
+          status: 'ditolak',
+        });
+        res.status(403).json({
+          error:
+            'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak membuat akun Pengurus, Dewan Pengasuh, atau Superadmin.',
+        });
         return;
       }
 
@@ -5590,6 +5614,24 @@ export function createApiRouter(): Router {
         res.status(404).json({ error: 'Akun pengguna tidak ditemukan.' });
         return;
       }
+      if (!isTrueSuperadminAccount(req.user!) && hasProtectedLeadershipRole(target)) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_RESET_PASSWORD',
+          kategori: 'Manajemen Akun',
+          aktorId: req.user!.id,
+          aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+          aktorRole: req.user!.role,
+          target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+          detail:
+            'Penolakan RBAC: Akun non-Superadmin dilarang mereset sandi akun Superadmin, Dewan Pengasuh, atau Pengurus.',
+          status: 'ditolak',
+        });
+        res.status(403).json({
+          error:
+            'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak mereset sandi akun Superadmin, Dewan Pengasuh, atau Pengurus.',
+        });
+        return;
+      }
 
       const newPassword =
         typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
@@ -5625,12 +5667,12 @@ export function createApiRouter(): Router {
         aksi: 'RESET_PASSWORD_ADMIN',
         kategori: 'Manajemen Akun',
         aktorId: req.user!.id,
-        aktorNama: req.user!.nama,
+        aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
         aktorRole: req.user!.role,
-        target: `${target.nama} (${target.kodeIdentitas})`,
+        target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
         detail: target.activationCode
-          ? `Password direset dan seluruh sesi dicabut. Kode aktivasi ulang: ${target.activationCode}.`
-          : 'Password baru di-hash oleh administrator dan seluruh sesi lama dicabut.',
+          ? `Password direset oleh ${req.user!.nama} (${req.user!.kodeIdentitas}) dan seluruh sesi dicabut. Kode aktivasi ulang: ${target.activationCode}.`
+          : `Password baru ditetapkan oleh ${req.user!.nama} (${req.user!.kodeIdentitas}) dan seluruh sesi lama dicabut.`,
         status: 'peringatan',
       });
 
@@ -5710,8 +5752,33 @@ export function createApiRouter(): Router {
         res.status(404).json({ error: 'Akun pengguna tidak ditemukan.' });
         return;
       }
+      if (
+        userHasRole(target, 'superadmin') ||
+        target.kodeIdentitas.trim().toUpperCase() === 'SA-001'
+      ) {
+        res.status(403).json({ error: 'Akun induk Superadmin tidak dapat dinonaktifkan.' });
+        return;
+      }
       if (target.id === req.user!.id) {
         res.status(400).json({ error: 'Anda tidak dapat menonaktifkan akun Anda sendiri.' });
+        return;
+      }
+      if (!isTrueSuperadminAccount(req.user!) && hasProtectedLeadershipRole(target)) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_STATUS_AKUN',
+          kategori: 'Manajemen Akun',
+          aktorId: req.user!.id,
+          aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+          aktorRole: req.user!.role,
+          target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+          detail:
+            'Penolakan RBAC: Akun non-Superadmin dilarang mengubah status aktif akun Dewan Pengasuh atau Pengurus.',
+          status: 'ditolak',
+        });
+        res.status(403).json({
+          error:
+            'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak menonaktifkan atau mengaktifkan akun Pengurus dan Dewan Pengasuh.',
+        });
         return;
       }
 
@@ -5725,12 +5792,12 @@ export function createApiRouter(): Router {
         aksi: isActive ? 'AKTIFKAN_AKUN' : 'NONAKTIFKAN_AKUN',
         kategori: 'Manajemen Akun',
         aktorId: req.user!.id,
-        aktorNama: req.user!.nama,
+        aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
         aktorRole: req.user!.role,
-        target: `${target.nama} (${target.kodeIdentitas})`,
+        target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
         detail: isActive
-          ? 'Status akun diaktifkan kembali oleh administrator.'
-          : 'Akun dinonaktifkan dan seluruh sesi aktif dicabut.',
+          ? `Status akun diaktifkan kembali oleh ${req.user!.nama} (${req.user!.kodeIdentitas}).`
+          : `Akun dinonaktifkan oleh ${req.user!.nama} (${req.user!.kodeIdentitas}) dan seluruh sesi aktif dicabut.`,
         status: isActive ? 'berhasil' : 'peringatan',
       });
 
@@ -5757,12 +5824,33 @@ export function createApiRouter(): Router {
         res.status(404).json({ error: 'Akun pengguna tidak ditemukan.' });
         return;
       }
-      if (target.role === 'superadmin') {
+      if (
+        userHasRole(target, 'superadmin') ||
+        target.kodeIdentitas.trim().toUpperCase() === 'SA-001'
+      ) {
         res.status(403).json({ error: 'Akun induk Superadmin tidak dapat dihapus.' });
         return;
       }
       if (target.id === req.user!.id) {
         res.status(400).json({ error: 'Anda tidak dapat menghapus akun yang sedang digunakan.' });
+        return;
+      }
+      if (!isTrueSuperadminAccount(req.user!) && hasProtectedLeadershipRole(target)) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_HAPUS_AKUN',
+          kategori: 'Manajemen Akun',
+          aktorId: req.user!.id,
+          aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+          aktorRole: req.user!.role,
+          target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+          detail:
+            'Penolakan RBAC: Akun non-Superadmin dilarang menghapus akun Dewan Pengasuh atau Pengurus.',
+          status: 'ditolak',
+        });
+        res.status(403).json({
+          error:
+            'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak menghapus akun Pengurus atau Dewan Pengasuh.',
+        });
         return;
       }
 
@@ -5773,10 +5861,10 @@ export function createApiRouter(): Router {
         aksi: 'HAPUS_AKUN_PENGGUNA',
         kategori: 'Manajemen Akun',
         aktorId: req.user!.id,
-        aktorNama: req.user!.nama,
+        aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
         aktorRole: req.user!.role,
         target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
-        detail: 'Akun pengguna dihapus oleh administrator.',
+        detail: `Akun pengguna dihapus oleh ${req.user!.nama} (${req.user!.kodeIdentitas}).`,
         status: 'peringatan',
       });
 

@@ -8,12 +8,15 @@ import {
   UserCheck,
   UserX,
 } from 'lucide-react';
-import type {
-  AdminAccountView,
-  AuditLogRecord,
-  SantriRecord,
-  UserAccount,
-  UserRole,
+import {
+  hasProtectedLeadershipRole,
+  isTrueSuperadminAccount,
+  userHasRole,
+  type AdminAccountView,
+  type AuditLogRecord,
+  type SantriRecord,
+  type UserAccount,
+  type UserRole,
 } from '../../shared/types';
 import { apiRequest } from '../../lib/api';
 import { formatDateTimeId, getRoleDisplayLabel } from '../../lib/format';
@@ -97,8 +100,23 @@ export function ManajemenAkunModule({
   const pendingActivationCount = accounts.filter((a) => !a.isActivated).length;
   const waliCount = accounts.filter((a) => a.role === 'wali_santri').length;
 
+  const isSuperadminActor = isTrueSuperadminAccount(currentUser);
+  const canManageTargetAccount = (acc: Pick<UserAccount, 'role' | 'roles'>) =>
+    isSuperadminActor || !hasProtectedLeadershipRole(acc);
+  const canToggleTargetStatus = (acc: Pick<UserAccount, 'id' | 'role' | 'roles'>) =>
+    acc.id !== currentUser.id && !userHasRole(acc, 'superadmin') && canManageTargetAccount(acc);
+
   const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (
+      !isSuperadminActor &&
+      (newRole === 'superadmin' || newRole === 'dewan_pengasuh' || newRole === 'pengurus')
+    ) {
+      setErrorMsg(
+        'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak membuat akun Pengurus, Dewan Pengasuh, atau Superadmin.'
+      );
+      return;
+    }
     setSubmitting(true);
     setErrorMsg(null);
     setFeedback(null);
@@ -148,11 +166,18 @@ export function ManajemenAkunModule({
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resetTarget) return;
+    if (!canManageTargetAccount(resetTarget)) {
+      setErrorMsg(
+        'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak mereset sandi akun Superadmin, Dewan Pengasuh, atau Pengurus.'
+      );
+      return;
+    }
     setSubmitting(true);
     setErrorMsg(null);
     setFeedback(null);
     try {
       const isStaff =
+        resetTarget.role === 'superadmin' ||
         resetTarget.role === 'dewan_pengasuh' ||
         resetTarget.role === 'pengurus' ||
         resetTarget.role === 'asatidz';
@@ -207,6 +232,12 @@ export function ManajemenAkunModule({
   };
 
   const handleToggleActive = async (acc: AdminAccountView) => {
+    if (!canToggleTargetStatus(acc)) {
+      setErrorMsg(
+        'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak menonaktifkan atau mengaktifkan akun Pengurus maupun Dewan Pengasuh.'
+      );
+      return;
+    }
     setErrorMsg(null);
     setFeedback(null);
     try {
@@ -317,6 +348,12 @@ export function ManajemenAkunModule({
             type="button"
             onClick={() => {
               setErrorMsg(null);
+              if (
+                !isSuperadminActor &&
+                (newRole === 'superadmin' || newRole === 'dewan_pengasuh' || newRole === 'pengurus')
+              ) {
+                setNewRole('wali_santri');
+              }
               setCreateOpen(true);
             }}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer self-start sm:self-auto"
@@ -498,24 +535,26 @@ export function ManajemenAkunModule({
                                 <span>Tautkan Anak</span>
                               </button>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setResetTarget(acc);
-                                setResetMode(
-                                  acc.role === 'santri' || acc.role === 'wali_santri'
-                                    ? 'kode'
-                                    : 'password'
-                                );
-                                setResetPasswordVal('');
-                                setErrorMsg(null);
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] text-[11px] font-semibold cursor-pointer"
-                            >
-                              <KeyRound className="w-3 h-3 text-[#9A721A] dark:text-[#E8C55A]" />
-                              <span>Reset Sandi</span>
-                            </button>
-                            {acc.id !== currentUser.id && (
+                            {canManageTargetAccount(acc) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResetTarget(acc);
+                                  setResetMode(
+                                    acc.role === 'santri' || acc.role === 'wali_santri'
+                                      ? 'kode'
+                                      : 'password'
+                                  );
+                                  setResetPasswordVal('');
+                                  setErrorMsg(null);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] text-[11px] font-semibold cursor-pointer"
+                              >
+                                <KeyRound className="w-3 h-3 text-[#9A721A] dark:text-[#E8C55A]" />
+                                <span>Reset Sandi</span>
+                              </button>
+                            )}
+                            {canToggleTargetStatus(acc) && (
                               <button
                                 type="button"
                                 onClick={() => handleToggleActive(acc)}
@@ -607,7 +646,9 @@ export function ManajemenAkunModule({
                         </td>
                         <td className="py-3 px-4">
                           <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{log.aktorNama}</div>
-                          <div className="text-[11px] text-[#647D73] dark:text-slate-400">{log.aktorRole}</div>
+                          <div className="text-[11px] text-[#647D73] dark:text-slate-400">
+                            {log.aktorRole} · ID {log.aktorId}
+                          </div>
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
                           <div className="font-medium text-[#14241E] dark:text-slate-100">{log.kategori}</div>
@@ -666,8 +707,12 @@ export function ManajemenAkunModule({
               <option value="wali_santri">Wali Santri (Ayah / Ibu / Wali)</option>
               <option value="santri">Santri (Dari Data Induk Santri)</option>
               <option value="asatidz">Asatidz (Pengajar / Musyrif)</option>
-              <option value="pengurus">Pengurus Pesantren</option>
-              <option value="dewan_pengasuh">Dewan Pengasuh</option>
+              {isSuperadminActor && (
+                <>
+                  <option value="pengurus">Pengurus Pesantren</option>
+                  <option value="dewan_pengasuh">Dewan Pengasuh</option>
+                </>
+              )}
             </select>
           </div>
 

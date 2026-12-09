@@ -202,12 +202,35 @@ export function userHasRole(
   return getUserRoles(user).includes(role);
 }
 
+export function isTrueSuperadminAccount(
+  user: Pick<UserAccount, 'role' | 'roles' | 'kodeIdentitas' | 'authenticatedRole'>
+): boolean {
+  const effectiveAuthRole = user.authenticatedRole ?? user.role;
+  return (
+    effectiveAuthRole === 'superadmin' ||
+    userHasRole(user, 'superadmin') ||
+    user.kodeIdentitas.trim().toUpperCase() === 'SA-001'
+  );
+}
+
+export function hasProtectedLeadershipRole(
+  account: Pick<UserAccount, 'role' | 'roles'>
+): boolean {
+  const roles = getUserRoles(account);
+  return (
+    roles.includes('superadmin') ||
+    roles.includes('dewan_pengasuh') ||
+    roles.includes('pengurus')
+  );
+}
+
 export interface UserAccount {
   id: string;
   username: string;
   nama: string;
   role: UserRole;
   roles?: UserRole[];
+  authenticatedRole?: UserRole;
   jabatan: string;
   unit: string;
   bidangPengurus?: string;
