@@ -50,6 +50,7 @@ import { apiRequest } from '../lib/api';
 import { formatDateId, formatRupiah } from '../lib/format';
 import { useNotificationInbox } from '../lib/notificationsRead';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
+import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
 import { AkunModule, type StaffActivityStat } from '../components/account/AkunModule';
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
@@ -211,6 +212,7 @@ export function DewanPengasuhPortal({
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
+  const { kpiGridClass, threeCardGridClass, shortcutGridClass } = useAdaptiveLayout(true);
   const [section, setSection] = useState('ringkasan');
   const [selectedKomplek, setSelectedKomplek] = useState<KomplekSantri | 'Semua'>(() =>
     resolveUserKomplek(user)
@@ -879,7 +881,7 @@ export function DewanPengasuhPortal({
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
               <div
-                className="grid grid-cols-3 md:grid-cols-6 gap-2.5 sm:gap-3"
+                className={shortcutGridClass}
                 aria-label="Pintasan Cepat Dewan Pengasuh"
               >
                 {[
@@ -942,7 +944,7 @@ export function DewanPengasuhPortal({
               </div>
 
               {/* Primary KPI Strip */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+              <div className={kpiGridClass}>
                 <SantriCountDrilldownCard
                   user={user}
                   santriList={santri}
@@ -1429,7 +1431,7 @@ export function DewanPengasuhPortal({
 
               {reportTab === 'pendidikan' && (
                 <div className="space-y-6">
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+                  <div className={threeCardGridClass}>
                     <MetricTile
                       label="Rata-Rata Nilai Semester"
                       value={scopedRataNilai}
@@ -1547,7 +1549,7 @@ export function DewanPengasuhPortal({
 
               {reportTab === 'keamanan' && (
                 <div className="space-y-6">
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+                  <div className={threeCardGridClass}>
                     <MetricTile
                       label="Santri Sedang Di Luar"
                       value={scopedPerizinan.filter((p) => p.status === 'sedang_keluar').length}
@@ -1615,7 +1617,7 @@ export function DewanPengasuhPortal({
                 <div className="space-y-6">
                   {/* Kas Khusus Santri (Rp 10.000 / bulan) — Selalu Terbuka untuk Dewan Pengasuh */}
                   <div className="space-y-4">
-                    <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
+                    <div className={threeCardGridClass}>
                       <MetricTile
                         label="Total Kas Santri Terkumpul"
                         value={formatRupiah(kasSantriData?.summary.totalTerkumpul ?? 0)}
@@ -1754,7 +1756,7 @@ export function DewanPengasuhPortal({
                   {/* Kas Utama & Syahriah — Dibatasi Privasi Bendahara Utama */}
                   {kasUtamaVisible ? (
                     <>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+                      <div className={threeCardGridClass}>
                         <MetricTile
                           label="Total Pemasukan Kas Utama"
                           value={formatRupiah(metrics.totalPemasukan ?? 0)}

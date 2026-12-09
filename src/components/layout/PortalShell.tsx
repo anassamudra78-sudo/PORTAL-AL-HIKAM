@@ -15,6 +15,7 @@ import { getRoleDisplayLabel } from '../../lib/format';
 import { useTheme } from '../../lib/theme';
 import { AlHikamEmblem } from '../ornaments/IslamicPattern';
 import { resetBodyScrollLock, useBodyScrollLock } from '../ui/Primitives';
+import { useAdaptiveLayout } from '../../hooks/useAdaptiveLayout';
 import {
   FCM_TOKEN_UPDATED_EVENT,
   initAndRegisterPushNotifications,
@@ -90,6 +91,7 @@ export function PortalShell({
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [theme, setTheme] = useTheme();
   const isDark = theme === 'dark';
+  const { showSidebar, showBottomNav } = useAdaptiveLayout(true);
   const isNativeRuntime = isNativeCapacitorRuntime();
   const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
     typeof window !== 'undefined' && 'Notification' in window
@@ -285,6 +287,12 @@ export function PortalShell({
   }, [mobileMenuOpen]);
 
   useEffect(() => {
+    if (showSidebar && mobileMenuOpen) {
+      setMobileMenuOpen(false);
+    }
+  }, [showSidebar, mobileMenuOpen]);
+
+  useEffect(() => {
     if (!mobileMenuOpen) {
       resetBodyScrollLock();
     }
@@ -401,16 +409,22 @@ export function PortalShell({
   );
 
   return (
-    <div className="h-full min-h-0 flex-1 overflow-hidden flex flex-col md:flex-row bg-[#F3F6F4] dark:bg-[#071410] text-[#14241E] dark:text-slate-100 transition-colors duration-200">
-      {/* Tablet & Desktop Fixed Emerald Sidebar (w-64) */}
-      <aside className="hidden md:block w-64 shrink-0 h-full overflow-y-auto overscroll-contain border-r border-transparent dark:border-[#19332A]">
-        {renderSidebarContent()}
-      </aside>
+    <div
+      className={`h-full min-h-0 flex-1 overflow-hidden flex ${
+        showSidebar ? 'flex-row' : 'flex-col'
+      } bg-[#F3F6F4] dark:bg-[#071410] text-[#14241E] dark:text-slate-100 transition-colors duration-200`}
+    >
+      {/* Desktop & Tablet Landscape Fixed Emerald Sidebar (w-64) */}
+      {showSidebar && (
+        <aside className="w-64 shrink-0 h-full overflow-y-auto overscroll-contain border-r border-transparent dark:border-[#19332A]">
+          {renderSidebarContent()}
+        </aside>
+      )}
 
-      {/* Mobile Drawer (< 768px) for Full Menu Access */}
-      {mobileMenuOpen && (
+      {/* Mobile & Tablet Portrait Drawer for Full Menu Access */}
+      {showBottomNav && mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-50 md:hidden flex overscroll-contain touch-pan-y"
+          className="fixed inset-0 z-50 flex overscroll-contain touch-pan-y"
           role="dialog"
           aria-modal="true"
           aria-label="Menu Navigasi Portal"
@@ -428,64 +442,67 @@ export function PortalShell({
 
       {/* Main Workspace Area */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full overflow-hidden">
-        {/* Mobile Top App Bar (< 768px) terpisah di luar area <main> agar selalu menempel di atas */}
-        <header className="md:hidden shrink-0 h-14 bg-white dark:bg-[#0D201A] border-b border-slate-200/80 dark:border-[#1E3B31] px-3 flex items-center justify-between gap-2 z-30">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="min-w-[36px] min-h-[36px] -ml-1 rounded-xl text-[#0B3D2E] dark:text-emerald-200 hover:bg-[#EDF4F0] dark:hover:bg-[#143027] cursor-pointer flex items-center justify-center shrink-0"
-              aria-label="Buka semua menu navigasi"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <div className="shrink-0">
-              <AlHikamEmblem size={26} variant="gold-on-dark" />
-            </div>
-            <div className="min-w-0">
-              <div className="font-display text-[13px] font-bold text-[#0B3D2E] dark:text-emerald-100 truncate leading-tight">
-                Portal {getRoleDisplayLabel(user.role)}
+        {/* Mobile & Tablet Portrait Top App Bar */}
+        {showBottomNav && (
+          <header className="shrink-0 h-14 bg-white dark:bg-[#0D201A] border-b border-slate-200/80 dark:border-[#1E3B31] px-3 sm:px-5 flex items-center justify-between gap-2 z-30">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="min-w-[36px] min-h-[36px] -ml-1 rounded-xl text-[#0B3D2E] dark:text-emerald-200 hover:bg-[#EDF4F0] dark:hover:bg-[#143027] cursor-pointer flex items-center justify-center shrink-0"
+                aria-label="Buka semua menu navigasi"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <div className="shrink-0">
+                <AlHikamEmblem size={26} variant="gold-on-dark" />
               </div>
-              <div className="text-[11px] text-[#526B61] dark:text-slate-300 truncate leading-tight">
-                {activeNav?.label ?? 'Beranda'}
+              <div className="min-w-0">
+                <div className="font-display text-[13px] font-bold text-[#0B3D2E] dark:text-emerald-100 truncate leading-tight">
+                  Portal {getRoleDisplayLabel(user.role)}
+                </div>
+                <div className="text-[11px] text-[#526B61] dark:text-slate-300 truncate leading-tight">
+                  {activeNav?.label ?? 'Beranda'}
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setTheme(isDark ? 'light' : 'dark')}
-              aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
-              title={isDark ? 'Mode Terang' : 'Mode Gelap'}
-              className="min-w-[36px] min-h-[36px] p-1.5 rounded-xl bg-slate-100 dark:bg-[#132B23] text-[#0B3D2E] dark:text-[#E8C55A] hover:bg-slate-200 dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer flex items-center justify-center shrink-0"
-            >
-              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setTheme(isDark ? 'light' : 'dark')}
+                aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
+                title={isDark ? 'Mode Terang' : 'Mode Gelap'}
+                className="min-w-[36px] min-h-[36px] p-1.5 rounded-xl bg-slate-100 dark:bg-[#132B23] text-[#0B3D2E] dark:text-[#E8C55A] hover:bg-slate-200 dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer flex items-center justify-center shrink-0"
+              >
+                {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                void onLogout();
-              }}
-              className="inline-flex items-center justify-center gap-1 min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-[#0B3D2E] dark:text-emerald-100 bg-[#E5F3EC] dark:bg-[#132B23] hover:bg-[#D5ECDF] dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <LogOut className="w-3.5 h-3.5 shrink-0" />
-              <span>Keluar</span>
-            </button>
-          </div>
-        </header>
+              <button
+                type="button"
+                onClick={() => {
+                  void onLogout();
+                }}
+                className="inline-flex items-center justify-center gap-1 min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-[#0B3D2E] dark:text-emerald-100 bg-[#E5F3EC] dark:bg-[#132B23] hover:bg-[#D5ECDF] dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <LogOut className="w-3.5 h-3.5 shrink-0" />
+                <span>Keluar</span>
+              </button>
+            </div>
+          </header>
+        )}
 
-        {/* Tablet & Desktop Title Header (h-16) */}
-        <header className="hidden md:flex shrink-0 z-20 h-16 bg-white dark:bg-[#0D201A] border-b border-slate-200/80 dark:border-[#1E3B31] px-6 lg:px-8 items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <h2 className="font-display text-lg font-bold text-[#0B3D2E] dark:text-emerald-100 truncate">
-              {activeNav?.label ?? getRoleDisplayLabel(user.role)}
-            </h2>
-            <span className="text-xs font-medium px-2.5 py-1 rounded-xl bg-[#EFF5F2] dark:bg-[#132B23] text-[#4F685E] dark:text-emerald-200 whitespace-nowrap">
-              {getRoleDisplayLabel(user.role)}
-            </span>
-          </div>
+        {/* Desktop & Tablet Landscape Title Header (h-16) */}
+        {showSidebar && (
+          <header className="flex shrink-0 z-20 h-16 bg-white dark:bg-[#0D201A] border-b border-slate-200/80 dark:border-[#1E3B31] px-6 lg:px-8 items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <h2 className="font-display text-lg font-bold text-[#0B3D2E] dark:text-emerald-100 truncate">
+                {activeNav?.label ?? getRoleDisplayLabel(user.role)}
+              </h2>
+              <span className="text-xs font-medium px-2.5 py-1 rounded-xl bg-[#EFF5F2] dark:bg-[#132B23] text-[#4F685E] dark:text-emerald-200 whitespace-nowrap">
+                {getRoleDisplayLabel(user.role)}
+              </span>
+            </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
             <span className="hidden lg:inline text-xs text-[#597067] dark:text-slate-300 whitespace-nowrap">
@@ -513,6 +530,7 @@ export function PortalShell({
             </button>
           </div>
         </header>
+        )}
 
         {/* Foreground FCM Toast Banner */}
         {foregroundToast && (
@@ -545,10 +563,16 @@ export function PortalShell({
 
         {/* Content Viewport (hanya area tengah yang bergulir mulus antara Top App Bar dan Bottom Navigation Bar) */}
         <main
-          className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y pb-24 md:pb-8 w-full"
+          className={`flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y w-full ${
+            showBottomNav ? 'pb-24' : 'pb-8'
+          }`}
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
-          <div className="w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 md:pt-5 min-w-0">
+          <div
+            className={`w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 min-w-0 @container ${
+              showSidebar ? 'pt-5' : 'pt-4'
+            }`}
+          >
             {accessWarning && (
               <div
                 role="alert"
@@ -623,17 +647,18 @@ export function PortalShell({
         </main>
       </div>
 
-      {/* Anchored Clean Mobile Bottom Navigation Bar (< 768px, 4 primary tabs + Akun di pojok kanan) */}
-      <nav
-        aria-label="Menu Utama Ponsel"
-        className="md:hidden fixed bottom-0 inset-x-0 bg-white dark:bg-[#0D201A] border-t border-slate-200/80 dark:border-[#1E3B31] h-16 z-40"
-      >
-        <div
-          className="grid h-full px-1 items-center"
-          style={{
-            gridTemplateColumns: `repeat(${mobilePrimaryItems.length + 1}, minmax(0, 1fr))`,
-          }}
+      {/* Anchored Mobile & Tablet Portrait Bottom Navigation Bar */}
+      {showBottomNav && (
+        <nav
+          aria-label="Menu Utama Ponsel"
+          className="fixed bottom-0 inset-x-0 bg-white dark:bg-[#0D201A] border-t border-slate-200/80 dark:border-[#1E3B31] h-16 z-40"
         >
+          <div
+            className="grid h-full max-w-3xl mx-auto px-1 items-center"
+            style={{
+              gridTemplateColumns: `repeat(${mobilePrimaryItems.length + 1}, minmax(0, 1fr))`,
+            }}
+          >
           {mobilePrimaryItems.map((item) => {
             const Icon = item.icon;
             const isActive = item.id === activeSection;
@@ -711,8 +736,9 @@ export function PortalShell({
               Akun
             </span>
           </button>
-        </div>
-      </nav>
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

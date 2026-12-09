@@ -64,6 +64,7 @@ import {
   useNotificationInbox,
 } from '../lib/notificationsRead';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
+import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
 import { AkunModule, type StaffActivityStat } from '../components/account/AkunModule';
 import { PerizinanSecurityModule } from '../components/security/PerizinanSecurityModule';
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
@@ -221,6 +222,7 @@ export function PengurusPortal({
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
+  const { kpiGridClass, threeCardGridClass, shortcutGridClass } = useAdaptiveLayout(true);
   const [section, setSection] = useState('ringkasan');
   const [selectedKomplek, setSelectedKomplek] = useState<'Putra' | 'Putri' | 'Semua'>(() =>
     resolveUserKomplek(user)
@@ -1249,7 +1251,7 @@ export function PengurusPortal({
 
               {/* Grid Ikon Aplikasi Pastel (Difilter Sesuai RBAC Bidang) */}
               <div
-                className="grid grid-cols-3 md:grid-cols-6 gap-2.5 sm:gap-3"
+                className={shortcutGridClass}
                 aria-label="Pintasan Cepat Pengurus"
               >
                 {[
@@ -1326,7 +1328,7 @@ export function PengurusPortal({
                   })}
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+              <div className={kpiGridClass}>
                 <SantriCountDrilldownCard
                   user={user}
                   santriList={santri}
@@ -2196,7 +2198,7 @@ export function PengurusPortal({
                     </button>
                   </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+              <div className={kpiGridClass}>
                 <MetricTile
                   label="Pemasukan Tercatat"
                   value={formatRupiah(totalMasuk)}
@@ -2526,7 +2528,7 @@ export function PengurusPortal({
               {/* TAB KAS KHUSUS SANTRI (RP 10.000 / BULAN) */}
               {keuanganTab === 'kas_santri' && rbac.canKasSantri && (
                 <div className="space-y-5">
-                  <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
+                  <div className={threeCardGridClass}>
                     <MetricTile
                       label="Total Terkumpul (Semua Bulan)"
                       value={formatRupiah(kasSantriData?.summary.totalTerkumpul ?? 0)}

@@ -34,6 +34,7 @@ import { apiRequest } from '../lib/api';
 import { formatDateId } from '../lib/format';
 import { useNotificationInbox } from '../lib/notificationsRead';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
+import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
 import { AkunModule, type StaffActivityStat } from '../components/account/AkunModule';
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
@@ -68,6 +69,8 @@ export function AsatidzPortal({
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
+  const { kpiGridClass, threeCardGridClass, shortcutGridClass, contentWidth } =
+    useAdaptiveLayout(true);
   const [section, setSection] = useState('kelas');
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
@@ -733,7 +736,7 @@ export function AsatidzPortal({
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
               <div
-                className="grid grid-cols-3 md:grid-cols-6 gap-2.5 sm:gap-3"
+                className={shortcutGridClass}
                 aria-label="Pintasan Cepat Asatidz"
               >
                 {[
@@ -795,7 +798,7 @@ export function AsatidzPortal({
                 })}
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+              <div className={kpiGridClass}>
                 <SantriCountDrilldownCard user={user} santriList={santri} />
                 <MetricTile
                   label="Kelas & Halaqah"
@@ -916,7 +919,13 @@ export function AsatidzPortal({
                 </DataPanel>
               )}
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div
+                className={
+                  contentWidth < 640
+                    ? 'grid grid-cols-1 gap-4 min-w-0'
+                    : 'grid grid-cols-2 gap-4 min-w-0'
+                }
+              >
                 {kelas.map((k) => {
                   const anggota = scopedSantri.filter((s) => s.kelasId === k.id);
                   const subtitleParts = [
@@ -1040,7 +1049,13 @@ export function AsatidzPortal({
                 subtitle={`Pencatat: ${user.nama} · Seluruh santri otomatis ditandai Hadir; ubah status bila Izin, Sakit, atau Alpa.`}
               >
                 <form onSubmit={handleSaveBatchAbsensi} className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div
+                    className={
+                      contentWidth < 600
+                        ? 'grid grid-cols-1 gap-3 min-w-0'
+                        : 'grid grid-cols-3 gap-3 min-w-0'
+                    }
+                  >
                     <div>
                       <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                         Tanggal
@@ -1273,7 +1288,7 @@ export function AsatidzPortal({
                 </form>
               </DataPanel>
 
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+              <div className={kpiGridClass}>
                 <MetricTile
                   label="Total Presensi"
                   value={scopedAbsensi.length}
@@ -1484,7 +1499,7 @@ export function AsatidzPortal({
                 }
               />
 
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+              <div className={kpiGridClass}>
                 <MetricTile
                   label="Total Penilaian"
                   value={scopedNilai.length}
@@ -1759,7 +1774,7 @@ export function AsatidzPortal({
                 }
               />
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+              <div className={threeCardGridClass}>
                 <MetricTile
                   label="Total Setoran"
                   value={scopedHafalan.length}

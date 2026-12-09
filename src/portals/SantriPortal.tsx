@@ -44,6 +44,7 @@ import {
   useNotificationInbox,
 } from '../lib/notificationsRead';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
+import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
 import { AkunModule } from '../components/account/AkunModule';
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
 import {
@@ -72,6 +73,7 @@ export function SantriPortal({
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
+  const { kpiGridClass, threeCardGridClass, shortcutGridClass } = useAdaptiveLayout(true);
   const [section, setSection] = useState('beranda');
   const [loading, setLoading] = useState(true);
   const [jadwalTab, setJadwalTab] = useState<'harian' | 'pelajaran'>('harian');
@@ -500,7 +502,7 @@ export function SantriPortal({
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
               <div
-                className="grid grid-cols-3 md:grid-cols-6 gap-2.5 sm:gap-3"
+                className={shortcutGridClass}
                 aria-label="Pintasan Cepat Santri"
               >
                 {[
@@ -574,7 +576,7 @@ export function SantriPortal({
                 })}
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+              <div className={kpiGridClass}>
                 <MetricTile
                   label="Kegiatan Hari Ini"
                   value={
@@ -1117,7 +1119,7 @@ export function SantriPortal({
 
               {myLiburanReport && (
                 <>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+                  <div className={threeCardGridClass}>
                     <MetricTile
                       label="Sudah Dilaksanakan"
                       value={myLiburanReport.sudahSelesai}

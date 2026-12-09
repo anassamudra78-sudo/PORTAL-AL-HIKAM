@@ -35,6 +35,7 @@ import {
   useNotificationInbox,
 } from '../lib/notificationsRead';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
+import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
 import { AkunModule } from '../components/account/AkunModule';
 import { PerizinanSecurityModule } from '../components/security/PerizinanSecurityModule';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
@@ -189,6 +190,7 @@ export function WaliSantriPortal({
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
+  const { kpiGridClass, shortcutGridClass } = useAdaptiveLayout(true);
   const [section, setSection] = useState('perkembangan');
   const [loading, setLoading] = useState(true);
   const [selectedChildId, setSelectedChildId] = useState<string>('');
@@ -741,7 +743,7 @@ export function WaliSantriPortal({
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
               <div
-                className="grid grid-cols-3 md:grid-cols-6 gap-2.5 sm:gap-3"
+                className={shortcutGridClass}
                 aria-label="Pintasan Cepat Wali Santri"
               >
                 {[
@@ -803,7 +805,7 @@ export function WaliSantriPortal({
                 })}
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+              <div className={kpiGridClass}>
                 <MetricTile
                   label="Capaian Hafalan"
                   value={`${activeChild.capaianJuz}/${activeChild.targetJuz} Juz`}

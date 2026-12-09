@@ -191,7 +191,7 @@ export function MetricTile({
       <button
         type="button"
         onClick={onClick}
-        className={`group w-full text-left border rounded-2xl p-3.5 shadow-sm flex flex-col justify-between gap-1.5 transition-all duration-200 cursor-pointer hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.98] ${theme.card}`}
+        className={`group w-full min-w-0 text-left border rounded-2xl p-3.5 shadow-sm flex flex-col justify-between gap-1.5 transition-all duration-200 cursor-pointer hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.98] ${theme.card}`}
       >
         {content}
       </button>
@@ -200,7 +200,7 @@ export function MetricTile({
 
   return (
     <div
-      className={`border rounded-2xl p-3.5 shadow-sm flex flex-col justify-between gap-1.5 ${theme.card}`}
+      className={`min-w-0 border rounded-2xl p-3.5 shadow-sm flex flex-col justify-between gap-1.5 ${theme.card}`}
     >
       {content}
     </div>
