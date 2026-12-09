@@ -1,6 +1,4 @@
-const SW_CACHE_VERSION = '2026-12-09-v4';
-const SW_BUILD_VERSION = '__SW_BUILD_VERSION__';
-const CACHE_NAME = `alhikam-shell-${SW_CACHE_VERSION}-${SW_BUILD_VERSION}`;
+const CACHE_NAME = 'alhikam-pwa-v11';
 const APP_SHELL_URLS = [
   './',
   './index.html',

@@ -306,4 +306,49 @@
   animation: wordGentleIn 0.55s ease-out both;
 }
 
+/* ==========================================================================
+   Smart Teacher Responsive Shell Pattern (Pure CSS, Zero Breakpoint Mismatch)
+   ========================================================================== */
+
+/* Dashboard & Shortcut Auto-Fit Grids */
+.st-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.st-shortcut-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+@media (min-width: 640px) {
+  .st-kpi-grid {
+    gap: 1rem;
+  }
+  .st-shortcut-grid {
+    gap: 0.75rem;
+  }
+}
+
+/* Mobile Portrait (< 640px) */
+.st-sidebar { display: none !important; }
+.st-bottomnav { display: flex !important; }
+.st-hamburger { display: inline-flex !important; }
+
+/* Tablet (Huawei 11.5s Portrait/Landscape >= 640px) & Laptop/Desktop */
+@media (min-width: 640px) {
+  .st-sidebar {
+    display: flex !important;
+    flex-direction: column !important;
+    width: 250px !important;
+    min-width: 250px !important;
+    flex-shrink: 0 !important;
+  }
+  .st-bottomnav { display: none !important; }
+  .st-hamburger { display: none !important; }
+}
 

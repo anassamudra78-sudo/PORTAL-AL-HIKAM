@@ -15,17 +15,17 @@ export interface AdaptiveLayoutState {
   isWideLayout: boolean;
   showSidebar: boolean;
   showBottomNav: boolean;
-  /** Effective horizontal width available to main content (subtracts 256px sidebar when visible) */
+  /** Effective horizontal width available to main content (subtracts 250px sidebar when visible) */
   contentWidth: number;
-  /** Responsive 4-column KPI strip class based on available content width */
+  /** Responsive auto-fit KPI strip class */
   kpiGridClass: string;
-  /** Responsive 3-column summary strip class based on available content width */
+  /** Responsive auto-fit 3-card summary strip class */
   threeCardGridClass: string;
-  /** Responsive 6-icon shortcut strip class based on available content width */
+  /** Responsive auto-fit shortcut strip class */
   shortcutGridClass: string;
 }
 
-const SIDEBAR_WIDTH_PX = 256;
+const SIDEBAR_WIDTH_PX = 250;
 
 interface ViewportSnapshot {
   width: number;
@@ -59,19 +59,16 @@ export function computeAdaptiveLayout(
   hasSidebarShell = true,
 ): AdaptiveLayoutState {
   const isLandscape = width > height;
-
-  // Mode lebar (Sidebar Kiri tampil, Bottom Bar & Hamburger tidak dirender):
-  // aktif saat orientasi landscape (width > height) ATAU lebar layar >= 768px.
-  const isWideLayout = width > height || width >= 768;
+  const isWideLayout = width >= 640;
   const showSidebar = isWideLayout;
   const showBottomNav = !isWideLayout;
 
   let deviceMode: AdaptiveDeviceMode = 'mobile';
   if (width >= 1024) {
     deviceMode = 'desktop';
-  } else if (isLandscape) {
+  } else if (width >= 640 && isLandscape) {
     deviceMode = 'tablet_landscape';
-  } else if (width >= 768) {
+  } else if (width >= 640) {
     deviceMode = 'tablet_portrait';
   }
 
@@ -79,24 +76,6 @@ export function computeAdaptiveLayout(
     280,
     width - (hasSidebarShell && isWideLayout ? SIDEBAR_WIDTH_PX : 0),
   );
-
-  // Full static Tailwind class strings so JIT scanning always emits all variants cleanly.
-  const kpiGridClass =
-    contentWidth < 540
-      ? 'grid grid-cols-2 gap-3 sm:gap-4 min-w-0'
-      : contentWidth < 740
-        ? 'grid grid-cols-3 gap-3 sm:gap-4 min-w-0'
-        : 'grid grid-cols-4 gap-3 sm:gap-4 min-w-0';
-
-  const threeCardGridClass =
-    contentWidth < 540
-      ? 'grid grid-cols-2 gap-3 sm:gap-4 min-w-0'
-      : 'grid grid-cols-3 gap-3 sm:gap-4 min-w-0';
-
-  const shortcutGridClass =
-    contentWidth < 560
-      ? 'grid grid-cols-3 gap-2.5 sm:gap-3 min-w-0'
-      : 'grid grid-cols-6 gap-2.5 sm:gap-3 min-w-0';
 
   return {
     width,
@@ -108,9 +87,9 @@ export function computeAdaptiveLayout(
     showSidebar,
     showBottomNav,
     contentWidth,
-    kpiGridClass,
-    threeCardGridClass,
-    shortcutGridClass,
+    kpiGridClass: 'st-kpi-grid',
+    threeCardGridClass: 'st-kpi-grid',
+    shortcutGridClass: 'st-shortcut-grid',
   };
 }
 

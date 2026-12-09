@@ -409,19 +409,13 @@ export function PortalShell({
   );
 
   return (
-    <div
-      className={`h-full min-h-0 flex-1 overflow-hidden flex ${
-        isWideLayout ? 'flex-row' : 'flex-col'
-      } bg-[#F3F6F4] dark:bg-[#071410] text-[#14241E] dark:text-slate-100 transition-colors duration-200`}
-    >
-      {/* Desktop & Tablet Landscape/Wide Fixed Emerald Sidebar (w-64) */}
-      {isWideLayout && (
-        <aside className="flex flex-col w-64 shrink-0 h-full overflow-y-auto overscroll-contain border-r border-transparent dark:border-[#19332A]">
-          {renderSidebarContent()}
-        </aside>
-      )}
+    <div className="h-full min-h-0 flex-1 overflow-hidden flex flex-row bg-[#F3F6F4] dark:bg-[#071410] text-[#14241E] dark:text-slate-100 transition-colors duration-200">
+      {/* Desktop & Tablet Fixed Emerald Sidebar (dikendalikan CSS .st-sidebar >= 640px) */}
+      <aside className="st-sidebar h-full overflow-y-auto overscroll-contain border-r border-transparent dark:border-[#19332A]">
+        {renderSidebarContent()}
+      </aside>
 
-      {/* Mobile Portrait Drawer for Full Menu Access */}
+      {/* Mobile Portrait Drawer (< 640px) for Full Menu Access */}
       {!isWideLayout && mobileMenuOpen && (
         <div
           className="fixed inset-0 z-50 flex overscroll-contain touch-pan-y"
@@ -442,69 +436,44 @@ export function PortalShell({
 
       {/* Main Workspace Area */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full overflow-hidden">
-        {/* Mobile Portrait Top App Bar with Hamburger */}
-        {!isWideLayout && (
-          <header className="shrink-0 h-14 bg-white dark:bg-[#0D201A] border-b border-slate-200/80 dark:border-[#1E3B31] px-3 sm:px-5 flex items-center justify-between gap-2 z-30">
-            <div className="flex items-center gap-2 min-w-0">
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                className="min-w-[36px] min-h-[36px] -ml-1 rounded-xl text-[#0B3D2E] dark:text-emerald-200 hover:bg-[#EDF4F0] dark:hover:bg-[#143027] cursor-pointer flex items-center justify-center shrink-0"
-                aria-label="Buka semua menu navigasi"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
+        {/* Top App Bar (Tombol Hamburger .st-hamburger tampil < 640px, otomatis tersembunyi >= 640px) */}
+        <header className="shrink-0 z-30 h-14 sm:h-16 bg-white dark:bg-[#0D201A] border-b border-slate-200/80 dark:border-[#1E3B31] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="st-hamburger min-w-[36px] min-h-[36px] -ml-1 rounded-xl text-[#0B3D2E] dark:text-emerald-200 hover:bg-[#EDF4F0] dark:hover:bg-[#143027] cursor-pointer items-center justify-center shrink-0"
+              aria-label="Buka semua menu navigasi"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            {!isWideLayout && (
               <div className="shrink-0">
                 <AlHikamEmblem size={26} variant="gold-on-dark" />
               </div>
+            )}
+            <div className="min-w-0 flex items-center gap-3">
               <div className="min-w-0">
-                <div className="font-display text-[13px] font-bold text-[#0B3D2E] dark:text-emerald-100 truncate leading-tight">
-                  Portal {getRoleDisplayLabel(user.role)}
-                </div>
-                <div className="text-[11px] text-[#526B61] dark:text-slate-300 truncate leading-tight">
-                  {activeNav?.label ?? 'Beranda'}
-                </div>
+                <h2 className="font-display text-[13px] sm:text-lg font-bold text-[#0B3D2E] dark:text-emerald-100 truncate leading-tight">
+                  {isWideLayout
+                    ? activeNav?.label ?? getRoleDisplayLabel(user.role)
+                    : `Portal ${getRoleDisplayLabel(user.role)}`}
+                </h2>
+                {!isWideLayout && (
+                  <div className="text-[11px] text-[#526B61] dark:text-slate-300 truncate leading-tight">
+                    {activeNav?.label ?? 'Beranda'}
+                  </div>
+                )}
               </div>
+              {isWideLayout && (
+                <span className="text-xs font-medium px-2.5 py-1 rounded-xl bg-[#EFF5F2] dark:bg-[#132B23] text-[#4F685E] dark:text-emerald-200 whitespace-nowrap shrink-0">
+                  {getRoleDisplayLabel(user.role)}
+                </span>
+              )}
             </div>
+          </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setTheme(isDark ? 'light' : 'dark')}
-                aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
-                title={isDark ? 'Mode Terang' : 'Mode Gelap'}
-                className="min-w-[36px] min-h-[36px] p-1.5 rounded-xl bg-slate-100 dark:bg-[#132B23] text-[#0B3D2E] dark:text-[#E8C55A] hover:bg-slate-200 dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer flex items-center justify-center shrink-0"
-              >
-                {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  void onLogout();
-                }}
-                className="inline-flex items-center justify-center gap-1 min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-[#0B3D2E] dark:text-emerald-100 bg-[#E5F3EC] dark:bg-[#132B23] hover:bg-[#D5ECDF] dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <LogOut className="w-3.5 h-3.5 shrink-0" />
-                <span>Keluar</span>
-              </button>
-            </div>
-          </header>
-        )}
-
-        {/* Wide / Landscape Tablet & Desktop Title Header (h-16) */}
-        {isWideLayout && (
-          <header className="flex shrink-0 z-20 h-16 bg-white dark:bg-[#0D201A] border-b border-slate-200/80 dark:border-[#1E3B31] px-4 sm:px-6 lg:px-8 items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <h2 className="font-display text-lg font-bold text-[#0B3D2E] dark:text-emerald-100 truncate">
-                {activeNav?.label ?? getRoleDisplayLabel(user.role)}
-              </h2>
-              <span className="text-xs font-medium px-2.5 py-1 rounded-xl bg-[#EFF5F2] dark:bg-[#132B23] text-[#4F685E] dark:text-emerald-200 whitespace-nowrap">
-                {getRoleDisplayLabel(user.role)}
-              </span>
-            </div>
-
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <span className="hidden lg:inline text-xs text-[#597067] dark:text-slate-300 whitespace-nowrap">
               {user.unit}
             </span>
@@ -513,7 +482,7 @@ export function PortalShell({
               onClick={() => setTheme(isDark ? 'light' : 'dark')}
               aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
               title={isDark ? 'Mode Terang' : 'Mode Gelap'}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-[#132B23] text-[#0B3D2E] dark:text-[#E8C55A] hover:bg-slate-200 dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 min-w-[36px] min-h-[36px] sm:min-h-[40px] px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-[#132B23] text-[#0B3D2E] dark:text-[#E8C55A] hover:bg-slate-200 dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               {isDark ? <Sun className="w-4 h-4 shrink-0" /> : <Moon className="w-4 h-4 shrink-0" />}
               <span className="hidden xl:inline">{isDark ? 'Mode Terang' : 'Mode Gelap'}</span>
@@ -523,14 +492,13 @@ export function PortalShell({
               onClick={() => {
                 void onLogout();
               }}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold text-[#0B3D2E] dark:text-emerald-100 bg-[#E5F3EC] dark:bg-[#132B23] hover:bg-[#D5ECDF] dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1 sm:gap-1.5 min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs font-semibold text-[#0B3D2E] dark:text-emerald-100 bg-[#E5F3EC] dark:bg-[#132B23] hover:bg-[#D5ECDF] dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <LogOut className="w-4 h-4 shrink-0" />
+              <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span>Keluar</span>
             </button>
           </div>
         </header>
-        )}
 
         {/* Foreground FCM Toast Banner */}
         {foregroundToast && (
@@ -563,16 +531,10 @@ export function PortalShell({
 
         {/* Content Viewport (hanya area tengah yang bergulir mulus antara Top App Bar dan Bottom Navigation Bar) */}
         <main
-          className={`flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y w-full ${
-            !isWideLayout ? 'pb-24' : 'pb-8'
-          }`}
+          className="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y w-full pb-24 sm:pb-8"
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
-          <div
-            className={`w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 min-w-0 @container ${
-              isWideLayout ? 'pt-5' : 'pt-4'
-            }`}
-          >
+          <div className="w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-5 min-w-0 @container">
             {accessWarning && (
               <div
                 role="alert"
@@ -647,18 +609,17 @@ export function PortalShell({
         </main>
       </div>
 
-      {/* Anchored Mobile Portrait Bottom Navigation Bar */}
-      {!isWideLayout && (
-        <nav
-          aria-label="Menu Utama Ponsel"
-          className="fixed bottom-0 inset-x-0 bg-white dark:bg-[#0D201A] border-t border-slate-200/80 dark:border-[#1E3B31] h-16 z-40"
+      {/* Anchored Mobile Portrait Bottom Navigation Bar (dikendalikan CSS .st-bottomnav < 640px) */}
+      <nav
+        aria-label="Menu Utama Ponsel"
+        className="st-bottomnav fixed bottom-0 inset-x-0 bg-white dark:bg-[#0D201A] border-t border-slate-200/80 dark:border-[#1E3B31] h-16 z-40"
+      >
+        <div
+          className="grid w-full h-full max-w-3xl mx-auto px-1 items-center"
+          style={{
+            gridTemplateColumns: `repeat(${mobilePrimaryItems.length + 1}, minmax(0, 1fr))`,
+          }}
         >
-          <div
-            className="grid h-full max-w-3xl mx-auto px-1 items-center"
-            style={{
-              gridTemplateColumns: `repeat(${mobilePrimaryItems.length + 1}, minmax(0, 1fr))`,
-            }}
-          >
           {mobilePrimaryItems.map((item) => {
             const Icon = item.icon;
             const isActive = item.id === activeSection;
@@ -736,9 +697,8 @@ export function PortalShell({
               Akun
             </span>
           </button>
-          </div>
-        </nav>
-      )}
+        </div>
+      </nav>
     </div>
   );
 }
