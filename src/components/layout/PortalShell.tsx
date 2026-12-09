@@ -91,7 +91,7 @@ export function PortalShell({
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [theme, setTheme] = useTheme();
   const isDark = theme === 'dark';
-  const { showSidebar, showBottomNav } = useAdaptiveLayout(true);
+  const { isWideLayout } = useAdaptiveLayout(true);
   const isNativeRuntime = isNativeCapacitorRuntime();
   const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
     typeof window !== 'undefined' && 'Notification' in window
@@ -287,10 +287,10 @@ export function PortalShell({
   }, [mobileMenuOpen]);
 
   useEffect(() => {
-    if (showSidebar && mobileMenuOpen) {
+    if (isWideLayout && mobileMenuOpen) {
       setMobileMenuOpen(false);
     }
-  }, [showSidebar, mobileMenuOpen]);
+  }, [isWideLayout, mobileMenuOpen]);
 
   useEffect(() => {
     if (!mobileMenuOpen) {
@@ -411,18 +411,18 @@ export function PortalShell({
   return (
     <div
       className={`h-full min-h-0 flex-1 overflow-hidden flex ${
-        showSidebar ? 'flex-row' : 'flex-col'
+        isWideLayout ? 'flex-row' : 'flex-col'
       } bg-[#F3F6F4] dark:bg-[#071410] text-[#14241E] dark:text-slate-100 transition-colors duration-200`}
     >
-      {/* Desktop & Tablet Landscape Fixed Emerald Sidebar (w-64) */}
-      {showSidebar && (
+      {/* Desktop & Tablet Landscape/Wide Fixed Emerald Sidebar (w-64) */}
+      {isWideLayout && (
         <aside className="flex flex-col w-64 shrink-0 h-full overflow-y-auto overscroll-contain border-r border-transparent dark:border-[#19332A]">
           {renderSidebarContent()}
         </aside>
       )}
 
-      {/* Mobile & Tablet Portrait Drawer for Full Menu Access */}
-      {!showSidebar && mobileMenuOpen && (
+      {/* Mobile Portrait Drawer for Full Menu Access */}
+      {!isWideLayout && mobileMenuOpen && (
         <div
           className="fixed inset-0 z-50 flex overscroll-contain touch-pan-y"
           role="dialog"
@@ -442,8 +442,8 @@ export function PortalShell({
 
       {/* Main Workspace Area */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full overflow-hidden">
-        {/* Mobile & Tablet Portrait Top App Bar */}
-        {!showSidebar && (
+        {/* Mobile Portrait Top App Bar with Hamburger */}
+        {!isWideLayout && (
           <header className="shrink-0 h-14 bg-white dark:bg-[#0D201A] border-b border-slate-200/80 dark:border-[#1E3B31] px-3 sm:px-5 flex items-center justify-between gap-2 z-30">
             <div className="flex items-center gap-2 min-w-0">
               <button
@@ -492,8 +492,8 @@ export function PortalShell({
           </header>
         )}
 
-        {/* Desktop & Tablet Landscape Title Header (h-16) */}
-        {showSidebar && (
+        {/* Wide / Landscape Tablet & Desktop Title Header (h-16) */}
+        {isWideLayout && (
           <header className="flex shrink-0 z-20 h-16 bg-white dark:bg-[#0D201A] border-b border-slate-200/80 dark:border-[#1E3B31] px-4 sm:px-6 lg:px-8 items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <h2 className="font-display text-lg font-bold text-[#0B3D2E] dark:text-emerald-100 truncate">
@@ -564,13 +564,13 @@ export function PortalShell({
         {/* Content Viewport (hanya area tengah yang bergulir mulus antara Top App Bar dan Bottom Navigation Bar) */}
         <main
           className={`flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y w-full ${
-            showBottomNav ? 'pb-24' : 'pb-8'
+            !isWideLayout ? 'pb-24' : 'pb-8'
           }`}
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
           <div
             className={`w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 min-w-0 @container ${
-              showSidebar ? 'pt-5' : 'pt-4'
+              isWideLayout ? 'pt-5' : 'pt-4'
             }`}
           >
             {accessWarning && (
@@ -647,8 +647,8 @@ export function PortalShell({
         </main>
       </div>
 
-      {/* Anchored Mobile & Tablet Portrait Bottom Navigation Bar */}
-      {!showSidebar && (
+      {/* Anchored Mobile Portrait Bottom Navigation Bar */}
+      {!isWideLayout && (
         <nav
           aria-label="Menu Utama Ponsel"
           className="fixed bottom-0 inset-x-0 bg-white dark:bg-[#0D201A] border-t border-slate-200/80 dark:border-[#1E3B31] h-16 z-40"

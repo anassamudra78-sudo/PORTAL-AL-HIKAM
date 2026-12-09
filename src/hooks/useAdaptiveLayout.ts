@@ -12,6 +12,7 @@ export interface AdaptiveLayoutState {
   isLandscape: boolean;
   isFinePointer: boolean;
   deviceMode: AdaptiveDeviceMode;
+  isWideLayout: boolean;
   showSidebar: boolean;
   showBottomNav: boolean;
   /** Effective horizontal width available to main content (subtracts 256px sidebar when visible) */
@@ -59,16 +60,16 @@ export function computeAdaptiveLayout(
 ): AdaptiveLayoutState {
   const isLandscape = width > height;
 
-  const isLandscapeTabletOrDesktop =
-    (width > height && width >= 600) || width >= 1024 || isFinePointer;
-
-  const showSidebar = isLandscapeTabletOrDesktop;
-  const showBottomNav = !showSidebar;
+  // Mode lebar (Sidebar Kiri tampil, Bottom Bar & Hamburger tidak dirender):
+  // aktif saat orientasi landscape (width > height) ATAU lebar layar >= 768px.
+  const isWideLayout = width > height || width >= 768;
+  const showSidebar = isWideLayout;
+  const showBottomNav = !isWideLayout;
 
   let deviceMode: AdaptiveDeviceMode = 'mobile';
-  if (width >= 1024 || isFinePointer) {
+  if (width >= 1024) {
     deviceMode = 'desktop';
-  } else if (width > height && width >= 600) {
+  } else if (isLandscape) {
     deviceMode = 'tablet_landscape';
   } else if (width >= 768) {
     deviceMode = 'tablet_portrait';
@@ -76,7 +77,7 @@ export function computeAdaptiveLayout(
 
   const contentWidth = Math.max(
     280,
-    width - (hasSidebarShell && showSidebar ? SIDEBAR_WIDTH_PX : 0),
+    width - (hasSidebarShell && isWideLayout ? SIDEBAR_WIDTH_PX : 0),
   );
 
   // Full static Tailwind class strings so JIT scanning always emits all variants cleanly.
@@ -103,6 +104,7 @@ export function computeAdaptiveLayout(
     isLandscape,
     isFinePointer,
     deviceMode,
+    isWideLayout,
     showSidebar,
     showBottomNav,
     contentWidth,
@@ -139,7 +141,6 @@ export function useAdaptiveLayout(hasSidebarShell = true): AdaptiveLayoutState {
       if (orientationTimer !== null) {
         window.clearTimeout(orientationTimer);
       }
-      // Mobile/tablet browsers sometimes finalize innerWidth/innerHeight slightly after orientation events
       orientationTimer = window.setTimeout(sync, 80);
     };
 
