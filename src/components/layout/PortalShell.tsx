@@ -1,17 +1,26 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BellRing,
+  CheckCircle2,
   LogOut,
   Menu,
   Moon,
   Sun,
   User,
+  X,
 } from 'lucide-react';
 import type { UserAccount } from '../../shared/types';
 import { getRoleDisplayLabel } from '../../lib/format';
 import { useTheme } from '../../lib/theme';
 import { AlHikamEmblem } from '../ornaments/IslamicPattern';
 import { resetBodyScrollLock, useBodyScrollLock } from '../ui/Primitives';
+import {
+  initAndRegisterPushNotifications,
+  isNativeCapacitorRuntime,
+  listenForegroundPushMessages,
+  syncGrantedWebFcmToken,
+} from '../../utils/pushNotifications';
 
 export interface NavItem {
   id: string;
@@ -52,6 +61,18 @@ export function PortalShell({
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [theme, setTheme] = useTheme();
   const isDark = theme === 'dark';
+  const isNativeRuntime = isNativeCapacitorRuntime();
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    typeof window !== 'undefined' && 'Notification' in window
+      ? Notification.permission
+      : 'unsupported'
+  );
+  const [activatingPush, setActivatingPush] = useState(false);
+  const [pushConnectedNotice, setPushConnectedNotice] = useState<string | null>(null);
+  const [foregroundToast, setForegroundToast] = useState<{
+    title: string;
+    body: string;
+  } | null>(null);
 
   const effectiveAvatarUrl = (avatarUrl ?? user.fotoUrl ?? '').trim();
 
@@ -59,10 +80,106 @@ export function PortalShell({
     setAvatarFailed(false);
   }, [effectiveAvatarUrl]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotifPermission('unsupported');
+      return;
+    }
+    const syncPermission = () => {
+      setNotifPermission(Notification.permission);
+    };
+    syncPermission();
+    document.addEventListener('visibilitychange', syncPermission);
+    return () => {
+      document.removeEventListener('visibilitychange', syncPermission);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isNativeRuntime || notifPermission !== 'granted') return;
+
+    let active = true;
+    let unsubscribe: () => void = () => {};
+
+    void syncGrantedWebFcmToken({
+      userId: user.id,
+      nama: user.nama,
+      role: user.role,
+    });
+
+    void listenForegroundPushMessages((payload) => {
+      if (!active) return;
+      const title =
+        payload.notification?.title ||
+        payload.data?.title ||
+        'Portal Al-Hikam Kemayoran';
+      const body =
+        payload.notification?.body ||
+        payload.data?.body ||
+        'Ada informasi terbaru dari Pondok Pesantren Al-Hikam.';
+      setForegroundToast({ title, body });
+    }).then((unsub) => {
+      if (active) {
+        unsubscribe = unsub;
+      } else {
+        unsub();
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [isNativeRuntime, notifPermission, user.id, user.nama, user.role]);
+
+  useEffect(() => {
+    if (!foregroundToast) return;
+    const timer = window.setTimeout(() => {
+      setForegroundToast(null);
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [foregroundToast]);
+
+  useEffect(() => {
+    if (!pushConnectedNotice) return;
+    const timer = window.setTimeout(() => {
+      setPushConnectedNotice(null);
+    }, 6500);
+    return () => window.clearTimeout(timer);
+  }, [pushConnectedNotice]);
+
+  const handleEnableNotifications = async () => {
+    if (activatingPush) return;
+    setActivatingPush(true);
+    try {
+      const result = await initAndRegisterPushNotifications({
+        userId: user.id,
+        nama: user.nama,
+        role: user.role,
+        manualUserAction: true,
+      });
+      setNotifPermission(result.permission);
+      if (result.permission === 'granted') {
+        setPushConnectedNotice(
+          'Perangkat Anda berhasil terhubung untuk menerima notifikasi penting Pondok Pesantren Al-Hikam.'
+        );
+      }
+    } finally {
+      setActivatingPush(false);
+    }
+  };
+
   const activeNav =
     activeSection === 'akun'
       ? { id: 'akun', label: 'Akun Saya', shortLabel: 'Akun' }
       : navItems.find((item) => item.id === activeSection) ?? navItems[0];
+  const isHomeSection = activeSection === (navItems[0]?.id ?? activeSection);
+  const showPushPromptBanner =
+    isHomeSection &&
+    !isNativeRuntime &&
+    typeof window !== 'undefined' &&
+    'Notification' in window &&
+    notifPermission === 'default';
   const mobilePrimaryItems = navItems.filter((item) => item.id !== 'akun').slice(0, 4);
 
   const renderAccountAvatarIcon = (isActive: boolean, placement: 'sidebar' | 'bottom') => {
@@ -346,6 +463,35 @@ export function PortalShell({
           </div>
         </header>
 
+        {/* Foreground FCM Toast Banner */}
+        {foregroundToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed top-3 inset-x-3 sm:left-auto sm:right-4 sm:top-4 sm:w-full sm:max-w-md z-50 rounded-2xl bg-[#0B3D2E] text-white border border-[#D4AF37]/60 shadow-2xl px-4 py-3.5 flex items-start gap-3"
+          >
+            <span className="w-9 h-9 rounded-xl bg-[#D4AF37]/20 border border-[#D4AF37]/40 flex items-center justify-center shrink-0 mt-0.5">
+              <BellRing className="w-4 h-4 text-[#D4AF37]" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="font-display text-xs sm:text-sm font-bold text-[#FCEBA8] leading-snug">
+                {foregroundToast.title}
+              </p>
+              <p className="text-xs text-emerald-50/95 mt-0.5 leading-relaxed">
+                {foregroundToast.body}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setForegroundToast(null)}
+              aria-label="Tutup notifikasi masuk"
+              className="p-1 rounded-lg text-emerald-100/75 hover:text-amber-300 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         {/* Content Viewport (hanya area tengah yang bergulir mulus antara Top App Bar dan Bottom Navigation Bar) */}
         <main
           className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y pb-24 md:pb-8 w-full"
@@ -372,6 +518,55 @@ export function PortalShell({
                 )}
               </div>
             )}
+
+            {showPushPromptBanner && (
+              <div className="mb-4 rounded-2xl border border-[#D4AF37]/45 bg-gradient-to-r from-[#0B3D2E] to-[#14533E] text-white px-4 py-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="flex items-start sm:items-center gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-[#D4AF37]/20 border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
+                    <BellRing className="w-5 h-5 text-[#D4AF37]" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="font-display text-sm font-bold text-[#FCEBA8] leading-snug">
+                      Aktifkan Notifikasi Penting Pondok
+                    </div>
+                    <p className="text-xs text-emerald-100/90 mt-0.5 leading-relaxed">
+                      Terima pemberitahuan perizinan, pengumuman resmi, dan kabar santri langsung di perangkat Anda.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={activatingPush}
+                  onClick={() => {
+                    void handleEnableNotifications();
+                  }}
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#E5C158] to-[#D4AF37] text-[#051F17] text-xs sm:text-sm font-bold shadow-xs hover:brightness-105 active:scale-[0.99] disabled:opacity-70 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {activatingPush ? 'Menghubungkan...' : 'Izinkan Notifikasi'}
+                </button>
+              </div>
+            )}
+
+            {pushConnectedNotice && (
+              <div
+                role="status"
+                className="mb-4 px-4 py-3 rounded-2xl bg-[#E5F3EC] dark:bg-[#0D2E23] border border-[#1C6B54]/30 dark:border-[#2E7D60]/50 text-[#0B3D2E] dark:text-emerald-100 flex items-center justify-between gap-3 text-xs sm:text-sm"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-[#1C6B54] dark:text-[#D4AF37]" />
+                  <span>{pushConnectedNotice}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPushConnectedNotice(null)}
+                  aria-label="Tutup pemberitahuan"
+                  className="p-1 rounded-lg text-[#0B3D2E]/70 dark:text-emerald-200/75 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
             {children}
           </div>
         </main>

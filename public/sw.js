@@ -80,8 +80,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Jangan pernah cache file Service Worker itu sendiri
-  if (url.pathname === '/sw.js' || url.pathname.endsWith('/sw.js')) {
+  // Jangan pernah cache file Service Worker itu sendiri maupun Service Worker FCM
+  if (
+    url.pathname === '/sw.js' ||
+    url.pathname.endsWith('/sw.js') ||
+    url.pathname === '/firebase-messaging-sw.js' ||
+    url.pathname.endsWith('/firebase-messaging-sw.js')
+  ) {
     return;
   }
 

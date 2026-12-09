@@ -1,22 +1,37 @@
 import { Capacitor } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
+import type { MessagePayload } from 'firebase/messaging';
+import {
+  requestFcmToken,
+  subscribeFcmForegroundMessages,
+} from '../lib/firebase';
 
 const SUPABASE_REST_URL =
   'https://wlklwierujftnbqseviv.supabase.co/rest/v1/portal_collections';
 const SUPABASE_API_KEY = 'sb_publishable_lCgWxulpD0JLVR10YUIlCA_qwuH0SgV';
 const DEVICE_TOKENS_KEY = 'deviceTokens';
 const WEB_DEVICE_ID_STORAGE_KEY = 'alhikam_web_push_device_id';
+const FCM_TOKEN_CACHE_STORAGE_KEY = 'alhikam_fcm_device_token';
 
 export interface DeviceTokenRecord {
   fcm_token: string;
   userId: string;
+  nama?: string;
   role: string;
-  platform: 'android-apk' | 'web-ios';
+  platform: 'android-apk' | 'web-ios' | 'web-fcm';
   updatedAt: string;
+}
+
+export interface PushRegistrationResult {
+  ok: boolean;
+  permission: NotificationPermission | 'unsupported';
+  token: string | null;
+  error?: string;
 }
 
 interface PushInitContext {
   userId: string;
+  nama?: string;
   role: string;
   manualUserAction?: boolean;
 }
@@ -24,7 +39,43 @@ interface PushInitContext {
 let activePushContext: PushInitContext | null = null;
 let nativeListenersRegistered = false;
 
-function getOrCreateWebDeviceToken(): string {
+export function isNativeCapacitorRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const winCapacitor = (
+      window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }
+    ).Capacitor;
+    return (
+      Capacitor.isNativePlatform() ||
+      Boolean(winCapacitor?.isNativePlatform?.()) ||
+      window.location.protocol === 'capacitor:' ||
+      window.location.protocol === 'file:'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function cacheDeviceTokenLocally(record: DeviceTokenRecord): void {
+  try {
+    window.localStorage.setItem(FCM_TOKEN_CACHE_STORAGE_KEY, JSON.stringify(record));
+  } catch (err) {
+    console.warn(err);
+  }
+}
+
+export function getCachedLocalFcmToken(): DeviceTokenRecord | null {
+  try {
+    const raw = window.localStorage.getItem(FCM_TOKEN_CACHE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as DeviceTokenRecord;
+    return parsed && typeof parsed.fcm_token === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function getOrCreateWebDeviceFallbackToken(): string {
   try {
     const existing = window.localStorage.getItem(WEB_DEVICE_ID_STORAGE_KEY);
     if (existing && existing.trim()) {
@@ -70,7 +121,8 @@ async function fetchExistingDeviceTokens(): Promise<DeviceTokenRecord[]> {
   }
 }
 
-async function saveDeviceTokenToSupabase(record: DeviceTokenRecord): Promise<void> {
+async function saveDeviceTokenToSupabase(record: DeviceTokenRecord): Promise<boolean> {
+  cacheDeviceTokenLocally(record);
   try {
     const existing = await fetchExistingDeviceTokens();
     const filtered = existing.filter(
@@ -81,7 +133,7 @@ async function saveDeviceTokenToSupabase(record: DeviceTokenRecord): Promise<voi
     );
     const updatedTokens = [record, ...filtered].slice(0, 500);
 
-    await fetch(`${SUPABASE_REST_URL}?on_conflict=key`, {
+    const res = await fetch(`${SUPABASE_REST_URL}?on_conflict=key`, {
       method: 'POST',
       headers: {
         apikey: SUPABASE_API_KEY,
@@ -94,8 +146,10 @@ async function saveDeviceTokenToSupabase(record: DeviceTokenRecord): Promise<voi
         updated_at: new Date().toISOString(),
       }),
     });
+    return res.ok;
   } catch (err) {
     console.warn(err);
+    return false;
   }
 }
 
@@ -112,6 +166,7 @@ async function ensureNativeListeners(): Promise<void> {
         void saveDeviceTokenToSupabase({
           fcm_token: token.value,
           userId: ctx.userId,
+          nama: ctx.nama,
           role: ctx.role,
           platform: 'android-apk',
           updatedAt: new Date().toISOString(),
@@ -137,21 +192,68 @@ async function ensureNativeListeners(): Promise<void> {
   }
 }
 
+export async function syncGrantedWebFcmToken(context: {
+  userId: string;
+  nama?: string;
+  role: string;
+}): Promise<PushRegistrationResult> {
+  if (
+    typeof window === 'undefined' ||
+    isNativeCapacitorRuntime() ||
+    !('Notification' in window)
+  ) {
+    return { ok: false, permission: 'unsupported', token: null };
+  }
+
+  if (Notification.permission !== 'granted') {
+    return { ok: false, permission: Notification.permission, token: null };
+  }
+
+  let tokenValue: string | null = null;
+  try {
+    tokenValue = await requestFcmToken();
+  } catch (err) {
+    console.warn('Gagal mengambil token FCM:', err);
+  }
+
+  const finalToken = tokenValue || getOrCreateWebDeviceFallbackToken();
+  const saved = await saveDeviceTokenToSupabase({
+    fcm_token: finalToken,
+    userId: context.userId,
+    nama: context.nama,
+    role: context.role,
+    platform: tokenValue ? 'web-fcm' : 'web-ios',
+    updatedAt: new Date().toISOString(),
+  });
+
+  return {
+    ok: Boolean(tokenValue) || saved,
+    permission: 'granted',
+    token: finalToken,
+  };
+}
+
 export async function initAndRegisterPushNotifications(
   context: PushInitContext
-): Promise<void> {
+): Promise<PushRegistrationResult> {
   try {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined') {
+      return { ok: false, permission: 'unsupported', token: null };
+    }
     // Hanya jalankan registrasi push notification saat dipicu manual oleh tombol pengguna
     if (context.manualUserAction !== true) {
-      return;
+      return {
+        ok: false,
+        permission: 'Notification' in window ? Notification.permission : 'unsupported',
+        token: null,
+      };
     }
 
     activePushContext = context;
 
-    if (Capacitor.isNativePlatform()) {
+    if (isNativeCapacitorRuntime()) {
       if (!Capacitor.isPluginAvailable('PushNotifications')) {
-        return;
+        return { ok: false, permission: 'unsupported', token: null };
       }
 
       await ensureNativeListeners();
@@ -171,16 +273,16 @@ export async function initAndRegisterPushNotifications(
 
       const permStatus = await PushNotifications.requestPermissions();
       if (permStatus.receive !== 'granted') {
-        return;
+        return { ok: false, permission: 'denied', token: null };
       }
 
       await PushNotifications.register();
-      return;
+      return { ok: true, permission: 'granted', token: null };
     }
 
-    // Mode Web / PWA (Android Chrome & iPhone Safari PWA)
-    if (typeof Notification === 'undefined') {
-      return;
+    // Mode Web / PWA (Android Chrome, Desktop, & iPhone Safari PWA)
+    if (!('Notification' in window)) {
+      return { ok: false, permission: 'unsupported', token: null };
     }
 
     let permission = Notification.permission;
@@ -188,32 +290,33 @@ export async function initAndRegisterPushNotifications(
       permission = await Notification.requestPermission();
     }
     if (permission !== 'granted') {
-      return;
+      return { ok: false, permission, token: null };
     }
 
-    let tokenValue = getOrCreateWebDeviceToken();
-    if ('serviceWorker' in navigator) {
-      try {
-        const registration = await navigator.serviceWorker.ready;
-        if (registration && 'pushManager' in registration) {
-          const subscription = await registration.pushManager.getSubscription();
-          if (subscription) {
-            tokenValue = JSON.stringify(subscription.toJSON());
-          }
-        }
-      } catch (err) {
-        console.warn(err);
-      }
-    }
-
-    await saveDeviceTokenToSupabase({
-      fcm_token: tokenValue,
+    return await syncGrantedWebFcmToken({
       userId: context.userId,
+      nama: context.nama,
       role: context.role,
-      platform: 'web-ios',
-      updatedAt: new Date().toISOString(),
     });
   } catch (err) {
     console.warn(err);
+    return {
+      ok: false,
+      permission:
+        typeof window !== 'undefined' && 'Notification' in window
+          ? Notification.permission
+          : 'unsupported',
+      token: null,
+      error: err instanceof Error ? err.message : 'Gagal mengaktifkan notifikasi',
+    };
   }
+}
+
+export async function listenForegroundPushMessages(
+  onReceive: (payload: MessagePayload) => void
+): Promise<() => void> {
+  if (typeof window === 'undefined' || isNativeCapacitorRuntime()) {
+    return () => {};
+  }
+  return subscribeFcmForegroundMessages(onReceive);
 }
