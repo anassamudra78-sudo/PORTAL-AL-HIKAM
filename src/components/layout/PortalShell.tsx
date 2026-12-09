@@ -10,7 +10,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { getUserRoles, type UserAccount } from '../../shared/types';
+import { extractUserLinkedSantriIds, getUserRoles, type UserAccount } from '../../shared/types';
 import { getRoleDisplayLabel } from '../../lib/format';
 import { useTheme } from '../../lib/theme';
 import { AlHikamEmblem } from '../ornaments/IslamicPattern';
@@ -138,6 +138,7 @@ export function PortalShell({
       nama: user.nama,
       role: user.authenticatedRole ?? user.role,
       roles: userRoles,
+      linkedSantriIds: extractUserLinkedSantriIds(user),
     });
 
     void listenForegroundPushMessages((payload) => {
@@ -203,6 +204,7 @@ export function PortalShell({
         nama: user.nama,
         role: user.authenticatedRole ?? user.role,
         roles: getUserRoles(user),
+        linkedSantriIds: extractUserLinkedSantriIds(user),
         manualUserAction: true,
       });
       setNotifPermission(result.permission);

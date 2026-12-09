@@ -56,6 +56,7 @@ import {
   type PemantauanPulangSummary,
   type PemantauanSantriPulangRow,
   type PengumumanRecord,
+  type PengumumanTargetRole,
   type PerizinanRecord,
   type SantriKegiatanMonitorRow,
   type SantriRecord,
@@ -78,7 +79,10 @@ export class BackendHttpError extends Error {
 function fireAndForgetPushNotification(payload: {
   title: string;
   body: string;
-  targetRoles?: string[] | 'semua';
+  targetRoles?: string[] | 'semua' | 'ALL';
+  targetSantriId?: string;
+  targetSantriIds?: string[];
+  targetUserIds?: string[];
   url?: string;
 }): void {
   if (typeof window === 'undefined' || typeof fetch !== 'function') {
@@ -86,7 +90,11 @@ function fireAndForgetPushNotification(payload: {
   }
   try {
     void (async () => {
-      const tokens = await fetchMatchedDeviceTokensForRoles(payload.targetRoles);
+      const tokens = await fetchMatchedDeviceTokensForRoles(payload.targetRoles, {
+        targetSantriId: payload.targetSantriId,
+        targetSantriIds: payload.targetSantriIds,
+        targetUserIds: payload.targetUserIds,
+      });
       await fetch('/api/send-notification', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -901,12 +909,37 @@ function toPublicUser(u: StoredUserRecord, state?: PortalStoreState): UserAccoun
   const kitabDiampuIds = Array.isArray(publicUser.kitabDiampuIds)
     ? publicUser.kitabDiampuIds.filter((id): id is string => typeof id === 'string' && id.trim() !== '')
     : undefined;
+  const linkedSantriSet = new Set<string>();
+  if (typeof publicUser.santriId === 'string' && publicUser.santriId.trim()) {
+    linkedSantriSet.add(publicUser.santriId.trim());
+  }
+  if (Array.isArray(publicUser.anakIds)) {
+    for (const aid of publicUser.anakIds) {
+      if (typeof aid === 'string' && aid.trim()) {
+        linkedSantriSet.add(aid.trim());
+      }
+    }
+  }
+  if (roles.includes('santri') && typeof publicUser.kodeIdentitas === 'string' && publicUser.kodeIdentitas.trim()) {
+    linkedSantriSet.add(publicUser.kodeIdentitas.trim());
+  }
+  if (state && linkedSantriSet.size > 0) {
+    for (const sid of Array.from(linkedSantriSet)) {
+      const matchedSantri = state.santri.find((s) => s.id === sid || s.nis === sid);
+      if (matchedSantri) {
+        if (matchedSantri.id) linkedSantriSet.add(matchedSantri.id);
+        if (matchedSantri.nis) linkedSantriSet.add(matchedSantri.nis);
+      }
+    }
+  }
+  const linkedSantriIds = Array.from(linkedSantriSet);
   return {
     ...publicUser,
     roles,
     ...(resolvedFotoUrl ? { fotoUrl: resolvedFotoUrl } : { fotoUrl: undefined }),
     ...(kitabDiampuIds && kitabDiampuIds.length > 0 ? { kitabDiampuIds } : {}),
     ...(pengurusTasks.length > 0 ? { pengurusTasks } : {}),
+    ...(linkedSantriIds.length > 0 ? { linkedSantriIds } : {}),
   };
 }
 
@@ -1177,7 +1210,9 @@ function getScopedSantriIds(user: UserAccount): string[] | null {
     return user.santriId ? [user.santriId] : [];
   }
   if (user.role === 'wali_santri') {
-    return user.anakIds ?? [];
+    const ids = new Set<string>(user.anakIds ?? []);
+    if (user.santriId) ids.add(user.santriId);
+    return Array.from(ids);
   }
   return null;
 }
@@ -4924,12 +4959,38 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'GET' && route === '/pengumuman') {
     const userRoles = getUserRoles(user);
-    const list = store.pengumuman.filter(
-      (p) =>
-        userRoles.includes('superadmin') ||
+    const activeRole = user.authenticatedRole ?? user.role;
+    const isSuperadminOrPengasuh =
+      activeRole === 'superadmin' ||
+      activeRole === 'dewan_pengasuh' ||
+      user.role === 'dewan_pengasuh' ||
+      userRoles.includes('superadmin') ||
+      userRoles.includes('dewan_pengasuh');
+
+    const list = store.pengumuman.filter((p) => {
+      if (isSuperadminOrPengasuh) return true;
+      if (p.penulisId && p.penulisId === user.id) return true;
+      if (Array.isArray(p.targetRoles) && p.targetRoles.length > 0) {
+        if (
+          p.targetRoles.some(
+            (r) => typeof r === 'string' && (r.toUpperCase() === 'ALL' || r.toLowerCase() === 'semua')
+          )
+        ) {
+          return true;
+        }
+        return (
+          p.targetRoles.includes(user.role) ||
+          userRoles.some((r) => p.targetRoles?.includes(r))
+        );
+      }
+      return (
         p.targetPeran === 'semua' ||
-        userRoles.some((r) => p.targetPeran.includes(r))
-    );
+        (Array.isArray(p.targetPeran) &&
+          (p.targetPeran.length === 0 ||
+            p.targetPeran.includes(user.role) ||
+            userRoles.some((r) => p.targetPeran.includes(r))))
+      );
+    });
     return { data: list } as T;
   }
 
@@ -4939,7 +5000,7 @@ export async function dispatchPortalRequest<T>(
     const isi = cleanStr(body.isi, 800);
     const kategoriRaw = cleanStr(body.kategori, 30);
     const prioritas = body.prioritas === 'penting' ? 'penting' : 'normal';
-    const targetRaw = body.targetPeran;
+    const targetRaw = body.targetRoles ?? body.targetPeran;
 
     if (!judul || !isi) {
       throw new BackendHttpError('Judul dan isi pengumuman wajib diisi.', 400);
@@ -4963,11 +5024,29 @@ export async function dispatchPortalRequest<T>(
       'pengurus',
       'asatidz',
     ];
-    const filteredTargets = Array.isArray(targetRaw)
-      ? targetRaw.filter((r): r is UserRole => validRoles.includes(r as UserRole))
+    const targetRawArr = Array.isArray(targetRaw)
+      ? targetRaw
+      : typeof targetRaw === 'string' && targetRaw.trim()
+      ? [targetRaw.trim()]
       : [];
+    const requestsAll =
+      targetRawArr.length === 0 ||
+      targetRawArr.some(
+        (r) =>
+          typeof r === 'string' &&
+          (r.trim().toUpperCase() === 'ALL' || r.trim().toLowerCase() === 'semua')
+      );
+    const filteredTargets = requestsAll
+      ? []
+      : Array.from(
+          new Set(
+            targetRawArr.filter((r): r is UserRole => validRoles.includes(r as UserRole))
+          )
+        );
     const targetPeran: PengumumanRecord['targetPeran'] =
       filteredTargets.length > 0 ? filteredTargets : 'semua';
+    const targetRoles: PengumumanTargetRole[] =
+      filteredTargets.length > 0 ? filteredTargets : ['ALL'];
 
     const snapshotPengumuman = captureCollectionSnapshot(store, ['pengumuman']);
     const record: PengumumanRecord = {
@@ -4976,6 +5055,8 @@ export async function dispatchPortalRequest<T>(
       isi,
       kategori,
       targetPeran,
+      targetRoles,
+      penulisId: user.id,
       penulis: user.nama,
       jabatanPenulis: user.jabatan,
       tanggalPublikasi: new Date().toISOString().slice(0, 10),
@@ -4987,7 +5068,7 @@ export async function dispatchPortalRequest<T>(
     fireAndForgetPushNotification({
       title: `Pengumuman Pondok: ${record.judul}`,
       body: record.isi,
-      targetRoles: record.targetPeran === 'semua' ? [] : record.targetPeran,
+      targetRoles,
     });
     return { data: record } as T;
   }
@@ -5865,6 +5946,33 @@ export async function dispatchPortalRequest<T>(
       snapshotDisiplin,
       'Menyimpan catatan kedisiplinan'
     );
+
+    const targetUserIds = store.users
+      .filter(
+        (u) =>
+          normalizeRefId(u.santriId || '') === santri.id ||
+          (u.anakIds ?? []).some((aid) => normalizeRefId(aid) === santri.id) ||
+          (u.role === 'santri' &&
+            Boolean(santri.nis) &&
+            normalizeTextKey(u.kodeIdentitas) === normalizeTextKey(santri.nis))
+      )
+      .map((u) => u.id);
+
+    fireAndForgetPushNotification({
+      title:
+        jenis === 'pelanggaran'
+          ? `Catatan Pelanggaran Santri: ${santri.nama}`
+          : `Apresiasi Kedisiplinan: ${santri.nama}`,
+      body:
+        jenis === 'pelanggaran'
+          ? `${kategori} (${poin} poin): ${keterangan}. Poin ketertiban saat ini: ${santri.poinKedisiplinan}/100.`
+          : `${kategori} (+${poin} poin): ${keterangan}. Poin ketertiban saat ini: ${santri.poinKedisiplinan}/100.`,
+      targetRoles: ['wali_santri', 'santri'],
+      targetSantriId: santri.id,
+      targetSantriIds: [santri.id, santri.nis].filter(Boolean),
+      targetUserIds,
+    });
+
     return { data: record } as T;
   }
 

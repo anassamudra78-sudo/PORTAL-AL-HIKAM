@@ -239,12 +239,36 @@ export interface UserAccount {
   kodeIdentitas: string;
   santriId?: string;
   anakIds?: string[];
+  linkedSantriIds?: string[];
   hubunganWali?: 'Ayah' | 'Ibu' | 'Wali';
   noWaWali?: string;
   fotoUrl?: string;
   kitabDiampuIds?: string[];
   isActivated?: boolean;
   isActive?: boolean;
+}
+
+export function extractUserLinkedSantriIds(
+  user: Pick<UserAccount, 'role' | 'roles' | 'santriId' | 'anakIds' | 'linkedSantriIds' | 'kodeIdentitas'>
+): string[] {
+  const collected = new Set<string>();
+  const addId = (val: unknown) => {
+    if (typeof val === 'string' && val.trim()) {
+      collected.add(val.trim());
+    }
+  };
+  if (Array.isArray(user.linkedSantriIds)) {
+    user.linkedSantriIds.forEach(addId);
+  }
+  addId(user.santriId);
+  if (Array.isArray(user.anakIds)) {
+    user.anakIds.forEach(addId);
+  }
+  const roles = getUserRoles(user);
+  if (roles.includes('santri') && typeof user.kodeIdentitas === 'string' && user.kodeIdentitas.trim()) {
+    addId(user.kodeIdentitas);
+  }
+  return Array.from(collected);
 }
 
 export interface AdminAccountView extends UserAccount {
@@ -475,12 +499,16 @@ export interface KasSantriRecord {
   catatan?: string | null;
 }
 
+export type PengumumanTargetRole = UserRole | 'ALL';
+
 export interface PengumumanRecord {
   id: string;
   judul: string;
   isi: string;
   kategori: 'Akademik' | 'Keamanan' | 'Keuangan' | 'Kegiatan' | 'Kebijakan';
   targetPeran: UserRole[] | 'semua';
+  targetRoles?: PengumumanTargetRole[];
+  penulisId?: string;
   penulis: string;
   jabatanPenulis: string;
   tanggalPublikasi: string;

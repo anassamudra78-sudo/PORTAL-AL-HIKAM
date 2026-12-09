@@ -47,38 +47,145 @@ export function saveReadNotificationIds(userId: string, ids: string[]): void {
   }
 }
 
+export const ANNOUNCEMENT_TARGET_LINE_OPTIONS: Array<{
+  role: UserRole;
+  label: string;
+}> = [
+  { role: 'dewan_pengasuh', label: 'Dewan Pengasuh' },
+  { role: 'pengurus', label: 'Pengurus' },
+  { role: 'asatidz', label: 'Asatidz' },
+  { role: 'santri', label: 'Santri' },
+  { role: 'wali_santri', label: 'Wali Santri' },
+];
+
+const ROLE_DISPLAY_SHORT: Record<UserRole, string> = {
+  superadmin: 'Super Admin',
+  dewan_pengasuh: 'Dewan Pengasuh',
+  pengurus: 'Pengurus',
+  asatidz: 'Asatidz',
+  santri: 'Santri',
+  wali_santri: 'Wali Santri',
+};
+
+export function resolveAnnouncementTargetRoles(
+  item: Pick<PengumumanRecord, 'targetPeran' | 'targetRoles'>
+): 'ALL' | UserRole[] {
+  const validSet = new Set<UserRole>([
+    'superadmin',
+    'dewan_pengasuh',
+    'pengurus',
+    'asatidz',
+    'santri',
+    'wali_santri',
+  ]);
+
+  if (Array.isArray(item.targetRoles) && item.targetRoles.length > 0) {
+    if (
+      item.targetRoles.some(
+        (entry) =>
+          typeof entry === 'string' &&
+          (entry.trim().toUpperCase() === 'ALL' || entry.trim().toLowerCase() === 'semua')
+      )
+    ) {
+      return 'ALL';
+    }
+    const roles = item.targetRoles.filter((r): r is UserRole => validSet.has(r as UserRole));
+    return roles.length > 0 ? Array.from(new Set(roles)) : 'ALL';
+  }
+
+  const target = item.targetPeran as unknown;
+  if (
+    !target ||
+    (typeof target === 'string' &&
+      (target.trim().toLowerCase() === 'semua' || target.trim().toUpperCase() === 'ALL'))
+  ) {
+    return 'ALL';
+  }
+  if (Array.isArray(target)) {
+    if (
+      target.length === 0 ||
+      target.some(
+        (entry) =>
+          typeof entry === 'string' &&
+          (entry.trim().toLowerCase() === 'semua' || entry.trim().toUpperCase() === 'ALL')
+      )
+    ) {
+      return 'ALL';
+    }
+    const roles = target.filter((r): r is UserRole => validSet.has(r as UserRole));
+    return roles.length > 0 ? Array.from(new Set(roles)) : 'ALL';
+  }
+  if (typeof target === 'string' && validSet.has(target as UserRole)) {
+    return [target as UserRole];
+  }
+  return 'ALL';
+}
+
+export function formatAnnouncementTargetLabel(
+  item: Pick<PengumumanRecord, 'targetPeran' | 'targetRoles'>
+): string {
+  const resolved = resolveAnnouncementTargetRoles(item);
+  if (resolved === 'ALL') {
+    return 'Semua Lini (Umum)';
+  }
+  const hasAllFive =
+    resolved.includes('dewan_pengasuh') &&
+    resolved.includes('pengurus') &&
+    resolved.includes('asatidz') &&
+    resolved.includes('santri') &&
+    resolved.includes('wali_santri');
+  if (hasAllFive) {
+    return 'Semua Lini (Umum)';
+  }
+  if (
+    resolved.length === 3 &&
+    resolved.includes('dewan_pengasuh') &&
+    resolved.includes('pengurus') &&
+    resolved.includes('asatidz')
+  ) {
+    return 'Internal (Pengasuh, Pengurus & Asatidz)';
+  }
+  if (
+    resolved.length === 2 &&
+    resolved.includes('santri') &&
+    resolved.includes('wali_santri')
+  ) {
+    return 'Santri & Wali Santri';
+  }
+  return resolved.map((r) => ROLE_DISPLAY_SHORT[r] || r).join(', ');
+}
+
 export function filterPengumumanForUser(
   items: PengumumanRecord[],
-  user: Pick<UserAccount, 'role' | 'roles' | 'authenticatedRole'>
+  user: Pick<UserAccount, 'role' | 'roles' | 'authenticatedRole'> & {
+    id?: string;
+    nama?: string;
+  }
 ): PengumumanRecord[] {
   const userRoles = getUserRoles(user);
-  const isSuperadmin =
-    user.authenticatedRole === 'superadmin' || userRoles.includes('superadmin');
+  const activeRole = user.authenticatedRole ?? user.role;
+  const isSuperadminOrPengasuh =
+    activeRole === 'superadmin' ||
+    activeRole === 'dewan_pengasuh' ||
+    user.role === 'dewan_pengasuh' ||
+    userRoles.includes('superadmin') ||
+    userRoles.includes('dewan_pengasuh');
 
   return items.filter((item) => {
-    if (isSuperadmin) return true;
-    const target = item.targetPeran as unknown;
-    if (
-      !target ||
-      (typeof target === 'string' && target.trim().toLowerCase() === 'semua') ||
-      (Array.isArray(target) &&
-        (target.length === 0 ||
-          target.some((entry) => typeof entry === 'string' && entry.trim().toLowerCase() === 'semua')))
-    ) {
+    if (isSuperadminOrPengasuh) return true;
+    if (user.id && item.penulisId && item.penulisId === user.id) {
       return true;
     }
-    if (Array.isArray(target)) {
-      return userRoles.some((role) => target.includes(role));
+    const resolved = resolveAnnouncementTargetRoles(item);
+    if (resolved === 'ALL') {
+      return true;
     }
-    if (typeof target === 'string') {
-      return userRoles.includes(target as UserRole);
-    }
-    return false;
+    return resolved.includes(user.role) || userRoles.some((role) => resolved.includes(role));
   });
 }
 
 export function useNotificationInbox(
-  user: Pick<UserAccount, 'id' | 'role' | 'roles' | 'authenticatedRole'>,
+  user: Pick<UserAccount, 'id' | 'nama' | 'role' | 'roles' | 'authenticatedRole'>,
   rawPengumuman: PengumumanRecord[]
 ) {
   const [storedReadIds, setStoredReadIds] = useState<string[]>(() =>

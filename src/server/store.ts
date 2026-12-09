@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {
+  extractUserLinkedSantriIds,
   extractValidPengurusTasks,
   getStaffRanahList,
   getUserRoles,
@@ -551,12 +552,23 @@ export class PesantrenStore {
     const kitabDiampuIds = Array.isArray(publicUser.kitabDiampuIds)
       ? publicUser.kitabDiampuIds.filter((id): id is string => typeof id === 'string' && id.trim() !== '')
       : undefined;
+    const baseLinkedIds = extractUserLinkedSantriIds(publicUser);
+    const expandedLinkedIds = new Set<string>(baseLinkedIds);
+    for (const refId of baseLinkedIds) {
+      const sntMatch = this.santri.find((s) => s.id === refId || s.nis === refId);
+      if (sntMatch) {
+        if (sntMatch.id) expandedLinkedIds.add(sntMatch.id);
+        if (sntMatch.nis) expandedLinkedIds.add(sntMatch.nis);
+      }
+    }
+    const linkedSantriIds = Array.from(expandedLinkedIds);
     return {
       ...publicUser,
       roles,
       ...(resolvedFotoUrl ? { fotoUrl: resolvedFotoUrl } : { fotoUrl: undefined }),
       ...(kitabDiampuIds && kitabDiampuIds.length > 0 ? { kitabDiampuIds } : {}),
       ...(pengurusTasks.length > 0 ? { pengurusTasks } : {}),
+      ...(linkedSantriIds.length > 0 ? { linkedSantriIds } : {}),
     };
   }
 

@@ -30,7 +30,10 @@ import type {
 } from '../shared/types';
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatDateTimeId, formatRupiah } from '../lib/format';
-import { useNotificationInbox } from '../lib/notificationsRead';
+import {
+  formatAnnouncementTargetLabel,
+  useNotificationInbox,
+} from '../lib/notificationsRead';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { AkunModule } from '../components/account/AkunModule';
 import { PerizinanSecurityModule } from '../components/security/PerizinanSecurityModule';
@@ -1652,23 +1655,36 @@ export function WaliSantriPortal({
                 subtitle="Informasi resmi dari Dewan Pengasuh, Pengurus, dan Bidang Pendidikan."
               />
               <div className="space-y-4">
-                {pengumuman.map((p) => (
-                  <DataPanel key={p.id}>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#597067] dark:text-slate-300 mb-2">
-                      <span>
-                        {p.kategori} · {formatDateId(p.tanggalPublikasi)}
-                      </span>
-                      {p.prioritas === 'penting' && (
-                        <StatusIndicator label="Prioritas Penting" tone="warning" />
-                      )}
-                    </div>
-                    <h3 className="font-display text-base font-bold text-[#0C3B2E] dark:text-emerald-200">{p.judul}</h3>
-                    <p className="mt-2 text-sm text-[#384E45] dark:text-slate-200 leading-relaxed">{p.isi}</p>
-                    <div className="mt-3 pt-3 border-t border-[#EDF3F0] dark:border-[#19332A] text-xs text-[#647D73] dark:text-slate-400">
-                      {p.penulis} · {p.jabatanPenulis}
-                    </div>
+                {visiblePengumuman.length === 0 ? (
+                  <DataPanel>
+                    <p className="text-sm text-[#597067] dark:text-slate-300">
+                      Belum ada pengumuman untuk Wali Santri saat ini.
+                    </p>
                   </DataPanel>
-                ))}
+                ) : (
+                  visiblePengumuman.map((p) => (
+                    <DataPanel key={p.id}>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#597067] dark:text-slate-300 mb-2">
+                        <span>
+                          {p.kategori} · {formatDateId(p.tanggalPublikasi)}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#0C3B2E]/10 dark:bg-[#14533E]/60 text-[#0C3B2E] dark:text-[#E3BA54] border border-[#0C3B2E]/20 dark:border-[#D4AF37]/30 text-[11px] font-semibold">
+                            Sasaran: {formatAnnouncementTargetLabel(p)}
+                          </span>
+                          {p.prioritas === 'penting' && (
+                            <StatusIndicator label="Prioritas Penting" tone="warning" />
+                          )}
+                        </div>
+                      </div>
+                      <h3 className="font-display text-base font-bold text-[#0C3B2E] dark:text-emerald-200">{p.judul}</h3>
+                      <p className="mt-2 text-sm text-[#384E45] dark:text-slate-200 leading-relaxed">{p.isi}</p>
+                      <div className="mt-3 pt-3 border-t border-[#EDF3F0] dark:border-[#19332A] text-xs text-[#647D73] dark:text-slate-400">
+                        {p.penulis} · {p.jabatanPenulis}
+                      </div>
+                    </DataPanel>
+                  ))
+                )}
               </div>
             </div>
           )}

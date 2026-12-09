@@ -15,6 +15,8 @@ interface DeviceTokenEntry {
   token?: unknown;
   fcm_token?: unknown;
   role?: unknown;
+  roles?: unknown;
+  linkedSantriIds?: unknown;
   nama?: unknown;
   name?: unknown;
   userId?: unknown;
@@ -94,19 +96,35 @@ function sanitizePortalUrl(value: unknown): string {
 }
 
 function normalizeTargetRoles(raw: unknown): string[] {
-  if (!raw || raw === 'semua') return [];
+  if (!raw || raw === 'semua' || raw === 'ALL') return [];
   const items = Array.isArray(raw) ? raw : [raw];
   const valid: string[] = [];
   for (const item of items) {
     if (typeof item === 'string') {
       const normalized = item.trim().toLowerCase();
-      if (normalized === 'semua') return [];
+      if (normalized === 'semua' || normalized === 'all') return [];
       if (VALID_ROLES.has(normalized) && !valid.includes(normalized)) {
         valid.push(normalized);
       }
     }
   }
   return valid;
+}
+
+function normalizeTargetIds(singleVal: unknown, listVal: unknown): string[] {
+  const result = new Set<string>();
+  const add = (val: unknown) => {
+    if (typeof val === 'string' && val.trim()) {
+      result.add(val.trim());
+    }
+  };
+  add(singleVal);
+  if (Array.isArray(listVal)) {
+    for (const item of listVal) {
+      add(item);
+    }
+  }
+  return Array.from(result);
 }
 
 function extractRawEntryToken(
@@ -260,6 +278,9 @@ export default async function handler(
     const title = cleanText(bodyObj.title, 160);
     const messageBody = cleanText(bodyObj.body, 600);
     const targetRoles = normalizeTargetRoles(bodyObj.targetRoles);
+    const targetSantriIds = normalizeTargetIds(bodyObj.targetSantriId, bodyObj.targetSantriIds);
+    const targetUserIds = normalizeTargetIds(bodyObj.targetUserId, bodyObj.targetUserIds);
+    const hasPrivateTarget = targetSantriIds.length > 0 || targetUserIds.length > 0;
     const targetUrl = sanitizePortalUrl(bodyObj.url);
     const fallbackBodyTokens = extractTokensFromBody(bodyObj.tokens);
 
@@ -321,31 +342,51 @@ export default async function handler(
           ? (parsedEntries as Array<DeviceTokenEntry | string>)
           : [];
 
-        const matchedEntries =
-          targetRoles.length > 0
-            ? entries.filter((entry) => {
-                if (typeof entry === 'string') {
-                  return Boolean(entry.trim());
-                }
-                const entryRole =
-                  typeof entry?.role === 'string' ? entry.role.trim().toLowerCase() : '';
-                const entryRoles = Array.isArray((entry as { roles?: unknown }).roles)
-                  ? ((entry as { roles?: unknown[] }).roles ?? [])
-                      .filter((r): r is string => typeof r === 'string')
-                      .map((r) => r.trim().toLowerCase())
-                  : [];
-                return (
-                  (Boolean(entryRole) && targetRoles.includes(entryRole)) ||
-                  entryRoles.some((r) => targetRoles.includes(r))
-                );
-              })
-            : entries;
+        const matchedEntries = hasPrivateTarget
+          ? entries.filter((entry) => {
+              if (!entry || typeof entry !== 'object') return false;
+              const entryUserId =
+                typeof entry.userId === 'string' ? entry.userId.trim() : '';
+              if (entryUserId && targetUserIds.includes(entryUserId)) {
+                return true;
+              }
+              const entryLinked = Array.isArray(entry.linkedSantriIds)
+                ? entry.linkedSantriIds
+                    .filter((id): id is string => typeof id === 'string')
+                    .map((id) => id.trim())
+                : [];
+              return entryLinked.some((id) => targetSantriIds.includes(id));
+            })
+          : targetRoles.length > 0
+          ? entries.filter((entry) => {
+              if (typeof entry === 'string') {
+                return false;
+              }
+              const entryRole =
+                typeof entry?.role === 'string' ? entry.role.trim().toLowerCase() : '';
+              const entryRoles = Array.isArray(entry?.roles)
+                ? entry.roles
+                    .filter((r): r is string => typeof r === 'string')
+                    .map((r) => r.trim().toLowerCase())
+                : [];
+              return (
+                (Boolean(entryRole) && targetRoles.includes(entryRole)) ||
+                entryRoles.some((r) => targetRoles.includes(r))
+              );
+            })
+          : entries;
 
         dbTokens = Array.from(new Set(matchedEntries.map(extractEntryToken).filter(Boolean)));
       }
     }
 
-    const tokens = dbTokens.length > 0 ? dbTokens : fallbackBodyTokens;
+    const dbReadOk = Boolean(supabaseUrl && supabaseKey);
+    const tokens =
+      dbTokens.length > 0
+        ? dbTokens
+        : hasPrivateTarget && dbReadOk && entries.length > 0
+        ? []
+        : fallbackBodyTokens;
     const tokenSource = dbTokens.length > 0 ? 'portal_collections' : 'request_body';
 
     console.log('[FCM] Token ditemukan:', {

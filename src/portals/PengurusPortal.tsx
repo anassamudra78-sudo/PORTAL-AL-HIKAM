@@ -46,6 +46,7 @@ import {
   type NilaiRecord,
   type PemantauanPulangSummary,
   type PengumumanRecord,
+  type PengumumanTargetRole,
   type PengurusTask,
   type PerizinanRecord,
   type SantriRecord,
@@ -57,7 +58,11 @@ import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTicke
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatRupiah } from '../lib/format';
-import { useNotificationInbox } from '../lib/notificationsRead';
+import {
+  ANNOUNCEMENT_TARGET_LINE_OPTIONS,
+  formatAnnouncementTargetLabel,
+  useNotificationInbox,
+} from '../lib/notificationsRead';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { AkunModule, type StaffActivityStat } from '../components/account/AkunModule';
 import { PerizinanSecurityModule } from '../components/security/PerizinanSecurityModule';
@@ -346,6 +351,7 @@ export function PengurusPortal({
   const [pgmKategori, setPgmKategori] =
     useState<PengumumanRecord['kategori']>('Keamanan');
   const [pgmPrioritas, setPgmPrioritas] = useState<'normal' | 'penting'>('normal');
+  const [pgmTargetRoles, setPgmTargetRoles] = useState<PengumumanTargetRole[]>(['ALL']);
   const [pgmIsi, setPgmIsi] = useState('');
 
   const [saving, setSaving] = useState(false);
@@ -918,9 +924,27 @@ export function PengurusPortal({
     }
   };
 
+  const togglePgmTargetRole = (role: UserAccount['role']) => {
+    setPgmTargetRoles((prev) => {
+      if (prev.includes('ALL')) {
+        return [role];
+      }
+      if (prev.includes(role)) {
+        const next = prev.filter((r) => r !== role);
+        return next.length > 0 ? next : ['ALL'];
+      }
+      return [...prev, role];
+    });
+  };
+
   const handleCreatePengumuman = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    const targetPayload = pgmTargetRoles.length > 0 ? pgmTargetRoles : (['ALL'] as PengumumanTargetRole[]);
+    const targetLabel = formatAnnouncementTargetLabel({
+      targetRoles: targetPayload,
+      targetPeran: targetPayload.includes('ALL') ? 'semua' : (targetPayload as UserAccount['role'][]),
+    });
     try {
       await apiRequest('/api/pengumuman', {
         method: 'POST',
@@ -929,14 +953,16 @@ export function PengurusPortal({
           kategori: pgmKategori,
           prioritas: pgmPrioritas,
           isi: pgmIsi,
-          targetPeran: 'semua',
+          targetRoles: targetPayload,
+          targetPeran: targetPayload.includes('ALL') ? 'semua' : targetPayload,
         },
       });
       setPgmModal(false);
       setPgmJudul('');
       setPgmIsi('');
+      setPgmTargetRoles(['ALL']);
       await loadData();
-      setNotice('Pengumuman resmi telah dipublikasikan ke seluruh portal warga pesantren.');
+      setNotice(`Pengumuman resmi telah dipublikasikan (Sasaran: ${targetLabel}).`);
     } finally {
       setSaving(false);
     }
@@ -2846,23 +2872,36 @@ export function PengurusPortal({
               />
 
               <div className="space-y-4">
-                {pengumuman.map((p) => (
-                  <DataPanel key={p.id}>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#597067] dark:text-slate-300 mb-1.5">
-                      <span>
-                        {p.kategori} · {formatDateId(p.tanggalPublikasi)}
-                      </span>
-                      {p.prioritas === 'penting' && (
-                        <StatusIndicator label="Prioritas Penting" tone="warning" />
-                      )}
-                    </div>
-                    <h3 className="font-display text-base font-bold text-[#0C3B2E] dark:text-emerald-200">{p.judul}</h3>
-                    <p className="mt-2 text-sm text-[#384E45] dark:text-slate-200 leading-relaxed">{p.isi}</p>
-                    <div className="mt-3 pt-3 border-t border-[#EDF3F0] dark:border-[#19332A] text-xs text-[#647D73] dark:text-slate-400">
-                      {p.penulis} · {p.jabatanPenulis}
-                    </div>
+                {visiblePengumuman.length === 0 ? (
+                  <DataPanel>
+                    <p className="text-sm text-[#597067] dark:text-slate-300">
+                      Belum ada pengumuman untuk peran akun Anda saat ini.
+                    </p>
                   </DataPanel>
-                ))}
+                ) : (
+                  visiblePengumuman.map((p) => (
+                    <DataPanel key={p.id}>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#597067] dark:text-slate-300 mb-1.5">
+                        <span>
+                          {p.kategori} · {formatDateId(p.tanggalPublikasi)}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#0C3B2E]/10 dark:bg-[#14533E]/60 text-[#0C3B2E] dark:text-[#E3BA54] border border-[#0C3B2E]/20 dark:border-[#D4AF37]/30 text-[11px] font-semibold">
+                            Sasaran: {formatAnnouncementTargetLabel(p)}
+                          </span>
+                          {p.prioritas === 'penting' && (
+                            <StatusIndicator label="Prioritas Penting" tone="warning" />
+                          )}
+                        </div>
+                      </div>
+                      <h3 className="font-display text-base font-bold text-[#0C3B2E] dark:text-emerald-200">{p.judul}</h3>
+                      <p className="mt-2 text-sm text-[#384E45] dark:text-slate-200 leading-relaxed">{p.isi}</p>
+                      <div className="mt-3 pt-3 border-t border-[#EDF3F0] dark:border-[#19332A] text-xs text-[#647D73] dark:text-slate-400">
+                        {p.penulis} · {p.jabatanPenulis}
+                      </div>
+                    </DataPanel>
+                  ))
+                )}
               </div>
             </div>
           )}
@@ -3158,18 +3197,103 @@ export function PengurusPortal({
               </select>
             </div>
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-              Isi Pengumuman
-            </label>
-            <textarea
-              rows={4}
-              required
-              value={pgmIsi}
-              onChange={(e) => setPgmIsi(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
-            />
-          </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1.5">
+                Target Penerima Pengumuman
+              </label>
+              <div className="p-3 rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-[#F7FAF8] dark:bg-[#0B1C16] space-y-2.5">
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    {
+                      label: 'Semua Lini (Umum)',
+                      roles: ['ALL'] as PengumumanTargetRole[],
+                      active: pgmTargetRoles.includes('ALL'),
+                    },
+                    {
+                      label: 'Internal (Pengasuh, Pengurus & Asatidz)',
+                      roles: ['dewan_pengasuh', 'pengurus', 'asatidz'] as PengumumanTargetRole[],
+                      active:
+                        !pgmTargetRoles.includes('ALL') &&
+                        pgmTargetRoles.length === 3 &&
+                        pgmTargetRoles.includes('dewan_pengasuh') &&
+                        pgmTargetRoles.includes('pengurus') &&
+                        pgmTargetRoles.includes('asatidz'),
+                    },
+                    {
+                      label: 'Santri & Wali Santri',
+                      roles: ['santri', 'wali_santri'] as PengumumanTargetRole[],
+                      active:
+                        !pgmTargetRoles.includes('ALL') &&
+                        pgmTargetRoles.length === 2 &&
+                        pgmTargetRoles.includes('santri') &&
+                        pgmTargetRoles.includes('wali_santri'),
+                    },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => setPgmTargetRoles(preset.roles)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer border ${
+                        preset.active
+                          ? 'bg-[#0C3B2E] dark:bg-[#14533E] text-[#F5DC87] border-[#D4AF37]/70'
+                          : 'bg-white dark:bg-[#0D201A] text-[#1F352D] dark:text-slate-200 border-[#CBD7D1] dark:border-[#214237] hover:border-[#0C3B2E]/50'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 border-t border-[#E2ECE7] dark:border-[#19332A]">
+                  {ANNOUNCEMENT_TARGET_LINE_OPTIONS.map((opt) => {
+                    const checked =
+                      !pgmTargetRoles.includes('ALL') && pgmTargetRoles.includes(opt.role);
+                    return (
+                      <label
+                        key={opt.role}
+                        className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs font-medium border cursor-pointer transition-colors ${
+                          checked
+                            ? 'bg-[#E6F2EC] dark:bg-[#12382B] border-[#0C3B2E]/40 dark:border-[#D4AF37]/50 text-[#0C3B2E] dark:text-emerald-200'
+                            : 'bg-white dark:bg-[#0D201A] border-[#D7E2DC] dark:border-[#1F3F34] text-[#384E45] dark:text-slate-300'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => togglePgmTargetRole(opt.role)}
+                          className="accent-[#0C3B2E] w-3.5 h-3.5 rounded cursor-pointer"
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                <p className="text-[11px] text-[#597067] dark:text-slate-300">
+                  Sasaran terpilih:{' '}
+                  <span className="font-semibold text-[#0C3B2E] dark:text-[#E3BA54]">
+                    {formatAnnouncementTargetLabel({
+                      targetRoles: pgmTargetRoles,
+                      targetPeran: pgmTargetRoles.includes('ALL')
+                        ? 'semua'
+                        : (pgmTargetRoles as UserAccount['role'][]),
+                    })}
+                  </span>
+                </p>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
+                Isi Pengumuman
+              </label>
+              <textarea
+                rows={4}
+                required
+                value={pgmIsi}
+                onChange={(e) => setPgmIsi(e.target.value)}
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+              />
+            </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"

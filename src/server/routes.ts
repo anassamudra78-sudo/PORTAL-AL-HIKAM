@@ -28,6 +28,7 @@ import {
   type PemantauanPulangSummary,
   type PemantauanSantriPulangRow,
   type PengumumanRecord,
+  type PengumumanTargetRole,
   type PerizinanRecord,
   type SantriKegiatanMonitorRow,
   type SantriRecord,
@@ -3546,13 +3547,40 @@ export function createApiRouter(): Router {
   // =========================================================================
 
   router.get('/pengumuman', requireAuth, (req: AuthenticatedRequest, res) => {
-    const userRoles = getUserRoles(req.user!);
-    const list = store.pengumuman.filter(
-      (p) =>
-        userRoles.includes('superadmin') ||
+    const user = req.user!;
+    const userRoles = getUserRoles(user);
+    const activeRole = user.authenticatedRole ?? user.role;
+    const isSuperadminOrPengasuh =
+      activeRole === 'superadmin' ||
+      activeRole === 'dewan_pengasuh' ||
+      user.role === 'dewan_pengasuh' ||
+      userRoles.includes('superadmin') ||
+      userRoles.includes('dewan_pengasuh');
+
+    const list = store.pengumuman.filter((p) => {
+      if (isSuperadminOrPengasuh) return true;
+      if (p.penulisId && p.penulisId === user.id) return true;
+      if (Array.isArray(p.targetRoles) && p.targetRoles.length > 0) {
+        if (
+          p.targetRoles.some(
+            (r) => typeof r === 'string' && (r.toUpperCase() === 'ALL' || r.toLowerCase() === 'semua')
+          )
+        ) {
+          return true;
+        }
+        return (
+          p.targetRoles.includes(user.role) ||
+          userRoles.some((r) => p.targetRoles?.includes(r))
+        );
+      }
+      return (
         p.targetPeran === 'semua' ||
-        userRoles.some((r) => p.targetPeran.includes(r))
-    );
+        (Array.isArray(p.targetPeran) &&
+          (p.targetPeran.length === 0 ||
+            p.targetPeran.includes(user.role) ||
+            userRoles.some((r) => p.targetPeran.includes(r))))
+      );
+    });
     res.json({ data: list });
   });
 
@@ -3565,7 +3593,7 @@ export function createApiRouter(): Router {
       const isi = cleanStr(req.body?.isi, 800);
       const kategoriRaw = cleanStr(req.body?.kategori, 30);
       const prioritas = req.body?.prioritas === 'penting' ? 'penting' : 'normal';
-      const targetRaw = req.body?.targetPeran;
+      const targetRaw = req.body?.targetRoles ?? req.body?.targetPeran;
 
       if (!judul || !isi) {
         res.status(400).json({ error: 'Judul dan isi pengumuman wajib diisi.' });
@@ -3590,11 +3618,29 @@ export function createApiRouter(): Router {
         'pengurus',
         'asatidz',
       ];
-      const filteredTargets = Array.isArray(targetRaw)
-        ? targetRaw.filter((r): r is UserRole => validRoles.includes(r as UserRole))
+      const targetRawArr = Array.isArray(targetRaw)
+        ? targetRaw
+        : typeof targetRaw === 'string' && targetRaw.trim()
+        ? [targetRaw.trim()]
         : [];
+      const requestsAll =
+        targetRawArr.length === 0 ||
+        targetRawArr.some(
+          (r) =>
+            typeof r === 'string' &&
+            (r.trim().toUpperCase() === 'ALL' || r.trim().toLowerCase() === 'semua')
+        );
+      const filteredTargets = requestsAll
+        ? []
+        : Array.from(
+            new Set(
+              targetRawArr.filter((r): r is UserRole => validRoles.includes(r as UserRole))
+            )
+          );
       const targetPeran: PengumumanRecord['targetPeran'] =
         filteredTargets.length > 0 ? filteredTargets : 'semua';
+      const targetRoles: PengumumanTargetRole[] =
+        filteredTargets.length > 0 ? filteredTargets : ['ALL'];
 
       const record: PengumumanRecord = {
         id: genId('pgm'),
@@ -3602,6 +3648,8 @@ export function createApiRouter(): Router {
         isi,
         kategori,
         targetPeran,
+        targetRoles,
+        penulisId: req.user!.id,
         penulis: req.user!.nama,
         jabatanPenulis: req.user!.jabatan,
         tanggalPublikasi: new Date().toISOString().slice(0, 10),

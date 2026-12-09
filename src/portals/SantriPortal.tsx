@@ -39,7 +39,10 @@ import {
   formatDateTimeId,
   getPerizinanStatusLabel,
 } from '../lib/format';
-import { useNotificationInbox } from '../lib/notificationsRead';
+import {
+  formatAnnouncementTargetLabel,
+  useNotificationInbox,
+} from '../lib/notificationsRead';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { AkunModule } from '../components/account/AkunModule';
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
@@ -1645,27 +1648,35 @@ export function SantriPortal({
 
                     <DataPanel title="Catatan Kedisiplinan & Apresiasi" noPadding>
                       <div className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
-                        {kedisiplinan.map((d) => (
-                          <div
-                            key={d.id}
-                            className="px-5 py-3.5 flex items-center justify-between gap-4"
-                          >
-                            <div>
-                              <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{d.kategori}</div>
-                              <div className="text-[#4C635A] dark:text-slate-300">{d.keterangan}</div>
-                              <div className="text-[11px] text-[#647D73] dark:text-slate-400">
-                                {formatDateId(d.tanggal)} · {d.petugas}
-                              </div>
-                            </div>
-                            <span
-                              className={`font-mono font-bold ${
-                                d.poin >= 0 ? 'text-[#157347] dark:text-emerald-300' : 'text-[#B91C1C] dark:text-rose-300'
-                              }`}
-                            >
-                              {d.poin > 0 ? `+${d.poin}` : d.poin}
-                            </span>
+                        {kedisiplinan.filter((d) => !profil || d.santriId === profil.id).length === 0 ? (
+                          <div className="px-5 py-4 text-[#597067] dark:text-slate-300">
+                            Belum ada catatan kedisiplinan atau apresiasi.
                           </div>
-                        ))}
+                        ) : (
+                          kedisiplinan
+                            .filter((d) => !profil || d.santriId === profil.id)
+                            .map((d) => (
+                              <div
+                                key={d.id}
+                                className="px-5 py-3.5 flex items-center justify-between gap-4"
+                              >
+                                <div>
+                                  <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{d.kategori}</div>
+                                  <div className="text-[#4C635A] dark:text-slate-300">{d.keterangan}</div>
+                                  <div className="text-[11px] text-[#647D73] dark:text-slate-400">
+                                    {formatDateId(d.tanggal)} · {d.petugas}
+                                  </div>
+                                </div>
+                                <span
+                                  className={`font-mono font-bold ${
+                                    d.poin >= 0 ? 'text-[#157347] dark:text-emerald-300' : 'text-[#B91C1C] dark:text-rose-300'
+                                  }`}
+                                >
+                                  {d.poin > 0 ? `+${d.poin}` : d.poin}
+                                </span>
+                              </div>
+                            ))
+                        )}
                       </div>
                     </DataPanel>
                   </div>
@@ -1699,23 +1710,36 @@ export function SantriPortal({
                 subtitle="Informasi akademik, jadwal ujian, masa liburan, dan ketentuan kesantrian terbaru."
               />
               <div className="space-y-4">
-                {pengumuman.map((p) => (
-                  <DataPanel key={p.id}>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#597067] dark:text-slate-300 mb-1.5">
-                      <span>
-                        {p.kategori} · {formatDateId(p.tanggalPublikasi)}
-                      </span>
-                      {p.prioritas === 'penting' && (
-                        <StatusIndicator label="Penting" tone="warning" />
-                      )}
-                    </div>
-                    <h3 className="font-display text-base font-bold text-[#0C3B2E] dark:text-emerald-200">{p.judul}</h3>
-                    <p className="mt-2 text-sm text-[#384E45] dark:text-slate-200 leading-relaxed">{p.isi}</p>
-                    <div className="mt-3 pt-3 border-t border-[#EDF3F0] dark:border-[#19332A] text-xs text-[#647D73] dark:text-slate-400">
-                      {p.penulis} · {p.jabatanPenulis}
-                    </div>
+                {visiblePengumuman.length === 0 ? (
+                  <DataPanel>
+                    <p className="text-sm text-[#597067] dark:text-slate-300">
+                      Belum ada pengumuman untuk Santri saat ini.
+                    </p>
                   </DataPanel>
-                ))}
+                ) : (
+                  visiblePengumuman.map((p) => (
+                    <DataPanel key={p.id}>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#597067] dark:text-slate-300 mb-1.5">
+                        <span>
+                          {p.kategori} · {formatDateId(p.tanggalPublikasi)}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#0C3B2E]/10 dark:bg-[#14533E]/60 text-[#0C3B2E] dark:text-[#E3BA54] border border-[#0C3B2E]/20 dark:border-[#D4AF37]/30 text-[11px] font-semibold">
+                            Sasaran: {formatAnnouncementTargetLabel(p)}
+                          </span>
+                          {p.prioritas === 'penting' && (
+                            <StatusIndicator label="Penting" tone="warning" />
+                          )}
+                        </div>
+                      </div>
+                      <h3 className="font-display text-base font-bold text-[#0C3B2E] dark:text-emerald-200">{p.judul}</h3>
+                      <p className="mt-2 text-sm text-[#384E45] dark:text-slate-200 leading-relaxed">{p.isi}</p>
+                      <div className="mt-3 pt-3 border-t border-[#EDF3F0] dark:border-[#19332A] text-xs text-[#647D73] dark:text-slate-400">
+                        {p.penulis} · {p.jabatanPenulis}
+                      </div>
+                    </DataPanel>
+                  ))
+                )}
               </div>
             </div>
           )}

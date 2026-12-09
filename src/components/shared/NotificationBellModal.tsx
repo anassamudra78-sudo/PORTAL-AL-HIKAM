@@ -11,11 +11,13 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import {
+  extractUserLinkedSantriIds,
   getUserRoles,
   type PengumumanRecord,
   type UserAccount,
 } from '../../shared/types';
-import { formatDateId, getRoleDisplayLabel } from '../../lib/format';
+import { formatDateId } from '../../lib/format';
+import { formatAnnouncementTargetLabel } from '../../lib/notificationsRead';
 import {
   FCM_TOKEN_UPDATED_EVENT,
   getCachedLocalFcmToken,
@@ -24,17 +26,6 @@ import {
   isRealFcmToken,
 } from '../../utils/pushNotifications';
 import { EmptyState, Modal, StatusIndicator } from '../ui/Primitives';
-
-function formatTargetPeran(target: PengumumanRecord['targetPeran']): string {
-  if (!target || target === 'semua') {
-    return 'Semua Warga Pesantren';
-  }
-  if (Array.isArray(target)) {
-    if (target.length === 0) return 'Semua Warga Pesantren';
-    return target.map((r) => getRoleDisplayLabel(r)).join(', ');
-  }
-  return getRoleDisplayLabel(target);
-}
 
 export function NotificationBellModal({
   open,
@@ -49,7 +40,18 @@ export function NotificationBellModal({
 }: {
   open: boolean;
   onClose: () => void;
-  user: Pick<UserAccount, 'id' | 'nama' | 'role' | 'roles' | 'authenticatedRole'>;
+  user: Pick<
+    UserAccount,
+    | 'id'
+    | 'nama'
+    | 'role'
+    | 'roles'
+    | 'authenticatedRole'
+    | 'santriId'
+    | 'anakIds'
+    | 'linkedSantriIds'
+    | 'kodeIdentitas'
+  >;
   notifications: PengumumanRecord[];
   unreadCount: number;
   isRead: (id: string) => boolean;
@@ -150,6 +152,7 @@ export function NotificationBellModal({
         nama: user.nama,
         role: user.authenticatedRole ?? user.role,
         roles: getUserRoles(user),
+        linkedSantriIds: extractUserLinkedSantriIds(user),
         manualUserAction: true,
       });
       syncTokenStatus();
@@ -353,7 +356,7 @@ export function NotificationBellModal({
                               {item.penulis} · {item.jabatanPenulis}
                             </span>
                             <span className="text-[#1C6B54] dark:text-emerald-300 font-medium">
-                              Untuk: {formatTargetPeran(item.targetPeran)}
+                              Untuk: {formatAnnouncementTargetLabel(item)}
                             </span>
                           </div>
                         )}

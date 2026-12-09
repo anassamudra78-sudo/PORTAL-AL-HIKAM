@@ -25,6 +25,7 @@ export interface DeviceTokenRecord {
   name?: string;
   role: string;
   roles?: string[];
+  linkedSantriIds?: string[];
   platform: 'android-apk' | 'web-ios' | 'web-fcm';
   updatedAt: string;
 }
@@ -41,6 +42,7 @@ interface PushInitContext {
   nama?: string;
   role: string;
   roles?: string[];
+  linkedSantriIds?: string[];
   manualUserAction?: boolean;
 }
 
@@ -107,6 +109,9 @@ export function getCachedLocalFcmToken(): DeviceTokenRecord | null {
       name: parsed.name ?? parsed.userName ?? parsed.nama,
       role: parsed.role,
       roles: Array.isArray(parsed.roles) ? parsed.roles : undefined,
+      linkedSantriIds: Array.isArray(parsed.linkedSantriIds)
+        ? parsed.linkedSantriIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        : undefined,
       platform: parsed.platform ?? 'web-fcm',
       updatedAt: parsed.updatedAt ?? new Date().toISOString(),
     };
@@ -295,6 +300,17 @@ async function saveDeviceTokenToSupabase(record: DeviceTokenRecord): Promise<boo
 
   const nowIso = record.updatedAt || new Date().toISOString();
   const displayName = (record.userName ?? record.nama ?? record.name ?? '').trim();
+  const normalizedLinkedSantriIds = Array.isArray(record.linkedSantriIds)
+    ? Array.from(
+        new Set(
+          record.linkedSantriIds
+            .filter((v): v is string => typeof v === 'string')
+            .map((v) => v.trim())
+            .filter(Boolean)
+        )
+      )
+    : [];
+
   const normalizedRecord: DeviceTokenRecord = {
     token: normalizedToken,
     fcm_token: normalizedToken,
@@ -304,6 +320,7 @@ async function saveDeviceTokenToSupabase(record: DeviceTokenRecord): Promise<boo
     name: displayName,
     role: record.role,
     ...(Array.isArray(record.roles) && record.roles.length > 0 ? { roles: record.roles } : {}),
+    linkedSantriIds: normalizedLinkedSantriIds,
     platform: record.platform,
     updatedAt: nowIso,
   };
@@ -323,32 +340,65 @@ async function saveDeviceTokenToSupabase(record: DeviceTokenRecord): Promise<boo
 }
 
 export async function fetchMatchedDeviceTokensForRoles(
-  targetRoles?: string[] | 'semua'
+  targetRoles?: string[] | 'semua' | 'ALL',
+  privateTarget?: {
+    targetSantriId?: string;
+    targetSantriIds?: string[];
+    targetUserIds?: string[];
+  }
 ): Promise<string[]> {
   try {
-    const normalizedTargets = Array.isArray(targetRoles)
+    const targetSantriSet = new Set<string>();
+    if (typeof privateTarget?.targetSantriId === 'string' && privateTarget.targetSantriId.trim()) {
+      targetSantriSet.add(privateTarget.targetSantriId.trim());
+    }
+    if (Array.isArray(privateTarget?.targetSantriIds)) {
+      for (const sid of privateTarget.targetSantriIds) {
+        if (typeof sid === 'string' && sid.trim()) {
+          targetSantriSet.add(sid.trim());
+        }
+      }
+    }
+    const targetUserSet = new Set<string>();
+    if (Array.isArray(privateTarget?.targetUserIds)) {
+      for (const uid of privateTarget.targetUserIds) {
+        if (typeof uid === 'string' && uid.trim()) {
+          targetUserSet.add(uid.trim());
+        }
+      }
+    }
+    const hasPrivateTarget = targetSantriSet.size > 0 || targetUserSet.size > 0;
+
+    const rawRoles = Array.isArray(targetRoles)
       ? targetRoles
+      : typeof targetRoles === 'string'
+      ? [targetRoles]
+      : [];
+    const includesAll = rawRoles.some(
+      (r) => typeof r === 'string' && (r.trim().toLowerCase() === 'semua' || r.trim().toUpperCase() === 'ALL')
+    );
+    const normalizedTargets = includesAll
+      ? []
+      : rawRoles
           .filter((r): r is string => typeof r === 'string')
           .map((r) => r.trim().toLowerCase())
-          .filter((r) => r && r !== 'semua')
-      : [];
+          .filter((r) => r && r !== 'semua' && r !== 'all');
 
-    const existing = await fetchExistingDeviceTokens();
-    const matchedTokens: string[] = [];
-
-    for (const item of existing) {
-      const tok = extractRecordToken(item);
-      if (!isRealFcmToken(tok)) continue;
-
-      if (normalizedTargets.length === 0) {
-        matchedTokens.push(tok);
-        continue;
+    const matchesEntry = (item: DeviceTokenRecord | string): boolean => {
+      if (hasPrivateTarget) {
+        if (typeof item === 'string') return false;
+        const itemUserId = typeof item.userId === 'string' ? item.userId.trim() : '';
+        if (itemUserId && targetUserSet.has(itemUserId)) return true;
+        const itemLinked = Array.isArray(item.linkedSantriIds)
+          ? item.linkedSantriIds
+              .filter((v): v is string => typeof v === 'string')
+              .map((v) => v.trim())
+          : [];
+        return itemLinked.some((sid) => targetSantriSet.has(sid));
       }
 
-      if (typeof item === 'string') {
-        matchedTokens.push(tok);
-        continue;
-      }
+      if (normalizedTargets.length === 0) return true;
+      if (typeof item === 'string') return false;
 
       const itemRole = typeof item.role === 'string' ? item.role.trim().toLowerCase() : '';
       const itemRoles = Array.isArray(item.roles)
@@ -356,28 +406,26 @@ export async function fetchMatchedDeviceTokensForRoles(
             .filter((r): r is string => typeof r === 'string')
             .map((r) => r.trim().toLowerCase())
         : [];
-      if (
-        (itemRole && normalizedTargets.includes(itemRole)) ||
+      return (
+        (Boolean(itemRole) && normalizedTargets.includes(itemRole)) ||
         itemRoles.some((r) => normalizedTargets.includes(r))
-      ) {
+      );
+    };
+
+    const existing = await fetchExistingDeviceTokens();
+    const matchedTokens: string[] = [];
+
+    for (const item of existing) {
+      const tok = extractRecordToken(item);
+      if (!isRealFcmToken(tok)) continue;
+      if (matchesEntry(item)) {
         matchedTokens.push(tok);
       }
     }
 
     const cached = getCachedLocalFcmToken();
-    if (cached && isRealFcmToken(cached.token)) {
-      if (normalizedTargets.length === 0) {
-        matchedTokens.push(cached.token);
-      } else {
-        const cachedRole = cached.role.trim().toLowerCase();
-        const cachedRoles = (cached.roles ?? []).map((r) => r.trim().toLowerCase());
-        if (
-          normalizedTargets.includes(cachedRole) ||
-          cachedRoles.some((r) => normalizedTargets.includes(r))
-        ) {
-          matchedTokens.push(cached.token);
-        }
-      }
+    if (cached && isRealFcmToken(cached.token) && matchesEntry(cached)) {
+      matchedTokens.push(cached.token);
     }
 
     return Array.from(new Set(matchedTokens));
@@ -406,6 +454,7 @@ async function ensureNativeListeners(): Promise<void> {
           name: ctx.nama,
           role: ctx.role,
           roles: ctx.roles,
+          linkedSantriIds: ctx.linkedSantriIds,
           platform: 'android-apk',
           updatedAt: new Date().toISOString(),
         }).catch((err) => {
@@ -437,6 +486,7 @@ export async function syncGrantedWebFcmToken(context: {
   nama?: string;
   role: string;
   roles?: string[];
+  linkedSantriIds?: string[];
 }): Promise<PushRegistrationResult> {
   if (
     typeof window === 'undefined' ||
@@ -493,6 +543,7 @@ export async function syncGrantedWebFcmToken(context: {
       name: context.nama,
       role: context.role,
       roles: context.roles,
+      linkedSantriIds: context.linkedSantriIds,
       platform: 'web-fcm',
       updatedAt: new Date().toISOString(),
     });
@@ -590,6 +641,7 @@ export async function initAndRegisterPushNotifications(
       nama: context.nama,
       role: context.role,
       roles: context.roles,
+      linkedSantriIds: context.linkedSantriIds,
     });
   } catch (err) {
     console.error('[FCM CLIENT REGISTER ERROR]:', err);
