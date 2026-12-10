@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { usePWAInstall } from '../../lib/usePWAInstall';
+import { useBackLayer } from '../../lib/backNavigation';
 
 const APK_RELEASE_DOWNLOAD_URL =
   'https://github.com/anassamudra78-sudo/PORTAL-AL-HIKAM/releases/download/latest/app-debug.apk';
@@ -90,6 +91,8 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
       window.clearTimeout(tActions);
     };
   }, []);
+
+  useBackLayer(showInstallGuideModal, () => setShowInstallGuideModal(false), 'install-guide');
 
   useEffect(() => {
     if (!showInstallGuideModal) return;

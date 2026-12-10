@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import type { KomplekSantri, SantriRecord, UserAccount } from '../../shared/types';
 import { useBodyScrollLock } from '../ui/Primitives';
+import { useBackLayer } from '../../lib/backNavigation';
 
 interface SantriCountDrilldownCardProps {
   user: UserAccount;
@@ -97,6 +98,7 @@ export function SantriCountDrilldownCard({
   };
 
   useBodyScrollLock(isOpen);
+  useBackLayer(isOpen, () => setIsOpen(false), 'santri-drilldown');
 
   useEffect(() => {
     if (!isOpen) return;

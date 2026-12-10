@@ -31,6 +31,7 @@ import {
 import { getPerizinanStatusLabel } from '../../lib/format';
 import { AlHikamEmblem } from '../ornaments/IslamicPattern';
 import { useBodyScrollLock } from '../ui/Primitives';
+import { useBackLayer } from '../../lib/backNavigation';
 
 type TerminalTab = 'verifikasi' | 'daftar';
 type GateVerifyMethodLabel = 'Verifikasi Wajah' | 'Verifikasi QR';
@@ -613,6 +614,15 @@ export function PosGerbangTerminal({
       setEnrolling(false);
     }
   };
+
+  useBackLayer(
+    open,
+    () => {
+      stopCamera();
+      onClose();
+    },
+    'pos-gerbang'
+  );
 
   if (!open || typeof document === 'undefined') return null;
 

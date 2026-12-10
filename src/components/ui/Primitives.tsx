@@ -16,6 +16,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { useBackLayer } from '../../lib/backNavigation';
 
 export function BackToBerandaButton({
   onClick,
@@ -428,6 +429,7 @@ export function Modal({
   maxWidth?: string;
 }) {
   useBodyScrollLock(open);
+  useBackLayer(open, onClose, 'modal');
 
   useEffect(() => {
     if (!open) return;
@@ -596,6 +598,7 @@ export function CustomSelect({
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const selectedOption = options.find((opt) => opt.value === value);
+  useBackLayer(open, () => setOpen(false), 'select');
 
   useEffect(() => {
     if (!open) return;

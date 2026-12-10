@@ -21,6 +21,11 @@ import {
   PortalSwrCacheProvider,
   clearPortalSwrCache,
 } from './lib/portalSwrCache';
+import {
+  BackNavigationProvider,
+  useBackNavigationActions,
+  useBackRealmHandler,
+} from './lib/backNavigation';
 import { removeDeviceFcmTokenOnLogout } from './utils/pushNotifications';
 import { getRoleDisplayLabel } from './lib/format';
 import { PortalLogin } from './components/auth/PortalLogin';
@@ -101,12 +106,13 @@ function enforceCanonicalPortalUrl(
   const expectedPath = `/portal/${ROLE_SLUGS[targetRole]}`;
   const blocked = isUnauthorizedUrlForRoles(allowedRoles);
   if (window.location.pathname !== expectedPath || window.location.search) {
-    window.history.replaceState(null, '', expectedPath);
+    window.history.replaceState(window.history.state, '', expectedPath);
   }
   return blocked;
 }
 
-export default function App() {
+function AppContent() {
+  const backActions = useBackNavigationActions();
   const isNativeApp =
     typeof window !== 'undefined' &&
     Boolean(
@@ -193,7 +199,7 @@ export default function App() {
           window.location.pathname.includes('/portal/') ||
           new URLSearchParams(window.location.search).has('role') ||
           new URLSearchParams(window.location.search).has('portal');
-        window.history.replaceState(null, '', '/');
+        window.history.replaceState(window.history.state, '', '/');
         if (hadPortalAttempt) {
           setAccessWarning(
             'Akses langsung melalui URL portal ditolak. Silakan login menggunakan akun resmi Anda.'
@@ -322,8 +328,18 @@ export default function App() {
     setUser(null);
     setActiveRealm('superadmin');
     setAccessWarning(null);
-    window.history.replaceState(null, '', '/');
+    window.history.replaceState(window.history.state, '', '/');
+    backActions?.notifyForwardNavigation();
   };
+
+  useBackRealmHandler(
+    Boolean(user && user.role === 'superadmin' && activeRealm !== 'superadmin'),
+    () => {
+      setActiveRealm('superadmin');
+      updatePersistedSessionPortal('superadmin');
+    },
+    'superadmin-realm'
+  );
 
   if (!user) {
     if (!isNativeApp && !isStandalonePwa && !hasEnteredPortal && !accessWarning) {
@@ -528,5 +544,13 @@ export default function App() {
       </div>
     </div>
     </PortalSwrCacheProvider>
+  );
+}
+
+export default function App() {
+  return (
+    <BackNavigationProvider>
+      <AppContent />
+    </BackNavigationProvider>
   );
 }

@@ -16,6 +16,7 @@ import { useTheme } from '../../lib/theme';
 import { AlHikamEmblem } from '../ornaments/IslamicPattern';
 import { resetBodyScrollLock, useBodyScrollLock } from '../ui/Primitives';
 import { useAdaptiveLayout } from '../../hooks/useAdaptiveLayout';
+import { useBackLayer, useBackSectionSync } from '../../lib/backNavigation';
 import {
   FCM_TOKEN_UPDATED_EVENT,
   initAndRegisterPushNotifications,
@@ -272,6 +273,13 @@ export function PortalShell({
   };
 
   useBodyScrollLock(mobileMenuOpen);
+  useBackLayer(!isWideLayout && mobileMenuOpen, () => setMobileMenuOpen(false), 'mobile-drawer');
+  useBackSectionSync({
+    portalKey: `${user.id}:${user.role}`,
+    activeSection,
+    homeSection: navItems[0]?.id ?? activeSection,
+    onSelectSection,
+  });
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
