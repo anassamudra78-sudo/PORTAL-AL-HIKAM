@@ -312,7 +312,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
       {/* Modal Popup Panduan Pemasangan Aplikasi (PWA) & Cadangan APK */}
       {showInstallGuideModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4 animate-backdrop-fade"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 animate-backdrop-fade"
           role="dialog"
           aria-modal="true"
           aria-labelledby="panduan-instalasi-title"

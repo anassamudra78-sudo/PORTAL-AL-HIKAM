@@ -118,7 +118,7 @@ export function SantriCountDrilldownCard({
       <button
         type="button"
         onClick={handleOpenModal}
-        className="group w-full min-w-0 text-left bg-gradient-to-br from-[#0B3D2E] to-[#155742] text-white rounded-2xl border border-[#0B3D2E] dark:border-[#D4AF37]/70 p-3.5 shadow-sm hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.98] transition-[transform,box-shadow] duration-150 transform-gpu cursor-pointer flex flex-col justify-between gap-1.5"
+        className="group w-full min-w-0 text-left bg-gradient-to-br from-[#0B3D2E] to-[#155742] text-white rounded-2xl border border-[#0B3D2E] dark:border-[#D4AF37]/70 p-3.5 shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-[transform,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] transform-gpu cursor-pointer flex flex-col justify-between gap-1.5"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="text-[11px] sm:text-xs font-semibold text-emerald-100/90 leading-snug">
@@ -150,7 +150,7 @@ export function SantriCountDrilldownCard({
 
       {isOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overscroll-contain touch-pan-y animate-backdrop-fade"
+          className="fixed inset-0 z-50 bg-slate-950/45 dark:bg-black/65 flex items-center justify-center p-3 sm:p-4 overscroll-contain touch-pan-y animate-backdrop-fade"
           role="dialog"
           aria-modal="true"
           aria-label="Rincian Jumlah Santri"

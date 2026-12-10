@@ -30,7 +30,7 @@ export function BackToBerandaButton({
       <button
         type="button"
         onClick={onClick}
-        className="inline-flex items-center gap-2 min-h-[40px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#0D201A] border border-slate-200/90 dark:border-[#1E3B31] hover:border-[#0B3D2E]/40 dark:hover:border-[#D4AF37]/50 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] text-xs font-semibold text-[#0B3D2E] dark:text-emerald-200 shadow-xs transition-[transform,background-color,border-color] duration-150 active:scale-[0.98] transform-gpu cursor-pointer"
+        className="inline-flex items-center gap-2 min-h-[40px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#0D201A] border border-slate-200/90 dark:border-[#1E3B31] hover:border-[#0B3D2E]/40 dark:hover:border-[#D4AF37]/50 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] text-xs font-semibold text-[#0B3D2E] dark:text-emerald-200 shadow-xs transition-[transform,background-color,border-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] transform-gpu cursor-pointer"
       >
         <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
         <span>{label}</span>
@@ -198,7 +198,7 @@ export function MetricTile({
       <button
         type="button"
         onClick={onClick}
-        className={`group w-full min-w-0 text-left border rounded-2xl ${paddingClass} shadow-sm flex flex-col justify-between gap-1.5 transition-[transform,box-shadow] duration-150 transform-gpu cursor-pointer hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.98] ${theme.card}`}
+        className={`group w-full min-w-0 text-left border rounded-2xl ${paddingClass} shadow-sm flex flex-col justify-between gap-1.5 transition-[transform,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] transform-gpu cursor-pointer hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.985] ${theme.card}`}
       >
         {content}
       </button>
@@ -448,7 +448,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#06211A]/55 dark:bg-black/75 backdrop-blur-[2px] overscroll-contain touch-pan-y animate-backdrop-fade"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/45 dark:bg-black/65 overscroll-contain touch-pan-y animate-backdrop-fade"
       role="dialog"
       aria-modal="true"
       aria-label={title}

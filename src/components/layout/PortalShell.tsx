@@ -305,7 +305,7 @@ export function PortalShell({
 
   useEffect(() => {
     setSlidingSection(true);
-    const fallback = window.setTimeout(() => setSlidingSection(false), 260);
+    const fallback = window.setTimeout(() => setSlidingSection(false), 200);
     return () => window.clearTimeout(fallback);
   }, [activeSection]);
 
@@ -327,7 +327,7 @@ export function PortalShell({
     if (!drawerMounted) return;
     const timer = window.setTimeout(() => {
       setDrawerMounted(false);
-    }, 230);
+    }, 235);
     return () => window.clearTimeout(timer);
   }, [isWideLayout, mobileMenuOpen, drawerMounted]);
 
@@ -381,7 +381,7 @@ export function PortalShell({
               key={item.id}
               type="button"
               onClick={() => handleNavClick(item.id)}
-              className={`relative w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left rounded-xl text-sm transition-[transform,background-color,color,border-color] duration-150 active:scale-[0.98] transform-gpu cursor-pointer min-h-[44px] ${
+              className={`relative w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left rounded-xl text-sm transition-[transform,background-color,color,border-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] transform-gpu cursor-pointer min-h-[44px] ${
                 isActive
                   ? 'bg-[#14533E] text-white font-semibold ring-1 ring-[#D4AF37]/60 shadow-xs'
                   : 'text-[#D8ECE2] hover:bg-[#114A38] hover:text-white font-normal'
@@ -409,7 +409,7 @@ export function PortalShell({
           <button
             type="button"
             onClick={() => handleNavClick('akun')}
-            className={`relative w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left rounded-xl text-sm transition-[transform,background-color,color,border-color] duration-150 active:scale-[0.98] transform-gpu cursor-pointer min-h-[44px] ${
+            className={`relative w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left rounded-xl text-sm transition-[transform,background-color,color,border-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] transform-gpu cursor-pointer min-h-[44px] ${
               activeSection === 'akun'
                 ? 'bg-[#14533E] text-white font-semibold ring-1 ring-[#D4AF37]/60 shadow-xs'
                 : 'text-[#D8ECE2] hover:bg-[#114A38] hover:text-white font-normal'
@@ -465,7 +465,7 @@ export function PortalShell({
           aria-label="Menu Navigasi Portal"
         >
           <div
-            className={`fixed inset-0 bg-[#06211A]/60 dark:bg-black/70 backdrop-blur-[2px] drawer-backdrop-transition ${
+            className={`fixed inset-0 bg-slate-950/45 dark:bg-black/65 drawer-backdrop-transition ${
               drawerOpenVisual ? 'opacity-100' : 'opacity-0'
             }`}
             onClick={() => setMobileMenuOpen(false)}
@@ -489,7 +489,7 @@ export function PortalShell({
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="st-hamburger min-w-[36px] min-h-[36px] -ml-1 rounded-xl text-[#0B3D2E] dark:text-emerald-200 hover:bg-[#EDF4F0] dark:hover:bg-[#143027] transition-[transform,background-color] duration-150 active:scale-[0.98] transform-gpu cursor-pointer items-center justify-center shrink-0"
+              className="st-hamburger min-w-[36px] min-h-[36px] -ml-1 rounded-xl text-[#0B3D2E] dark:text-emerald-200 hover:bg-[#EDF4F0] dark:hover:bg-[#143027] transition-[transform,background-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] transform-gpu cursor-pointer items-center justify-center shrink-0"
               aria-label="Buka semua menu navigasi"
             >
               <Menu className="w-5 h-5" />
@@ -682,7 +682,7 @@ export function PortalShell({
                 key={item.id}
                 type="button"
                 onClick={() => handleNavClick(item.id)}
-                className={`relative h-full min-h-[44px] px-1 flex flex-col items-center justify-center gap-1 transition-[transform,color] duration-150 active:scale-[0.98] transform-gpu cursor-pointer min-w-0 ${
+                className={`relative h-full min-h-[44px] px-1 flex flex-col items-center justify-center gap-1 transition-[transform,color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] transform-gpu cursor-pointer min-w-0 ${
                   isActive
                     ? 'text-[#0B3D2E] dark:text-[#E8C55A]'
                     : 'text-[#597067] dark:text-slate-400 hover:text-[#0B3D2E] dark:hover:text-emerald-200'
@@ -725,7 +725,7 @@ export function PortalShell({
           <button
             type="button"
             onClick={() => handleNavClick('akun')}
-            className={`relative h-full min-h-[44px] px-1 flex flex-col items-center justify-center gap-1 transition-[transform,color] duration-150 active:scale-[0.98] transform-gpu cursor-pointer min-w-0 ${
+            className={`relative h-full min-h-[44px] px-1 flex flex-col items-center justify-center gap-1 transition-[transform,color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] transform-gpu cursor-pointer min-w-0 ${
               activeSection === 'akun'
                 ? 'text-[#0B3D2E] dark:text-[#E8C55A]'
                 : 'text-[#597067] dark:text-slate-400 hover:text-[#0B3D2E] dark:hover:text-emerald-200'
