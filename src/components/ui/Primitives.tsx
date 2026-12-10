@@ -71,6 +71,7 @@ export function MetricTile({
   accent = 'default',
   icon: CustomIcon,
   onClick,
+  sizeVariant = 'default',
 }: {
   label: string;
   value: string | number;
@@ -88,6 +89,7 @@ export function MetricTile({
     | 'danger';
   icon?: React.ComponentType<{ className?: string }>;
   onClick?: () => void;
+  sizeVariant?: 'default' | 'stat4';
 }) {
   const theme =
     accent === 'emerald'
@@ -145,11 +147,15 @@ export function MetricTile({
         };
 
   const Icon = CustomIcon ?? theme.FallbackIcon;
+  const isStat4 = sizeVariant === 'stat4';
+  const paddingClass = isStat4 ? 'p-3.5 md:p-5' : 'p-3.5';
+  const labelTextClass = isStat4 ? 'text-xs md:text-sm' : 'text-[11px] sm:text-xs';
+  const valueTextClass = isStat4 ? 'text-xl md:text-2xl' : 'text-lg sm:text-2xl';
 
   const content = (
     <>
       <div className="flex items-start justify-between gap-2">
-        <div className={`text-[11px] sm:text-xs font-semibold leading-snug ${theme.label}`}>
+        <div className={`${labelTextClass} font-semibold leading-snug ${theme.label}`}>
           {label}
         </div>
         <div
@@ -161,7 +167,7 @@ export function MetricTile({
       </div>
       <div className="flex items-baseline justify-between gap-1.5">
         <div
-          className={`font-display text-lg sm:text-2xl font-bold tabular-nums tracking-tight leading-tight ${theme.value}`}
+          className={`font-display ${valueTextClass} font-bold tabular-nums tracking-tight leading-tight ${theme.value}`}
         >
           {value}
         </div>
@@ -191,7 +197,7 @@ export function MetricTile({
       <button
         type="button"
         onClick={onClick}
-        className={`group w-full min-w-0 text-left border rounded-2xl p-3.5 shadow-sm flex flex-col justify-between gap-1.5 transition-all duration-200 cursor-pointer hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.98] ${theme.card}`}
+        className={`group w-full min-w-0 text-left border rounded-2xl ${paddingClass} shadow-sm flex flex-col justify-between gap-1.5 transition-all duration-200 cursor-pointer hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.98] ${theme.card}`}
       >
         {content}
       </button>
@@ -200,7 +206,7 @@ export function MetricTile({
 
   return (
     <div
-      className={`min-w-0 border rounded-2xl p-3.5 shadow-sm flex flex-col justify-between gap-1.5 ${theme.card}`}
+      className={`min-w-0 border rounded-2xl ${paddingClass} shadow-sm flex flex-col justify-between gap-1.5 ${theme.card}`}
     >
       {content}
     </div>

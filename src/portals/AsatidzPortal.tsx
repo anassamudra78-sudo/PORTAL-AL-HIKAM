@@ -1357,13 +1357,14 @@ export function AsatidzPortal({
                 </form>
               </DataPanel>
 
-              <div className={kpiGridClass}>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <MetricTile
                   label="Total Presensi"
                   value={scopedAbsensi.length}
                   detail="Tampilkan semua status"
                   accent="emerald"
                   icon={CalendarCheck}
+                  sizeVariant="stat4"
                   onClick={() => {
                     setAbsFilter('semua');
                     absListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1374,6 +1375,7 @@ export function AsatidzPortal({
                   value={scopedAbsensi.filter((a) => a.status === 'hadir').length}
                   detail="Filter santri hadir"
                   accent="teal"
+                  sizeVariant="stat4"
                   onClick={() => {
                     setAbsFilter('hadir');
                     absListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1386,6 +1388,7 @@ export function AsatidzPortal({
                   }
                   detail="Filter izin / sakit"
                   accent="amber"
+                  sizeVariant="stat4"
                   onClick={() => {
                     setAbsFilter('izin_sakit');
                     absListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1396,6 +1399,7 @@ export function AsatidzPortal({
                   value={scopedAbsensi.filter((a) => a.status === 'alpa').length}
                   detail="Filter santri alpa"
                   accent={scopedAbsensi.some((a) => a.status === 'alpa') ? 'danger' : 'blue'}
+                  sizeVariant="stat4"
                   onClick={() => {
                     setAbsFilter('alpa');
                     absListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1568,13 +1572,14 @@ export function AsatidzPortal({
                 }
               />
 
-              <div className={kpiGridClass}>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <MetricTile
                   label="Total Penilaian"
                   value={scopedNilai.length}
                   detail="Tampilkan semua mapel"
                   accent="emerald"
                   icon={ClipboardEdit}
+                  sizeVariant="stat4"
                   onClick={() => {
                     setNilaiFilter('semua');
                     nilaiListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1585,6 +1590,7 @@ export function AsatidzPortal({
                   value={scopedNilai.filter((n) => n.kategori === 'Diniyah').length}
                   detail="Filter nilai Diniyah"
                   accent="blue"
+                  sizeVariant="stat4"
                   onClick={() => {
                     setNilaiFilter('Diniyah');
                     nilaiListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1595,6 +1601,7 @@ export function AsatidzPortal({
                   value={scopedNilai.filter((n) => n.kategori === 'Tahfidz').length}
                   detail="Filter nilai Tahfidz"
                   accent="amber"
+                  sizeVariant="stat4"
                   onClick={() => {
                     setNilaiFilter('Tahfidz');
                     nilaiListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1605,6 +1612,7 @@ export function AsatidzPortal({
                   value={scopedNilai.filter((n) => n.kategori === 'Kitab Kuning').length}
                   detail="Filter Kitab Kuning"
                   accent="teal"
+                  sizeVariant="stat4"
                   onClick={() => {
                     setNilaiFilter('Kitab Kuning');
                     nilaiListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
