@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Bell,
   CalendarRange,
   CheckCircle2,
@@ -14,9 +15,11 @@ import {
   KeyRound,
   LayoutDashboard,
   Lock,
+  Pencil,
   Plus,
   Search,
   Shield,
+  Trash2,
   Upload,
   UserPlus,
   Users,
@@ -73,6 +76,7 @@ import { ManajemenAkunModule } from '../components/admin/ManajemenAkunModule';
 import { LaporanJadwalTerpaduModule } from '../components/reports/LaporanJadwalTerpaduModule';
 import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
 import { PsbRegistrationModule } from '../components/psb/PsbRegistrationModule';
+import { EditSantriModal } from '../components/santri/EditSantriModal';
 import {
   KelasAsramaManager,
   type BulkImportSummary,
@@ -117,6 +121,43 @@ function getJakartaPeriodeNow(): string {
     year: 'numeric',
     month: '2-digit',
   }).format(new Date());
+}
+
+function getSantriInitials(nama: string): string {
+  const parts = nama.trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
+  }
+  const single = parts[0] ?? '';
+  return single.slice(0, 2).toUpperCase() || 'SN';
+}
+
+function SantriTableAvatar({ santri }: { santri: SantriRecord }) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [santri.fotoUrl]);
+
+  if (santri.fotoUrl && !imgFailed) {
+    return (
+      <img
+        src={santri.fotoUrl}
+        alt={santri.nama}
+        onError={() => setImgFailed(true)}
+        className="w-9 h-9 rounded-full object-cover border border-[#D4AF37]/60 shrink-0"
+      />
+    );
+  }
+
+  return (
+    <div
+      aria-hidden="true"
+      className="w-9 h-9 rounded-full shrink-0 bg-[#0B3D2E]/10 dark:bg-emerald-950/60 border border-[#D4AF37]/60 text-[#0B3D2E] dark:text-emerald-200 font-bold text-xs flex items-center justify-center"
+    >
+      {getSantriInitials(santri.nama)}
+    </div>
+  );
 }
 
 function resolvePengurusRbac(user: UserAccount) {
@@ -312,6 +353,11 @@ export function PengurusPortal({
   const [santriSearch, setSantriSearch] = useState('');
   const [importingSantri, setImportingSantri] = useState(false);
   const santriFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [selectedSantriIds, setSelectedSantriIds] = useState<string[]>([]);
+  const [editSantriTarget, setEditSantriTarget] = useState<SantriRecord | null>(null);
+  const [confirmDeleteSantri, setConfirmDeleteSantri] = useState<SantriRecord | null>(null);
+  const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = useState(false);
+  const [deletingSantri, setDeletingSantri] = useState(false);
   const [adminTab, setAdminTab] = useState<'santri' | 'staf' | 'wali' | 'kelas_kamar'>('santri');
   const [activeMasterSubTab, setActiveMasterSubTab] = useState<MasterManagerTab>('kelas');
   const [selectedAsramaId, setSelectedAsramaId] = useState<string>('');
@@ -583,6 +629,95 @@ export function PengurusPortal({
         s.qrCodeToken.toLowerCase().includes(q)
     );
   }, [scopedSantri, santriSearch]);
+
+  useEffect(() => {
+    const validIds = new Set(santri.map((s) => s.id));
+    setSelectedSantriIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [santri]);
+
+  const selectedSantriIdSet = useMemo(() => new Set(selectedSantriIds), [selectedSantriIds]);
+
+  const selectedVisibleSantriIds = useMemo(
+    () => filteredSantri.filter((s) => selectedSantriIdSet.has(s.id)).map((s) => s.id),
+    [filteredSantri, selectedSantriIdSet]
+  );
+
+  const allVisibleSantriSelected =
+    filteredSantri.length > 0 && selectedVisibleSantriIds.length === filteredSantri.length;
+
+  const someVisibleSantriSelected =
+    selectedVisibleSantriIds.length > 0 && !allVisibleSantriSelected;
+
+  const toggleSelectAllVisibleSantri = () => {
+    const visibleIds = filteredSantri.map((s) => s.id);
+    if (visibleIds.length === 0) return;
+    if (allVisibleSantriSelected) {
+      const visibleSet = new Set(visibleIds);
+      setSelectedSantriIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+    } else {
+      setSelectedSantriIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
+
+  const toggleSelectSingleSantri = (id: string) => {
+    setSelectedSantriIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleSaveEditSantri = async (id: string, payload: Record<string, unknown>) => {
+    await apiRequest(`/api/santri/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: payload,
+    });
+    await loadData();
+    setNotice('Data santri berhasil diperbarui.');
+  };
+
+  const handleConfirmDeleteSingleSantri = async () => {
+    if (!confirmDeleteSantri) return;
+    setDeletingSantri(true);
+    setErrorNotice(null);
+    try {
+      await apiRequest(`/api/santri/${encodeURIComponent(confirmDeleteSantri.id)}`, {
+        method: 'DELETE',
+      });
+      setSelectedSantriIds((prev) => prev.filter((id) => id !== confirmDeleteSantri.id));
+      const deletedName = confirmDeleteSantri.nama;
+      setConfirmDeleteSantri(null);
+      await loadData();
+      setNotice(`Data santri "${deletedName}" berhasil dihapus permanen.`);
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : 'Gagal menghapus data santri.');
+    } finally {
+      setDeletingSantri(false);
+    }
+  };
+
+  const handleConfirmBulkDeleteSantri = async () => {
+    const idsToDelete = [...selectedVisibleSantriIds];
+    if (idsToDelete.length === 0) return;
+    setDeletingSantri(true);
+    setErrorNotice(null);
+    try {
+      const res = await apiRequest<{ deletedCount: number }>('/api/santri/bulk-delete', {
+        method: 'POST',
+        body: { ids: idsToDelete },
+      });
+      const deletedSet = new Set(idsToDelete);
+      setSelectedSantriIds((prev) => prev.filter((id) => !deletedSet.has(id)));
+      setConfirmBulkDeleteOpen(false);
+      await loadData();
+      setNotice(`${res.deletedCount} data santri terpilih berhasil dihapus permanen.`);
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : 'Gagal menghapus data santri terpilih.');
+    } finally {
+      setDeletingSantri(false);
+    }
+  };
 
   const handleActivateSantri = async (id: string, status: SantriRecord['status']) => {
     await apiRequest(`/api/santri/${id}`, {
@@ -1628,159 +1763,165 @@ export function PengurusPortal({
 
               {adminTab === 'santri' && (
                 <DataPanel noPadding>
-                  {/* Tampilan Mobile: Card List Data Santri */}
-                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
-                    {filteredSantri.map((s) => (
-                      <div key={`m-${s.id}`} className="p-4 space-y-2.5">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-start gap-3 min-w-0">
-                            <div className="w-10 h-10 rounded-full bg-[#0B3D2E]/10 dark:bg-emerald-950/60 text-[#0B3D2E] dark:text-emerald-200 font-bold text-xs flex items-center justify-center shrink-0">
-                              {s.nama.slice(0, 2).toUpperCase()}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
-                                {s.nama}
-                              </div>
-                              <div className="font-mono text-[11px] text-[#597067] dark:text-slate-300 mt-0.5">
-                                NIS {s.nis} · {s.jenjang}
-                              </div>
-                              <div className="text-xs text-[#4C635A] dark:text-slate-300 mt-0.5">
-                                {s.asrama} · Kamar {s.kamar}
-                              </div>
-                            </div>
-                          </div>
-                          <StatusIndicator
-                            label={
-                              s.status === 'aktif'
-                                ? 'Aktif'
-                                : s.status === 'pendaftar_baru'
-                                ? 'PSB'
-                                : 'Cuti'
-                            }
-                            tone={
-                              s.status === 'aktif'
-                                ? 'success'
-                                : s.status === 'pendaftar_baru'
-                                ? 'info'
-                                : 'warning'
-                            }
-                          />
-                        </div>
-                        <div className="flex items-center justify-between gap-2 pt-1">
-                          <div className="text-[11px] text-[#647D73] dark:text-slate-400 truncate">
-                            Wali: {s.namaWali} · {s.qrCodeToken}
-                          </div>
-                          {s.status === 'pendaftar_baru' ? (
-                            <button
-                              type="button"
-                              onClick={() => handleActivateSantri(s.id, 'aktif')}
-                              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] text-white text-[11px] font-semibold cursor-pointer shrink-0"
-                            >
-                              Sahkan Aktif
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleActivateSantri(
-                                  s.id,
-                                  s.status === 'aktif' ? 'cuti' : 'aktif'
-                                )
-                              }
-                              className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#1E3B31] text-[#4C635A] dark:text-slate-300 text-[11px] font-medium cursor-pointer shrink-0"
-                            >
-                              {s.status === 'aktif' ? 'Tandai Cuti' : 'Aktifkan'}
-                            </button>
-                          )}
-                        </div>
+                  {selectedVisibleSantriIds.length > 0 && (
+                    <div className="px-4 py-3 bg-rose-50 dark:bg-rose-950/60 border-b border-rose-200 dark:border-rose-800/70 flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2 text-xs font-bold text-rose-800 dark:text-rose-200">
+                        <Trash2 className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                        <span>Hapus Terpilih ({selectedVisibleSantriIds.length} Santri)</span>
                       </div>
-                    ))}
-                  </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSantriIds([])}
+                          className="px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800 bg-white dark:bg-[#0D201A] text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100/60 cursor-pointer"
+                        >
+                          Batal Pilih
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmBulkDeleteOpen(true)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Hapus Terpilih ({selectedVisibleSantriIds.length} Santri)</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
-                  {/* Tampilan Tablet & Desktop: Tabel */}
-                  <div className="hidden md:block overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                          <th className="py-3 px-4">Santri &amp; NIS</th>
-                          <th className="py-3 px-4">Asrama &amp; Jenjang</th>
-                          <th className="py-3 px-4">Token QR Kartu</th>
-                          <th className="py-3 px-4">Wali Santri</th>
-                          <th className="py-3 px-4">Status</th>
-                          <th className="py-3 px-4 text-right">Aksi</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
-                        {filteredSantri.map((s) => (
-                          <tr key={s.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
-                            <td className="py-3.5 px-4">
-                              <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{s.nama}</div>
-                              <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400">
-                                NIS {s.nis} · {s.jenisKelamin}
-                              </div>
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <div>
-                                {s.asrama} · Kamar {s.kamar}
-                              </div>
-                              <div className="text-[11px] text-[#597067] dark:text-slate-300">
-                                {s.jenjang} · {s.namaKelas}
-                              </div>
-                            </td>
-                            <td className="py-3.5 px-4 font-mono text-[11px] text-[#0C3B2E] dark:text-emerald-200">
-                              {s.qrCodeToken}
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <div>{s.namaWali}</div>
-                              <div className="text-[11px] text-[#647D73] dark:text-slate-400">{s.kontakWali}</div>
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <StatusIndicator
-                                label={
-                                  s.status === 'aktif'
-                                    ? 'Aktif'
-                                    : s.status === 'pendaftar_baru'
-                                    ? 'Pendaftar PSB'
-                                    : 'Cuti'
-                                }
-                                tone={
-                                  s.status === 'aktif'
-                                    ? 'success'
-                                    : s.status === 'pendaftar_baru'
-                                    ? 'info'
-                                    : 'warning'
-                                }
+                  {filteredSantri.length === 0 ? (
+                    <EmptyState
+                      title="Data Santri Tidak Ditemukan"
+                      description="Belum ada data santri yang sesuai dengan kata kunci pencarian atau komplek aktif."
+                    />
+                  ) : (
+                    <div className="w-full overflow-x-auto overscroll-x-contain">
+                      <table className="w-full min-w-[780px] text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
+                            <th className="py-3 pl-4 pr-2 w-10">
+                              <input
+                                type="checkbox"
+                                checked={allVisibleSantriSelected}
+                                ref={(el) => {
+                                  if (el) el.indeterminate = someVisibleSantriSelected;
+                                }}
+                                onChange={toggleSelectAllVisibleSantri}
+                                aria-label="Pilih Semua Santri"
+                                title="Pilih Semua"
+                                className="w-4 h-4 rounded border-[#CBD7D1] accent-[#0B3D2E] cursor-pointer align-middle"
                               />
-                            </td>
-                            <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                              {s.status === 'pendaftar_baru' ? (
-                                <button
-                                  type="button"
-                                  onClick={() => handleActivateSantri(s.id, 'aktif')}
-                                  className="px-2.5 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] text-white text-[11px] font-semibold hover:bg-[#134E3D] cursor-pointer"
-                                >
-                                  Sahkan Aktif
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleActivateSantri(
-                                      s.id,
-                                      s.status === 'aktif' ? 'cuti' : 'aktif'
-                                    )
-                                  }
-                                  className="px-2.5 py-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[#4C635A] dark:text-slate-300 text-[11px] font-medium hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
-                                >
-                                  {s.status === 'aktif' ? 'Tandai Cuti' : 'Aktifkan'}
-                                </button>
-                              )}
-                            </td>
+                            </th>
+                            <th className="py-3 px-4">Santri &amp; NIS</th>
+                            <th className="py-3 px-4">Asrama &amp; Jenjang</th>
+                            <th className="py-3 px-4">Token QR Kartu</th>
+                            <th className="py-3 px-4">Wali Santri</th>
+                            <th className="py-3 px-4">Status</th>
+                            <th className="py-3 px-4 text-right">Aksi</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
+                          {filteredSantri.map((s) => {
+                            const isChecked = selectedSantriIdSet.has(s.id);
+                            return (
+                              <tr
+                                key={s.id}
+                                className={
+                                  isChecked
+                                    ? 'bg-emerald-50/50 dark:bg-emerald-950/30'
+                                    : 'hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]'
+                                }
+                              >
+                                <td className="py-3.5 pl-4 pr-2 w-10 align-middle">
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={() => toggleSelectSingleSantri(s.id)}
+                                    aria-label={`Pilih ${s.nama}`}
+                                    className="w-4 h-4 rounded border-[#CBD7D1] accent-[#0B3D2E] cursor-pointer align-middle"
+                                  />
+                                </td>
+                                <td className="py-3.5 px-4">
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <SantriTableAvatar santri={s} />
+                                    <div className="min-w-0">
+                                      <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200 truncate">
+                                        {s.nama}
+                                      </div>
+                                      <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400 whitespace-nowrap">
+                                        NIS {s.nis} · {s.jenisKelamin}
+                                      </div>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="py-3.5 px-4 whitespace-nowrap">
+                                  <div>
+                                    {s.asrama} · Kamar {s.kamar}
+                                  </div>
+                                  <div className="text-[11px] text-[#597067] dark:text-slate-300">
+                                    {s.jenjang} · {s.namaKelas}
+                                  </div>
+                                </td>
+                                <td className="py-3.5 px-4 font-mono text-[11px] text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
+                                  {s.qrCodeToken}
+                                </td>
+                                <td className="py-3.5 px-4">
+                                  <div className="whitespace-nowrap">{s.namaWali}</div>
+                                  <div className="text-[11px] text-[#647D73] dark:text-slate-400 whitespace-nowrap">
+                                    {s.kontakWali}
+                                  </div>
+                                </td>
+                                <td className="py-3.5 px-4 whitespace-nowrap">
+                                  <StatusIndicator
+                                    label={
+                                      s.status === 'aktif'
+                                        ? 'Aktif'
+                                        : s.status === 'pendaftar_baru'
+                                        ? 'Pendaftar PSB'
+                                        : s.status === 'alumni'
+                                        ? 'Alumni'
+                                        : 'Cuti'
+                                    }
+                                    tone={
+                                      s.status === 'aktif'
+                                        ? 'success'
+                                        : s.status === 'pendaftar_baru'
+                                        ? 'info'
+                                        : s.status === 'alumni'
+                                        ? 'neutral'
+                                        : 'warning'
+                                    }
+                                  />
+                                </td>
+                                <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center justify-end gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditSantriTarget(s)}
+                                      title={`Edit data ${s.nama}`}
+                                      aria-label={`Edit data ${s.nama}`}
+                                      className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[#0B3D2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] transition-colors cursor-pointer"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteSantri(s)}
+                                      title={`Hapus ${s.nama}`}
+                                      aria-label={`Hapus ${s.nama}`}
+                                      className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </DataPanel>
               )}
 
@@ -3313,6 +3454,113 @@ export function PengurusPortal({
             </button>
           </div>
         </form>
+      </Modal>
+
+      <EditSantriModal
+        open={Boolean(editSantriTarget)}
+        santri={editSantriTarget}
+        kelasList={kelas}
+        daerahList={daerahAsrama}
+        kamarList={kamarAsrama}
+        jenjangList={jenjangList}
+        onClose={() => setEditSantriTarget(null)}
+        onSave={handleSaveEditSantri}
+      />
+
+      <Modal
+        open={Boolean(confirmDeleteSantri)}
+        onClose={() => {
+          if (!deletingSantri) setConfirmDeleteSantri(null);
+        }}
+        title="Hapus Data Santri"
+        subtitle="Tindakan ini akan menghapus data santri secara permanen dari sistem."
+        maxWidth="max-w-md"
+      >
+        {confirmDeleteSantri && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/50 p-3.5 text-xs text-rose-800 dark:text-rose-200">
+              <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">
+                  Yakin ingin menghapus santri &ldquo;{confirmDeleteSantri.nama}&rdquo;?
+                </p>
+                <p className="mt-1 font-mono text-[11px]">
+                  NIS {confirmDeleteSantri.nis} · {confirmDeleteSantri.asrama} (Kamar{' '}
+                  {confirmDeleteSantri.kamar})
+                </p>
+                <p className="mt-1.5 text-[11px] opacity-90">
+                  Akun login santri yang terhubung juga akan dicabut secara otomatis.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingSantri}
+                onClick={() => setConfirmDeleteSantri(null)}
+                className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingSantri}
+                onClick={() => void handleConfirmDeleteSingleSantri()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{deletingSantri ? 'Menghapus...' : 'Ya, Hapus Santri'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={confirmBulkDeleteOpen}
+        onClose={() => {
+          if (!deletingSantri) setConfirmBulkDeleteOpen(false);
+        }}
+        title={`Hapus Terpilih (${selectedVisibleSantriIds.length} Santri)`}
+        subtitle="Penghapusan massal akan menghapus seluruh santri yang dicentang secara permanen."
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/50 p-3.5 text-xs text-rose-800 dark:text-rose-200">
+            <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">
+                Anda akan menghapus {selectedVisibleSantriIds.length} data santri sekaligus.
+              </p>
+              <p className="mt-1 text-[11px] opacity-90">
+                Data yang dihapus tidak dapat dipulihkan dan akun login santri terkait akan dicabut.
+              </p>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={deletingSantri}
+              onClick={() => setConfirmBulkDeleteOpen(false)}
+              className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer disabled:opacity-60"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={deletingSantri}
+              onClick={() => void handleConfirmBulkDeleteSantri()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>
+                {deletingSantri
+                  ? 'Menghapus...'
+                  : `Hapus ${selectedVisibleSantriIds.length} Santri`}
+              </span>
+            </button>
+          </div>
+        </div>
       </Modal>
 
       <NotificationBellModal

@@ -320,7 +320,7 @@ export interface SantriRecord {
   waliId: string;
   namaWali: string;
   kontakWali: string;
-  status: 'aktif' | 'cuti' | 'pendaftar_baru';
+  status: 'aktif' | 'cuti' | 'alumni' | 'pendaftar_baru';
   tahunMasuk: number;
   angkatan?: string;
   statusMasuk?: 'BARU' | 'PINDAHAN';

@@ -2376,23 +2376,330 @@ export function createApiRouter(): Router {
     requireAuth,
     requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
+      const user = req.user!;
+      if (
+        !userHasRole(user, 'superadmin') &&
+        !userHasRole(user, 'dewan_pengasuh') &&
+        userHasRole(user, 'pengurus') &&
+        !hasPengurusCapability(user, 'psb_admin')
+      ) {
+        res.status(403).json({
+          error:
+            'Akses ditolak: Perubahan data induk santri hanya dapat dilakukan oleh Bidang Kesekretariatan & PSB.',
+        });
+        return;
+      }
+
       const target = store.santri.find((s) => s.id === req.params.id);
       if (!target) {
         res.status(404).json({ error: 'Data santri tidak ditemukan.' });
         return;
       }
 
-      if (req.body?.status && ['aktif', 'cuti', 'pendaftar_baru'].includes(req.body.status)) {
-        target.status = req.body.status;
-      }
-      if (typeof req.body?.asrama === 'string' && req.body.asrama.trim()) {
-        target.asrama = cleanStr(req.body.asrama, 80);
-      }
-      if (typeof req.body?.kamar === 'string' && req.body.kamar.trim()) {
-        target.kamar = cleanStr(req.body.kamar, 40);
+      const body = req.body ?? {};
+      const prevNis = target.nis;
+
+      if (typeof body.nis === 'string') {
+        const nextNis = cleanStr(body.nis, 30);
+        if (!nextNis) {
+          res.status(400).json({ error: 'NIS santri tidak boleh kosong.' });
+          return;
+        }
+        const duplicateNis = store.santri.some(
+          (s) => s.id !== target.id && s.nis.trim().toLowerCase() === nextNis.toLowerCase()
+        );
+        if (duplicateNis) {
+          res.status(409).json({
+            error: `NIS ${nextNis} sudah digunakan santri lain. Gunakan NIS yang unik.`,
+          });
+          return;
+        }
+        target.nis = nextNis;
       }
 
+      if (typeof body.nama === 'string' && body.nama.trim()) {
+        target.nama = cleanStr(body.nama, 120);
+      }
+      if (body.jenisKelamin === 'Putra' || body.jenisKelamin === 'Putri') {
+        target.jenisKelamin = body.jenisKelamin;
+      }
+      if (
+        body.status &&
+        ['aktif', 'cuti', 'alumni', 'pendaftar_baru'].includes(body.status)
+      ) {
+        target.status = body.status;
+      }
+      if (typeof body.jenjang === 'string' && body.jenjang.trim()) {
+        target.jenjang = cleanStr(body.jenjang, 60);
+      }
+      if (typeof body.angkatan === 'string') {
+        const nextAngkatan = cleanStr(body.angkatan, 30);
+        target.angkatan = nextAngkatan || undefined;
+        if (nextAngkatan) {
+          const tahunParsed = Number.parseInt(nextAngkatan.slice(0, 4), 10);
+          if (Number.isFinite(tahunParsed) && tahunParsed > 1400) {
+            target.tahunMasuk = tahunParsed;
+          }
+        }
+      }
+      if (body.statusMasuk === 'BARU' || body.statusMasuk === 'PINDAHAN') {
+        target.statusMasuk = body.statusMasuk;
+      }
+      if (typeof body.tempatLahir === 'string') {
+        target.tempatLahir = cleanStr(body.tempatLahir, 80);
+      }
+      if (typeof body.tanggalLahir === 'string') {
+        target.tanggalLahir = cleanStr(body.tanggalLahir, 20);
+      }
+      if (typeof body.nik === 'string') {
+        target.nik = cleanStr(body.nik, 30);
+      }
+      if (typeof body.noKk === 'string') {
+        target.noKk = cleanStr(body.noKk, 30);
+      }
+      if (typeof body.provinsi === 'string') {
+        target.provinsi = cleanStr(body.provinsi, 80);
+      }
+      if (typeof body.kabupaten === 'string') {
+        target.kabupaten = cleanStr(body.kabupaten, 80);
+      }
+      if (typeof body.kecamatan === 'string') {
+        target.kecamatan = cleanStr(body.kecamatan, 80);
+      }
+      if (typeof body.desa === 'string') {
+        target.desa = cleanStr(body.desa, 80);
+      }
+      if (typeof body.jalan === 'string') {
+        target.jalan = cleanStr(body.jalan, 160);
+      }
+      if (typeof body.namaAyah === 'string') {
+        target.namaAyah = cleanStr(body.namaAyah, 120);
+      }
+      if (typeof body.namaIbu === 'string') {
+        target.namaIbu = cleanStr(body.namaIbu, 120);
+      }
+      if (typeof body.namaWali === 'string' && body.namaWali.trim()) {
+        target.namaWali = cleanStr(body.namaWali, 120);
+      }
+      if (typeof body.kontakWali === 'string') {
+        target.kontakWali = cleanStr(body.kontakWali, 50) || '-';
+      }
+      if (typeof body.kotaAsal === 'string' && body.kotaAsal.trim()) {
+        target.kotaAsal = cleanStr(body.kotaAsal, 80);
+      } else if (typeof body.kabupaten === 'string' || typeof body.provinsi === 'string') {
+        target.kotaAsal = target.kabupaten || target.provinsi || target.kotaAsal || 'Indonesia';
+      }
+      if (body.fotoUrl === '' || body.fotoUrl === null) {
+        target.fotoUrl = undefined;
+      } else if (typeof body.fotoUrl === 'string' && body.fotoUrl.trim()) {
+        const candidateFoto = body.fotoUrl.trim();
+        if (!isAllowedFotoUrl(candidateFoto)) {
+          res.status(400).json({ error: 'Format URL atau gambar pas foto santri tidak valid.' });
+          return;
+        }
+        target.fotoUrl = candidateFoto;
+      }
+      if (typeof body.qrCodeToken === 'string' && body.qrCodeToken.trim()) {
+        const nextQr = cleanStr(body.qrCodeToken, 80);
+        const duplicateQr = store.santri.some(
+          (s) => s.id !== target.id && s.qrCodeToken.trim().toLowerCase() === nextQr.toLowerCase()
+        );
+        if (duplicateQr) {
+          res.status(409).json({ error: 'Token QR Kartu tersebut sudah dipakai santri lain.' });
+          return;
+        }
+        target.qrCodeToken = nextQr;
+      }
+
+      if (typeof body.kelasId === 'string' && body.kelasId.trim()) {
+        const kelasObj = store.kelas.find((k) => k.id === cleanStr(body.kelasId, 60));
+        if (!kelasObj) {
+          res.status(404).json({ error: 'Kelas / Halaqah tujuan tidak ditemukan.' });
+          return;
+        }
+        target.kelasId = kelasObj.id;
+        target.namaKelas = kelasObj.namaKelas;
+      }
+
+      if (typeof body.kamarId === 'string' && body.kamarId.trim()) {
+        const kamarObj = store.kamarAsrama.find((k) => k.id === cleanStr(body.kamarId, 60));
+        if (!kamarObj) {
+          res.status(404).json({ error: 'Kamar asrama tujuan tidak ditemukan.' });
+          return;
+        }
+        const daerahObj = store.daerahAsrama.find((d) => d.id === kamarObj.daerahId);
+        target.kamarId = kamarObj.id;
+        target.kamar = kamarObj.namaKamar;
+        target.daerahId = daerahObj?.id ?? kamarObj.daerahId;
+        target.asrama = daerahObj?.namaDaerah ?? kamarObj.namaDaerah;
+      } else if (typeof body.daerahId === 'string' && body.daerahId.trim()) {
+        const daerahObj = store.daerahAsrama.find((d) => d.id === cleanStr(body.daerahId, 60));
+        if (!daerahObj) {
+          res.status(404).json({ error: 'Daerah / Asrama tujuan tidak ditemukan.' });
+          return;
+        }
+        target.daerahId = daerahObj.id;
+        target.asrama = daerahObj.namaDaerah;
+        if (typeof body.kamar === 'string' && body.kamar.trim()) {
+          target.kamar = cleanStr(body.kamar, 40);
+        }
+      } else {
+        if (typeof body.asrama === 'string' && body.asrama.trim()) {
+          target.asrama = cleanStr(body.asrama, 80);
+        }
+        if (typeof body.kamar === 'string' && body.kamar.trim()) {
+          target.kamar = cleanStr(body.kamar, 40);
+        }
+      }
+
+      const linkedUser = store.users.find(
+        (u) =>
+          u.role === 'santri' &&
+          (u.santriId === target.id ||
+            u.kodeIdentitas.trim().toLowerCase() === prevNis.trim().toLowerCase())
+      );
+      if (linkedUser) {
+        linkedUser.nama = target.nama;
+        linkedUser.kodeIdentitas = target.nis;
+        if (linkedUser.username === `santri.${prevNis}`) {
+          linkedUser.username = `santri.${target.nis}`;
+        }
+        linkedUser.jabatan = `Santri ${target.jenjang}`;
+        linkedUser.unit = `${target.asrama} · Kamar ${target.kamar}`;
+      }
+
+      store.addAuditLog({
+        aksi: 'UBAH_DATA_SANTRI',
+        kategori: 'Administrasi',
+        aktorId: user.id,
+        aktorNama: user.nama,
+        aktorRole: user.role,
+        target: `${target.nama} (NIS ${target.nis})`,
+        detail: `Memperbarui profil santri (${target.asrama} · Kamar ${target.kamar} · ${target.namaKelas || target.jenjang} · Status ${target.status}).`,
+        status: 'berhasil',
+      });
+
       res.json({ data: target });
+    }
+  );
+
+  const handleServerDeleteSantriIds = (
+    req: AuthenticatedRequest,
+    res: import('express').Response,
+    rawIds: unknown[],
+    mode: 'single' | 'bulk'
+  ) => {
+    const user = req.user!;
+    if (
+      !userHasRole(user, 'superadmin') &&
+      !userHasRole(user, 'dewan_pengasuh') &&
+      userHasRole(user, 'pengurus') &&
+      !hasPengurusCapability(user, 'psb_admin')
+    ) {
+      res.status(403).json({
+        error:
+          'Akses ditolak: Penghapusan data santri hanya dapat dilakukan oleh Bidang Kesekretariatan & PSB.',
+      });
+      return;
+    }
+
+    const uniqueIds = Array.from(
+      new Set(
+        rawIds
+          .filter((id): id is string => typeof id === 'string')
+          .map((id) => id.trim())
+          .filter(Boolean)
+      )
+    ).slice(0, 500);
+
+    if (uniqueIds.length === 0) {
+      res.status(400).json({ error: 'Pilih minimal 1 data santri untuk dihapus.' });
+      return;
+    }
+
+    const idSet = new Set(uniqueIds);
+    const matchedSantri = store.santri.filter((s) => idSet.has(s.id));
+    if (matchedSantri.length === 0) {
+      res.status(404).json({ error: 'Data santri yang dipilih tidak ditemukan.' });
+      return;
+    }
+
+    const matchedIds = new Set(matchedSantri.map((s) => s.id));
+    const matchedNisKeys = new Set(matchedSantri.map((s) => s.nis.trim().toLowerCase()));
+
+    store.santri = store.santri.filter((s) => !matchedIds.has(s.id));
+
+    const removedUserIds: string[] = [];
+    store.users = store.users.filter((u) => {
+      if (
+        u.role === 'santri' &&
+        ((u.santriId && matchedIds.has(u.santriId)) ||
+          matchedNisKeys.has(u.kodeIdentitas.trim().toLowerCase()))
+      ) {
+        removedUserIds.push(u.id);
+        return false;
+      }
+      return true;
+    });
+
+    for (const u of store.users) {
+      if (Array.isArray(u.anakIds)) {
+        u.anakIds = u.anakIds.filter((id) => !matchedIds.has(id));
+      }
+      if (Array.isArray(u.linkedSantriIds)) {
+        u.linkedSantriIds = u.linkedSantriIds.filter((id) => !matchedIds.has(id));
+      }
+      if (u.santriId && matchedIds.has(u.santriId)) {
+        u.santriId = undefined;
+      }
+    }
+
+    removedUserIds.forEach((uid) => revokeAllUserSessions(uid));
+
+    const previewNames = matchedSantri
+      .slice(0, 5)
+      .map((s) => `${s.nama} (NIS ${s.nis})`)
+      .join(', ');
+    const moreSuffix =
+      matchedSantri.length > 5 ? ` dan ${matchedSantri.length - 5} santri lainnya` : '';
+
+    store.addAuditLog({
+      aksi: mode === 'bulk' ? 'HAPUS_MASSAL_SANTRI' : 'HAPUS_SANTRI',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target:
+        mode === 'single'
+          ? `${matchedSantri[0].nama} (NIS ${matchedSantri[0].nis})`
+          : `${matchedSantri.length} Santri Terpilih`,
+      detail: `Menghapus permanen ${matchedSantri.length} data santri: ${previewNames}${moreSuffix}.`,
+      status: 'peringatan',
+    });
+
+    res.json({
+      ok: true,
+      deletedCount: matchedSantri.length,
+      deletedIds: matchedSantri.map((s) => s.id),
+    });
+  };
+
+  router.post(
+    '/santri/bulk-delete',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+      handleServerDeleteSantriIds(req, res, rawIds, 'bulk');
+    }
+  );
+
+  router.delete(
+    '/santri/:id',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      handleServerDeleteSantriIds(req, res, [req.params.id], 'single');
     }
   );
 
