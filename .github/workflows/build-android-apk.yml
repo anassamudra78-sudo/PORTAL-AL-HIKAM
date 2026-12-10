@@ -83,6 +83,97 @@ jobs:
                       f.write("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n    <color name=\"ic_launcher_background\">#FFFFFF</color>\n</resources>\n")
           '
 
+      - name: Enable Native Swipe Back & Confirm Exit in APK
+        run: |
+          python3 -c '
+          import glob, re
+
+          java_files = glob.glob("android/app/src/main/java/**/MainActivity.java", recursive=True)
+          for path in java_files:
+              with open(path, "r") as f:
+                  content = f.read()
+              pkg_match = re.search(r"package\s+([\w\.]+);", content)
+              pkg = pkg_match.group(1) if pkg_match else "com.alhikam.portal"
+              new_java = f"""package {pkg};
+
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          import android.widget.Toast;
+          import androidx.activity.OnBackPressedCallback;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {{
+              private long lastBackPressedTime = 0;
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {{
+                  super.onCreate(savedInstanceState);
+                  getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {{
+                      @Override
+                      public void handleOnBackPressed() {{
+                          WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                          if (webView != null && webView.canGoBack()) {{
+                              webView.goBack();
+                          }} else {{
+                              long now = System.currentTimeMillis();
+                              if (now - lastBackPressedTime < 2000) {{
+                                  finish();
+                              }} else {{
+                                  lastBackPressedTime = now;
+                                  Toast.makeText(MainActivity.this, "Tekan sekali lagi untuk keluar", Toast.LENGTH_SHORT).show();
+                              }}
+                          }}
+                      }}
+                  }});
+              }}
+          }}
+          """
+              with open(path, "w") as f:
+                  f.write(new_java)
+              print("Updated Java MainActivity:", path)
+
+          kt_files = glob.glob("android/app/src/main/java/**/MainActivity.kt", recursive=True)
+          for path in kt_files:
+              with open(path, "r") as f:
+                  content = f.read()
+              pkg_match = re.search(r"package\s+([\w\.]+)", content)
+              pkg = pkg_match.group(1) if pkg_match else "com.alhikam.portal"
+              new_kt = f"""package {pkg}
+
+          import android.os.Bundle
+          import android.widget.Toast
+          import androidx.activity.OnBackPressedCallback
+          import com.getcapacitor.BridgeActivity
+
+          class MainActivity : BridgeActivity() {{
+              private var lastBackPressedTime: Long = 0
+
+              override fun onCreate(savedInstanceState: Bundle?) {{
+                  super.onCreate(savedInstanceState)
+                  onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {{
+                      override fun handleOnBackPressed() {{
+                          val webView = bridge?.webView
+                          if (webView != null && webView.canGoBack()) {{
+                              webView.goBack()
+                          }} else {{
+                              val now = System.currentTimeMillis()
+                              if (now - lastBackPressedTime < 2000) {{
+                                  finish()
+                              }} else {{
+                                  lastBackPressedTime = now
+                                  Toast.makeText(this@MainActivity, "Tekan sekali lagi untuk keluar", Toast.LENGTH_SHORT).show()
+                              }}
+                          }}
+                      }}
+                  }})
+              }}
+          }}
+          """
+              with open(path, "w") as f:
+                  f.write(new_kt)
+              print("Updated Kotlin MainActivity:", path)
+          '
+
       - name: Accept Android SDK Licenses & Build APK
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
