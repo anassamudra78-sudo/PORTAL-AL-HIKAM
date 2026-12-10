@@ -30,7 +30,7 @@ export function BackToBerandaButton({
       <button
         type="button"
         onClick={onClick}
-        className="inline-flex items-center gap-2 min-h-[40px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#0D201A] border border-slate-200/90 dark:border-[#1E3B31] hover:border-[#0B3D2E]/40 dark:hover:border-[#D4AF37]/50 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] text-xs font-semibold text-[#0B3D2E] dark:text-emerald-200 shadow-xs transition-colors cursor-pointer"
+        className="inline-flex items-center gap-2 min-h-[40px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#0D201A] border border-slate-200/90 dark:border-[#1E3B31] hover:border-[#0B3D2E]/40 dark:hover:border-[#D4AF37]/50 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] text-xs font-semibold text-[#0B3D2E] dark:text-emerald-200 shadow-xs transition-[transform,background-color,border-color] duration-150 active:scale-[0.98] transform-gpu cursor-pointer"
       >
         <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
         <span>{label}</span>
@@ -198,7 +198,7 @@ export function MetricTile({
       <button
         type="button"
         onClick={onClick}
-        className={`group w-full min-w-0 text-left border rounded-2xl ${paddingClass} shadow-sm flex flex-col justify-between gap-1.5 transition-all duration-200 cursor-pointer hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.98] ${theme.card}`}
+        className={`group w-full min-w-0 text-left border rounded-2xl ${paddingClass} shadow-sm flex flex-col justify-between gap-1.5 transition-[transform,box-shadow] duration-150 transform-gpu cursor-pointer hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.98] ${theme.card}`}
       >
         {content}
       </button>
@@ -448,7 +448,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#06211A]/55 dark:bg-black/75 backdrop-blur-[2px] overscroll-contain touch-pan-y"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#06211A]/55 dark:bg-black/75 backdrop-blur-[2px] overscroll-contain touch-pan-y animate-backdrop-fade"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -457,7 +457,7 @@ export function Modal({
       }}
     >
       <div
-        className={`w-full ${maxWidth} bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] rounded-2xl shadow-xl max-h-[85dvh] flex flex-col overflow-hidden`}
+        className={`w-full ${maxWidth} bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] rounded-2xl shadow-xl max-h-[85dvh] flex flex-col overflow-hidden animate-modal-responsive`}
       >
         <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-100 dark:border-[#19332A] flex items-start justify-between gap-4 bg-[#FBFDFC] dark:bg-[#0A1914]">
           <div className="min-w-0">
@@ -664,7 +664,7 @@ export function CustomSelect({
       {open && !disabled && (
         <ul
           role="listbox"
-          className="absolute left-0 right-0 mt-1.5 z-50 max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-[#0D201A] border border-slate-200 dark:border-[#214237] shadow-xl py-1 text-sm text-slate-800 dark:text-slate-100"
+          className="absolute left-0 right-0 mt-1.5 z-50 max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-[#0D201A] border border-slate-200 dark:border-[#214237] shadow-xl py-1 text-sm text-slate-800 dark:text-slate-100 animate-modal-pop-in"
         >
           {options.length === 0 ? (
             <li className="px-3.5 py-2.5 text-xs text-slate-400 dark:text-slate-500">

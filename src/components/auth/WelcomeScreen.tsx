@@ -312,14 +312,14 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
       {/* Modal Popup Panduan Pemasangan Aplikasi (PWA) & Cadangan APK */}
       {showInstallGuideModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4 animate-backdrop-fade"
           role="dialog"
           aria-modal="true"
           aria-labelledby="panduan-instalasi-title"
           onClick={() => setShowInstallGuideModal(false)}
         >
           <div
-            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#07261C] border border-[#D4AF37]/35 p-5 sm:p-6 shadow-2xl text-left space-y-4"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#07261C] border border-[#D4AF37]/35 p-5 sm:p-6 shadow-2xl text-left space-y-4 animate-modal-responsive"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">

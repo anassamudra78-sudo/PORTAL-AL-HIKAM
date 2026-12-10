@@ -593,7 +593,7 @@ export function SuperadminPortal({
                 <button
                   type="button"
                   onClick={() => onEnterRealm(card.role)}
-                  className="mt-4 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#0B3D2E]/90 dark:hover:bg-[#19664C] text-white text-xs font-semibold transition cursor-pointer"
+                  className="mt-4 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#0B3D2E]/90 dark:hover:bg-[#19664C] text-white text-xs font-semibold transition-[transform,background-color] duration-150 active:scale-[0.98] transform-gpu cursor-pointer"
                 >
                   Buka {card.title}
                   <ArrowRight className="w-4 h-4 text-[#E8C55A]" />

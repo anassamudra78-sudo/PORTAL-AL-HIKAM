@@ -628,7 +628,7 @@ export function PosGerbangTerminal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-[#071F18] text-white flex flex-col overflow-hidden"
+      className="fixed inset-0 z-50 bg-[#071F18] text-white flex flex-col overflow-hidden animate-modal-responsive"
       role="dialog"
       aria-modal="true"
       aria-label="Pos Gerbang Gateway Terpadu"
