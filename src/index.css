@@ -352,3 +352,22 @@
   .st-hamburger { display: none !important; }
 }
 
+.ticker-neon-text {
+  color: #065F46;
+  text-shadow: 0 0 6px rgba(6, 95, 70, 0.16), 0 0 12px rgba(212, 175, 55, 0.25);
+}
+
+.dark .ticker-neon-text {
+  color: #6EE7B7;
+  text-shadow: 0 0 6px rgba(110, 231, 183, 0.35), 0 0 12px rgba(212, 175, 55, 0.2);
+}
+
+.ticker-neon-gold {
+  color: #9A721A;
+  text-shadow: 0 0 6px rgba(212, 175, 55, 0.24);
+}
+
+.dark .ticker-neon-gold {
+  color: #FDE68A;
+  text-shadow: 0 0 6px rgba(253, 230, 138, 0.32), 0 0 12px rgba(212, 175, 55, 0.2);
+}

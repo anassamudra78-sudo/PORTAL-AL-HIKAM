@@ -37,12 +37,7 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
   highlightKelasId,
 }) => {
   const [now, setNow] = useState<Date>(() => new Date());
-  const [manualPaused, setManualPaused] = useState<boolean>(() => {
-    if (typeof window !== 'undefined' && window.matchMedia) {
-      return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    }
-    return false;
-  });
+  const [manualPaused, setManualPaused] = useState<boolean>(false);
   const [isInteracting, setIsInteracting] = useState(false);
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -50,7 +45,7 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
   const secondTrackRef = useRef<HTMLDivElement | null>(null);
   const virtualScrollRef = useRef(0);
   const resumeTimerRef = useRef<number | null>(null);
-  const [repeatCopies, setRepeatCopies] = useState(2);
+  const [repeatCopies, setRepeatCopies] = useState(4);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1000);
@@ -65,9 +60,8 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
     return sortJadwalByJenjangKelas(filtered, kelasList, jenjangList);
   }, [jadwalList, jakartaNow.hari, kelasList, jenjangList]);
 
-  // Pastikan jumlah salinan cukup agar pita berjalan berkesinambungan tanpa celah di layar lebar
+  // Pastikan jumlah salinan cukup agar pita berjalan berkesinambungan tanpa celah di layar HP maupun layar lebar
   useEffect(() => {
-    if (todaySchedules.length === 0) return;
     const measure = () => {
       const container = scrollerRef.current;
       const single = firstTrackRef.current;
@@ -75,18 +69,28 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
       const singleWidth = single.scrollWidth;
       const containerWidth = container.clientWidth;
       if (singleWidth > 0 && containerWidth > 0) {
-        const needed = Math.max(2, Math.ceil((containerWidth * 2) / singleWidth) + 1);
-        setRepeatCopies(Math.min(8, needed));
+        const needed = Math.max(3, Math.ceil((containerWidth * 2) / singleWidth) + 2);
+        setRepeatCopies(Math.min(24, needed));
       }
     };
-    measure();
+    const rafMeasure = window.requestAnimationFrame(measure);
     window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
+    const ro =
+      typeof ResizeObserver !== 'undefined' && scrollerRef.current
+        ? new ResizeObserver(measure)
+        : null;
+    if (ro && scrollerRef.current) {
+      ro.observe(scrollerRef.current);
+    }
+    return () => {
+      window.cancelAnimationFrame(rafMeasure);
+      window.removeEventListener('resize', measure);
+      ro?.disconnect();
+    };
   }, [todaySchedules]);
 
-  // Pita berjalan halus kanan-ke-kiri dengan dukungan sentuh/drag & jeda otomatis
+  // Pita berjalan halus kanan-ke-kiri secara berkelanjutan (baik ada jadwal maupun kosong)
   useEffect(() => {
-    if (todaySchedules.length === 0) return;
     if (manualPaused || isInteracting) return;
 
     let rafId = 0;
@@ -109,7 +113,7 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
         const loopWidth =
           secondSet && secondSet.offsetLeft > firstSet.offsetLeft
             ? secondSet.offsetLeft - firstSet.offsetLeft
-            : firstSet.offsetWidth + 10;
+            : firstSet.offsetWidth + 16;
 
         if (loopWidth > 0) {
           virtualScrollRef.current += speedPxPerSec * dt;
@@ -177,10 +181,10 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
         key={`${keyPrefix}-${jp.id}`}
         className={`inline-flex items-center gap-2 shrink-0 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs transition-colors select-none ${
           isOngoing
-            ? 'bg-[#124B39] border-[#D4AF37]/85 shadow-xs'
+            ? 'bg-white/95 dark:bg-[#124B39] border-[#D4AF37]/85 shadow-xs'
             : isHighlighted
-            ? 'bg-[#0F4333] border-[#D4AF37]/65'
-            : 'bg-[#082C21]/95 border-[#1C5C47]/80 hover:border-[#D4AF37]/55'
+            ? 'bg-[#ECF7F1] dark:bg-[#0F4333] border-[#D4AF37]/65'
+            : 'bg-white/90 dark:bg-[#082C21]/95 border-[#CFE3D9] dark:border-[#1C5C47]/80 hover:border-[#D4AF37]/65'
         }`}
       >
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#D4AF37] text-[#06211A] text-[10px] font-extrabold tracking-wide">
@@ -193,37 +197,37 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
           {jp.namaKelas}
         </span>
 
-        <span className="text-[#D4AF37]/60" aria-hidden="true">
+        <span className="text-[#B88A24] dark:text-[#D4AF37]/60" aria-hidden="true">
           •
         </span>
 
-        <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#FCEBA8] tabular-nums">
-          <Clock className="w-3 h-3 text-[#D4AF37] shrink-0" />
+        <span className="ticker-neon-gold inline-flex items-center gap-1 font-mono text-[11px] font-semibold tabular-nums">
+          <Clock className="w-3 h-3 text-[#B88A24] dark:text-[#D4AF37] shrink-0" />
           {formatTickerJam(jp.waktu)}
         </span>
 
-        <span className="text-[#D4AF37]/60" aria-hidden="true">
+        <span className="text-[#B88A24] dark:text-[#D4AF37]/60" aria-hidden="true">
           •
         </span>
 
-        <span className="font-bold text-white">{mapelLabel}</span>
+        <span className="ticker-neon-text font-bold">{mapelLabel}</span>
 
-        <span className="text-[#D4AF37]/60" aria-hidden="true">
+        <span className="text-[#B88A24] dark:text-[#D4AF37]/60" aria-hidden="true">
           •
         </span>
 
-        <span className="inline-flex items-center gap-1 text-[#CFE5DA]">
-          <UserCheck className="w-3 h-3 text-[#D4AF37]/90 shrink-0" />
+        <span className="inline-flex items-center gap-1 text-[#065F46]/90 dark:text-[#CFE5DA]">
+          <UserCheck className="w-3 h-3 text-[#9A721A] dark:text-[#D4AF37]/90 shrink-0" />
           <span>{jp.ustadzNama || 'Asatidz'}</span>
         </span>
 
         {hasRuang && (
           <>
-            <span className="text-[#D4AF37]/60" aria-hidden="true">
+            <span className="text-[#B88A24] dark:text-[#D4AF37]/60" aria-hidden="true">
               •
             </span>
-            <span className="inline-flex items-center gap-1 text-[#F5DE93]">
-              <MapPin className="w-3 h-3 text-[#D4AF37]/90 shrink-0" />
+            <span className="ticker-neon-gold inline-flex items-center gap-1 font-medium">
+              <MapPin className="w-3 h-3 text-[#9A721A] dark:text-[#D4AF37]/90 shrink-0" />
               <span>{jp.ruang}</span>
             </span>
           </>
@@ -246,29 +250,51 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
         aria-hidden="true"
       />
 
-      <div className="relative z-10 px-4 py-3 sm:px-5 sm:py-3 space-y-2.5">
-        {/* Header Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
-              <CalendarClock className="w-4 h-4 text-[#D4AF37]" />
+      <div className="relative z-10 px-3.5 py-3 sm:px-5 sm:py-3 space-y-2.5">
+        {/* Header Bar: Judul & Tanggal sejajar satu baris horizontal dengan Jam di kanan */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
+              <CalendarClock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#D4AF37]" />
             </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-xs sm:text-[13px] font-extrabold tracking-wide text-[#F7E08E] uppercase">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <h2 className="font-display text-[11px] sm:text-sm font-extrabold tracking-wide text-[#F7E08E] uppercase leading-tight">
                   JADWAL KAJIAN &amp; PELAJARAN HARI INI
                 </h2>
                 {todaySchedules.length > 0 && (
-                  <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/15 font-mono text-[10px] font-semibold text-[#E5F3EC] tabular-nums">
+                  <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-white/10 border border-white/15 font-mono text-[10px] font-semibold text-[#E5F3EC] tabular-nums shrink-0">
                     {todaySchedules.length} Sesi
                   </span>
                 )}
               </div>
-              <div className="text-[11px] text-[#CFE5DA] truncate">{jakartaNow.dateLabel}</div>
+              <div className="flex items-center gap-1.5 min-w-0 mt-0.5">
+                <span className="text-[10px] sm:text-xs text-[#CFE5DA] truncate">
+                  {jakartaNow.dateLabel}
+                </span>
+                {todaySchedules.length > 0 && (
+                  <span className="sm:hidden px-1.5 py-0.5 rounded bg-white/10 border border-white/15 font-mono text-[9px] font-semibold text-[#E5F3EC] tabular-nums shrink-0">
+                    {todaySchedules.length} Sesi
+                  </span>
+                )}
+                {isModeLiburanAktif && (
+                  <span
+                    title={
+                      liburanData?.config.namaPeriode
+                        ? `Mode Liburan: ${liburanData.config.namaPeriode}`
+                        : 'Mode Liburan Sedang Aktif'
+                    }
+                    className="sm:hidden inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-400/20 border border-[#D4AF37]/60 text-[9px] font-bold text-[#FCEBA8] shrink-0"
+                  >
+                    <CalendarOff className="w-2.5 h-2.5 text-[#D4AF37] shrink-0" />
+                    <span>Liburan</span>
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {isModeLiburanAktif && (
               <span
                 title={
@@ -276,15 +302,15 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
                     ? `Mode Liburan: ${liburanData.config.namaPeriode}`
                     : 'Mode Liburan Sedang Aktif'
                 }
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-400/20 border border-[#D4AF37]/60 text-[10px] font-bold text-[#FCEBA8] tracking-wide"
+                className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-400/20 border border-[#D4AF37]/60 text-[10px] font-bold text-[#FCEBA8] tracking-wide"
               >
                 <CalendarOff className="w-3 h-3 text-[#D4AF37] shrink-0" />
                 <span>Mode Liburan</span>
               </span>
             )}
 
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#06211A]/85 border border-[#D4AF37]/35 font-mono text-[11px] font-semibold text-[#FCEBA8] tabular-nums">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+            <div className="inline-flex items-center gap-1 sm:gap-1.5 px-2 py-1 sm:px-2.5 rounded-xl bg-[#06211A]/85 border border-[#D4AF37]/35 font-mono text-[10px] sm:text-xs font-semibold text-[#FCEBA8] tabular-nums shrink-0 whitespace-nowrap">
+              <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
               <span>{jakartaNow.timeLabel}</span>
             </div>
 
@@ -294,7 +320,7 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
                 onClick={() => setManualPaused((prev) => !prev)}
                 aria-label={manualPaused ? 'Putar pita jadwal' : 'Jeda pita jadwal'}
                 title={manualPaused ? 'Lanjutkan pita berjalan' : 'Jeda pita berjalan'}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-semibold text-white transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] sm:text-xs font-semibold text-white transition-colors cursor-pointer shrink-0"
               >
                 {manualPaused ? (
                   <>
@@ -312,56 +338,60 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
           </div>
         </div>
 
-        {/* Jalur Pita Kapsul Horizontal Satu Baris */}
-        {todaySchedules.length === 0 ? (
-          <div className="rounded-xl bg-[#06211A]/80 border border-[#1C5C47]/70 px-3.5 py-2 flex items-center gap-2 text-xs text-[#CFE5DA]">
-            <CalendarClock className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
-            <span className="truncate">
-              {jakartaNow.hari === 'Minggu'
-                ? 'Hari Ahad — Belum ada jadwal kajian atau pelajaran terjadwal hari ini.'
-                : `Belum ada jadwal kajian atau pelajaran terdaftar untuk hari ${jakartaNow.hari}.`}
-            </span>
-          </div>
-        ) : (
-          <div className="rounded-xl bg-[#06211A]/75 border border-[#1C5C47]/75 px-2.5 py-1.5">
-            <div
-              ref={scrollerRef}
-              onMouseEnter={pauseTemporarily}
-              onMouseLeave={() => scheduleResume(300)}
-              onTouchStart={pauseTemporarily}
-              onTouchEnd={() => scheduleResume(1800)}
-              onPointerDown={pauseTemporarily}
-              onPointerUp={() => scheduleResume(1500)}
-              onFocus={pauseTemporarily}
-              onBlur={() => scheduleResume(500)}
-              onScroll={() => {
-                if (isPaused && scrollerRef.current) {
-                  virtualScrollRef.current = scrollerRef.current.scrollLeft;
+        {/* Jalur Pita Marquee Horizontal Satu Baris (Berkelanjutan untuk Jadwal Aktif maupun Kosong) */}
+        <div className="rounded-xl bg-[#F4FAF6]/95 dark:bg-[#06211A]/80 border border-[#D4AF37]/45 dark:border-[#1C5C47]/75 px-2.5 py-1.5">
+          <div
+            ref={scrollerRef}
+            onMouseEnter={pauseTemporarily}
+            onMouseLeave={() => scheduleResume(300)}
+            onTouchStart={pauseTemporarily}
+            onTouchEnd={() => scheduleResume(1800)}
+            onPointerDown={pauseTemporarily}
+            onPointerUp={() => scheduleResume(1500)}
+            onFocus={pauseTemporarily}
+            onBlur={() => scheduleResume(500)}
+            onScroll={() => {
+              if (isPaused && scrollerRef.current) {
+                virtualScrollRef.current = scrollerRef.current.scrollLeft;
+              }
+            }}
+            className="no-scrollbar flex items-center gap-4 overflow-x-auto touch-pan-x cursor-grab active:cursor-grabbing"
+            tabIndex={0}
+            aria-label="Pita jadwal kajian dan pelajaran berjalan"
+          >
+            {Array.from({ length: repeatCopies }).map((_, copyIdx) => (
+              <div
+                key={`copy-${copyIdx}`}
+                ref={
+                  copyIdx === 0
+                    ? firstTrackRef
+                    : copyIdx === 1
+                    ? secondTrackRef
+                    : undefined
                 }
-              }}
-              className="no-scrollbar flex items-center gap-2.5 overflow-x-auto touch-pan-x cursor-grab active:cursor-grabbing"
-              tabIndex={0}
-              aria-label="Pita jadwal kajian dan pelajaran berjalan"
-            >
-              {Array.from({ length: repeatCopies }).map((_, copyIdx) => (
-                <div
-                  key={`copy-${copyIdx}`}
-                  ref={
-                    copyIdx === 0
-                      ? firstTrackRef
-                      : copyIdx === 1
-                      ? secondTrackRef
-                      : undefined
-                  }
-                  aria-hidden={copyIdx > 0}
-                  className="flex items-center gap-2.5 shrink-0"
-                >
-                  {todaySchedules.map((jp) => renderScheduleCapsule(jp, `c${copyIdx}`))}
-                </div>
-              ))}
-            </div>
+                aria-hidden={copyIdx > 0}
+                className="flex items-center gap-4 shrink-0"
+              >
+                {todaySchedules.length === 0 ? (
+                  <div className="inline-flex items-center gap-2.5 shrink-0 whitespace-nowrap py-0.5 text-xs sm:text-[13px] font-semibold select-none">
+                    <CalendarClock className="w-3.5 h-3.5 text-[#B88A24] dark:text-[#D4AF37] shrink-0" />
+                    <span className="ticker-neon-text">
+                      Belum ada jadwal kajian atau pelajaran untuk hari ini.
+                    </span>
+                    <span
+                      className="ticker-neon-gold px-1.5"
+                      aria-hidden="true"
+                    >
+                      ✦
+                    </span>
+                  </div>
+                ) : (
+                  todaySchedules.map((jp) => renderScheduleCapsule(jp, `c${copyIdx}`))
+                )}
+              </div>
+            ))}
           </div>
-        )}
+        </div>
       </div>
     </section>
   );
