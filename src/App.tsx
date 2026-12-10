@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { getUserRoles, type SantriRecord, type UserAccount, type UserRole } from './shared/types';
 import {
   ApiError,
@@ -16,16 +16,34 @@ import {
   syncAllCollections,
   updatePersistedSessionPortal,
 } from './lib/api';
+import {
+  PortalSuspenseFallback,
+  PortalSwrCacheProvider,
+  clearPortalSwrCache,
+} from './lib/portalSwrCache';
 import { removeDeviceFcmTokenOnLogout } from './utils/pushNotifications';
 import { getRoleDisplayLabel } from './lib/format';
 import { PortalLogin } from './components/auth/PortalLogin';
 import { WelcomeScreen } from './components/auth/WelcomeScreen';
-import { DewanPengasuhPortal } from './portals/DewanPengasuhPortal';
-import { WaliSantriPortal } from './portals/WaliSantriPortal';
-import { SantriPortal } from './portals/SantriPortal';
-import { PengurusPortal } from './portals/PengurusPortal';
-import { AsatidzPortal } from './portals/AsatidzPortal';
-import { SuperadminPortal } from './portals/SuperadminPortal';
+
+const DewanPengasuhPortal = lazy(() =>
+  import('./portals/DewanPengasuhPortal').then((m) => ({ default: m.DewanPengasuhPortal }))
+);
+const WaliSantriPortal = lazy(() =>
+  import('./portals/WaliSantriPortal').then((m) => ({ default: m.WaliSantriPortal }))
+);
+const SantriPortal = lazy(() =>
+  import('./portals/SantriPortal').then((m) => ({ default: m.SantriPortal }))
+);
+const PengurusPortal = lazy(() =>
+  import('./portals/PengurusPortal').then((m) => ({ default: m.PengurusPortal }))
+);
+const AsatidzPortal = lazy(() =>
+  import('./portals/AsatidzPortal').then((m) => ({ default: m.AsatidzPortal }))
+);
+const SuperadminPortal = lazy(() =>
+  import('./portals/SuperadminPortal').then((m) => ({ default: m.SuperadminPortal }))
+);
 
 const ROLE_SLUGS: Record<UserRole, string> = {
   superadmin: 'superadmin',
@@ -212,7 +230,7 @@ export default function App() {
       void loadSantriForSuperadmin();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+  }, [user, activeRealm]);
 
   useEffect(() => {
     if (!user) return;
@@ -269,6 +287,7 @@ export default function App() {
   }, [user, activeRealm]);
 
   const handleAuthenticated = (authenticatedUser: UserAccount) => {
+    clearPortalSwrCache();
     setAccessWarning(null);
     const initialRoles = getUserRoles(authenticatedUser);
     const primaryRole = initialRoles[0];
@@ -288,6 +307,7 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    clearPortalSwrCache();
     try {
       await removeDeviceFcmTokenOnLogout();
     } catch {
@@ -415,7 +435,8 @@ export default function App() {
   };
 
   return (
-    <div className="h-dvh overflow-hidden flex flex-col bg-[#F3F6F4] dark:bg-[#071410] dark:text-slate-100 transition-colors duration-200">
+    <PortalSwrCacheProvider>
+      <div className="h-dvh overflow-hidden flex flex-col bg-[#F3F6F4] dark:bg-[#071410] dark:text-slate-100 transition-colors duration-200">
       {isSuperadmin && (
         <div className="shrink-0 z-50 bg-[#082B20] dark:bg-[#051B14] text-white border-b border-[#D4AF37]/40 px-3 py-2 shadow-md">
           <div className="max-w-7xl mx-auto w-full min-w-0 flex flex-wrap items-center justify-between gap-2">
@@ -501,8 +522,11 @@ export default function App() {
             : 'flex-1 min-h-0 flex flex-col overflow-hidden'
         }
       >
-        {renderActivePortal()}
+        <Suspense fallback={<PortalSuspenseFallback label="Memuat portal..." />}>
+          {renderActivePortal()}
+        </Suspense>
       </div>
     </div>
+    </PortalSwrCacheProvider>
   );
 }

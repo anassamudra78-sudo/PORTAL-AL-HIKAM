@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import {
   Building2,
   CheckCircle2,
@@ -12,8 +12,17 @@ import {
   Sparkles,
   UserCheck,
 } from 'lucide-react';
-import { FaceGatewayPanel } from './FaceGatewayPanel';
-import { PosGerbangTerminal } from './PosGerbangTerminal';
+import {
+  ModalSuspenseFallback,
+  PortalSuspenseFallback,
+} from '../../lib/portalSwrCache';
+
+const FaceGatewayPanel = lazy(() =>
+  import('./FaceGatewayPanel').then((m) => ({ default: m.FaceGatewayPanel }))
+);
+const PosGerbangTerminal = lazy(() =>
+  import('./PosGerbangTerminal').then((m) => ({ default: m.PosGerbangTerminal }))
+);
 import type {
   PerizinanRecord,
   SantriRecord,
@@ -1384,34 +1393,36 @@ export function PerizinanSecurityModule({
             )}
 
             {method === 'face_recognition' && (
-              <FaceGatewayPanel
-                user={user}
-                santriList={santriList}
-                perizinanList={perizinanList}
-                lockedIzin={verifyModal.izin}
-                verifyPhase={verifyModal.phase}
-                initialTab="verifikasi"
-                initialSantriId={verifyModal.izin.santriId}
-                onSantriEnrolled={async () => {
-                  await onReload();
-                }}
-                onVerifySuccess={async ({ izin, phase }) => {
-                  await submitGateVerification({
-                    izin,
-                    phase,
-                    metodeOverride: 'face_recognition',
-                  });
-                }}
-                onFallbackQr={() => {
-                  setMethod('qr_code');
-                  setVerifyError(null);
-                }}
-                onFallbackManual={() => {
-                  setMethod('manual');
-                  setAlasanManual(MANUAL_REASONS[2]);
-                  setVerifyError(null);
-                }}
-              />
+              <Suspense fallback={<PortalSuspenseFallback label="Memuat kamera biometrik..." />}>
+                <FaceGatewayPanel
+                  user={user}
+                  santriList={santriList}
+                  perizinanList={perizinanList}
+                  lockedIzin={verifyModal.izin}
+                  verifyPhase={verifyModal.phase}
+                  initialTab="verifikasi"
+                  initialSantriId={verifyModal.izin.santriId}
+                  onSantriEnrolled={async () => {
+                    await onReload();
+                  }}
+                  onVerifySuccess={async ({ izin, phase }) => {
+                    await submitGateVerification({
+                      izin,
+                      phase,
+                      metodeOverride: 'face_recognition',
+                    });
+                  }}
+                  onFallbackQr={() => {
+                    setMethod('qr_code');
+                    setVerifyError(null);
+                  }}
+                  onFallbackManual={() => {
+                    setMethod('manual');
+                    setAlasanManual(MANUAL_REASONS[2]);
+                    setVerifyError(null);
+                  }}
+                />
+              </Suspense>
             )}
 
             {method === 'manual' && (
@@ -1544,14 +1555,18 @@ export function PerizinanSecurityModule({
       </Modal>
 
       {/* Terminal Layar Penuh Pos Gerbang · Gateway Terpadu (Wajah + QR Simultan) */}
-      <PosGerbangTerminal
-        open={posGerbangOpen}
-        onClose={() => setPosGerbangOpen(false)}
-        user={user}
-        santriList={santriList}
-        perizinanList={perizinanList}
-        onReload={onReload}
-      />
+      {posGerbangOpen && (
+        <Suspense fallback={<ModalSuspenseFallback label="Membuka Pos Gerbang..." />}>
+          <PosGerbangTerminal
+            open={posGerbangOpen}
+            onClose={() => setPosGerbangOpen(false)}
+            user={user}
+            santriList={santriList}
+            perizinanList={perizinanList}
+            onReload={onReload}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

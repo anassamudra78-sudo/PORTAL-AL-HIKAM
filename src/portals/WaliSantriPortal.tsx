@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Bell,
@@ -30,6 +30,7 @@ import type {
 } from '../shared/types';
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatDateTimeId, formatRupiah } from '../lib/format';
+import { usePortalSwrCache } from '../lib/portalSwrCache';
 import {
   formatAnnouncementTargetLabel,
   useNotificationInbox,
@@ -176,6 +177,23 @@ function formatClock(totalMinutes: number): string {
   return `${String(h).padStart(2, '0')}.${String(m).padStart(2, '0')} WIB`;
 }
 
+interface WaliSantriCacheSnapshot {
+  anakList: SantriRecord[];
+  absensi: AbsensiRecord[];
+  hafalan: HafalanRecord[];
+  nilai: NilaiRecord[];
+  tagihan: TagihanRecord[];
+  perizinan: PerizinanRecord[];
+  pengumuman: PengumumanRecord[];
+  kedisiplinan: KedisiplinanRecord[];
+  kelasList: KelasRecord[];
+  jenjangList: JenjangRecord[];
+  jadwalPelajaran: JadwalPelajaranItem[];
+  jadwalHarian: JadwalHarianItem[];
+  pemantauanPulang: PemantauanPulangSummary | null;
+  liburanData: MonitoringLiburanResponse | null;
+}
+
 export function WaliSantriPortal({
   user,
   onLogout,
@@ -189,8 +207,13 @@ export function WaliSantriPortal({
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
+  const swrCache = usePortalSwrCache();
+  const cacheKey = `wali_santri:${user.id}:${(user.anakIds ?? []).join(',')}:${user.santriId ?? ''}`;
+  const initialCache = swrCache.getSnapshot<WaliSantriCacheSnapshot>(cacheKey);
+  const hasLoadedRef = useRef(Boolean(initialCache));
+
   const [section, setSection] = useState('perkembangan');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialCache);
   const [selectedChildId, setSelectedChildId] = useState<string>('');
   const [payNotice, setPayNotice] = useState<string | null>(null);
   const [childImgFailed, setChildImgFailed] = useState(false);
@@ -199,21 +222,39 @@ export function WaliSantriPortal({
   const [now, setNow] = useState<Date>(() => new Date());
   const [simTime, setSimTime] = useState<string>('LIVE');
 
-  const [anakList, setAnakList] = useState<SantriRecord[]>([]);
-  const [absensi, setAbsensi] = useState<AbsensiRecord[]>([]);
-  const [hafalan, setHafalan] = useState<HafalanRecord[]>([]);
-  const [nilai, setNilai] = useState<NilaiRecord[]>([]);
-  const [tagihan, setTagihan] = useState<TagihanRecord[]>([]);
-  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>([]);
-  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>([]);
+  const [anakList, setAnakList] = useState<SantriRecord[]>(() => initialCache?.data.anakList ?? []);
+  const [absensi, setAbsensi] = useState<AbsensiRecord[]>(() => initialCache?.data.absensi ?? []);
+  const [hafalan, setHafalan] = useState<HafalanRecord[]>(() => initialCache?.data.hafalan ?? []);
+  const [nilai, setNilai] = useState<NilaiRecord[]>(() => initialCache?.data.nilai ?? []);
+  const [tagihan, setTagihan] = useState<TagihanRecord[]>(() => initialCache?.data.tagihan ?? []);
+  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>(
+    () => initialCache?.data.perizinan ?? []
+  );
+  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>(
+    () => initialCache?.data.pengumuman ?? []
+  );
   const [notifModalOpen, setNotifModalOpen] = useState(false);
-  const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>([]);
-  const [kelasList, setKelasList] = useState<KelasRecord[]>([]);
-  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>([]);
-  const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>([]);
-  const [jadwalHarian, setJadwalHarian] = useState<JadwalHarianItem[]>(DEFAULT_JADWAL_HARIAN);
-  const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(null);
-  const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(null);
+  const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>(
+    () => initialCache?.data.kedisiplinan ?? []
+  );
+  const [kelasList, setKelasList] = useState<KelasRecord[]>(
+    () => initialCache?.data.kelasList ?? []
+  );
+  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>(
+    () => initialCache?.data.jenjangList ?? []
+  );
+  const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>(
+    () => initialCache?.data.jadwalPelajaran ?? []
+  );
+  const [jadwalHarian, setJadwalHarian] = useState<JadwalHarianItem[]>(
+    () => initialCache?.data.jadwalHarian ?? DEFAULT_JADWAL_HARIAN
+  );
+  const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(
+    () => initialCache?.data.pemantauanPulang ?? null
+  );
+  const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(
+    () => initialCache?.data.liburanData ?? null
+  );
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30_000);
@@ -221,7 +262,9 @@ export function WaliSantriPortal({
   }, []);
 
   const loadData = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) {
+      setLoading(true);
+    }
     try {
       const [snt, abs, hfl, nil, keu, izn, pgm, dsp, kls, jnj, jpl, jhr, pem, lib] = await Promise.all([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
@@ -247,6 +290,11 @@ export function WaliSantriPortal({
         apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang').catch(() => null),
         apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring').catch(() => null),
       ]);
+      const nextKelas = kls.data ?? [];
+      const nextJenjang = jnj.data ?? [];
+      const nextJadwalHarian =
+        jhr.data && jhr.data.length > 0 ? jhr.data : DEFAULT_JADWAL_HARIAN;
+
       setAnakList(snt.data);
       setAbsensi(abs.data);
       setHafalan(hfl.data);
@@ -255,18 +303,36 @@ export function WaliSantriPortal({
       setPerizinan(izn.data);
       setPengumuman(pgm.data);
       setKedisiplinan(dsp.data);
-      setKelasList(kls.data ?? []);
-      setJenjangList(jnj.data ?? []);
+      setKelasList(nextKelas);
+      setJenjangList(nextJenjang);
       setJadwalPelajaran(jpl.data);
       if (jhr.data && jhr.data.length > 0) {
         setJadwalHarian(jhr.data);
       }
       setPemantauanPulang(pem);
       setLiburanData(lib);
+      hasLoadedRef.current = true;
+
+      swrCache.setSnapshot<WaliSantriCacheSnapshot>(cacheKey, {
+        anakList: snt.data,
+        absensi: abs.data,
+        hafalan: hfl.data,
+        nilai: nil.data,
+        tagihan: keu.tagihan,
+        perizinan: izn.data,
+        pengumuman: pgm.data,
+        kedisiplinan: dsp.data,
+        kelasList: nextKelas,
+        jenjangList: nextJenjang,
+        jadwalPelajaran: jpl.data,
+        jadwalHarian: nextJadwalHarian,
+        pemantauanPulang: pem,
+        liburanData: lib,
+      });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [cacheKey, swrCache]);
 
   useEffect(() => {
     void loadData();

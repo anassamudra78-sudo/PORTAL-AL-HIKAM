@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   BookOpenCheck,
@@ -17,7 +17,6 @@ import {
   ScanFace,
   User,
 } from 'lucide-react';
-import { FaceGatewayPanel } from '../components/security/FaceGatewayPanel';
 import type {
   AbsensiRecord,
   HafalanRecord,
@@ -34,6 +33,7 @@ import type {
 } from '../shared/types';
 import { apiRequest, updateMySantriPhoto } from '../lib/api';
 import { uploadSantriPhoto } from '../lib/storage';
+import { PortalSuspenseFallback, usePortalSwrCache } from '../lib/portalSwrCache';
 import {
   formatDateId,
   formatDateTimeId,
@@ -60,6 +60,27 @@ import {
   StatusIndicator,
 } from '../components/ui/Primitives';
 
+const FaceGatewayPanel = lazy(() =>
+  import('../components/security/FaceGatewayPanel').then((m) => ({
+    default: m.FaceGatewayPanel,
+  }))
+);
+
+interface SantriCacheSnapshot {
+  profil: SantriRecord | null;
+  jadwal: JadwalHarianItem[];
+  jadwalPelajaran: JadwalPelajaranItem[];
+  absensi: AbsensiRecord[];
+  nilai: NilaiRecord[];
+  hafalan: HafalanRecord[];
+  pengumuman: PengumumanRecord[];
+  kedisiplinan: KedisiplinanRecord[];
+  perizinan: PerizinanRecord[];
+  tagihan: TagihanRecord[];
+  liburanData: MonitoringLiburanResponse | null;
+  selectedDate: string;
+}
+
 export function SantriPortal({
   user,
   onLogout,
@@ -74,27 +95,42 @@ export function SantriPortal({
   onDismissWarning?: () => void;
 }) {
   const { threeCardGridClass } = useAdaptiveLayout(true);
+  const swrCache = usePortalSwrCache();
+  const cacheKey = `santri:${user.id}:${user.santriId ?? ''}`;
+  const initialCache = swrCache.getSnapshot<SantriCacheSnapshot>(cacheKey);
+  const hasLoadedRef = useRef(Boolean(initialCache));
+
   const [section, setSection] = useState('beranda');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialCache);
   const [jadwalTab, setJadwalTab] = useState<'harian' | 'pelajaran'>('harian');
   const [bagianFilter, setBagianFilter] = useState<'Semua' | 'Pagi' | 'Siang' | 'Sore' | 'Malam'>('Semua');
   const [riwayatTab, setRiwayatTab] = useState<
     'kegiatan_rumah' | 'absensi' | 'raport' | 'hafalan' | 'izin_qr'
   >('kegiatan_rumah');
 
-  const [profil, setProfil] = useState<SantriRecord | null>(null);
-  const [jadwal, setJadwal] = useState<JadwalHarianItem[]>([]);
-  const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>([]);
-  const [absensi, setAbsensi] = useState<AbsensiRecord[]>([]);
-  const [nilai, setNilai] = useState<NilaiRecord[]>([]);
-  const [hafalan, setHafalan] = useState<HafalanRecord[]>([]);
-  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>([]);
+  const [profil, setProfil] = useState<SantriRecord | null>(() => initialCache?.data.profil ?? null);
+  const [jadwal, setJadwal] = useState<JadwalHarianItem[]>(() => initialCache?.data.jadwal ?? []);
+  const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>(
+    () => initialCache?.data.jadwalPelajaran ?? []
+  );
+  const [absensi, setAbsensi] = useState<AbsensiRecord[]>(() => initialCache?.data.absensi ?? []);
+  const [nilai, setNilai] = useState<NilaiRecord[]>(() => initialCache?.data.nilai ?? []);
+  const [hafalan, setHafalan] = useState<HafalanRecord[]>(() => initialCache?.data.hafalan ?? []);
+  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>(
+    () => initialCache?.data.pengumuman ?? []
+  );
   const [notifModalOpen, setNotifModalOpen] = useState(false);
-  const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>([]);
-  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>([]);
-  const [tagihan, setTagihan] = useState<TagihanRecord[]>([]);
-  const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(null);
-  const [selectedDate, setSelectedDate] = useState<string>('');
+  const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>(
+    () => initialCache?.data.kedisiplinan ?? []
+  );
+  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>(
+    () => initialCache?.data.perizinan ?? []
+  );
+  const [tagihan, setTagihan] = useState<TagihanRecord[]>(() => initialCache?.data.tagihan ?? []);
+  const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(
+    () => initialCache?.data.liburanData ?? null
+  );
+  const [selectedDate, setSelectedDate] = useState<string>(() => initialCache?.data.selectedDate ?? '');
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [liburanError, setLiburanError] = useState<string | null>(null);
 
@@ -160,7 +196,9 @@ export function SantriPortal({
   }, []);
 
   const loadData = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) {
+      setLoading(true);
+    }
     try {
       const [snt, jdw, jpl, abs, nil, hfl, pgm, dsp, izn, keu, lib] = await Promise.all([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
@@ -177,7 +215,9 @@ export function SantriPortal({
         })),
         apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring'),
       ]);
-      setProfil(snt.data[0] ?? null);
+      const nextProfil = snt.data[0] ?? null;
+      const nextTagihan = keu.tagihan ?? [];
+      setProfil(nextProfil);
       setJadwal(jdw.data);
       setJadwalPelajaran(jpl.data);
       setAbsensi(abs.data);
@@ -186,13 +226,28 @@ export function SantriPortal({
       setPengumuman(pgm.data);
       setKedisiplinan(dsp.data);
       setPerizinan(izn.data);
-      setTagihan(keu.tagihan ?? []);
+      setTagihan(nextTagihan);
       setLiburanData(lib);
       setSelectedDate(lib.tanggalTerpilih);
+      hasLoadedRef.current = true;
+      swrCache.setSnapshot<SantriCacheSnapshot>(cacheKey, {
+        profil: nextProfil,
+        jadwal: jdw.data,
+        jadwalPelajaran: jpl.data,
+        absensi: abs.data,
+        nilai: nil.data,
+        hafalan: hfl.data,
+        pengumuman: pgm.data,
+        kedisiplinan: dsp.data,
+        perizinan: izn.data,
+        tagihan: nextTagihan,
+        liburanData: lib,
+        selectedDate: lib.tanggalTerpilih,
+      });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [cacheKey, swrCache]);
 
   useEffect(() => {
     void loadData();
@@ -1892,21 +1947,25 @@ export function SantriPortal({
           maxWidth="max-w-xl"
         >
           <div className="space-y-4">
-            <FaceGatewayPanel
-              user={user}
-              santriList={[profil]}
-              selfEnrollOnly={true}
-              initialTab="daftar"
-              initialSantriId={profil.id}
-              onSantriEnrolled={async (updated) => {
-                setProfil(updated);
-                setPhotoStatus({
-                  type: 'ok',
-                  text: 'Profil wajah Face Recognition berhasil didaftarkan dan tersinkron ke Pos Gerbang.',
-                });
-                await loadData();
-              }}
-            />
+            {faceEnrollOpen && (
+              <Suspense fallback={<PortalSuspenseFallback label="Memuat kamera biometrik..." />}>
+                <FaceGatewayPanel
+                  user={user}
+                  santriList={[profil]}
+                  selfEnrollOnly={true}
+                  initialTab="daftar"
+                  initialSantriId={profil.id}
+                  onSantriEnrolled={async (updated) => {
+                    setProfil(updated);
+                    setPhotoStatus({
+                      type: 'ok',
+                      text: 'Profil wajah Face Recognition berhasil didaftarkan dan tersinkron ke Pos Gerbang.',
+                    });
+                    await loadData();
+                  }}
+                />
+              </Suspense>
+            )}
             <div className="flex justify-end pt-2 border-t border-[#E7EEEA] dark:border-[#1E3B31]">
               <button
                 type="button"

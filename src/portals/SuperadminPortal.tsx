@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ShieldCheck,
   Layers,
@@ -38,6 +38,7 @@ import {
   type UserRole,
 } from '../shared/types';
 import { apiRequest, syncAllCollections } from '../lib/api';
+import { usePortalSwrCache } from '../lib/portalSwrCache';
 import { useTheme } from '../lib/theme';
 import { Modal } from '../components/ui/Primitives';
 
@@ -91,6 +92,19 @@ const REALM_CARDS: {
   },
 ];
 
+interface SuperadminCacheSnapshot {
+  accounts: AdminAccountView[];
+  sdmList: StaffRecord[];
+  stats: {
+    santri: number;
+    perizinan: number;
+    tagihan: number;
+    hafalan: number;
+    absensi: number;
+    auditLogs: number;
+  };
+}
+
 export function SuperadminPortal({
   user,
   santriList,
@@ -102,9 +116,15 @@ export function SuperadminPortal({
 }: SuperadminPortalProps) {
   const [theme, setTheme] = useTheme();
   const isDark = theme === 'dark';
+  const swrCache = usePortalSwrCache();
+  const cacheKey = `superadmin:${user.id}`;
+  const initialCache = swrCache.getSnapshot<SuperadminCacheSnapshot>(cacheKey);
+  const hasLoadedRef = useRef(Boolean(initialCache));
 
-  const [accounts, setAccounts] = useState<AdminAccountView[]>([]);
-  const [sdmList, setSdmList] = useState<StaffRecord[]>([]);
+  const [accounts, setAccounts] = useState<AdminAccountView[]>(
+    () => initialCache?.data.accounts ?? []
+  );
+  const [sdmList, setSdmList] = useState<StaffRecord[]>(() => initialCache?.data.sdmList ?? []);
   const [sdmFilterRanah, setSdmFilterRanah] = useState<
     'semua' | 'dewan_pengasuh' | 'pengurus' | 'asatidz'
   >('semua');
@@ -123,15 +143,18 @@ export function SuperadminPortal({
   const [sdmKelasDiampu, setSdmKelasDiampu] = useState('');
   const [savingSdm, setSavingSdm] = useState(false);
 
-  const [stats, setStats] = useState({
-    santri: 0,
-    perizinan: 0,
-    tagihan: 0,
-    hafalan: 0,
-    absensi: 0,
-    auditLogs: 0,
-  });
-  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState(
+    () =>
+      initialCache?.data.stats ?? {
+        santri: 0,
+        perizinan: 0,
+        tagihan: 0,
+        hafalan: 0,
+        absensi: 0,
+        auditLogs: 0,
+      }
+  );
+  const [loading, setLoading] = useState(!initialCache);
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -149,7 +172,9 @@ export function SuperadminPortal({
   }, [toast]);
 
   const loadAuditOverview = async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) {
+      setLoading(true);
+    }
     try {
       const [santriRes, accRes, sdmRes, izinRes, keuRes, hflRes, absRes, logRes] = await Promise.all([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
@@ -161,15 +186,22 @@ export function SuperadminPortal({
         apiRequest<{ data: unknown[] }>('/api/absensi'),
         apiRequest<{ data: unknown[] }>('/api/admin/audit-logs'),
       ]);
-      setAccounts(accRes.data);
-      setSdmList(sdmRes.data);
-      setStats({
+      const nextStats = {
         santri: santriRes.data.length,
         perizinan: izinRes.data.length,
         tagihan: keuRes.tagihan.length,
         hafalan: hflRes.data.length,
         absensi: absRes.data.length,
         auditLogs: logRes.data.length,
+      };
+      setAccounts(accRes.data);
+      setSdmList(sdmRes.data);
+      setStats(nextStats);
+      hasLoadedRef.current = true;
+      swrCache.setSnapshot<SuperadminCacheSnapshot>(cacheKey, {
+        accounts: accRes.data,
+        sdmList: sdmRes.data,
+        stats: nextStats,
       });
     } catch (err) {
       setFeedback({

@@ -33,6 +33,7 @@ import type {
 import { apiRequest } from '../lib/api';
 import { formatDateId } from '../lib/format';
 import { useNotificationInbox } from '../lib/notificationsRead';
+import { usePortalSwrCache } from '../lib/portalSwrCache';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
 import { AkunModule, type StaffActivityStat } from '../components/account/AkunModule';
@@ -56,6 +57,24 @@ import {
   StatusIndicator,
 } from '../components/ui/Primitives';
 
+interface AsatidzCacheSnapshot {
+  kelas: KelasRecord[];
+  jenjangList: JenjangRecord[];
+  mataPelajaranList: MataPelajaranRecord[];
+  jadwalPelajaran: JadwalPelajaranItem[];
+  santri: SantriRecord[];
+  absensi: AbsensiRecord[];
+  nilai: NilaiRecord[];
+  hafalan: HafalanRecord[];
+  laporan: LaporanPembelajaranRecord[];
+  perizinan: PerizinanRecord[];
+  kedisiplinan: KedisiplinanRecord[];
+  pemantauanPulang: PemantauanPulangSummary | null;
+  liburanData: MonitoringLiburanResponse | null;
+  selectedLiburanDate: string;
+  pengumuman: PengumumanRecord[];
+}
+
 export function AsatidzPortal({
   user,
   onLogout,
@@ -71,27 +90,52 @@ export function AsatidzPortal({
 }) {
   const { kpiGridClass, threeCardGridClass, contentWidth } =
     useAdaptiveLayout(true);
+  const swrCache = usePortalSwrCache();
+  const cacheKey = `asatidz:${user.id}`;
+  const initialCache = swrCache.getSnapshot<AsatidzCacheSnapshot>(cacheKey);
+  const hasLoadedRef = useRef(Boolean(initialCache));
+
   const [section, setSection] = useState('kelas');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialCache);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [avatarImgFailed, setAvatarImgFailed] = useState(false);
 
-  const [kelas, setKelas] = useState<KelasRecord[]>([]);
-  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>([]);
-  const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>([]);
-  const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>([]);
-  const [santri, setSantri] = useState<SantriRecord[]>([]);
-  const [absensi, setAbsensi] = useState<AbsensiRecord[]>([]);
-  const [nilai, setNilai] = useState<NilaiRecord[]>([]);
-  const [hafalan, setHafalan] = useState<HafalanRecord[]>([]);
-  const [laporan, setLaporan] = useState<LaporanPembelajaranRecord[]>([]);
-  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>([]);
-  const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>([]);
-  const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(null);
-  const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(null);
-  const [selectedLiburanDate, setSelectedLiburanDate] = useState('');
-  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>([]);
+  const [kelas, setKelas] = useState<KelasRecord[]>(() => initialCache?.data.kelas ?? []);
+  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>(
+    () => initialCache?.data.jenjangList ?? []
+  );
+  const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>(
+    () => initialCache?.data.mataPelajaranList ?? []
+  );
+  const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>(
+    () => initialCache?.data.jadwalPelajaran ?? []
+  );
+  const [santri, setSantri] = useState<SantriRecord[]>(() => initialCache?.data.santri ?? []);
+  const [absensi, setAbsensi] = useState<AbsensiRecord[]>(() => initialCache?.data.absensi ?? []);
+  const [nilai, setNilai] = useState<NilaiRecord[]>(() => initialCache?.data.nilai ?? []);
+  const [hafalan, setHafalan] = useState<HafalanRecord[]>(() => initialCache?.data.hafalan ?? []);
+  const [laporan, setLaporan] = useState<LaporanPembelajaranRecord[]>(
+    () => initialCache?.data.laporan ?? []
+  );
+  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>(
+    () => initialCache?.data.perizinan ?? []
+  );
+  const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>(
+    () => initialCache?.data.kedisiplinan ?? []
+  );
+  const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(
+    () => initialCache?.data.pemantauanPulang ?? null
+  );
+  const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(
+    () => initialCache?.data.liburanData ?? null
+  );
+  const [selectedLiburanDate, setSelectedLiburanDate] = useState(
+    () => initialCache?.data.selectedLiburanDate ?? ''
+  );
+  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>(
+    () => initialCache?.data.pengumuman ?? []
+  );
   const [notifModalOpen, setNotifModalOpen] = useState(false);
 
   // Sub-page interactive filters & refs
@@ -155,7 +199,9 @@ export function AsatidzPortal({
   }, []);
 
   const loadData = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) {
+      setLoading(true);
+    }
     try {
       const [kls, jnj, mpl, jpl, snt, abs, nil, hfl, lpr, izn, dsp, pem, lib, pgm] = await Promise.all([
         apiRequest<{ data: KelasRecord[] }>('/api/kelas'),
@@ -177,9 +223,13 @@ export function AsatidzPortal({
           data: [] as PengumumanRecord[],
         })),
       ]);
+      const nextJenjang = jnj.data ?? [];
+      const nextMapel = mpl.data ?? [];
+      const nextPengumuman = pgm.data ?? [];
+
       setKelas(kls.data);
-      setJenjangList(jnj.data ?? []);
-      setMataPelajaranList(mpl.data ?? []);
+      setJenjangList(nextJenjang);
+      setMataPelajaranList(nextMapel);
       setJadwalPelajaran(jpl.data);
       setSantri(snt.data);
       setAbsensi(abs.data);
@@ -191,11 +241,30 @@ export function AsatidzPortal({
       setPemantauanPulang(pem);
       setLiburanData(lib);
       setSelectedLiburanDate(lib.tanggalTerpilih);
-      setPengumuman(pgm.data ?? []);
+      setPengumuman(nextPengumuman);
+      hasLoadedRef.current = true;
+
+      swrCache.setSnapshot<AsatidzCacheSnapshot>(cacheKey, {
+        kelas: kls.data,
+        jenjangList: nextJenjang,
+        mataPelajaranList: nextMapel,
+        jadwalPelajaran: jpl.data,
+        santri: snt.data,
+        absensi: abs.data,
+        nilai: nil.data,
+        hafalan: hfl.data,
+        laporan: lpr.data,
+        perizinan: izn.data,
+        kedisiplinan: dsp.data,
+        pemantauanPulang: pem,
+        liburanData: lib,
+        selectedLiburanDate: lib.tanggalTerpilih,
+        pengumuman: nextPengumuman,
+      });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [cacheKey, swrCache]);
 
   useEffect(() => {
     void loadData();

@@ -49,6 +49,7 @@ import { getStaffRanahList } from '../shared/types';
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatRupiah } from '../lib/format';
 import { useNotificationInbox } from '../lib/notificationsRead';
+import { usePortalSwrCache } from '../lib/portalSwrCache';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
 import { AkunModule, type StaffActivityStat } from '../components/account/AkunModule';
@@ -199,6 +200,34 @@ function isPengurusPengasuhStaff(st: StaffWithLegacyFields): boolean {
   );
 }
 
+interface DewanPengasuhCacheSnapshot {
+  metrics: OverviewMetrics | null;
+  kasUtamaVisible: boolean;
+  santri: SantriRecord[];
+  staff: StaffRecord[];
+  kelas: KelasRecord[];
+  jenjangList: JenjangRecord[];
+  jadwalPelajaran: JadwalPelajaranItem[];
+  mataPelajaranList: MataPelajaranRecord[];
+  absensi: AbsensiRecord[];
+  perizinan: PerizinanRecord[];
+  nilai: NilaiRecord[];
+  hafalan: HafalanRecord[];
+  tagihan: TagihanRecord[];
+  kas: KasRecord[];
+  kasSantriData: KasSantriApiResponse | null;
+  kebijakan: KebijakanRecord[];
+  laporanBelajar: LaporanPembelajaranRecord[];
+  kedisiplinan: KedisiplinanRecord[];
+  jadwalHarian: JadwalHarianItem[];
+  pemantauanPulang: PemantauanPulangSummary | null;
+  liburanData: MonitoringLiburanResponse | null;
+  selectedLiburanDate: string;
+  accounts: AdminAccountView[];
+  auditLogs: AuditLogRecord[];
+  pengumuman: PengumumanRecord[];
+}
+
 export function DewanPengasuhPortal({
   user,
   onLogout,
@@ -213,44 +242,82 @@ export function DewanPengasuhPortal({
   onDismissWarning?: () => void;
 }) {
   const { threeCardGridClass } = useAdaptiveLayout(true);
+  const swrCache = usePortalSwrCache();
   const [section, setSection] = useState('ringkasan');
   const [selectedKomplek, setSelectedKomplek] = useState<KomplekSantri | 'Semua'>(() =>
     resolveUserKomplek(user)
   );
-  const [loading, setLoading] = useState(true);
+  const [kasSantriPeriode, setKasSantriPeriode] = useState<string>(() => getJakartaPeriodeNow());
+  const cacheKey = `dewan_pengasuh:${user.id}:${kasSantriPeriode}`;
+  const initialCache = swrCache.getSnapshot<DewanPengasuhCacheSnapshot>(cacheKey);
+
+  const [loading, setLoading] = useState(!initialCache);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [avatarImgFailed, setAvatarImgFailed] = useState(false);
 
-  const [metrics, setMetrics] = useState<OverviewMetrics | null>(null);
-  const [kasUtamaVisible, setKasUtamaVisible] = useState(false);
-  const [santri, setSantri] = useState<SantriRecord[]>([]);
-  const [staff, setStaff] = useState<StaffRecord[]>([]);
-  const [kelas, setKelas] = useState<KelasRecord[]>([]);
-  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>([]);
-  const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>([]);
-  const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>([]);
-  const [absensi, setAbsensi] = useState<AbsensiRecord[]>([]);
-  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>([]);
-  const [nilai, setNilai] = useState<NilaiRecord[]>([]);
-  const [hafalan, setHafalan] = useState<HafalanRecord[]>([]);
-  const [tagihan, setTagihan] = useState<TagihanRecord[]>([]);
-  const [kas, setKas] = useState<KasRecord[]>([]);
-  const [kasSantriPeriode, setKasSantriPeriode] = useState<string>(() => getJakartaPeriodeNow());
-  const [kasSantriData, setKasSantriData] = useState<KasSantriApiResponse | null>(null);
+  const [metrics, setMetrics] = useState<OverviewMetrics | null>(
+    () => initialCache?.data.metrics ?? null
+  );
+  const [kasUtamaVisible, setKasUtamaVisible] = useState(
+    () => initialCache?.data.kasUtamaVisible ?? false
+  );
+  const [santri, setSantri] = useState<SantriRecord[]>(() => initialCache?.data.santri ?? []);
+  const [staff, setStaff] = useState<StaffRecord[]>(() => initialCache?.data.staff ?? []);
+  const [kelas, setKelas] = useState<KelasRecord[]>(() => initialCache?.data.kelas ?? []);
+  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>(
+    () => initialCache?.data.jenjangList ?? []
+  );
+  const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>(
+    () => initialCache?.data.jadwalPelajaran ?? []
+  );
+  const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>(
+    () => initialCache?.data.mataPelajaranList ?? []
+  );
+  const [absensi, setAbsensi] = useState<AbsensiRecord[]>(() => initialCache?.data.absensi ?? []);
+  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>(
+    () => initialCache?.data.perizinan ?? []
+  );
+  const [nilai, setNilai] = useState<NilaiRecord[]>(() => initialCache?.data.nilai ?? []);
+  const [hafalan, setHafalan] = useState<HafalanRecord[]>(() => initialCache?.data.hafalan ?? []);
+  const [tagihan, setTagihan] = useState<TagihanRecord[]>(() => initialCache?.data.tagihan ?? []);
+  const [kas, setKas] = useState<KasRecord[]>(() => initialCache?.data.kas ?? []);
+  const [kasSantriData, setKasSantriData] = useState<KasSantriApiResponse | null>(
+    () => initialCache?.data.kasSantriData ?? null
+  );
   const [kasSantriSearch, setKasSantriSearch] = useState('');
   const [kasSantriFilter, setKasSantriFilter] = useState<'semua' | 'lunas' | 'belum_bayar'>('semua');
 
-  const [kebijakan, setKebijakan] = useState<KebijakanRecord[]>([]);
-  const [laporanBelajar, setLaporanBelajar] = useState<LaporanPembelajaranRecord[]>([]);
-  const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>([]);
-  const [jadwalHarian, setJadwalHarian] = useState<JadwalHarianItem[]>([]);
-  const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(null);
-  const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(null);
-  const [selectedLiburanDate, setSelectedLiburanDate] = useState('');
-  const [accounts, setAccounts] = useState<AdminAccountView[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
-  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>([]);
+  const [kebijakan, setKebijakan] = useState<KebijakanRecord[]>(
+    () => initialCache?.data.kebijakan ?? []
+  );
+  const [laporanBelajar, setLaporanBelajar] = useState<LaporanPembelajaranRecord[]>(
+    () => initialCache?.data.laporanBelajar ?? []
+  );
+  const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>(
+    () => initialCache?.data.kedisiplinan ?? []
+  );
+  const [jadwalHarian, setJadwalHarian] = useState<JadwalHarianItem[]>(
+    () => initialCache?.data.jadwalHarian ?? []
+  );
+  const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(
+    () => initialCache?.data.pemantauanPulang ?? null
+  );
+  const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(
+    () => initialCache?.data.liburanData ?? null
+  );
+  const [selectedLiburanDate, setSelectedLiburanDate] = useState(
+    () => initialCache?.data.selectedLiburanDate ?? ''
+  );
+  const [accounts, setAccounts] = useState<AdminAccountView[]>(
+    () => initialCache?.data.accounts ?? []
+  );
+  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>(
+    () => initialCache?.data.auditLogs ?? []
+  );
+  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>(
+    () => initialCache?.data.pengumuman ?? []
+  );
   const [notifModalOpen, setNotifModalOpen] = useState(false);
 
   // Monitoring filter state
@@ -292,7 +359,7 @@ export function DewanPengasuhPortal({
     setSelectedLiburanDate(lib.tanggalTerpilih);
   }, []);
 
-  const hasLoadedRef = useRef(false);
+  const hasLoadedRef = useRef(Boolean(initialCache));
 
   const loadData = useCallback(async () => {
     if (!hasLoadedRef.current) {
@@ -345,19 +412,26 @@ export function DewanPengasuhPortal({
       const canSeeKasUtama = isSuperadminPreview
         ? Boolean(ov.metrics.tampilkanKasUtamaKePengasuh)
         : Boolean(keu.kasUtamaVisible ?? ov.metrics.kasUtamaVisible);
+      const nextJenjang = jnj.data ?? [];
+      const nextJadwalPelajaran = jpl.data ?? [];
+      const nextMapel = mpl.data ?? [];
+      const nextTagihan = canSeeKasUtama ? keu.tagihan : [];
+      const nextKas = canSeeKasUtama ? keu.kas : [];
+      const nextPengumuman = pgm.data ?? [];
+
       setKasUtamaVisible(canSeeKasUtama);
       setSantri(snt.data);
       setStaff(stf.data);
       setKelas(kls.data);
-      setJenjangList(jnj.data ?? []);
-      setJadwalPelajaran(jpl.data ?? []);
-      setMataPelajaranList(mpl.data ?? []);
+      setJenjangList(nextJenjang);
+      setJadwalPelajaran(nextJadwalPelajaran);
+      setMataPelajaranList(nextMapel);
       setAbsensi(abs.data);
       setPerizinan(izn.data);
       setNilai(nil.data);
       setHafalan(hfl.data);
-      setTagihan(canSeeKasUtama ? keu.tagihan : []);
-      setKas(canSeeKasUtama ? keu.kas : []);
+      setTagihan(nextTagihan);
+      setKas(nextKas);
       setKasSantriData(ksn);
       setKebijakan(kbj.data);
       setLaporanBelajar(lpr.data);
@@ -368,14 +442,42 @@ export function DewanPengasuhPortal({
       setAccounts(acc.data);
       setAuditLogs(aud.data);
       setJadwalHarian(jhr.data);
-      setPengumuman(pgm.data ?? []);
+      setPengumuman(nextPengumuman);
       hasLoadedRef.current = true;
+
+      swrCache.setSnapshot<DewanPengasuhCacheSnapshot>(cacheKey, {
+        metrics: ov.metrics,
+        kasUtamaVisible: canSeeKasUtama,
+        santri: snt.data,
+        staff: stf.data,
+        kelas: kls.data,
+        jenjangList: nextJenjang,
+        jadwalPelajaran: nextJadwalPelajaran,
+        mataPelajaranList: nextMapel,
+        absensi: abs.data,
+        perizinan: izn.data,
+        nilai: nil.data,
+        hafalan: hfl.data,
+        tagihan: nextTagihan,
+        kas: nextKas,
+        kasSantriData: ksn,
+        kebijakan: kbj.data,
+        laporanBelajar: lpr.data,
+        kedisiplinan: dsp.data,
+        jadwalHarian: jhr.data,
+        pemantauanPulang: pem,
+        liburanData: lib,
+        selectedLiburanDate: lib.tanggalTerpilih,
+        accounts: acc.data,
+        auditLogs: aud.data,
+        pengumuman: nextPengumuman,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat data Dewan Pengasuh.');
     } finally {
       setLoading(false);
     }
-  }, [kasSantriPeriode, user.id, user.kodeIdentitas]);
+  }, [kasSantriPeriode, user.id, user.kodeIdentitas, cacheKey, swrCache]);
 
   useEffect(() => {
     void loadData();

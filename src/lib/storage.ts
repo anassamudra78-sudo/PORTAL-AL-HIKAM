@@ -58,7 +58,7 @@ export async function uploadSantriPhoto(
   file: File,
   identifierHint?: string
 ): Promise<{ url: string; storageMode: 'supabase' | 'inline-compressed'; sizeKb: number }> {
-  const { blob, dataUrl } = await compressImageToJpegBlob(file, 220, 0.72);
+  const { blob, dataUrl } = await compressImageToJpegBlob(file, 200, 0.75);
   const sizeKb = Math.max(1, Math.round(blob.size / 1024));
 
   // Jika kredensial Supabase tersedia, unggah ke Storage (kuota 1 GB terpisah dari DB 500 MB)

@@ -670,8 +670,26 @@ async function fetchAllCollectionsFromSupabase(
   }
 }
 
+const SUPABASE_SWR_TTL_MS = 60_000;
+const SUPABASE_BACKGROUND_REVALIDATE_MIN_AGE_MS = 12_000;
+
 let activeFullSyncResultPromise: Promise<{ ok: boolean; rowCount: number; error?: string }> | null =
   null;
+
+function triggerBackgroundSupabaseRefresh(state: PortalStoreState): void {
+  if (!isSupabaseConfigured()) return;
+  if (activeFullSyncResultPromise || activeFullSyncPromise) return;
+  const syncPromise = fetchAllCollectionsFromSupabase(state, false)
+    .catch(() => ({ ok: false, rowCount: 0, error: 'Background refresh gagal.' }))
+    .finally(() => {
+      if (activeFullSyncResultPromise === syncPromise) {
+        activeFullSyncResultPromise = null;
+      }
+      activeFullSyncPromise = null;
+    });
+  activeFullSyncResultPromise = syncPromise;
+  activeFullSyncPromise = syncPromise;
+}
 
 async function refreshAllFromSupabaseIfStale(
   state: PortalStoreState,
@@ -679,9 +697,19 @@ async function refreshAllFromSupabaseIfStale(
   throwOnError = false
 ): Promise<{ ok: boolean; rowCount: number; error?: string }> {
   if (!isSupabaseConfigured()) return { ok: true, rowCount: 0 };
-  if (!force && Date.now() - lastFullSyncAt < 2500) {
+
+  if (!force && lastFullSyncAt > 0) {
+    const ageMs = Date.now() - lastFullSyncAt;
+    if (ageMs < SUPABASE_SWR_TTL_MS) {
+      if (ageMs >= SUPABASE_BACKGROUND_REVALIDATE_MIN_AGE_MS) {
+        triggerBackgroundSupabaseRefresh(state);
+      }
+      return { ok: true, rowCount: 0 };
+    }
+    triggerBackgroundSupabaseRefresh(state);
     return { ok: true, rowCount: 0 };
   }
+
   if (activeFullSyncResultPromise && !force) {
     return activeFullSyncResultPromise;
   }
@@ -756,7 +784,11 @@ async function persistChanges(
   const dirty = new Set(keys);
   pruneCollectionsForStorageQuota(state, dirty);
   writeStateToLocalStorage(state);
-  return syncKeysToSupabase(state, dirty);
+  const res = await syncKeysToSupabase(state, dirty);
+  if (res.ok) {
+    lastFullSyncAt = Date.now();
+  }
+  return res;
 }
 
 async function persistOrThrow(

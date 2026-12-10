@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -62,6 +62,11 @@ import { NotificationBellModal } from '../components/shared/NotificationBellModa
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatRupiah } from '../lib/format';
 import {
+  ModalSuspenseFallback,
+  PortalSuspenseFallback,
+  usePortalSwrCache,
+} from '../lib/portalSwrCache';
+import {
   ANNOUNCEMENT_TARGET_LINE_OPTIONS,
   formatAnnouncementTargetLabel,
   useNotificationInbox,
@@ -71,17 +76,43 @@ import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
 import { AkunModule, type StaffActivityStat } from '../components/account/AkunModule';
 import { PerizinanSecurityModule } from '../components/security/PerizinanSecurityModule';
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
-import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
-import { ManajemenAkunModule } from '../components/admin/ManajemenAkunModule';
-import { LaporanJadwalTerpaduModule } from '../components/reports/LaporanJadwalTerpaduModule';
-import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
-import { PsbRegistrationModule } from '../components/psb/PsbRegistrationModule';
-import { EditSantriModal } from '../components/santri/EditSantriModal';
-import {
-  KelasAsramaManager,
-  type BulkImportSummary,
-  type MasterManagerTab,
-} from '../components/master/KelasAsramaManager';
+import type { BulkImportSummary, MasterManagerTab } from '../components/master/KelasAsramaManager';
+
+const MonitoringLiburanModule = lazy(() =>
+  import('../components/liburan/MonitoringLiburanModule').then((m) => ({
+    default: m.MonitoringLiburanModule,
+  }))
+);
+const ManajemenAkunModule = lazy(() =>
+  import('../components/admin/ManajemenAkunModule').then((m) => ({
+    default: m.ManajemenAkunModule,
+  }))
+);
+const LaporanJadwalTerpaduModule = lazy(() =>
+  import('../components/reports/LaporanJadwalTerpaduModule').then((m) => ({
+    default: m.LaporanJadwalTerpaduModule,
+  }))
+);
+const SantriComprehensiveReport = lazy(() =>
+  import('../components/reports/SantriComprehensiveReport').then((m) => ({
+    default: m.SantriComprehensiveReport,
+  }))
+);
+const PsbRegistrationModule = lazy(() =>
+  import('../components/psb/PsbRegistrationModule').then((m) => ({
+    default: m.PsbRegistrationModule,
+  }))
+);
+const EditSantriModal = lazy(() =>
+  import('../components/santri/EditSantriModal').then((m) => ({
+    default: m.EditSantriModal,
+  }))
+);
+const KelasAsramaManager = lazy(() =>
+  import('../components/master/KelasAsramaManager').then((m) => ({
+    default: m.KelasAsramaManager,
+  }))
+);
 import {
   downloadSantriTemplate,
   exportSantriSpreadsheet,
@@ -250,6 +281,37 @@ function resolvePengurusRbac(user: UserAccount) {
   };
 }
 
+interface PengurusCacheSnapshot {
+  santri: SantriRecord[];
+  staff: StaffRecord[];
+  kelas: KelasRecord[];
+  daerahAsrama: DaerahAsramaRecord[];
+  kamarAsrama: KamarAsramaRecord[];
+  jenjangList: JenjangRecord[];
+  mataPelajaranList: MataPelajaranRecord[];
+  jadwalPelajaranList: JadwalPelajaranItem[];
+  perizinan: PerizinanRecord[];
+  kedisiplinan: KedisiplinanRecord[];
+  tagihan: TagihanRecord[];
+  kas: KasRecord[];
+  keuanganConfig: KeuanganPrivacyConfig | null;
+  kasSantriData: KasSantriApiResponse | null;
+  jadwalHarian: JadwalHarianItem[];
+  absensi: AbsensiRecord[];
+  nilai: NilaiRecord[];
+  hafalan: HafalanRecord[];
+  pengumuman: PengumumanRecord[];
+  pemantauanPulang: PemantauanPulangSummary | null;
+  liburanData: MonitoringLiburanResponse | null;
+  selectedLiburanDate: string;
+  accounts: AdminAccountView[];
+  auditLogs: AuditLogRecord[];
+  overviewStats: {
+    persentaseHadir: number;
+    rataNilai: number;
+  };
+}
+
 export function PengurusPortal({
   user,
   onLogout,
@@ -264,11 +326,16 @@ export function PengurusPortal({
   onDismissWarning?: () => void;
 }) {
   const { kpiGridClass, threeCardGridClass } = useAdaptiveLayout(true);
+  const swrCache = usePortalSwrCache();
   const [section, setSection] = useState('ringkasan');
   const [selectedKomplek, setSelectedKomplek] = useState<'Putra' | 'Putri' | 'Semua'>(() =>
     resolveUserKomplek(user)
   );
-  const [loading, setLoading] = useState(true);
+  const [kasSantriPeriode, setKasSantriPeriode] = useState<string>(() => getJakartaPeriodeNow());
+  const cacheKey = `pengurus:${user.id}:${kasSantriPeriode}`;
+  const initialCache = swrCache.getSnapshot<PengurusCacheSnapshot>(cacheKey);
+
+  const [loading, setLoading] = useState(!initialCache);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [avatarImgFailed, setAvatarImgFailed] = useState(false);
@@ -313,41 +380,72 @@ export function PengurusPortal({
     user.bidangPengurus,
   ]);
 
-  const [santri, setSantri] = useState<SantriRecord[]>([]);
-  const [staff, setStaff] = useState<StaffRecord[]>([]);
-  const [kelas, setKelas] = useState<KelasRecord[]>([]);
-  const [daerahAsrama, setDaerahAsrama] = useState<DaerahAsramaRecord[]>([]);
-  const [kamarAsrama, setKamarAsrama] = useState<KamarAsramaRecord[]>([]);
-  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>([]);
-  const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>([]);
-  const [jadwalPelajaranList, setJadwalPelajaranList] = useState<JadwalPelajaranItem[]>([]);
-  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>([]);
-  const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>([]);
-  const [tagihan, setTagihan] = useState<TagihanRecord[]>([]);
-  const [kas, setKas] = useState<KasRecord[]>([]);
-  const [keuanganConfig, setKeuanganConfig] = useState<KeuanganPrivacyConfig | null>(null);
-  const [kasSantriPeriode, setKasSantriPeriode] = useState<string>(() => getJakartaPeriodeNow());
-  const [kasSantriData, setKasSantriData] = useState<KasSantriApiResponse | null>(null);
+  const [santri, setSantri] = useState<SantriRecord[]>(() => initialCache?.data.santri ?? []);
+  const [staff, setStaff] = useState<StaffRecord[]>(() => initialCache?.data.staff ?? []);
+  const [kelas, setKelas] = useState<KelasRecord[]>(() => initialCache?.data.kelas ?? []);
+  const [daerahAsrama, setDaerahAsrama] = useState<DaerahAsramaRecord[]>(
+    () => initialCache?.data.daerahAsrama ?? []
+  );
+  const [kamarAsrama, setKamarAsrama] = useState<KamarAsramaRecord[]>(
+    () => initialCache?.data.kamarAsrama ?? []
+  );
+  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>(
+    () => initialCache?.data.jenjangList ?? []
+  );
+  const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>(
+    () => initialCache?.data.mataPelajaranList ?? []
+  );
+  const [jadwalPelajaranList, setJadwalPelajaranList] = useState<JadwalPelajaranItem[]>(
+    () => initialCache?.data.jadwalPelajaranList ?? []
+  );
+  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>(
+    () => initialCache?.data.perizinan ?? []
+  );
+  const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>(
+    () => initialCache?.data.kedisiplinan ?? []
+  );
+  const [tagihan, setTagihan] = useState<TagihanRecord[]>(() => initialCache?.data.tagihan ?? []);
+  const [kas, setKas] = useState<KasRecord[]>(() => initialCache?.data.kas ?? []);
+  const [keuanganConfig, setKeuanganConfig] = useState<KeuanganPrivacyConfig | null>(
+    () => initialCache?.data.keuanganConfig ?? null
+  );
+  const [kasSantriData, setKasSantriData] = useState<KasSantriApiResponse | null>(
+    () => initialCache?.data.kasSantriData ?? null
+  );
   const [kasSantriSearch, setKasSantriSearch] = useState('');
   const [kasSantriFilter, setKasSantriFilter] = useState<'semua' | 'lunas' | 'belum_bayar'>('semua');
   const [togglingKasSantriId, setTogglingKasSantriId] = useState<string | null>(null);
   const [savingPrivacy, setSavingPrivacy] = useState(false);
 
-  const [jadwalHarian, setJadwalHarian] = useState<JadwalHarianItem[]>([]);
-  const [absensi, setAbsensi] = useState<AbsensiRecord[]>([]);
-  const [nilai, setNilai] = useState<NilaiRecord[]>([]);
-  const [hafalan, setHafalan] = useState<HafalanRecord[]>([]);
-  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>([]);
+  const [jadwalHarian, setJadwalHarian] = useState<JadwalHarianItem[]>(
+    () => initialCache?.data.jadwalHarian ?? []
+  );
+  const [absensi, setAbsensi] = useState<AbsensiRecord[]>(() => initialCache?.data.absensi ?? []);
+  const [nilai, setNilai] = useState<NilaiRecord[]>(() => initialCache?.data.nilai ?? []);
+  const [hafalan, setHafalan] = useState<HafalanRecord[]>(() => initialCache?.data.hafalan ?? []);
+  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>(
+    () => initialCache?.data.pengumuman ?? []
+  );
   const [notifModalOpen, setNotifModalOpen] = useState(false);
-  const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(null);
-  const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(null);
-  const [selectedLiburanDate, setSelectedLiburanDate] = useState('');
-  const [accounts, setAccounts] = useState<AdminAccountView[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
+  const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(
+    () => initialCache?.data.pemantauanPulang ?? null
+  );
+  const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(
+    () => initialCache?.data.liburanData ?? null
+  );
+  const [selectedLiburanDate, setSelectedLiburanDate] = useState(
+    () => initialCache?.data.selectedLiburanDate ?? ''
+  );
+  const [accounts, setAccounts] = useState<AdminAccountView[]>(
+    () => initialCache?.data.accounts ?? []
+  );
+  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>(
+    () => initialCache?.data.auditLogs ?? []
+  );
   const [overviewStats, setOverviewStats] = useState<{
     persentaseHadir: number;
     rataNilai: number;
-  }>({ persentaseHadir: 0, rataNilai: 0 });
+  }>(() => initialCache?.data.overviewStats ?? { persentaseHadir: 0, rataNilai: 0 });
 
   // Search & filters
   const [santriSearch, setSantriSearch] = useState('');
@@ -422,7 +520,7 @@ export function PengurusPortal({
     setKasSantriData(res);
   }, []);
 
-  const hasLoadedRef = useRef(false);
+  const hasLoadedRef = useRef(Boolean(initialCache));
 
   const loadData = useCallback(async () => {
     if (!hasLoadedRef.current) {
@@ -482,14 +580,25 @@ export function PengurusPortal({
         apiRequest<{ data: MataPelajaranRecord[] }>('/api/mata-pelajaran'),
         apiRequest<{ data: JadwalPelajaranItem[] }>('/api/jadwal-pelajaran'),
       ]);
+      const nextOverviewStats = {
+        persentaseHadir: ov.metrics.persentaseHadir,
+        rataNilai: ov.metrics.rataNilai,
+      };
+      const nextDaerah = asramaRes.daerah ?? [];
+      const nextKamar = asramaRes.kamar ?? [];
+      const nextJenjang = jnj.data ?? [];
+      const nextMapel = mpl.data ?? [];
+      const nextJadwalPelajaran = jpl.data ?? [];
+      const nextKeuanganConfig = keu.keuanganConfig ?? null;
+
       setSantri(snt.data);
       setStaff(stf.data);
       setKelas(kls.data);
-      setDaerahAsrama(asramaRes.daerah ?? []);
-      setKamarAsrama(asramaRes.kamar ?? []);
-      setJenjangList(jnj.data ?? []);
-      setMataPelajaranList(mpl.data ?? []);
-      setJadwalPelajaranList(jpl.data ?? []);
+      setDaerahAsrama(nextDaerah);
+      setKamarAsrama(nextKamar);
+      setJenjangList(nextJenjang);
+      setMataPelajaranList(nextMapel);
+      setJadwalPelajaranList(nextJadwalPelajaran);
       setPerizinan(izn.data);
       setKedisiplinan(dsp.data);
       setTagihan(keu.tagihan);
@@ -502,19 +611,44 @@ export function PengurusPortal({
       setSelectedLiburanDate(lib.tanggalTerpilih);
       setAccounts(acc.data);
       setAuditLogs(aud.data);
-      setOverviewStats({
-        persentaseHadir: ov.metrics.persentaseHadir,
-        rataNilai: ov.metrics.rataNilai,
-      });
+      setOverviewStats(nextOverviewStats);
       setJadwalHarian(jhr.data);
       setAbsensi(abs.data);
       setNilai(nil.data);
       setHafalan(hfl.data);
       hasLoadedRef.current = true;
+
+      swrCache.setSnapshot<PengurusCacheSnapshot>(cacheKey, {
+        santri: snt.data,
+        staff: stf.data,
+        kelas: kls.data,
+        daerahAsrama: nextDaerah,
+        kamarAsrama: nextKamar,
+        jenjangList: nextJenjang,
+        mataPelajaranList: nextMapel,
+        jadwalPelajaranList: nextJadwalPelajaran,
+        perizinan: izn.data,
+        kedisiplinan: dsp.data,
+        tagihan: keu.tagihan,
+        kas: keu.kas,
+        keuanganConfig: nextKeuanganConfig,
+        kasSantriData: ksn,
+        jadwalHarian: jhr.data,
+        absensi: abs.data,
+        nilai: nil.data,
+        hafalan: hfl.data,
+        pengumuman: pgm.data,
+        pemantauanPulang: pem,
+        liburanData: lib,
+        selectedLiburanDate: lib.tanggalTerpilih,
+        accounts: acc.data,
+        auditLogs: aud.data,
+        overviewStats: nextOverviewStats,
+      });
     } finally {
       setLoading(false);
     }
-  }, [kasSantriPeriode]);
+  }, [kasSantriPeriode, cacheKey, swrCache]);
 
   useEffect(() => {
     void loadData();
@@ -1608,17 +1742,19 @@ export function PengurusPortal({
                   title="Mode Liburan & Kegiatan Santri di Rumah"
                   subtitle="Aktifkan masa liburan resmi, tetapkan kelompok santri, atur daftar kegiatan harian, dan pantau laporan seluruh santri."
                 />
-                <MonitoringLiburanModule
-                  data={liburanData}
-                  santriAll={santri}
-                  canManage={rbac.canKeamanan}
-                  selectedDate={selectedLiburanDate || liburanData.tanggalTerpilih}
-                  onChangeDate={(tgl) => {
-                    setSelectedLiburanDate(tgl);
-                    void reloadLiburan(tgl);
-                  }}
-                  onReload={reloadLiburan}
-                />
+                <Suspense fallback={<PortalSuspenseFallback label="Memuat modul liburan..." />}>
+                  <MonitoringLiburanModule
+                    data={liburanData}
+                    santriAll={santri}
+                    canManage={rbac.canKeamanan}
+                    selectedDate={selectedLiburanDate || liburanData.tanggalTerpilih}
+                    onChangeDate={(tgl) => {
+                      setSelectedLiburanDate(tgl);
+                      void reloadLiburan(tgl);
+                    }}
+                    onReload={reloadLiburan}
+                  />
+                </Suspense>
               </div>
             )}
 
@@ -2095,41 +2231,43 @@ export function PengurusPortal({
               )}
 
               {adminTab === 'kelas_kamar' && (
-                <KelasAsramaManager
-                  initialTab={activeMasterSubTab}
-                  activeTab={activeMasterSubTab}
-                  onTabChange={setActiveMasterSubTab}
-                  selectedAsramaId={selectedAsramaId}
-                  onSelectAsramaId={setSelectedAsramaId}
-                  kelasList={kelas}
-                  daerahList={daerahAsrama}
-                  kamarList={kamarAsrama}
-                  santriList={santri}
-                  jenjangList={jenjangList}
-                  mataPelajaranList={mataPelajaranList}
-                  jadwalPelajaranList={jadwalPelajaranList}
-                  canManage={true}
-                  onCreateKelas={handleCreateKelas}
-                  onUpdateKelas={handleUpdateKelas}
-                  onDeleteKelas={handleDeleteKelas}
-                  onImportKelas={handleImportKelas}
-                  onCreateDaerah={handleCreateDaerah}
-                  onUpdateDaerah={handleUpdateDaerah}
-                  onDeleteDaerah={handleDeleteDaerah}
-                  onCreateKamar={handleCreateKamar}
-                  onUpdateKamar={handleUpdateKamar}
-                  onDeleteKamar={handleDeleteKamar}
-                  onCreateJenjang={handleCreateJenjang}
-                  onUpdateJenjang={handleUpdateJenjang}
-                  onDeleteJenjang={handleDeleteJenjang}
-                  onCreateMapel={handleCreateMapel}
-                  onUpdateMapel={handleUpdateMapel}
-                  onDeleteMapel={handleDeleteMapel}
-                  onImportMapel={handleImportMapel}
-                  onCreateJadwal={handleCreateJadwal}
-                  onUpdateJadwal={handleUpdateJadwal}
-                  onDeleteJadwal={handleDeleteJadwal}
-                />
+                <Suspense fallback={<PortalSuspenseFallback label="Memuat master akademik..." />}>
+                  <KelasAsramaManager
+                    initialTab={activeMasterSubTab}
+                    activeTab={activeMasterSubTab}
+                    onTabChange={setActiveMasterSubTab}
+                    selectedAsramaId={selectedAsramaId}
+                    onSelectAsramaId={setSelectedAsramaId}
+                    kelasList={kelas}
+                    daerahList={daerahAsrama}
+                    kamarList={kamarAsrama}
+                    santriList={santri}
+                    jenjangList={jenjangList}
+                    mataPelajaranList={mataPelajaranList}
+                    jadwalPelajaranList={jadwalPelajaranList}
+                    canManage={true}
+                    onCreateKelas={handleCreateKelas}
+                    onUpdateKelas={handleUpdateKelas}
+                    onDeleteKelas={handleDeleteKelas}
+                    onImportKelas={handleImportKelas}
+                    onCreateDaerah={handleCreateDaerah}
+                    onUpdateDaerah={handleUpdateDaerah}
+                    onDeleteDaerah={handleDeleteDaerah}
+                    onCreateKamar={handleCreateKamar}
+                    onUpdateKamar={handleUpdateKamar}
+                    onDeleteKamar={handleDeleteKamar}
+                    onCreateJenjang={handleCreateJenjang}
+                    onUpdateJenjang={handleUpdateJenjang}
+                    onDeleteJenjang={handleDeleteJenjang}
+                    onCreateMapel={handleCreateMapel}
+                    onUpdateMapel={handleUpdateMapel}
+                    onDeleteMapel={handleDeleteMapel}
+                    onImportMapel={handleImportMapel}
+                    onCreateJadwal={handleCreateJadwal}
+                    onUpdateJadwal={handleUpdateJadwal}
+                    onDeleteJadwal={handleDeleteJadwal}
+                  />
+                </Suspense>
               )}
             </div>
           )}
@@ -2142,21 +2280,23 @@ export function PengurusPortal({
                 subtitle="Formulir penerimaan santri baru lengkap (penempatan kelas/halaqah, daerah/asrama, kamar, wilayah administrasi berjenjang, serta biodata orang tua/wali)."
               />
 
-              <PsbRegistrationModule
-                santriList={scopedSantri}
-                kelasList={kelas}
-                daerahList={daerahAsrama}
-                kamarList={kamarAsrama}
-                jenjangList={jenjangList}
-                canManage={rbac.canPsbAdmin}
-                onCreateSantri={handleCreateSantriPsb}
-                onUpdateSantriStatus={handleActivateSantri}
-                onOpenMasterSetup={(tab) => {
-                  setActiveMasterSubTab(tab);
-                  setAdminTab('kelas_kamar');
-                  setSection('santri');
-                }}
-              />
+              <Suspense fallback={<PortalSuspenseFallback label="Memuat formulir PSB..." />}>
+                <PsbRegistrationModule
+                  santriList={scopedSantri}
+                  kelasList={kelas}
+                  daerahList={daerahAsrama}
+                  kamarList={kamarAsrama}
+                  jenjangList={jenjangList}
+                  canManage={rbac.canPsbAdmin}
+                  onCreateSantri={handleCreateSantriPsb}
+                  onUpdateSantriStatus={handleActivateSantri}
+                  onOpenMasterSetup={(tab) => {
+                    setActiveMasterSubTab(tab);
+                    setAdminTab('kelas_kamar');
+                    setSection('santri');
+                  }}
+                />
+              </Suspense>
             </div>
           )}
 
@@ -2895,25 +3035,27 @@ export function PengurusPortal({
                 title="Rekap Laporan Terpadu Per Santri"
                 subtitle="Evaluasi lengkap Harian, Mingguan, dan Bulanan mencakup Kehadiran, Ibadah & Pembiasaan, Nilai & Hafalan, serta Kedisiplinan Santri."
               />
-              <SantriComprehensiveReport
-                santriList={scopedSantri}
-                kelasList={kelas}
-                absensi={absensi}
-                nilai={nilai}
-                hafalan={hafalan}
-                perizinan={scopedPerizinan}
-                kedisiplinan={kedisiplinan}
-                liburanData={liburanData}
-                canRecordDisiplin={
-                  rbac.canKeamanan || rbac.canKesantrian || rbac.isSuperadminPreview
-                }
-                securityRestrictionLabel={
-                  !rbac.canKeamanan && !rbac.isSuperadminPreview
-                    ? 'Akses Khusus Divisi Keamanan'
-                    : undefined
-                }
-                onReload={loadData}
-              />
+              <Suspense fallback={<PortalSuspenseFallback label="Memuat rekap santri..." />}>
+                <SantriComprehensiveReport
+                  santriList={scopedSantri}
+                  kelasList={kelas}
+                  absensi={absensi}
+                  nilai={nilai}
+                  hafalan={hafalan}
+                  perizinan={scopedPerizinan}
+                  kedisiplinan={kedisiplinan}
+                  liburanData={liburanData}
+                  canRecordDisiplin={
+                    rbac.canKeamanan || rbac.canKesantrian || rbac.isSuperadminPreview
+                  }
+                  securityRestrictionLabel={
+                    !rbac.canKeamanan && !rbac.isSuperadminPreview
+                      ? 'Akses Khusus Divisi Keamanan'
+                      : undefined
+                  }
+                  onReload={loadData}
+                />
+              </Suspense>
             </div>
           )}
 
@@ -2954,13 +3096,15 @@ export function PengurusPortal({
                 title="Manajemen Akun Pengguna & Audit Log Keamanan"
                 subtitle="Kelola pembuatan akun, kode aktivasi santri dan wali, tautan resmi wali–anak, reset password, serta audit keamanan sistem."
               />
-              <ManajemenAkunModule
-                currentUser={user}
-                accounts={accounts}
-                auditLogs={auditLogs}
-                santriList={santri}
-                onReload={loadData}
-              />
+              <Suspense fallback={<PortalSuspenseFallback label="Memuat manajemen akun..." />}>
+                <ManajemenAkunModule
+                  currentUser={user}
+                  accounts={accounts}
+                  auditLogs={auditLogs}
+                  santriList={santri}
+                  onReload={loadData}
+                />
+              </Suspense>
             </div>
           )}
 
@@ -2971,28 +3115,30 @@ export function PengurusPortal({
                 title="Laporan Terpadu & Manajemen Jadwal Harian"
                 subtitle={`Rekap keuangan, santri, perizinan (${selectedKomplek}), ekspor Excel/PDF, dan jadwal harian pesantren.`}
               />
-              <LaporanJadwalTerpaduModule
-                user={user}
-                komplek={selectedKomplek}
-                santri={scopedSantri}
-                absensi={absensi}
-                nilai={nilai}
-                kedisiplinan={kedisiplinan}
-                perizinan={scopedPerizinan}
-                tagihan={scopedTagihan}
-                kas={kas}
-                jadwalHarian={jadwalHarian}
-                canEditJadwal={
-                  rbac.canKeamanan ||
-                  rbac.canKesantrian ||
-                  rbac.canPsbAdmin ||
-                  rbac.isSuperadminPreview
-                }
-                canViewKeuangan={
-                  rbac.canKasUtama || rbac.canKasSantri || rbac.isSuperadminPreview
-                }
-                onReload={loadData}
-              />
+              <Suspense fallback={<PortalSuspenseFallback label="Memuat laporan & jadwal..." />}>
+                <LaporanJadwalTerpaduModule
+                  user={user}
+                  komplek={selectedKomplek}
+                  santri={scopedSantri}
+                  absensi={absensi}
+                  nilai={nilai}
+                  kedisiplinan={kedisiplinan}
+                  perizinan={scopedPerizinan}
+                  tagihan={scopedTagihan}
+                  kas={kas}
+                  jadwalHarian={jadwalHarian}
+                  canEditJadwal={
+                    rbac.canKeamanan ||
+                    rbac.canKesantrian ||
+                    rbac.canPsbAdmin ||
+                    rbac.isSuperadminPreview
+                  }
+                  canViewKeuangan={
+                    rbac.canKasUtama || rbac.canKasSantri || rbac.isSuperadminPreview
+                  }
+                  onReload={loadData}
+                />
+              </Suspense>
             </div>
           )}
 
@@ -3456,16 +3602,20 @@ export function PengurusPortal({
         </form>
       </Modal>
 
-      <EditSantriModal
-        open={Boolean(editSantriTarget)}
-        santri={editSantriTarget}
-        kelasList={kelas}
-        daerahList={daerahAsrama}
-        kamarList={kamarAsrama}
-        jenjangList={jenjangList}
-        onClose={() => setEditSantriTarget(null)}
-        onSave={handleSaveEditSantri}
-      />
+      {editSantriTarget && (
+        <Suspense fallback={<ModalSuspenseFallback label="Membuka formulir edit santri..." />}>
+          <EditSantriModal
+            open={Boolean(editSantriTarget)}
+            santri={editSantriTarget}
+            kelasList={kelas}
+            daerahList={daerahAsrama}
+            kamarList={kamarAsrama}
+            jenjangList={jenjangList}
+            onClose={() => setEditSantriTarget(null)}
+            onSave={handleSaveEditSantri}
+          />
+        </Suspense>
+      )}
 
       <Modal
         open={Boolean(confirmDeleteSantri)}

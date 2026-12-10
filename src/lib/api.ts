@@ -4,6 +4,7 @@ import {
   dispatchPortalRequest,
   syncPortalCollectionsFromSupabase,
 } from './portalBackend';
+import { clearPortalSwrCache, notifyPortalDataMutated } from './portalSwrCache';
 
 export const PERSISTED_SESSION_STORAGE_KEY = 'alhikam_auth_session_v1';
 
@@ -72,6 +73,7 @@ export function updatePersistedSessionPortal(portal: UserRole, updatedUser?: Use
 }
 
 export function clearPersistedSession(): void {
+  clearPortalSwrCache();
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.removeItem(PERSISTED_SESSION_STORAGE_KEY);
@@ -106,12 +108,17 @@ export async function apiRequest<T>(
     body?: Record<string, unknown>;
   } = {}
 ): Promise<T> {
+  const method = options.method ?? 'GET';
   try {
-    return await dispatchPortalRequest<T>(path, {
-      method: options.method ?? 'GET',
+    const res = await dispatchPortalRequest<T>(path, {
+      method,
       body: options.body,
       token: authToken,
     });
+    if (method !== 'GET' && !path.startsWith('/api/auth/')) {
+      notifyPortalDataMutated();
+    }
+    return res;
   } catch (err) {
     if (err instanceof BackendHttpError) {
       throw new ApiError(err.message, err.status);
@@ -422,6 +429,7 @@ export async function completeStaffOnboarding(payload: {
 }
 
 export async function logoutSession() {
+  clearPortalSwrCache();
   if (!authToken) {
     setAuthToken(null);
     return;
