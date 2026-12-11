@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import {
   AlertCircle,
@@ -444,11 +445,11 @@ export function Modal({
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/45 dark:bg-black/65 overscroll-contain touch-pan-y animate-backdrop-fade"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/60 overflow-y-auto overscroll-contain touch-pan-y"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -457,9 +458,10 @@ export function Modal({
       }}
     >
       <div
-        className={`w-full ${maxWidth} bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] rounded-2xl shadow-xl max-h-[85dvh] flex flex-col overflow-hidden animate-modal-responsive`}
+        className={`relative z-10 w-full ${maxWidth} max-h-[88vh] overflow-y-auto my-auto bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] rounded-2xl shadow-xl flex flex-col opacity-100 transform-none`}
+        style={{ WebkitOverflowScrolling: 'touch' }}
       >
-        <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-100 dark:border-[#19332A] flex items-start justify-between gap-4 bg-[#FBFDFC] dark:bg-[#0A1914]">
+        <div className="shrink-0 sticky top-0 z-10 px-5 sm:px-6 py-4 border-b border-slate-100 dark:border-[#19332A] flex items-start justify-between gap-4 bg-[#FBFDFC] dark:bg-[#0A1914]">
           <div className="min-w-0">
             <h3 className="font-display text-lg font-bold text-[#0B3D2E] dark:text-emerald-100">
               {title}
@@ -479,14 +481,12 @@ export function Modal({
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div
-          className="flex-1 min-h-0 p-5 sm:p-6 overflow-y-auto overscroll-contain touch-pan-y"
-          style={{ WebkitOverflowScrolling: 'touch' }}
-        >
+        <div className="p-5 sm:p-6">
           {children}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

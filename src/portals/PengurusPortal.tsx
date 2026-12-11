@@ -3443,6 +3443,7 @@ export function PengurusPortal({
         open={pgmModal}
         onClose={() => setPgmModal(false)}
         title="Publikasikan Pengumuman Pesantren"
+        maxWidth="max-w-lg"
       >
         <form onSubmit={handleCreatePengumuman} className="space-y-4">
           <div>
