@@ -651,7 +651,7 @@ export function SuperadminPortal({
                   <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#0A1914] border border-slate-200 dark:border-[#214237] text-slate-700 dark:text-slate-200">
                     {normalizeTickerNeonColor(tickerConfig.textColor) === 'random' ? (
                       <>
-                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-gradient-to-tr from-[#00FF88] via-[#FFD700] to-[#FB7185]" />
+                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-gradient-to-tr from-[#00FF88] via-[#FFD700] to-[#38BDF8]" />
                         <span>Acak Bergantian</span>
                       </>
                     ) : (

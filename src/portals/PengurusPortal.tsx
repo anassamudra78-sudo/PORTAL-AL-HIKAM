@@ -60,7 +60,7 @@ import {
 } from '../shared/types';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
-import { TickerManagerModal } from '../components/shared/TickerManagerModal';
+import { canUserManageTicker, TickerManagerModal } from '../components/shared/TickerManagerModal';
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatRupiah } from '../lib/format';
 import {
@@ -1589,7 +1589,7 @@ export function PengurusPortal({
                 tickerConfig={tickerConfig}
                 portalRole="pengurus"
                 onManageTicker={
-                  user.authenticatedRole === 'superadmin'
+                  canUserManageTicker(user)
                     ? () => setTickerManagerOpen(true)
                     : undefined
                 }
@@ -3859,7 +3859,7 @@ export function PengurusPortal({
             : undefined
         }
       />
-      {user.authenticatedRole === 'superadmin' && (
+      {canUserManageTicker(user) && (
         <TickerManagerModal
           open={tickerManagerOpen}
           onClose={() => setTickerManagerOpen(false)}

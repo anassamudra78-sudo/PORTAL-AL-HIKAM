@@ -4057,14 +4057,23 @@ export function createApiRouter(): Router {
     '#FFD700',
     '#00FF88',
     '#00F5FF',
-    '#FB7185',
+    '#38BDF8',
     'random',
   ];
   const validTickerFonts: TickerFontStyle[] = ['modern', 'serif', 'bold', 'italic'];
   const validTickerSpeeds: TickerSpeed[] = ['tenang', 'normal', 'cepat'];
 
   router.get('/ticker-config', requireAuth, (_req, res) => {
-    res.json({ data: store.tickerConfig });
+    const current = store.tickerConfig;
+    const normalizedColor: TickerTextColor = validTickerColors.includes(current.textColor)
+      ? current.textColor
+      : '#A7F3D0';
+    res.json({
+      data:
+        normalizedColor === current.textColor
+          ? current
+          : { ...current, textColor: normalizedColor },
+    });
   });
 
   router.put(

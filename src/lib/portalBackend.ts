@@ -80,7 +80,7 @@ const VALID_TICKER_COLORS: TickerTextColor[] = [
   '#FFD700',
   '#00FF88',
   '#00F5FF',
-  '#FB7185',
+  '#38BDF8',
   'random',
 ];
 const LEGACY_TICKER_COLOR_MAP: Record<string, TickerTextColor> = {

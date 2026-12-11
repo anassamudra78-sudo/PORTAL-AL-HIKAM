@@ -41,7 +41,7 @@ import { AkunModule } from '../components/account/AkunModule';
 import { PerizinanSecurityModule } from '../components/security/PerizinanSecurityModule';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
-import { TickerManagerModal } from '../components/shared/TickerManagerModal';
+import { canUserManageTicker, TickerManagerModal } from '../components/shared/TickerManagerModal';
 import {
   BackToBerandaButton,
   DataPanel,
@@ -820,7 +820,7 @@ export function WaliSantriPortal({
                 tickerConfig={tickerConfig}
                 portalRole="wali_santri"
                 onManageTicker={
-                  user.authenticatedRole === 'superadmin'
+                  canUserManageTicker(user)
                     ? () => setTickerManagerOpen(true)
                     : undefined
                 }
@@ -1805,7 +1805,7 @@ export function WaliSantriPortal({
           setSection('pengumuman');
         }}
       />
-      {user.authenticatedRole === 'superadmin' && (
+      {canUserManageTicker(user) && (
         <TickerManagerModal
           open={tickerManagerOpen}
           onClose={() => setTickerManagerOpen(false)}

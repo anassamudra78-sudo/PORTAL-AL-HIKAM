@@ -43,7 +43,7 @@ import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburan
 import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
-import { TickerManagerModal } from '../components/shared/TickerManagerModal';
+import { canUserManageTicker, TickerManagerModal } from '../components/shared/TickerManagerModal';
 import {
   SantriCountDrilldownCard,
   resolveUserKomplek,
@@ -819,7 +819,7 @@ export function AsatidzPortal({
                 tickerConfig={tickerConfig}
                 portalRole="asatidz"
                 onManageTicker={
-                  user.authenticatedRole === 'superadmin'
+                  canUserManageTicker(user)
                     ? () => setTickerManagerOpen(true)
                     : undefined
                 }
@@ -2556,7 +2556,7 @@ export function AsatidzPortal({
         onMarkAsRead={markAsRead}
         onMarkAllAsRead={markAllAsRead}
       />
-      {user.authenticatedRole === 'superadmin' && (
+      {canUserManageTicker(user) && (
         <TickerManagerModal
           open={tickerManagerOpen}
           onClose={() => setTickerManagerOpen(false)}

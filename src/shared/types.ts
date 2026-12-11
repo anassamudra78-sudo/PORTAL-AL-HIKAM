@@ -523,7 +523,7 @@ export type TickerTextColor =
   | '#FFD700'
   | '#00FF88'
   | '#00F5FF'
-  | '#FB7185'
+  | '#38BDF8'
   | 'random';
 
 export type TickerFontStyle = 'modern' | 'serif' | 'bold' | 'italic';

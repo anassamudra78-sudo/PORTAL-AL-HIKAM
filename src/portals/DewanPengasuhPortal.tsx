@@ -59,7 +59,7 @@ import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburan
 import { ManajemenAkunModule } from '../components/admin/ManajemenAkunModule';
 import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
-import { TickerManagerModal } from '../components/shared/TickerManagerModal';
+import { canUserManageTicker, TickerManagerModal } from '../components/shared/TickerManagerModal';
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
 import {
   SantriCountDrilldownCard,
@@ -998,7 +998,9 @@ export function DewanPengasuhPortal({
                 perizinanList={perizinan}
                 tickerConfig={tickerConfig}
                 portalRole="dewan_pengasuh"
-                onManageTicker={() => setTickerManagerOpen(true)}
+                onManageTicker={
+                  canUserManageTicker(user) ? () => setTickerManagerOpen(true) : undefined
+                }
               />
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
@@ -2401,15 +2403,17 @@ export function DewanPengasuhPortal({
         onMarkAllAsRead={markAllAsRead}
       />
 
-      <TickerManagerModal
-        open={tickerManagerOpen}
-        onClose={() => setTickerManagerOpen(false)}
-        config={tickerConfig}
-        onSaved={(next) => {
-          setTickerConfig(next);
-          setNotice('Teks Berjalan & Mutiara Hikmah berhasil diperbarui untuk seluruh portal.');
-        }}
-      />
+      {canUserManageTicker(user) && (
+        <TickerManagerModal
+          open={tickerManagerOpen}
+          onClose={() => setTickerManagerOpen(false)}
+          config={tickerConfig}
+          onSaved={(next) => {
+            setTickerConfig(next);
+            setNotice('Teks Berjalan & Mutiara Hikmah berhasil diperbarui untuk seluruh portal.');
+          }}
+        />
+      )}
     </PortalShell>
   );
 }

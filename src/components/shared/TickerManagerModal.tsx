@@ -13,15 +13,33 @@ import {
   Type,
   X,
 } from 'lucide-react';
-import type {
-  TickerConfig,
-  TickerCustomItem,
-  TickerFontStyle,
-  TickerSpeed,
-  TickerTextColor,
+import {
+  getUserRoles,
+  type TickerConfig,
+  type TickerCustomItem,
+  type TickerFontStyle,
+  type TickerSpeed,
+  type TickerTextColor,
+  type UserAccount,
 } from '../../shared/types';
 import { apiRequest } from '../../lib/api';
 import { Modal } from '../ui/Primitives';
+
+export function canUserManageTicker(
+  user?: Pick<UserAccount, 'role' | 'roles' | 'authenticatedRole'> | null
+): boolean {
+  if (!user) return false;
+  if (
+    user.role === 'dewan_pengasuh' ||
+    user.role === 'superadmin' ||
+    user.authenticatedRole === 'dewan_pengasuh' ||
+    user.authenticatedRole === 'superadmin'
+  ) {
+    return true;
+  }
+  const roles = getUserRoles(user);
+  return roles.includes('dewan_pengasuh') || roles.includes('superadmin');
+}
 
 export interface TickerNeonPreset {
   value: Exclude<TickerTextColor, 'random'>;
@@ -62,10 +80,10 @@ export const TICKER_COLOR_PRESETS: TickerNeonPreset[] = [
     swatchClass: 'bg-[#00F5FF]',
   },
   {
-    value: '#FB7185',
-    label: 'Koral Hangat',
-    glowColor: '#F43F5E',
-    swatchClass: 'bg-[#FB7185]',
+    value: '#38BDF8',
+    label: 'Biru Langit',
+    glowColor: '#0284C7',
+    swatchClass: 'bg-[#38BDF8]',
   },
 ];
 

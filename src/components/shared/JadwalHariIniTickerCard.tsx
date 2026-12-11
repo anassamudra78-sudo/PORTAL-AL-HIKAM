@@ -401,7 +401,7 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
         aria-hidden="true"
       />
       <div
-        className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent"
+        className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent pointer-events-none"
         aria-hidden="true"
       />
 
@@ -411,12 +411,15 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
           {onManageTicker ? (
             <button
               type="button"
-              onClick={onManageTicker}
+              onClick={(e) => {
+                e.stopPropagation();
+                onManageTicker();
+              }}
               title="Kelola Teks Berjalan & Mutiara Hikmah"
               aria-label="Kelola Teks Berjalan dan Mutiara Hikmah"
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#D4AF37]/20 hover:bg-[#D4AF37]/35 border border-[#D4AF37]/60 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              className="relative z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#D4AF37]/20 hover:bg-[#D4AF37]/35 active:scale-95 border border-[#D4AF37]/60 flex items-center justify-center shrink-0 transition-[background-color,transform] cursor-pointer select-none touch-manipulation"
             >
-              <CalendarClock className="w-4 h-4 text-[#D4AF37]" />
+              <CalendarClock className="w-4 h-4 text-[#D4AF37] pointer-events-none" />
             </button>
           ) : (
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center shrink-0">

@@ -49,7 +49,7 @@ import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
 import { AkunModule } from '../components/account/AkunModule';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
-import { TickerManagerModal } from '../components/shared/TickerManagerModal';
+import { canUserManageTicker, TickerManagerModal } from '../components/shared/TickerManagerModal';
 import {
   BackToBerandaButton,
   DataPanel,
@@ -578,7 +578,7 @@ export function SantriPortal({
                 tickerConfig={tickerConfig}
                 portalRole="santri"
                 onManageTicker={
-                  user.authenticatedRole === 'superadmin'
+                  canUserManageTicker(user)
                     ? () => setTickerManagerOpen(true)
                     : undefined
                 }
@@ -2022,7 +2022,7 @@ export function SantriPortal({
           setSection('pengumuman');
         }}
       />
-      {user.authenticatedRole === 'superadmin' && (
+      {canUserManageTicker(user) && (
         <TickerManagerModal
           open={tickerManagerOpen}
           onClose={() => setTickerManagerOpen(false)}
