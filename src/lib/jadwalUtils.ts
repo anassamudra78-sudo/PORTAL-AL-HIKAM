@@ -112,6 +112,7 @@ export function formatTickerJam(waktu: string): string {
 export interface JakartaNowParts {
   dayIndex: number;
   hari: (typeof HARI_INDONESIA)[number];
+  dateKey: string;
   dateLabel: string;
   timeLabel: string;
   minutesOfDay: number;
@@ -143,6 +144,11 @@ export function getJakartaNowParts(now: Date = new Date()): JakartaNowParts {
   const dayIndex = weekdayMap[get('weekday')] ?? now.getDay();
   const hari = HARI_INDONESIA[dayIndex];
 
+  const year = Number(get('year')) || now.getFullYear();
+  const month = Number(get('month')) || now.getMonth() + 1;
+  const day = Number(get('day')) || now.getDate();
+  const dateKey = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
   const hour = Number(get('hour')) % 24;
   const minute = Number(get('minute'));
   const second = Number(get('second'));
@@ -162,6 +168,7 @@ export function getJakartaNowParts(now: Date = new Date()): JakartaNowParts {
   return {
     dayIndex,
     hari,
+    dateKey,
     dateLabel,
     timeLabel,
     minutesOfDay: hour * 60 + minute,

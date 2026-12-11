@@ -55,10 +55,12 @@ import {
   type SantriRecord,
   type StaffRecord,
   type TagihanRecord,
+  type TickerConfig,
   type UserAccount,
 } from '../shared/types';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
+import { TickerManagerModal } from '../components/shared/TickerManagerModal';
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatRupiah } from '../lib/format';
 import {
@@ -301,6 +303,7 @@ interface PengurusCacheSnapshot {
   nilai: NilaiRecord[];
   hafalan: HafalanRecord[];
   pengumuman: PengumumanRecord[];
+  tickerConfig: TickerConfig | null;
   pemantauanPulang: PemantauanPulangSummary | null;
   liburanData: MonitoringLiburanResponse | null;
   selectedLiburanDate: string;
@@ -426,6 +429,10 @@ export function PengurusPortal({
   const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>(
     () => initialCache?.data.pengumuman ?? []
   );
+  const [tickerConfig, setTickerConfig] = useState<TickerConfig | null>(
+    () => initialCache?.data.tickerConfig ?? null
+  );
+  const [tickerManagerOpen, setTickerManagerOpen] = useState(false);
   const [notifModalOpen, setNotifModalOpen] = useState(false);
   const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(
     () => initialCache?.data.pemantauanPulang ?? null
@@ -493,12 +500,14 @@ export function PengurusPortal({
 
   // Pengumuman Modal
   const [pgmModal, setPgmModal] = useState(false);
+  const [editingPgmId, setEditingPgmId] = useState<string | null>(null);
   const [pgmJudul, setPgmJudul] = useState('');
   const [pgmKategori, setPgmKategori] =
     useState<PengumumanRecord['kategori']>('Keamanan');
   const [pgmPrioritas, setPgmPrioritas] = useState<'normal' | 'penting'>('normal');
   const [pgmTargetRoles, setPgmTargetRoles] = useState<PengumumanTargetRole[]>(['ALL']);
   const [pgmIsi, setPgmIsi] = useState('');
+  const [pgmShowInTicker, setPgmShowInTicker] = useState(false);
 
   const [saving, setSaving] = useState(false);
 
@@ -549,6 +558,7 @@ export function PengurusPortal({
         jnj,
         mpl,
         jpl,
+        tck,
       ] = await Promise.all([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
         apiRequest<{ data: StaffRecord[] }>('/api/staff'),
@@ -579,6 +589,9 @@ export function PengurusPortal({
         apiRequest<{ data: JenjangRecord[] }>('/api/jenjang'),
         apiRequest<{ data: MataPelajaranRecord[] }>('/api/mata-pelajaran'),
         apiRequest<{ data: JadwalPelajaranItem[] }>('/api/jadwal-pelajaran'),
+        apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({
+          data: null as TickerConfig | null,
+        })),
       ]);
       const nextOverviewStats = {
         persentaseHadir: ov.metrics.persentaseHadir,
@@ -605,7 +618,9 @@ export function PengurusPortal({
       setKas(keu.kas);
       if (keu.keuanganConfig) setKeuanganConfig(keu.keuanganConfig);
       setKasSantriData(ksn);
+      const nextTickerConfig = tck.data ?? null;
       setPengumuman(pgm.data);
+      setTickerConfig(nextTickerConfig);
       setPemantauanPulang(pem);
       setLiburanData(lib);
       setSelectedLiburanDate(lib.tanggalTerpilih);
@@ -638,6 +653,7 @@ export function PengurusPortal({
         nilai: nil.data,
         hafalan: hfl.data,
         pengumuman: pgm.data,
+        tickerConfig: nextTickerConfig,
         pemantauanPulang: pem,
         liburanData: lib,
         selectedLiburanDate: lib.tanggalTerpilih,
@@ -1208,6 +1224,36 @@ export function PengurusPortal({
     });
   };
 
+  const openCreatePengumumanModal = () => {
+    setEditingPgmId(null);
+    setPgmJudul('');
+    setPgmKategori('Keamanan');
+    setPgmPrioritas('normal');
+    setPgmTargetRoles(['ALL']);
+    setPgmIsi('');
+    setPgmShowInTicker(false);
+    setPgmModal(true);
+  };
+
+  const openEditPengumumanModal = (p: PengumumanRecord) => {
+    setEditingPgmId(p.id);
+    setPgmJudul(p.judul);
+    setPgmKategori(p.kategori);
+    setPgmPrioritas(p.prioritas);
+    setPgmTargetRoles(
+      Array.isArray(p.targetRoles) && p.targetRoles.length > 0
+        ? p.targetRoles
+        : p.targetPeran === 'semua'
+        ? ['ALL']
+        : Array.isArray(p.targetPeran) && p.targetPeran.length > 0
+        ? p.targetPeran
+        : ['ALL']
+    );
+    setPgmIsi(p.isi);
+    setPgmShowInTicker(p.showInTicker === true);
+    setPgmModal(true);
+  };
+
   const handleCreatePengumuman = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -1217,23 +1263,45 @@ export function PengurusPortal({
       targetPeran: targetPayload.includes('ALL') ? 'semua' : (targetPayload as UserAccount['role'][]),
     });
     try {
-      await apiRequest('/api/pengumuman', {
-        method: 'POST',
-        body: {
-          judul: pgmJudul,
-          kategori: pgmKategori,
-          prioritas: pgmPrioritas,
-          isi: pgmIsi,
-          targetRoles: targetPayload,
-          targetPeran: targetPayload.includes('ALL') ? 'semua' : targetPayload,
-        },
-      });
+      if (editingPgmId) {
+        await apiRequest(`/api/pengumuman/${editingPgmId}`, {
+          method: 'PATCH',
+          body: {
+            judul: pgmJudul,
+            kategori: pgmKategori,
+            prioritas: pgmPrioritas,
+            isi: pgmIsi,
+            targetRoles: targetPayload,
+            targetPeran: targetPayload.includes('ALL') ? 'semua' : targetPayload,
+            showInTicker: pgmShowInTicker,
+          },
+        });
+      } else {
+        await apiRequest('/api/pengumuman', {
+          method: 'POST',
+          body: {
+            judul: pgmJudul,
+            kategori: pgmKategori,
+            prioritas: pgmPrioritas,
+            isi: pgmIsi,
+            targetRoles: targetPayload,
+            targetPeran: targetPayload.includes('ALL') ? 'semua' : targetPayload,
+            showInTicker: pgmShowInTicker,
+          },
+        });
+      }
       setPgmModal(false);
+      setEditingPgmId(null);
       setPgmJudul('');
       setPgmIsi('');
       setPgmTargetRoles(['ALL']);
+      setPgmShowInTicker(false);
       await loadData();
-      setNotice(`Pengumuman resmi telah dipublikasikan (Sasaran: ${targetLabel}).`);
+      setNotice(
+        editingPgmId
+          ? `Pengumuman resmi telah diperbarui (Sasaran: ${targetLabel}).`
+          : `Pengumuman resmi telah dipublikasikan (Sasaran: ${targetLabel}).`
+      );
     } finally {
       setSaving(false);
     }
@@ -1516,6 +1584,15 @@ export function PengurusPortal({
                 kelasList={kelas}
                 jenjangList={jenjangList}
                 liburanData={liburanData}
+                pengumumanList={pengumuman}
+                perizinanList={perizinan}
+                tickerConfig={tickerConfig}
+                portalRole="pengurus"
+                onManageTicker={
+                  user.authenticatedRole === 'superadmin'
+                    ? () => setTickerManagerOpen(true)
+                    : undefined
+                }
               />
 
               {/* Grid Ikon Aplikasi Pastel (Difilter Sesuai RBAC Bidang) */}
@@ -3151,7 +3228,7 @@ export function PengurusPortal({
                 action={
                   <button
                     type="button"
-                    onClick={() => setPgmModal(true)}
+                    onClick={openCreatePengumumanModal}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
@@ -3175,6 +3252,11 @@ export function PengurusPortal({
                           {p.kategori} · {formatDateId(p.tanggalPublikasi)}
                         </span>
                         <div className="flex flex-wrap items-center gap-1.5">
+                          {p.showInTicker === true && (
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-[#9A721A] dark:text-[#E8C55A] border border-[#D4AF37]/50 text-[11px] font-semibold">
+                              Tayang di Ticker
+                            </span>
+                          )}
                           <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#0C3B2E]/10 dark:bg-[#14533E]/60 text-[#0C3B2E] dark:text-[#E3BA54] border border-[#0C3B2E]/20 dark:border-[#D4AF37]/30 text-[11px] font-semibold">
                             Sasaran: {formatAnnouncementTargetLabel(p)}
                           </span>
@@ -3185,8 +3267,18 @@ export function PengurusPortal({
                       </div>
                       <h3 className="font-display text-base font-bold text-[#0C3B2E] dark:text-emerald-200">{p.judul}</h3>
                       <p className="mt-2 text-sm text-[#384E45] dark:text-slate-200 leading-relaxed">{p.isi}</p>
-                      <div className="mt-3 pt-3 border-t border-[#EDF3F0] dark:border-[#19332A] text-xs text-[#647D73] dark:text-slate-400">
-                        {p.penulis} · {p.jabatanPenulis}
+                      <div className="mt-3 pt-3 border-t border-[#EDF3F0] dark:border-[#19332A] flex flex-wrap items-center justify-between gap-2 text-xs text-[#647D73] dark:text-slate-400">
+                        <span>
+                          {p.penulis} · {p.jabatanPenulis}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => openEditPengumumanModal(p)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#CBD7D1] dark:border-[#214237] hover:bg-[#EDF5F0] dark:hover:bg-[#132B23] text-[#0C3B2E] dark:text-emerald-200 text-[11px] font-semibold cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>Edit / Atur Ticker</span>
+                        </button>
                       </div>
                     </DataPanel>
                   ))
@@ -3441,8 +3533,11 @@ export function PengurusPortal({
       {/* Modal Pengumuman */}
       <Modal
         open={pgmModal}
-        onClose={() => setPgmModal(false)}
-        title="Publikasikan Pengumuman Pesantren"
+        onClose={() => {
+          setPgmModal(false);
+          setEditingPgmId(null);
+        }}
+        title={editingPgmId ? 'Edit Pengumuman Pesantren' : 'Publikasikan Pengumuman Pesantren'}
         maxWidth="max-w-lg"
       >
         <form onSubmit={handleCreatePengumuman} className="space-y-4">
@@ -3584,10 +3679,42 @@ export function PengurusPortal({
                 className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
               />
             </div>
+
+            <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-[#F7FAF8] dark:bg-[#0B1C16]">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                  Tayangkan di Teks Berjalan (Ticker)
+                </div>
+                <p className="text-[11px] text-[#597067] dark:text-slate-300 mt-0.5 leading-snug">
+                  Default nonaktif. Aktifkan hanya jika pengumuman ini perlu muncul di pita berjalan sesuai target perannya.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={pgmShowInTicker}
+                onClick={() => setPgmShowInTicker((prev) => !prev)}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                  pgmShowInTicker
+                    ? 'bg-[#0C3B2E] dark:bg-[#D4AF37]'
+                    : 'bg-slate-300 dark:bg-[#214237]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                    pgmShowInTicker ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setPgmModal(false)}
+              onClick={() => {
+                setPgmModal(false);
+                setEditingPgmId(null);
+              }}
               className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer"
             >
               Batal
@@ -3597,7 +3724,7 @@ export function PengurusPortal({
               disabled={saving}
               className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer"
             >
-              Publikasikan
+              {editingPgmId ? 'Simpan Perubahan' : 'Publikasikan'}
             </button>
           </div>
         </form>
@@ -3732,6 +3859,14 @@ export function PengurusPortal({
             : undefined
         }
       />
+      {user.authenticatedRole === 'superadmin' && (
+        <TickerManagerModal
+          open={tickerManagerOpen}
+          onClose={() => setTickerManagerOpen(false)}
+          config={tickerConfig}
+          onSaved={(next) => setTickerConfig(next)}
+        />
+      )}
     </PortalShell>
   );
 }

@@ -513,7 +513,38 @@ export interface PengumumanRecord {
   jabatanPenulis: string;
   tanggalPublikasi: string;
   prioritas: 'normal' | 'penting';
+  showInTicker?: boolean;
   readBy?: string[];
+}
+
+export type TickerTextColor =
+  | '#A7F3D0'
+  | '#FFFFFF'
+  | '#FFD700'
+  | '#00FF88'
+  | '#00F5FF'
+  | '#FB7185'
+  | 'random';
+
+export type TickerFontStyle = 'modern' | 'serif' | 'bold' | 'italic';
+
+export type TickerSpeed = 'tenang' | 'normal' | 'cepat';
+
+export interface TickerCustomItem {
+  id: string;
+  text: string;
+  active: boolean;
+  createdAt: string;
+  updatedBy: string;
+}
+
+export interface TickerConfig {
+  customItems: TickerCustomItem[];
+  textColor: TickerTextColor;
+  fontStyle: TickerFontStyle;
+  speed: TickerSpeed;
+  updatedAt: string;
+  updatedBy: string;
 }
 
 export interface KebijakanRecord {

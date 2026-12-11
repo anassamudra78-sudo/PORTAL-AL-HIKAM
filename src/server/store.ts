@@ -32,6 +32,7 @@ import {
   type StaffRecord,
   type UserAccount,
   type TagihanRecord,
+  type TickerConfig,
 } from '../shared/types.ts';
 import { hashPassword } from './auth.ts';
 
@@ -70,6 +71,7 @@ const COLLECTION_KEYS = [
   'modeLiburan',
   'kegiatanRumahMaster',
   'laporanKegiatanRumah',
+  'tickerConfig',
   'auditLogs',
 ] as const;
 
@@ -145,6 +147,7 @@ export class PesantrenStore {
   public modeLiburan: ModeLiburanConfig;
   public kegiatanRumahMaster: KegiatanRumahItem[];
   public laporanKegiatanRumah: LaporanKegiatanRumahRecord[];
+  public tickerConfig: TickerConfig;
   public auditLogs: AuditLogRecord[];
   private claimedPasscodeHash: string | null = null;
 
@@ -233,6 +236,22 @@ export class PesantrenStore {
     this.kegiatanRumahMaster = [];
     this.laporanKegiatanRumah = [];
     this.jadwalPelajaran = [];
+    this.tickerConfig = {
+      customItems: [
+        {
+          id: 'tck-alhikam-1',
+          text: 'Pondok Pesantren Al-Hikam Kemayoran, Bangkalan — Menjaga Tradisi Ulama, Menguatkan Akhlak & Ilmu.',
+          active: true,
+          createdAt: this.getJakartaNowIso(),
+          updatedBy: 'Dewan Pengasuh',
+        },
+      ],
+      textColor: '#A7F3D0',
+      fontStyle: 'modern',
+      speed: 'normal',
+      updatedAt: this.getJakartaNowIso(),
+      updatedBy: 'Dewan Pengasuh',
+    };
     this.auditLogs = [];
 
     this.setupReactiveCollections();

@@ -24,6 +24,7 @@ import type {
   SantriRecord,
   StaffRecord,
   TagihanRecord,
+  TickerConfig,
   UserAccount,
 } from '../shared/types';
 
@@ -62,6 +63,7 @@ export const COLLECTION_KEYS = [
   'modeLiburan',
   'kegiatanRumahMaster',
   'laporanKegiatanRumah',
+  'tickerConfig',
   'auditLogs',
 ] as const;
 
@@ -93,6 +95,7 @@ export interface PortalStoreState {
   modeLiburan: ModeLiburanConfig;
   kegiatanRumahMaster: KegiatanRumahItem[];
   laporanKegiatanRumah: LaporanKegiatanRumahRecord[];
+  tickerConfig: TickerConfig;
   auditLogs: AuditLogRecord[];
   claimedPasscodeHash: string | null;
 }
@@ -117,6 +120,25 @@ export function getJakartaNowIso(): string {
   }).formatToParts(now);
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '00';
   return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}:${get('second')}`;
+}
+
+export function createDefaultTickerConfig(nowIso = getJakartaNowIso()): TickerConfig {
+  return {
+    customItems: [
+      {
+        id: 'tck-alhikam-1',
+        text: 'Pondok Pesantren Al-Hikam Kemayoran, Bangkalan — Menjaga Tradisi Ulama, Menguatkan Akhlak & Ilmu.',
+        active: true,
+        createdAt: nowIso,
+        updatedBy: 'Dewan Pengasuh',
+      },
+    ],
+    textColor: '#A7F3D0',
+    fontStyle: 'modern',
+    speed: 'normal',
+    updatedAt: nowIso,
+    updatedBy: 'Dewan Pengasuh',
+  };
 }
 
 export function createDefaultSeedData(initialPasscodeHash = ''): PortalStoreState {
@@ -183,6 +205,7 @@ export function createDefaultSeedData(initialPasscodeHash = ''): PortalStoreStat
     },
     kegiatanRumahMaster: [],
     laporanKegiatanRumah: [],
+    tickerConfig: createDefaultTickerConfig(nowIso),
     auditLogs: [],
   };
 }

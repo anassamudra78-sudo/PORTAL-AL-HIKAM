@@ -15,6 +15,7 @@ import {
   UserCheck,
   Plus,
   Pencil,
+  SlidersHorizontal,
   UserCog,
   Moon,
   Sun,
@@ -34,6 +35,7 @@ import {
   type SantriRecord,
   type StaffRanah,
   type StaffRecord,
+  type TickerConfig,
   type UserAccount,
   type UserRole,
 } from '../shared/types';
@@ -41,6 +43,13 @@ import { apiRequest, syncAllCollections } from '../lib/api';
 import { usePortalSwrCache } from '../lib/portalSwrCache';
 import { useTheme } from '../lib/theme';
 import { Modal } from '../components/ui/Primitives';
+import {
+  normalizeTickerNeonColor,
+  TICKER_COLOR_PRESETS,
+  TICKER_FONT_OPTIONS,
+  TICKER_SPEED_OPTIONS,
+  TickerManagerModal,
+} from '../components/shared/TickerManagerModal';
 
 type TargetPortalRole = Exclude<UserRole, 'superadmin'>;
 
@@ -95,6 +104,7 @@ const REALM_CARDS: {
 interface SuperadminCacheSnapshot {
   accounts: AdminAccountView[];
   sdmList: StaffRecord[];
+  tickerConfig: TickerConfig | null;
   stats: {
     santri: number;
     perizinan: number;
@@ -159,6 +169,11 @@ export function SuperadminPortal({
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  const [tickerConfig, setTickerConfig] = useState<TickerConfig | null>(
+    () => initialCache?.data.tickerConfig ?? null
+  );
+  const [tickerManagerOpen, setTickerManagerOpen] = useState(false);
+
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [savingPass, setSavingPass] = useState(false);
@@ -176,7 +191,7 @@ export function SuperadminPortal({
       setLoading(true);
     }
     try {
-      const [santriRes, accRes, sdmRes, izinRes, keuRes, hflRes, absRes, logRes] = await Promise.all([
+      const [santriRes, accRes, sdmRes, izinRes, keuRes, hflRes, absRes, logRes, tckRes] = await Promise.all([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
         apiRequest<{ data: AdminAccountView[] }>('/api/admin/accounts'),
         apiRequest<{ data: StaffRecord[] }>('/api/admin/sdm'),
@@ -185,6 +200,9 @@ export function SuperadminPortal({
         apiRequest<{ data: unknown[] }>('/api/hafalan'),
         apiRequest<{ data: unknown[] }>('/api/absensi'),
         apiRequest<{ data: unknown[] }>('/api/admin/audit-logs'),
+        apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({
+          data: null as TickerConfig | null,
+        })),
       ]);
       const nextStats = {
         santri: santriRes.data.length,
@@ -194,13 +212,16 @@ export function SuperadminPortal({
         absensi: absRes.data.length,
         auditLogs: logRes.data.length,
       };
+      const nextTickerConfig = tckRes.data ?? null;
       setAccounts(accRes.data);
       setSdmList(sdmRes.data);
+      setTickerConfig(nextTickerConfig);
       setStats(nextStats);
       hasLoadedRef.current = true;
       swrCache.setSnapshot<SuperadminCacheSnapshot>(cacheKey, {
         accounts: accRes.data,
         sdmList: sdmRes.data,
+        tickerConfig: nextTickerConfig,
         stats: nextStats,
       });
     } catch (err) {
@@ -600,6 +621,66 @@ export function SuperadminPortal({
                 </button>
               </div>
             ))}
+          </div>
+        </section>
+
+        {/* Kelola Teks Berjalan & Mutiara Hikmah Global */}
+        <section className="bg-white dark:bg-[#0D201A] rounded-2xl border border-slate-200 dark:border-[#1E3B31] p-5 shadow-sm">
+          <div className="flex items-start gap-3">
+            <button
+              type="button"
+              onClick={() => setTickerManagerOpen(true)}
+              title="Kelola Teks Berjalan & Mutiara Hikmah"
+              aria-label="Kelola Teks Berjalan dan Mutiara Hikmah"
+              className="w-10 h-10 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] border border-[#D4AF37]/60 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            >
+              <SlidersHorizontal className="w-5 h-5 text-[#D4AF37]" />
+            </button>
+            <div>
+              <h2 className="font-bold text-slate-900 dark:text-emerald-100">
+                Kelola Teks Berjalan &amp; Mutiara Hikmah
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-300 mt-0.5">
+                Ketuk ikon emas di kiri untuk mengatur dawuh pengasuh, info pesantren, warna teks, gaya huruf, dan kecepatan pita di seluruh portal.
+              </p>
+              {tickerConfig && (
+                <div className="flex flex-wrap items-center gap-2 mt-2 text-[11px]">
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 font-semibold text-[#0B3D2E] dark:text-emerald-200">
+                    {tickerConfig.customItems.filter((i) => i.active).length} Teks Aktif
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#0A1914] border border-slate-200 dark:border-[#214237] text-slate-700 dark:text-slate-200">
+                    {normalizeTickerNeonColor(tickerConfig.textColor) === 'random' ? (
+                      <>
+                        <span className="w-2.5 h-2.5 rounded-full border border-black/20 bg-gradient-to-tr from-[#00FF88] via-[#FFD700] to-[#FB7185]" />
+                        <span>Acak Bergantian</span>
+                      </>
+                    ) : (
+                      <>
+                        <span
+                          className="w-2.5 h-2.5 rounded-full border border-black/20"
+                          style={{
+                            backgroundColor: normalizeTickerNeonColor(tickerConfig.textColor),
+                          }}
+                        />
+                        <span>
+                          {TICKER_COLOR_PRESETS.find(
+                            (c) => c.value === normalizeTickerNeonColor(tickerConfig.textColor)
+                          )?.label ?? tickerConfig.textColor}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#0A1914] border border-slate-200 dark:border-[#214237] text-slate-700 dark:text-slate-200">
+                    {TICKER_FONT_OPTIONS.find((f) => f.value === tickerConfig.fontStyle)?.label ??
+                      tickerConfig.fontStyle}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#0A1914] border border-slate-200 dark:border-[#214237] text-slate-700 dark:text-slate-200">
+                    {TICKER_SPEED_OPTIONS.find((s) => s.value === tickerConfig.speed)?.label ??
+                      tickerConfig.speed}
+                  </span>
+                </div>
+              )}
+            </div>
           </div>
         </section>
 
@@ -1305,6 +1386,18 @@ export function SuperadminPortal({
           <span>{toast.text}</span>
         </div>
       )}
+      <TickerManagerModal
+        open={tickerManagerOpen}
+        onClose={() => setTickerManagerOpen(false)}
+        config={tickerConfig}
+        onSaved={(next) => {
+          setTickerConfig(next);
+          setToast({
+            type: 'ok',
+            text: 'Pengaturan Teks Berjalan & Mutiara Hikmah berhasil disimpan.',
+          });
+        }}
+      />
     </div>
   );
 }

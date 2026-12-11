@@ -29,6 +29,7 @@ import type {
   PerizinanRecord,
   SantriRecord,
   TagihanRecord,
+  TickerConfig,
   UserAccount,
 } from '../shared/types';
 import { apiRequest, updateMySantriPhoto } from '../lib/api';
@@ -46,7 +47,9 @@ import {
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
 import { AkunModule } from '../components/account/AkunModule';
+import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
+import { TickerManagerModal } from '../components/shared/TickerManagerModal';
 import {
   BackToBerandaButton,
   DataPanel,
@@ -78,6 +81,7 @@ interface SantriCacheSnapshot {
   perizinan: PerizinanRecord[];
   tagihan: TagihanRecord[];
   liburanData: MonitoringLiburanResponse | null;
+  tickerConfig: TickerConfig | null;
   selectedDate: string;
 }
 
@@ -130,6 +134,10 @@ export function SantriPortal({
   const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(
     () => initialCache?.data.liburanData ?? null
   );
+  const [tickerConfig, setTickerConfig] = useState<TickerConfig | null>(
+    () => initialCache?.data.tickerConfig ?? null
+  );
+  const [tickerManagerOpen, setTickerManagerOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string>(() => initialCache?.data.selectedDate ?? '');
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [liburanError, setLiburanError] = useState<string | null>(null);
@@ -200,7 +208,7 @@ export function SantriPortal({
       setLoading(true);
     }
     try {
-      const [snt, jdw, jpl, abs, nil, hfl, pgm, dsp, izn, keu, lib] = await Promise.all([
+      const [snt, jdw, jpl, abs, nil, hfl, pgm, dsp, izn, keu, lib, tck] = await Promise.all([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
         apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian'),
         apiRequest<{ data: JadwalPelajaranItem[] }>('/api/jadwal-pelajaran'),
@@ -214,9 +222,13 @@ export function SantriPortal({
           tagihan: [] as TagihanRecord[],
         })),
         apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring'),
+        apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({
+          data: null as TickerConfig | null,
+        })),
       ]);
       const nextProfil = snt.data[0] ?? null;
       const nextTagihan = keu.tagihan ?? [];
+      const nextTickerConfig = tck.data ?? null;
       setProfil(nextProfil);
       setJadwal(jdw.data);
       setJadwalPelajaran(jpl.data);
@@ -228,6 +240,7 @@ export function SantriPortal({
       setPerizinan(izn.data);
       setTagihan(nextTagihan);
       setLiburanData(lib);
+      setTickerConfig(nextTickerConfig);
       setSelectedDate(lib.tanggalTerpilih);
       hasLoadedRef.current = true;
       swrCache.setSnapshot<SantriCacheSnapshot>(cacheKey, {
@@ -242,6 +255,7 @@ export function SantriPortal({
         perizinan: izn.data,
         tagihan: nextTagihan,
         liburanData: lib,
+        tickerConfig: nextTickerConfig,
         selectedDate: lib.tanggalTerpilih,
       });
     } finally {
@@ -554,6 +568,21 @@ export function SantriPortal({
                   )}
                 </div>
               </div>
+
+              <JadwalHariIniTickerCard
+                jadwalList={jadwalPelajaran}
+                kelasList={[]}
+                liburanData={liburanData}
+                highlightKelasId={profil.kelasId}
+                pengumumanList={pengumuman}
+                tickerConfig={tickerConfig}
+                portalRole="santri"
+                onManageTicker={
+                  user.authenticatedRole === 'superadmin'
+                    ? () => setTickerManagerOpen(true)
+                    : undefined
+                }
+              />
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
               <div
@@ -1993,6 +2022,14 @@ export function SantriPortal({
           setSection('pengumuman');
         }}
       />
+      {user.authenticatedRole === 'superadmin' && (
+        <TickerManagerModal
+          open={tickerManagerOpen}
+          onClose={() => setTickerManagerOpen(false)}
+          config={tickerConfig}
+          onSaved={(next) => setTickerConfig(next)}
+        />
+      )}
     </PortalShell>
   );
 }

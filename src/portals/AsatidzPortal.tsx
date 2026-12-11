@@ -28,6 +28,7 @@ import type {
   PengumumanRecord,
   PerizinanRecord,
   SantriRecord,
+  TickerConfig,
   UserAccount,
 } from '../shared/types';
 import { apiRequest } from '../lib/api';
@@ -42,6 +43,7 @@ import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburan
 import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
+import { TickerManagerModal } from '../components/shared/TickerManagerModal';
 import {
   SantriCountDrilldownCard,
   resolveUserKomplek,
@@ -73,6 +75,7 @@ interface AsatidzCacheSnapshot {
   liburanData: MonitoringLiburanResponse | null;
   selectedLiburanDate: string;
   pengumuman: PengumumanRecord[];
+  tickerConfig: TickerConfig | null;
 }
 
 export function AsatidzPortal({
@@ -136,6 +139,10 @@ export function AsatidzPortal({
   const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>(
     () => initialCache?.data.pengumuman ?? []
   );
+  const [tickerConfig, setTickerConfig] = useState<TickerConfig | null>(
+    () => initialCache?.data.tickerConfig ?? null
+  );
+  const [tickerManagerOpen, setTickerManagerOpen] = useState(false);
   const [notifModalOpen, setNotifModalOpen] = useState(false);
 
   // Sub-page interactive filters & refs
@@ -203,7 +210,7 @@ export function AsatidzPortal({
       setLoading(true);
     }
     try {
-      const [kls, jnj, mpl, jpl, snt, abs, nil, hfl, lpr, izn, dsp, pem, lib, pgm] = await Promise.all([
+      const [kls, jnj, mpl, jpl, snt, abs, nil, hfl, lpr, izn, dsp, pem, lib, pgm, tck] = await Promise.all([
         apiRequest<{ data: KelasRecord[] }>('/api/kelas'),
         apiRequest<{ data: JenjangRecord[] }>('/api/jenjang').catch(() => ({
           data: [] as JenjangRecord[],
@@ -222,10 +229,14 @@ export function AsatidzPortal({
         apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman').catch(() => ({
           data: [] as PengumumanRecord[],
         })),
+        apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({
+          data: null as TickerConfig | null,
+        })),
       ]);
       const nextJenjang = jnj.data ?? [];
       const nextMapel = mpl.data ?? [];
       const nextPengumuman = pgm.data ?? [];
+      const nextTickerConfig = tck.data ?? null;
 
       setKelas(kls.data);
       setJenjangList(nextJenjang);
@@ -242,6 +253,7 @@ export function AsatidzPortal({
       setLiburanData(lib);
       setSelectedLiburanDate(lib.tanggalTerpilih);
       setPengumuman(nextPengumuman);
+      setTickerConfig(nextTickerConfig);
       hasLoadedRef.current = true;
 
       swrCache.setSnapshot<AsatidzCacheSnapshot>(cacheKey, {
@@ -260,6 +272,7 @@ export function AsatidzPortal({
         liburanData: lib,
         selectedLiburanDate: lib.tanggalTerpilih,
         pengumuman: nextPengumuman,
+        tickerConfig: nextTickerConfig,
       });
     } finally {
       setLoading(false);
@@ -801,6 +814,15 @@ export function AsatidzPortal({
                 kelasList={kelas}
                 jenjangList={jenjangList}
                 liburanData={liburanData}
+                pengumumanList={pengumuman}
+                perizinanList={perizinan}
+                tickerConfig={tickerConfig}
+                portalRole="asatidz"
+                onManageTicker={
+                  user.authenticatedRole === 'superadmin'
+                    ? () => setTickerManagerOpen(true)
+                    : undefined
+                }
               />
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
@@ -2534,6 +2556,14 @@ export function AsatidzPortal({
         onMarkAsRead={markAsRead}
         onMarkAllAsRead={markAllAsRead}
       />
+      {user.authenticatedRole === 'superadmin' && (
+        <TickerManagerModal
+          open={tickerManagerOpen}
+          onClose={() => setTickerManagerOpen(false)}
+          config={tickerConfig}
+          onSaved={(next) => setTickerConfig(next)}
+        />
+      )}
     </PortalShell>
   );
 }

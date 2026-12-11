@@ -43,6 +43,7 @@ import type {
   SantriRecord,
   StaffRecord,
   TagihanRecord,
+  TickerConfig,
   UserAccount,
 } from '../shared/types';
 import { getStaffRanahList } from '../shared/types';
@@ -58,6 +59,7 @@ import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburan
 import { ManajemenAkunModule } from '../components/admin/ManajemenAkunModule';
 import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
+import { TickerManagerModal } from '../components/shared/TickerManagerModal';
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
 import {
   SantriCountDrilldownCard,
@@ -226,6 +228,7 @@ interface DewanPengasuhCacheSnapshot {
   accounts: AdminAccountView[];
   auditLogs: AuditLogRecord[];
   pengumuman: PengumumanRecord[];
+  tickerConfig: TickerConfig | null;
 }
 
 export function DewanPengasuhPortal({
@@ -318,6 +321,10 @@ export function DewanPengasuhPortal({
   const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>(
     () => initialCache?.data.pengumuman ?? []
   );
+  const [tickerConfig, setTickerConfig] = useState<TickerConfig | null>(
+    () => initialCache?.data.tickerConfig ?? null
+  );
+  const [tickerManagerOpen, setTickerManagerOpen] = useState(false);
   const [notifModalOpen, setNotifModalOpen] = useState(false);
 
   // Monitoring filter state
@@ -367,7 +374,7 @@ export function DewanPengasuhPortal({
     }
     setError(null);
     try {
-      const [ov, snt, stf, kls, jnj, jpl, mpl, abs, izn, nil, hfl, keu, ksn, kbj, lpr, dsp, pem, lib, acc, aud, jhr, pgm] =
+      const [ov, snt, stf, kls, jnj, jpl, mpl, abs, izn, nil, hfl, keu, ksn, kbj, lpr, dsp, pem, lib, acc, aud, jhr, pgm, tck] =
         await Promise.all([
           apiRequest<{ metrics: OverviewMetrics }>('/api/overview'),
           apiRequest<{ data: SantriRecord[] }>('/api/santri'),
@@ -404,6 +411,9 @@ export function DewanPengasuhPortal({
           apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian'),
           apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman').catch(() => ({
             data: [] as PengumumanRecord[],
+          })),
+          apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({
+            data: null as TickerConfig | null,
           })),
         ]);
       setMetrics(ov.metrics);
@@ -443,6 +453,8 @@ export function DewanPengasuhPortal({
       setAuditLogs(aud.data);
       setJadwalHarian(jhr.data);
       setPengumuman(nextPengumuman);
+      const nextTickerConfig = tck.data ?? null;
+      setTickerConfig(nextTickerConfig);
       hasLoadedRef.current = true;
 
       swrCache.setSnapshot<DewanPengasuhCacheSnapshot>(cacheKey, {
@@ -471,6 +483,7 @@ export function DewanPengasuhPortal({
         accounts: acc.data,
         auditLogs: aud.data,
         pengumuman: nextPengumuman,
+        tickerConfig: nextTickerConfig,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat data Dewan Pengasuh.');
@@ -981,6 +994,11 @@ export function DewanPengasuhPortal({
                 kelasList={kelas}
                 jenjangList={jenjangList}
                 liburanData={liburanData}
+                pengumumanList={pengumuman}
+                perizinanList={perizinan}
+                tickerConfig={tickerConfig}
+                portalRole="dewan_pengasuh"
+                onManageTicker={() => setTickerManagerOpen(true)}
               />
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
@@ -2381,6 +2399,16 @@ export function DewanPengasuhPortal({
         isRead={isRead}
         onMarkAsRead={markAsRead}
         onMarkAllAsRead={markAllAsRead}
+      />
+
+      <TickerManagerModal
+        open={tickerManagerOpen}
+        onClose={() => setTickerManagerOpen(false)}
+        config={tickerConfig}
+        onSaved={(next) => {
+          setTickerConfig(next);
+          setNotice('Teks Berjalan & Mutiara Hikmah berhasil diperbarui untuk seluruh portal.');
+        }}
       />
     </PortalShell>
   );

@@ -3,6 +3,7 @@ import { fetchMatchedDeviceTokensForRoles } from '../utils/pushNotifications';
 import {
   COLLECTION_KEYS,
   createDefaultSeedData,
+  createDefaultTickerConfig,
   getJakartaNowIso,
   getJakartaTodayDate,
   type PortalStoreState,
@@ -63,10 +64,88 @@ import {
   type StaffRanah,
   type StaffRecord,
   type TagihanRecord,
+  type TickerConfig,
+  type TickerCustomItem,
+  type TickerFontStyle,
+  type TickerSpeed,
+  type TickerTextColor,
   type UserAccount,
   type UserRole,
   type VerificationMethod,
 } from '../shared/types';
+
+const VALID_TICKER_COLORS: TickerTextColor[] = [
+  '#A7F3D0',
+  '#FFFFFF',
+  '#FFD700',
+  '#00FF88',
+  '#00F5FF',
+  '#FB7185',
+  'random',
+];
+const LEGACY_TICKER_COLOR_MAP: Record<string, TickerTextColor> = {
+  '#D1FAE5': '#A7F3D0',
+  '#D4AF37': '#FFD700',
+  '#6EE7B7': '#00FF88',
+  '#7DD3FC': '#00F5FF',
+};
+const VALID_TICKER_FONTS: TickerFontStyle[] = ['modern', 'serif', 'bold', 'italic'];
+const VALID_TICKER_SPEEDS: TickerSpeed[] = ['tenang', 'normal', 'cepat'];
+
+function resolveTickerColor(rawColor: unknown, fallbackColor: TickerTextColor): TickerTextColor {
+  if (typeof rawColor !== 'string') return fallbackColor;
+  const trimmed = rawColor.trim();
+  if (trimmed.toLowerCase() === 'random') return 'random';
+  const upper = trimmed.toUpperCase();
+  if (upper in LEGACY_TICKER_COLOR_MAP) return LEGACY_TICKER_COLOR_MAP[upper];
+  if (VALID_TICKER_COLORS.includes(upper as TickerTextColor)) return upper as TickerTextColor;
+  return fallbackColor;
+}
+
+function normalizeTickerConfig(raw: unknown): TickerConfig {
+  const fallback = createDefaultTickerConfig();
+  if (!raw || typeof raw !== 'object') return fallback;
+  const obj = raw as Partial<TickerConfig>;
+  const textColor = resolveTickerColor(obj.textColor, fallback.textColor);
+  const fontStyle = VALID_TICKER_FONTS.includes(obj.fontStyle as TickerFontStyle)
+    ? (obj.fontStyle as TickerFontStyle)
+    : fallback.fontStyle;
+  const speed = VALID_TICKER_SPEEDS.includes(obj.speed as TickerSpeed)
+    ? (obj.speed as TickerSpeed)
+    : fallback.speed;
+  const rawItems = Array.isArray(obj.customItems) ? obj.customItems : fallback.customItems;
+  const customItems: TickerCustomItem[] = rawItems
+    .filter((item): item is TickerCustomItem => Boolean(item && typeof item.text === 'string'))
+    .map((item, idx) => ({
+      id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `tck-${idx + 1}`,
+      text: item.text.trim().slice(0, 260),
+      active: item.active !== false,
+      createdAt:
+        typeof item.createdAt === 'string' && item.createdAt.trim()
+          ? item.createdAt
+          : getJakartaNowIso(),
+      updatedBy:
+        typeof item.updatedBy === 'string' && item.updatedBy.trim()
+          ? item.updatedBy
+          : 'Dewan Pengasuh',
+    }))
+    .filter((item) => item.text.length > 0);
+
+  return {
+    customItems,
+    textColor,
+    fontStyle,
+    speed,
+    updatedAt:
+      typeof obj.updatedAt === 'string' && obj.updatedAt.trim()
+        ? obj.updatedAt
+        : fallback.updatedAt,
+    updatedBy:
+      typeof obj.updatedBy === 'string' && obj.updatedBy.trim()
+        ? obj.updatedBy
+        : fallback.updatedBy,
+  };
+}
 
 export class BackendHttpError extends Error {
   public status: number;
@@ -5372,6 +5451,7 @@ export async function dispatchPortalRequest<T>(
       jabatanPenulis: user.jabatan,
       tanggalPublikasi: new Date().toISOString().slice(0, 10),
       prioritas,
+      showInTicker: body.showInTicker === true,
     };
 
     store.pengumuman.unshift(record);
@@ -5382,6 +5462,144 @@ export async function dispatchPortalRequest<T>(
       targetRoles,
     });
     return { data: record } as T;
+  }
+
+  const pengumumanIdMatch = route.match(/^\/pengumuman\/([^/]+)$/);
+  if (method === 'PATCH' && pengumumanIdMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    const id = decodeURIComponent(pengumumanIdMatch[1]);
+    const target = store.pengumuman.find((p) => p.id === id);
+    if (!target) {
+      throw new BackendHttpError('Data pengumuman tidak ditemukan.', 404);
+    }
+
+    const snapshotPengumuman = captureCollectionSnapshot(store, ['pengumuman']);
+    if (typeof body.judul === 'string' && body.judul.trim()) {
+      target.judul = cleanStr(body.judul, 140);
+    }
+    if (typeof body.isi === 'string' && body.isi.trim()) {
+      target.isi = cleanStr(body.isi, 800);
+    }
+    if (typeof body.kategori === 'string') {
+      const validKat: PengumumanRecord['kategori'][] = [
+        'Akademik',
+        'Keamanan',
+        'Keuangan',
+        'Kegiatan',
+        'Kebijakan',
+      ];
+      if (validKat.includes(body.kategori as PengumumanRecord['kategori'])) {
+        target.kategori = body.kategori as PengumumanRecord['kategori'];
+      }
+    }
+    if (body.prioritas === 'penting' || body.prioritas === 'normal') {
+      target.prioritas = body.prioritas;
+    }
+    if (typeof body.showInTicker === 'boolean') {
+      target.showInTicker = body.showInTicker;
+    }
+    if (body.targetRoles !== undefined || body.targetPeran !== undefined) {
+      const validRoles: UserRole[] = [
+        'dewan_pengasuh',
+        'wali_santri',
+        'santri',
+        'pengurus',
+        'asatidz',
+      ];
+      const targetRaw = body.targetRoles ?? body.targetPeran;
+      const targetRawArr = Array.isArray(targetRaw)
+        ? targetRaw
+        : typeof targetRaw === 'string' && targetRaw.trim()
+        ? [targetRaw.trim()]
+        : [];
+      const requestsAll =
+        targetRawArr.length === 0 ||
+        targetRawArr.some(
+          (r) =>
+            typeof r === 'string' &&
+            (r.trim().toUpperCase() === 'ALL' || r.trim().toLowerCase() === 'semua')
+        );
+      const filteredTargets = requestsAll
+        ? []
+        : Array.from(
+            new Set(
+              targetRawArr.filter((r): r is UserRole => validRoles.includes(r as UserRole))
+            )
+          );
+      target.targetPeran = filteredTargets.length > 0 ? filteredTargets : 'semua';
+      target.targetRoles = filteredTargets.length > 0 ? filteredTargets : ['ALL'];
+    }
+
+    await persistOrThrow(store, ['pengumuman'], snapshotPengumuman, 'Memperbarui pengumuman');
+    return { data: target } as T;
+  }
+
+  if (method === 'GET' && route === '/ticker-config') {
+    const normalized = normalizeTickerConfig(store.tickerConfig);
+    store.tickerConfig = normalized;
+    return { data: normalized } as T;
+  }
+
+  if (method === 'PUT' && route === '/ticker-config') {
+    requireRole(user, ['dewan_pengasuh', 'superadmin']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['tickerConfig'], true);
+    }
+    const snapshotTicker = captureCollectionSnapshot(store, ['tickerConfig', 'auditLogs']);
+    const current = normalizeTickerConfig(store.tickerConfig);
+
+    const textColor = resolveTickerColor(body.textColor, current.textColor);
+    const fontStyle = VALID_TICKER_FONTS.includes(body.fontStyle as TickerFontStyle)
+      ? (body.fontStyle as TickerFontStyle)
+      : current.fontStyle;
+    const speed = VALID_TICKER_SPEEDS.includes(body.speed as TickerSpeed)
+      ? (body.speed as TickerSpeed)
+      : current.speed;
+
+    const nowIso = getJakartaNowIso();
+    const rawItems = Array.isArray(body.customItems) ? body.customItems : current.customItems;
+    const customItems: TickerCustomItem[] = rawItems
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item, idx) => {
+        const text = cleanStr(item.text, 260);
+        return {
+          id: cleanStr(item.id, 60) || genId(`tck${idx}`),
+          text,
+          active: item.active !== false,
+          createdAt: cleanStr(item.createdAt, 40) || nowIso,
+          updatedBy: user.nama,
+        };
+      })
+      .filter((item) => item.text.length > 0)
+      .slice(0, 40);
+
+    const nextConfig: TickerConfig = {
+      customItems,
+      textColor,
+      fontStyle,
+      speed,
+      updatedAt: nowIso,
+      updatedBy: user.nama,
+    };
+
+    store.tickerConfig = nextConfig;
+    addAuditLog(store, {
+      aksi: 'UBAH_TICKER_CONFIG',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: 'Teks Berjalan & Mutiara Hikmah',
+      detail: `Memperbarui ${customItems.filter((i) => i.active).length} teks aktif, warna ${textColor}, gaya ${fontStyle}, kecepatan ${speed}.`,
+      status: 'berhasil',
+    });
+    await persistOrThrow(
+      store,
+      ['tickerConfig', 'auditLogs'],
+      snapshotTicker,
+      'Menyimpan konfigurasi teks berjalan'
+    );
+    return { data: nextConfig } as T;
   }
 
   if (method === 'GET' && route === '/kebijakan') {

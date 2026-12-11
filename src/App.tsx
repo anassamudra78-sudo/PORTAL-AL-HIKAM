@@ -30,6 +30,7 @@ import { removeDeviceFcmTokenOnLogout } from './utils/pushNotifications';
 import { getRoleDisplayLabel } from './lib/format';
 import { PortalLogin } from './components/auth/PortalLogin';
 import { WelcomeScreen } from './components/auth/WelcomeScreen';
+import { PortalAlarmMonitor } from './components/shared/PortalAlarmMonitor';
 
 const DewanPengasuhPortal = lazy(() =>
   import('./portals/DewanPengasuhPortal').then((m) => ({ default: m.DewanPengasuhPortal }))
@@ -452,6 +453,7 @@ function AppContent() {
 
   return (
     <PortalSwrCacheProvider>
+      <PortalAlarmMonitor activeRole={effectiveRole} />
       <div className="h-dvh overflow-hidden flex flex-col bg-[#F3F6F4] dark:bg-[#071410] dark:text-slate-100 transition-colors duration-200">
       {isSuperadmin && (
         <div className="shrink-0 z-50 bg-[#082B20] dark:bg-[#051B14] text-white border-b border-[#D4AF37]/40 px-3 py-2 shadow-md">

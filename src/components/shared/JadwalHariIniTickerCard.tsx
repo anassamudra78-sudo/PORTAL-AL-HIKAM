@@ -3,9 +3,10 @@ import {
   CalendarClock,
   CalendarOff,
   Clock,
+  DoorOpen,
   MapPin,
-  Pause,
-  Play,
+  Megaphone,
+  Sparkles,
   UserCheck,
 } from 'lucide-react';
 import type {
@@ -13,6 +14,10 @@ import type {
   JenjangRecord,
   KelasRecord,
   MonitoringLiburanResponse,
+  PengumumanRecord,
+  PerizinanRecord,
+  TickerConfig,
+  UserRole,
 } from '../../shared/types';
 import {
   formatTickerJam,
@@ -20,6 +25,13 @@ import {
   parseJadwalTimeRange,
   sortJadwalByJenjangKelas,
 } from '../../lib/jadwalUtils';
+import { resolveAnnouncementTargetRoles } from '../../lib/notificationsRead';
+import { usePrayerSchedule } from '../../lib/prayerTimes';
+import {
+  getTickerFontClass,
+  getTickerSpeedPx,
+  useActiveTickerNeonStyle,
+} from './TickerManagerModal';
 
 interface JadwalHariIniTickerCardProps {
   jadwalList: JadwalPelajaranItem[];
@@ -27,6 +39,32 @@ interface JadwalHariIniTickerCardProps {
   jenjangList?: JenjangRecord[];
   liburanData?: MonitoringLiburanResponse | null;
   highlightKelasId?: string;
+  pengumumanList?: PengumumanRecord[];
+  perizinanList?: PerizinanRecord[];
+  tickerConfig?: TickerConfig | null;
+  portalRole?: UserRole;
+  onManageTicker?: () => void;
+}
+
+type TickerSegment =
+  | { kind: 'prayer_alert'; id: string; text: string }
+  | { kind: 'schedule'; id: string; item: JadwalPelajaranItem }
+  | { kind: 'perizinan'; id: string; text: string }
+  | { kind: 'liburan'; id: string; text: string }
+  | { kind: 'pengumuman'; id: string; kategori: string; text: string }
+  | { kind: 'custom'; id: string; text: string };
+
+const STAFF_ROLES: UserRole[] = ['dewan_pengasuh', 'pengurus', 'asatidz', 'superadmin'];
+
+function isAnnouncementVisibleInPortal(
+  item: PengumumanRecord,
+  portalRole?: UserRole
+): boolean {
+  if (!portalRole) return false;
+  if (portalRole === 'dewan_pengasuh' || portalRole === 'superadmin') return true;
+  const resolved = resolveAnnouncementTargetRoles(item);
+  if (resolved === 'ALL') return true;
+  return resolved.includes(portalRole);
 }
 
 export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = ({
@@ -35,17 +73,20 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
   jenjangList = [],
   liburanData,
   highlightKelasId,
+  pengumumanList = [],
+  perizinanList = [],
+  tickerConfig,
+  portalRole,
+  onManageTicker,
 }) => {
   const [now, setNow] = useState<Date>(() => new Date());
-  const [manualPaused, setManualPaused] = useState<boolean>(false);
-  const [isInteracting, setIsInteracting] = useState(false);
+  const [touchPaused, setTouchPaused] = useState<boolean>(false);
 
-  const scrollerRef = useRef<HTMLDivElement | null>(null);
-  const firstTrackRef = useRef<HTMLDivElement | null>(null);
-  const secondTrackRef = useRef<HTMLDivElement | null>(null);
-  const virtualScrollRef = useRef(0);
-  const resumeTimerRef = useRef<number | null>(null);
-  const [repeatCopies, setRepeatCopies] = useState(4);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const firstSetRef = useRef<HTMLDivElement | null>(null);
+  const pauseTimerRef = useRef<number | null>(null);
+  const [copiesPerHalf, setCopiesPerHalf] = useState<number>(2);
+  const [halfTrackWidth, setHalfTrackWidth] = useState<number>(600);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1000);
@@ -53,114 +94,183 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
   }, []);
 
   const jakartaNow = useMemo(() => getJakartaNowParts(now), [now]);
+  const prayerSchedule = usePrayerSchedule(now);
   const isModeLiburanAktif = liburanData?.config.statusEfektif === 'aktif';
+
+  const neonTextStyle = useActiveTickerNeonStyle(tickerConfig?.textColor ?? '#A7F3D0');
+  const activeFontClass = getTickerFontClass(tickerConfig?.fontStyle ?? 'modern');
+  const activeSpeedPx = getTickerSpeedPx(tickerConfig?.speed ?? 'normal');
 
   const todaySchedules = useMemo(() => {
     const filtered = jadwalList.filter((jp) => jp.hari === jakartaNow.hari);
     return sortJadwalByJenjangKelas(filtered, kelasList, jenjangList);
   }, [jadwalList, jakartaNow.hari, kelasList, jenjangList]);
 
-  // Pastikan jumlah salinan cukup agar pita berjalan berkesinambungan tanpa celah di layar HP maupun layar lebar
+  const segments = useMemo<TickerSegment[]>(() => {
+    const items: TickerSegment[] = [];
+
+    // 1. Pengingat Waktu Salat Real-Time (Hanya muncul di teks berjalan pada rentang H-10 s.d. H+30 menit)
+    if (prayerSchedule.activeAlert) {
+      items.push({
+        kind: 'prayer_alert',
+        id: `alert-now-${prayerSchedule.activeAlert.name}`,
+        text: `🕌 Telah Masuk Waktu Salat ${prayerSchedule.activeAlert.name} untuk Wilayah ${prayerSchedule.activeAlert.city} dan Sekitarnya`,
+      });
+    } else if (prayerSchedule.upcomingAlert) {
+      const u = prayerSchedule.upcomingAlert;
+      items.push({
+        kind: 'prayer_alert',
+        id: `alert-prep-${u.name}`,
+        text: `🕌 Persiapan Salat ${u.name} Wilayah ${u.city} pukul ${u.timeColonStr} ${u.tzLabel} (tinggal ${u.minutesUntil} menit lagi)`,
+      });
+    }
+
+    // 2. Jadwal Kajian & Pelajaran Hari Ini
+    for (const jp of todaySchedules) {
+      items.push({
+        kind: 'schedule',
+        id: `jp-${jp.id}`,
+        item: jp,
+      });
+    }
+
+    // 3. Status Perizinan & Gerbang Live (Hanya Portal Dewan Pengasuh, Pengurus & Asatidz)
+    if (portalRole && STAFF_ROLES.includes(portalRole) && perizinanList.length > 0) {
+      const sedangKeluar = perizinanList.filter((p) => p.status === 'sedang_keluar');
+      const menunggu = perizinanList.filter((p) => p.status === 'menunggu_persetujuan');
+      const minuteMs = Math.floor(Date.now() / 60_000) * 60_000;
+      const terlambat = sedangKeluar.filter((p) => {
+        const deadlineMs = p.batasKembali ? new Date(p.batasKembali).getTime() : NaN;
+        return Number.isFinite(deadlineMs) && deadlineMs < minuteMs;
+      });
+      if (sedangKeluar.length > 0 || menunggu.length > 0 || terlambat.length > 0) {
+        const parts: string[] = [];
+        parts.push(`${sedangKeluar.length} santri sedang di luar`);
+        parts.push(`${menunggu.length} menunggu persetujuan`);
+        if (terlambat.length > 0) {
+          parts.push(`${terlambat.length} melewati batas kembali`);
+        }
+        items.push({
+          kind: 'perizinan',
+          id: 'gate-live',
+          text: `Gerbang & Perizinan Live: ${parts.join(' · ')}`,
+        });
+      }
+    }
+
+    // 4. Pengingat Liburan & Agenda Penting
+    if (isModeLiburanAktif && liburanData) {
+      const pct = liburanData.ringkasan?.persentasePelaksanaan ?? 0;
+      const nama = liburanData.config.namaPeriode || 'Mode Liburan Resmi';
+      items.push({
+        kind: 'liburan',
+        id: 'liburan-info',
+        text: `Agenda Liburan (${nama}): ${liburanData.config.tanggalMulai} s.d. ${liburanData.config.tanggalBerakhir} · Kepatuhan Kegiatan Rumah ${pct}%`,
+      });
+    }
+
+    // 5. Pengumuman & Edaran (Khusus yang ditayangkan manual via sakelar showInTicker === true & sesuai portal)
+    const optedInAnnouncements = pengumumanList.filter(
+      (p) => p.showInTicker === true && isAnnouncementVisibleInPortal(p, portalRole)
+    );
+    for (const pgm of optedInAnnouncements) {
+      const cleanBody = pgm.isi.replace(/\s+/g, ' ').trim();
+      const excerpt = cleanBody.length > 110 ? `${cleanBody.slice(0, 107)}...` : cleanBody;
+      items.push({
+        kind: 'pengumuman',
+        id: `pgm-${pgm.id}`,
+        kategori: pgm.kategori,
+        text: `${pgm.kategori}: ${pgm.judul}${excerpt ? ` — ${excerpt}` : ''}`,
+      });
+    }
+
+    // 6. Mutiara Hikmah & Info Bebas dari Dewan Pengasuh / Superadmin
+    const customTexts = (tickerConfig?.customItems ?? []).filter(
+      (item) => item.active && item.text.trim().length > 0
+    );
+    for (const custom of customTexts) {
+      items.push({
+        kind: 'custom',
+        id: `custom-${custom.id}`,
+        text: custom.text.trim(),
+      });
+    }
+
+    if (items.length === 0) {
+      items.push({
+        kind: 'custom',
+        id: 'fallback-alhikam',
+        text: 'Pondok Pesantren Al-Hikam Kemayoran, Bangkalan — Menjaga Tradisi Ulama, Menguatkan Akhlak & Ilmu.',
+      });
+    }
+
+    return items;
+  }, [
+    prayerSchedule,
+    todaySchedules,
+    portalRole,
+    perizinanList,
+    isModeLiburanAktif,
+    liburanData,
+    pengumumanList,
+    tickerConfig,
+  ]);
+
+  // Ukur lebar set pertama agar animasi CSS translate3d(-50%) seamless di layar HP maupun tablet
   useEffect(() => {
     const measure = () => {
-      const container = scrollerRef.current;
-      const single = firstTrackRef.current;
+      const container = viewportRef.current;
+      const single = firstSetRef.current;
       if (!container || !single) return;
-      const singleWidth = single.scrollWidth;
+      const singleWidth = single.offsetWidth;
       const containerWidth = container.clientWidth;
       if (singleWidth > 0 && containerWidth > 0) {
-        const needed = Math.max(3, Math.ceil((containerWidth * 2) / singleWidth) + 2);
-        setRepeatCopies(Math.min(24, needed));
+        const needed = Math.max(1, Math.min(8, Math.ceil(containerWidth / singleWidth) + 1));
+        setCopiesPerHalf(needed);
+        setHalfTrackWidth(singleWidth * needed);
       }
     };
+
     const rafMeasure = window.requestAnimationFrame(measure);
     window.addEventListener('resize', measure);
     const ro =
-      typeof ResizeObserver !== 'undefined' && scrollerRef.current
+      typeof ResizeObserver !== 'undefined' && viewportRef.current
         ? new ResizeObserver(measure)
         : null;
-    if (ro && scrollerRef.current) {
-      ro.observe(scrollerRef.current);
+    if (ro && viewportRef.current) {
+      ro.observe(viewportRef.current);
     }
     return () => {
       window.cancelAnimationFrame(rafMeasure);
       window.removeEventListener('resize', measure);
       ro?.disconnect();
     };
-  }, [todaySchedules]);
-
-  // Pita berjalan halus kanan-ke-kiri secara berkelanjutan (baik ada jadwal maupun kosong)
-  useEffect(() => {
-    if (manualPaused || isInteracting) return;
-
-    let rafId = 0;
-    let lastTs = performance.now();
-    const speedPxPerSec = 42;
-
-    const container = scrollerRef.current;
-    if (container) {
-      virtualScrollRef.current = container.scrollLeft;
-    }
-
-    const step = (ts: number) => {
-      const el = scrollerRef.current;
-      const firstSet = firstTrackRef.current;
-      const secondSet = secondTrackRef.current;
-      if (el && firstSet) {
-        const dt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
-        lastTs = ts;
-
-        const loopWidth =
-          secondSet && secondSet.offsetLeft > firstSet.offsetLeft
-            ? secondSet.offsetLeft - firstSet.offsetLeft
-            : firstSet.offsetWidth + 16;
-
-        if (loopWidth > 0) {
-          virtualScrollRef.current += speedPxPerSec * dt;
-          if (virtualScrollRef.current >= loopWidth) {
-            virtualScrollRef.current -= loopWidth;
-          }
-          el.scrollLeft = virtualScrollRef.current;
-        }
-      } else {
-        lastTs = ts;
-      }
-      rafId = window.requestAnimationFrame(step);
-    };
-
-    rafId = window.requestAnimationFrame(step);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [todaySchedules.length, manualPaused, isInteracting, repeatCopies]);
+  }, [segments, activeFontClass]);
 
   useEffect(() => {
     return () => {
-      if (resumeTimerRef.current !== null) {
-        window.clearTimeout(resumeTimerRef.current);
+      if (pauseTimerRef.current !== null) {
+        window.clearTimeout(pauseTimerRef.current);
       }
     };
   }, []);
 
-  const pauseTemporarily = () => {
-    if (resumeTimerRef.current !== null) {
-      window.clearTimeout(resumeTimerRef.current);
-      resumeTimerRef.current = null;
+  // Jeda otomatis 4 detik saat kotak teks disentuh/diklik, lalu lanjut otomatis
+  const handleMarqueeTouchOrClick = () => {
+    setTouchPaused(true);
+    if (pauseTimerRef.current !== null) {
+      window.clearTimeout(pauseTimerRef.current);
     }
-    setIsInteracting(true);
+    pauseTimerRef.current = window.setTimeout(() => {
+      setTouchPaused(false);
+      pauseTimerRef.current = null;
+    }, 4000);
   };
 
-  const scheduleResume = (delayMs = 1200) => {
-    if (resumeTimerRef.current !== null) {
-      window.clearTimeout(resumeTimerRef.current);
-    }
-    resumeTimerRef.current = window.setTimeout(() => {
-      if (scrollerRef.current) {
-        virtualScrollRef.current = scrollerRef.current.scrollLeft;
-      }
-      setIsInteracting(false);
-    }, delayMs);
-  };
-
-  const isPaused = manualPaused || isInteracting;
+  const durationSeconds = useMemo(() => {
+    const px = Math.max(200, halfTrackWidth);
+    return Math.max(8, Number((px / activeSpeedPx).toFixed(2)));
+  }, [halfTrackWidth, activeSpeedPx]);
 
   const renderScheduleCapsule = (jp: JadwalPelajaranItem, keyPrefix: string) => {
     const range = parseJadwalTimeRange(jp.waktu);
@@ -179,15 +289,15 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
     return (
       <div
         key={`${keyPrefix}-${jp.id}`}
-        className={`inline-flex items-center gap-2 shrink-0 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs transition-colors select-none ${
+        className={`inline-flex items-center gap-2 shrink-0 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs select-none ${
           isOngoing
-            ? 'bg-white/95 dark:bg-[#124B39] border-[#D4AF37]/85 shadow-xs'
+            ? 'bg-[#124B39] border-[#D4AF37]/85 shadow-xs'
             : isHighlighted
-            ? 'bg-[#ECF7F1] dark:bg-[#0F4333] border-[#D4AF37]/65'
-            : 'bg-white/90 dark:bg-[#082C21]/95 border-[#CFE3D9] dark:border-[#1C5C47]/80 hover:border-[#D4AF37]/65'
+            ? 'bg-[#0F4333] border-[#D4AF37]/65'
+            : 'bg-[#0B3327]/95 border-[#1C5C47]/80'
         }`}
       >
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#D4AF37] text-[#06211A] text-[10px] font-extrabold tracking-wide">
+        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#D4AF37] text-[#06211A] text-[10px] font-extrabold tracking-wide">
           {isOngoing && (
             <span
               className="w-1.5 h-1.5 rounded-full bg-emerald-900 animate-pulse shrink-0"
@@ -197,48 +307,93 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
           {jp.namaKelas}
         </span>
 
-        <span className="text-[#B88A24] dark:text-[#D4AF37]/60" aria-hidden="true">
-          •
-        </span>
-
-        <span className="ticker-neon-gold inline-flex items-center gap-1 font-mono text-[11px] font-semibold tabular-nums">
-          <Clock className="w-3 h-3 text-[#B88A24] dark:text-[#D4AF37] shrink-0" />
+        <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#FDE68A] tabular-nums">
+          <Clock className="w-3 h-3 text-[#D4AF37] shrink-0" />
           {formatTickerJam(jp.waktu)}
         </span>
 
-        <span className="text-[#B88A24] dark:text-[#D4AF37]/60" aria-hidden="true">
-          •
+        <span style={neonTextStyle} className={activeFontClass}>
+          {mapelLabel}
         </span>
 
-        <span className="ticker-neon-text font-bold">{mapelLabel}</span>
-
-        <span className="text-[#B88A24] dark:text-[#D4AF37]/60" aria-hidden="true">
-          •
-        </span>
-
-        <span className="inline-flex items-center gap-1 text-[#065F46]/90 dark:text-[#CFE5DA]">
-          <UserCheck className="w-3 h-3 text-[#9A721A] dark:text-[#D4AF37]/90 shrink-0" />
+        <span className="inline-flex items-center gap-1 text-[#CFE5DA]">
+          <UserCheck className="w-3 h-3 text-[#D4AF37]/90 shrink-0" />
           <span>{jp.ustadzNama || 'Asatidz'}</span>
         </span>
 
         {hasRuang && (
-          <>
-            <span className="text-[#B88A24] dark:text-[#D4AF37]/60" aria-hidden="true">
-              •
-            </span>
-            <span className="ticker-neon-gold inline-flex items-center gap-1 font-medium">
-              <MapPin className="w-3 h-3 text-[#9A721A] dark:text-[#D4AF37]/90 shrink-0" />
-              <span>{jp.ruang}</span>
-            </span>
-          </>
+          <span className="inline-flex items-center gap-1 text-[#FDE68A]/90 font-medium">
+            <MapPin className="w-3 h-3 text-[#D4AF37]/90 shrink-0" />
+            <span>{jp.ruang}</span>
+          </span>
         )}
+      </div>
+    );
+  };
+
+  const renderSegment = (seg: TickerSegment, copyKey: string) => {
+    const key = `${copyKey}-${seg.id}`;
+    if (seg.kind === 'schedule') {
+      return (
+        <div key={key} className="inline-flex items-center shrink-0">
+          {renderScheduleCapsule(seg.item, copyKey)}
+          <span className="px-3 text-[#D4AF37] text-xs select-none" aria-hidden="true">
+            ✦
+          </span>
+        </div>
+      );
+    }
+
+    if (seg.kind === 'prayer_alert') {
+      return (
+        <div key={key} className="inline-flex items-center shrink-0 whitespace-nowrap select-none">
+          <span className="inline-flex items-center text-xs sm:text-[13px]">
+            <span style={neonTextStyle} className={activeFontClass}>
+              {seg.text}
+            </span>
+          </span>
+          <span
+            className="px-3 text-[#FFD700] text-xs [text-shadow:0_0_4px_#D4AF3755]"
+            aria-hidden="true"
+          >
+            ✦
+          </span>
+        </div>
+      );
+    }
+
+    const icon =
+      seg.kind === 'perizinan' ? (
+        <DoorOpen className="w-3.5 h-3.5 text-[#00FF88] shrink-0" />
+      ) : seg.kind === 'liburan' ? (
+        <CalendarOff className="w-3.5 h-3.5 text-[#FFD700] shrink-0" />
+      ) : seg.kind === 'pengumuman' ? (
+        <Megaphone className="w-3.5 h-3.5 text-[#00F5FF] shrink-0" />
+      ) : (
+        <Sparkles className="w-3.5 h-3.5 text-[#FFD700] shrink-0" />
+      );
+
+    return (
+      <div key={key} className="inline-flex items-center shrink-0 whitespace-nowrap select-none">
+        <span className="inline-flex items-center gap-1.5 text-xs sm:text-[13px]">
+          {icon}
+          <span style={neonTextStyle} className={activeFontClass}>
+            {seg.text}
+          </span>
+        </span>
+        <span
+          className="px-3 text-[#FFD700] text-xs [text-shadow:0_0_4px_#D4AF3755]"
+          aria-hidden="true"
+        >
+          ✦
+        </span>
       </div>
     );
   };
 
   return (
     <section
-      aria-label="Jadwal Kajian dan Pelajaran Hari Ini"
+      aria-label="Jadwal Kegiatan dan Informasi"
       className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#082C21] via-[#0B3D2E] to-[#114A38] border border-[#D4AF37]/35 text-white shadow-sm"
     >
       <div
@@ -250,30 +405,39 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
         aria-hidden="true"
       />
 
-      <div className="relative z-10 px-3.5 py-3 sm:px-5 sm:py-3 space-y-2.5">
-        {/* Header Bar: Judul & Tanggal sejajar satu baris horizontal dengan Jam di kanan */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
-              <CalendarClock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#D4AF37]" />
+      <div className="relative z-10 px-3.5 py-3 sm:px-5 sm:py-3 space-y-2">
+        {/* Tajuk Kartu: Ikon Kalender Kiri + 2 Baris (Baris 1 Judul Penuh, Baris 2 Tanggal Kiri & Jam Kanan) */}
+        <div className="flex items-center gap-2.5">
+          {onManageTicker ? (
+            <button
+              type="button"
+              onClick={onManageTicker}
+              title="Kelola Teks Berjalan & Mutiara Hikmah"
+              aria-label="Kelola Teks Berjalan dan Mutiara Hikmah"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#D4AF37]/20 hover:bg-[#D4AF37]/35 border border-[#D4AF37]/60 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            >
+              <CalendarClock className="w-4 h-4 text-[#D4AF37]" />
+            </button>
+          ) : (
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
+              <CalendarClock className="w-4 h-4 text-[#D4AF37]" />
             </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                <h2 className="font-display text-[11px] sm:text-sm font-extrabold tracking-wide text-[#F7E08E] uppercase leading-tight">
-                  JADWAL KAJIAN &amp; PELAJARAN HARI INI
-                </h2>
-                {todaySchedules.length > 0 && (
-                  <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-white/10 border border-white/15 font-mono text-[10px] font-semibold text-[#E5F3EC] tabular-nums shrink-0">
-                    {todaySchedules.length} Sesi
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5 min-w-0 mt-0.5">
-                <span className="text-[10px] sm:text-xs text-[#CFE5DA] truncate">
+          )}
+
+          <div className="min-w-0 flex-1">
+            {/* Baris 1: Judul membentang penuh 1 baris utuh tanpa turun baris atau elipsis */}
+            <h2 className="w-full whitespace-nowrap font-display text-[11px] sm:text-sm font-bold tracking-wide leading-tight text-[#F7E08E] uppercase">
+              JADWAL KEGIATAN &amp; INFORMASI
+            </h2>
+
+            {/* Baris 2: Tanggal di kiri sejajar lurus dengan kapsul jam WIB di kanan */}
+            <div className="flex items-center justify-between gap-2 mt-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[11px] sm:text-xs text-[#CFE5DA] truncate">
                   {jakartaNow.dateLabel}
                 </span>
                 {todaySchedules.length > 0 && (
-                  <span className="sm:hidden px-1.5 py-0.5 rounded bg-white/10 border border-white/15 font-mono text-[9px] font-semibold text-[#E5F3EC] tabular-nums shrink-0">
+                  <span className="hidden sm:inline-flex px-1.5 py-0.5 rounded-md bg-white/10 border border-white/15 font-mono text-[10px] font-semibold text-[#E5F3EC] tabular-nums shrink-0">
                     {todaySchedules.length} Sesi
                   </span>
                 )}
@@ -284,112 +448,65 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
                         ? `Mode Liburan: ${liburanData.config.namaPeriode}`
                         : 'Mode Liburan Sedang Aktif'
                     }
-                    className="sm:hidden inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-400/20 border border-[#D4AF37]/60 text-[9px] font-bold text-[#FCEBA8] shrink-0"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-400/20 border border-[#D4AF37]/60 text-[9px] sm:text-[10px] font-bold text-[#FCEBA8] shrink-0"
                   >
-                    <CalendarOff className="w-2.5 h-2.5 text-[#D4AF37] shrink-0" />
+                    <CalendarOff className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-[#D4AF37] shrink-0" />
                     <span>Liburan</span>
                   </span>
                 )}
               </div>
+
+              <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xl bg-[#06211A]/85 border border-[#D4AF37]/35 font-mono text-[10px] sm:text-xs font-semibold text-[#FCEBA8] tracking-tight tabular-nums shrink-0 whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                <span>{jakartaNow.timeLabel}</span>
+              </div>
             </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {isModeLiburanAktif && (
-              <span
-                title={
-                  liburanData?.config.namaPeriode
-                    ? `Mode Liburan: ${liburanData.config.namaPeriode}`
-                    : 'Mode Liburan Sedang Aktif'
-                }
-                className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-400/20 border border-[#D4AF37]/60 text-[10px] font-bold text-[#FCEBA8] tracking-wide"
-              >
-                <CalendarOff className="w-3 h-3 text-[#D4AF37] shrink-0" />
-                <span>Mode Liburan</span>
-              </span>
-            )}
-
-            <div className="inline-flex items-center gap-1 sm:gap-1.5 px-2 py-1 sm:px-2.5 rounded-xl bg-[#06211A]/85 border border-[#D4AF37]/35 font-mono text-[10px] sm:text-xs font-semibold text-[#FCEBA8] tabular-nums shrink-0 whitespace-nowrap">
-              <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-              <span>{jakartaNow.timeLabel}</span>
-            </div>
-
-            {todaySchedules.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setManualPaused((prev) => !prev)}
-                aria-label={manualPaused ? 'Putar pita jadwal' : 'Jeda pita jadwal'}
-                title={manualPaused ? 'Lanjutkan pita berjalan' : 'Jeda pita berjalan'}
-                className="inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] sm:text-xs font-semibold text-white transition-colors cursor-pointer shrink-0"
-              >
-                {manualPaused ? (
-                  <>
-                    <Play className="w-3 h-3 text-[#D4AF37]" />
-                    <span className="hidden sm:inline">Putar</span>
-                  </>
-                ) : (
-                  <>
-                    <Pause className="w-3 h-3 text-[#D4AF37]" />
-                    <span className="hidden sm:inline">Jeda</span>
-                  </>
-                )}
-              </button>
-            )}
           </div>
         </div>
 
-        {/* Jalur Pita Marquee Horizontal Satu Baris (Berkelanjutan untuk Jadwal Aktif maupun Kosong) */}
-        <div className="rounded-xl bg-[#F4FAF6]/95 dark:bg-[#06211A]/80 border border-[#D4AF37]/45 dark:border-[#1C5C47]/75 px-2.5 py-1.5">
+        {/* Jalur Pita Marquee Horizontal Terpadu (GPU translate3d, jeda otomatis 4 detik saat disentuh) */}
+        <div
+          onTouchStart={handleMarqueeTouchOrClick}
+          onMouseDown={handleMarqueeTouchOrClick}
+          onClick={handleMarqueeTouchOrClick}
+          className="rounded-xl bg-[#06211A]/95 border border-[#D4AF37]/45 px-2.5 py-1.5 shadow-inner cursor-pointer"
+        >
           <div
-            ref={scrollerRef}
-            onMouseEnter={pauseTemporarily}
-            onMouseLeave={() => scheduleResume(300)}
-            onTouchStart={pauseTemporarily}
-            onTouchEnd={() => scheduleResume(1800)}
-            onPointerDown={pauseTemporarily}
-            onPointerUp={() => scheduleResume(1500)}
-            onFocus={pauseTemporarily}
-            onBlur={() => scheduleResume(500)}
-            onScroll={() => {
-              if (isPaused && scrollerRef.current) {
-                virtualScrollRef.current = scrollerRef.current.scrollLeft;
-              }
-            }}
-            className="no-scrollbar flex items-center gap-4 overflow-x-auto touch-pan-x cursor-grab active:cursor-grabbing"
-            tabIndex={0}
-            aria-label="Pita jadwal kajian dan pelajaran berjalan"
+            ref={viewportRef}
+            className="overflow-hidden"
+            aria-label="Pita jadwal kegiatan dan informasi berjalan"
           >
-            {Array.from({ length: repeatCopies }).map((_, copyIdx) => (
-              <div
-                key={`copy-${copyIdx}`}
-                ref={
-                  copyIdx === 0
-                    ? firstTrackRef
-                    : copyIdx === 1
-                    ? secondTrackRef
-                    : undefined
-                }
-                aria-hidden={copyIdx > 0}
-                className="flex items-center gap-4 shrink-0"
-              >
-                {todaySchedules.length === 0 ? (
-                  <div className="inline-flex items-center gap-2.5 shrink-0 whitespace-nowrap py-0.5 text-xs sm:text-[13px] font-semibold select-none">
-                    <CalendarClock className="w-3.5 h-3.5 text-[#B88A24] dark:text-[#D4AF37] shrink-0" />
-                    <span className="ticker-neon-text">
-                      Belum ada jadwal kajian atau pelajaran untuk hari ini.
-                    </span>
-                    <span
-                      className="ticker-neon-gold px-1.5"
-                      aria-hidden="true"
-                    >
-                      ✦
-                    </span>
+            <div
+              className="flex w-max items-center will-change-transform [backface-visibility:hidden]"
+              style={{
+                animationName: 'tickerMarqueeScroll',
+                animationDuration: `${durationSeconds}s`,
+                animationTimingFunction: 'linear',
+                animationIterationCount: 'infinite',
+                animationPlayState: touchPaused ? 'paused' : 'running',
+              }}
+            >
+              {/* Paruh Pertama */}
+              <div className="flex items-center shrink-0">
+                {Array.from({ length: copiesPerHalf }).map((_, copyIdx) => (
+                  <div
+                    key={`halfA-${copyIdx}`}
+                    ref={copyIdx === 0 ? firstSetRef : undefined}
+                    className="flex items-center shrink-0"
+                  >
+                    {segments.map((seg) => renderSegment(seg, `a${copyIdx}`))}
                   </div>
-                ) : (
-                  todaySchedules.map((jp) => renderScheduleCapsule(jp, `c${copyIdx}`))
-                )}
+                ))}
               </div>
-            ))}
+              {/* Paruh Kedua Identik untuk Loop Seamless -50% */}
+              <div className="flex items-center shrink-0" aria-hidden="true">
+                {Array.from({ length: copiesPerHalf }).map((_, copyIdx) => (
+                  <div key={`halfB-${copyIdx}`} className="flex items-center shrink-0">
+                    {segments.map((seg) => renderSegment(seg, `b${copyIdx}`))}
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       </div>

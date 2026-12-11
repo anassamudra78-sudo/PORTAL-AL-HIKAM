@@ -35,6 +35,11 @@ import {
   type StaffRanah,
   type StaffRecord,
   type TagihanRecord,
+  type TickerConfig,
+  type TickerCustomItem,
+  type TickerFontStyle,
+  type TickerSpeed,
+  type TickerTextColor,
   type UserAccount,
   type UserRole,
   type VerificationMethod,
@@ -4012,10 +4017,109 @@ export function createApiRouter(): Router {
         jabatanPenulis: req.user!.jabatan,
         tanggalPublikasi: new Date().toISOString().slice(0, 10),
         prioritas,
+        showInTicker: req.body?.showInTicker === true,
       };
 
       store.pengumuman.unshift(record);
       res.status(201).json({ data: record });
+    }
+  );
+
+  router.patch(
+    '/pengumuman/:id',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh', 'asatidz']),
+    (req: AuthenticatedRequest, res) => {
+      const target = store.pengumuman.find((p) => p.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Data pengumuman tidak ditemukan.' });
+        return;
+      }
+      if (typeof req.body?.judul === 'string' && req.body.judul.trim()) {
+        target.judul = cleanStr(req.body.judul, 140);
+      }
+      if (typeof req.body?.isi === 'string' && req.body.isi.trim()) {
+        target.isi = cleanStr(req.body.isi, 800);
+      }
+      if (typeof req.body?.showInTicker === 'boolean') {
+        target.showInTicker = req.body.showInTicker;
+      }
+      if (req.body?.prioritas === 'penting' || req.body?.prioritas === 'normal') {
+        target.prioritas = req.body.prioritas;
+      }
+      res.json({ data: target });
+    }
+  );
+
+  const validTickerColors: TickerTextColor[] = [
+    '#A7F3D0',
+    '#FFFFFF',
+    '#FFD700',
+    '#00FF88',
+    '#00F5FF',
+    '#FB7185',
+    'random',
+  ];
+  const validTickerFonts: TickerFontStyle[] = ['modern', 'serif', 'bold', 'italic'];
+  const validTickerSpeeds: TickerSpeed[] = ['tenang', 'normal', 'cepat'];
+
+  router.get('/ticker-config', requireAuth, (_req, res) => {
+    res.json({ data: store.tickerConfig });
+  });
+
+  router.put(
+    '/ticker-config',
+    requireAuth,
+    requireRole(['dewan_pengasuh', 'superadmin']),
+    async (req: AuthenticatedRequest, res) => {
+      const current = store.tickerConfig;
+      const rawReqColor =
+        typeof req.body?.textColor === 'string' ? req.body.textColor.trim() : '';
+      const mappedColor =
+        rawReqColor.toLowerCase() === 'random'
+          ? 'random'
+          : rawReqColor.toUpperCase() === '#D1FAE5'
+          ? '#A7F3D0'
+          : rawReqColor.toUpperCase();
+      const fallbackCurrent = validTickerColors.includes(current.textColor)
+        ? current.textColor
+        : '#A7F3D0';
+      const textColor = validTickerColors.includes(mappedColor as TickerTextColor)
+        ? (mappedColor as TickerTextColor)
+        : fallbackCurrent;
+      const fontStyle = validTickerFonts.includes(req.body?.fontStyle)
+        ? (req.body.fontStyle as TickerFontStyle)
+        : current.fontStyle;
+      const speed = validTickerSpeeds.includes(req.body?.speed)
+        ? (req.body.speed as TickerSpeed)
+        : current.speed;
+      const nowIso = store.getJakartaNowIso();
+      const rawItems = Array.isArray(req.body?.customItems)
+        ? req.body.customItems
+        : current.customItems;
+      const customItems: TickerCustomItem[] = rawItems
+        .filter((item: unknown): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+        .map((item: Record<string, unknown>) => ({
+          id: cleanStr(item.id, 60) || genId('tck'),
+          text: cleanStr(item.text, 260),
+          active: item.active !== false,
+          createdAt: cleanStr(item.createdAt, 40) || nowIso,
+          updatedBy: req.user!.nama,
+        }))
+        .filter((item: TickerCustomItem) => item.text.length > 0)
+        .slice(0, 40);
+
+      const nextConfig: TickerConfig = {
+        customItems,
+        textColor,
+        fontStyle,
+        speed,
+        updatedAt: nowIso,
+        updatedBy: req.user!.nama,
+      };
+      store.tickerConfig = nextConfig;
+      await store.flushNow();
+      res.json({ data: nextConfig });
     }
   );
 

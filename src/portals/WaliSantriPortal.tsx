@@ -26,6 +26,7 @@ import type {
   PerizinanRecord,
   SantriRecord,
   TagihanRecord,
+  TickerConfig,
   UserAccount,
 } from '../shared/types';
 import { apiRequest } from '../lib/api';
@@ -40,6 +41,7 @@ import { AkunModule } from '../components/account/AkunModule';
 import { PerizinanSecurityModule } from '../components/security/PerizinanSecurityModule';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
+import { TickerManagerModal } from '../components/shared/TickerManagerModal';
 import {
   BackToBerandaButton,
   DataPanel,
@@ -192,6 +194,7 @@ interface WaliSantriCacheSnapshot {
   jadwalHarian: JadwalHarianItem[];
   pemantauanPulang: PemantauanPulangSummary | null;
   liburanData: MonitoringLiburanResponse | null;
+  tickerConfig: TickerConfig | null;
 }
 
 export function WaliSantriPortal({
@@ -255,6 +258,10 @@ export function WaliSantriPortal({
   const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(
     () => initialCache?.data.liburanData ?? null
   );
+  const [tickerConfig, setTickerConfig] = useState<TickerConfig | null>(
+    () => initialCache?.data.tickerConfig ?? null
+  );
+  const [tickerManagerOpen, setTickerManagerOpen] = useState(false);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30_000);
@@ -266,7 +273,7 @@ export function WaliSantriPortal({
       setLoading(true);
     }
     try {
-      const [snt, abs, hfl, nil, keu, izn, pgm, dsp, kls, jnj, jpl, jhr, pem, lib] = await Promise.all([
+      const [snt, abs, hfl, nil, keu, izn, pgm, dsp, kls, jnj, jpl, jhr, pem, lib, tck] = await Promise.all([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
         apiRequest<{ data: AbsensiRecord[] }>('/api/absensi'),
         apiRequest<{ data: HafalanRecord[] }>('/api/hafalan'),
@@ -289,11 +296,15 @@ export function WaliSantriPortal({
         })),
         apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang').catch(() => null),
         apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring').catch(() => null),
+        apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({
+          data: null as TickerConfig | null,
+        })),
       ]);
       const nextKelas = kls.data ?? [];
       const nextJenjang = jnj.data ?? [];
       const nextJadwalHarian =
         jhr.data && jhr.data.length > 0 ? jhr.data : DEFAULT_JADWAL_HARIAN;
+      const nextTickerConfig = tck.data ?? null;
 
       setAnakList(snt.data);
       setAbsensi(abs.data);
@@ -311,6 +322,7 @@ export function WaliSantriPortal({
       }
       setPemantauanPulang(pem);
       setLiburanData(lib);
+      setTickerConfig(nextTickerConfig);
       hasLoadedRef.current = true;
 
       swrCache.setSnapshot<WaliSantriCacheSnapshot>(cacheKey, {
@@ -328,6 +340,7 @@ export function WaliSantriPortal({
         jadwalHarian: nextJadwalHarian,
         pemantauanPulang: pem,
         liburanData: lib,
+        tickerConfig: nextTickerConfig,
       });
     } finally {
       setLoading(false);
@@ -803,6 +816,14 @@ export function WaliSantriPortal({
                 jenjangList={jenjangList}
                 liburanData={liburanData}
                 highlightKelasId={activeChild.kelasId}
+                pengumumanList={pengumuman}
+                tickerConfig={tickerConfig}
+                portalRole="wali_santri"
+                onManageTicker={
+                  user.authenticatedRole === 'superadmin'
+                    ? () => setTickerManagerOpen(true)
+                    : undefined
+                }
               />
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
@@ -1784,6 +1805,14 @@ export function WaliSantriPortal({
           setSection('pengumuman');
         }}
       />
+      {user.authenticatedRole === 'superadmin' && (
+        <TickerManagerModal
+          open={tickerManagerOpen}
+          onClose={() => setTickerManagerOpen(false)}
+          config={tickerConfig}
+          onSaved={(next) => setTickerConfig(next)}
+        />
+      )}
     </PortalShell>
   );
 }
