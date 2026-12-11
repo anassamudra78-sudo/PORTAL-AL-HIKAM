@@ -687,3 +687,92 @@ export async function listenForegroundPushMessages(
   }
   return subscribeFcmForegroundMessages(onReceive);
 }
+
+const recentDeviceNotificationTags = new Map<string, number>();
+const DEVICE_NOTIF_DEDUPE_TTL_MS = 120_000;
+
+export function claimDeviceNotificationTag(tag: string): boolean {
+  const cleanTag = (tag || '').trim();
+  if (!cleanTag) return true;
+  const now = Date.now();
+  for (const [k, ts] of recentDeviceNotificationTags.entries()) {
+    if (now - ts > DEVICE_NOTIF_DEDUPE_TTL_MS) {
+      recentDeviceNotificationTags.delete(k);
+    }
+  }
+  const existing = recentDeviceNotificationTags.get(cleanTag);
+  if (existing && now - existing < DEVICE_NOTIF_DEDUPE_TTL_MS) {
+    return false;
+  }
+  recentDeviceNotificationTags.set(cleanTag, now);
+  return true;
+}
+
+export async function showPortalDeviceNotification(options: {
+  title: string;
+  body: string;
+  tag?: string;
+  url?: string;
+}): Promise<boolean> {
+  if (
+    typeof window === 'undefined' ||
+    isNativeCapacitorRuntime() ||
+    !('Notification' in window) ||
+    Notification.permission !== 'granted'
+  ) {
+    return false;
+  }
+
+  const title = (options.title || 'Portal Al-Hikam Kemayoran').trim();
+  const body = (options.body || '').trim();
+  const tag = (options.tag || `alhikam-notif-${Date.now()}`).trim();
+  const url = (options.url || '/').trim();
+
+  if (!claimDeviceNotificationTag(tag)) {
+    return false;
+  }
+
+  const swNotificationOptions: NotificationOptions & {
+    vibrate?: number[];
+    renotify?: boolean;
+  } = {
+    body,
+    icon: '/logo-alhikam.png',
+    badge: '/logo-alhikam.png',
+    tag,
+    renotify: true,
+    vibrate: [200, 100, 200],
+    data: { url },
+  };
+
+  if ('serviceWorker' in navigator) {
+    try {
+      const existingReg = await navigator.serviceWorker.getRegistration('/');
+      const reg =
+        existingReg ||
+        (await Promise.race<ServiceWorkerRegistration | undefined>([
+          navigator.serviceWorker.ready,
+          new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), 1500)),
+        ]));
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, swNotificationOptions);
+        return true;
+      }
+    } catch {
+      // Lanjut ke fallback Web Notification API
+    }
+  }
+
+  try {
+    new Notification(title, {
+      body,
+      icon: '/logo-alhikam.png',
+      badge: '/logo-alhikam.png',
+      tag,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+

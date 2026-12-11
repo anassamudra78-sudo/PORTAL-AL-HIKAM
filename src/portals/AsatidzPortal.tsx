@@ -34,6 +34,7 @@ import type {
 import { apiRequest } from '../lib/api';
 import { formatDateId } from '../lib/format';
 import { useNotificationInbox } from '../lib/notificationsRead';
+import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
 import { usePortalSwrCache } from '../lib/portalSwrCache';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
@@ -281,6 +282,16 @@ export function AsatidzPortal({
 
   useEffect(() => {
     void loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    const onRealtimeSync = (event: Event) => {
+      const key = (event as CustomEvent<{ key?: string }>).detail?.key;
+      if (key === 'deviceTokens') return;
+      void loadData();
+    };
+    window.addEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+    return () => window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
   }, [loadData]);
 
   const userKomplek = useMemo(() => resolveUserKomplek(user), [user]);

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'alhikam-pwa-v11';
+const CACHE_NAME = 'alhikam-pwa-v12-__SW_BUILD_VERSION__';
 const APP_SHELL_URLS = [
   './',
   './index.html',
@@ -11,15 +11,42 @@ const APP_SHELL_URLS = [
   './apple-touch-icon.png',
 ];
 
+function isSupabaseOrExternalBypassRaw(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') {
+    return true;
+  }
+  return (
+    rawUrl.includes('supabase.co') ||
+    rawUrl.includes('supabase.in') ||
+    rawUrl.includes('/rest/v1/') ||
+    rawUrl.includes('/realtime/v1/') ||
+    rawUrl.includes('/storage/v1/') ||
+    rawUrl.includes('/auth/v1/') ||
+    rawUrl.includes('firebase') ||
+    rawUrl.includes('googleapis.com')
+  );
+}
+
 function isBypassRequest(url) {
   // Jangan pernah cache panggilan API backend, Supabase, atau skema non-HTTP(S)
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     return true;
   }
-  if (url.pathname.startsWith('/api/')) {
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/rest/v1/') ||
+    url.pathname.startsWith('/realtime/v1/') ||
+    url.pathname.startsWith('/storage/v1/') ||
+    url.pathname.startsWith('/auth/v1/')
+  ) {
     return true;
   }
-  if (url.hostname.includes('supabase.co') || url.hostname.includes('supabase.in')) {
+  if (
+    url.hostname.includes('supabase.co') ||
+    url.hostname.includes('supabase.in') ||
+    url.hostname.includes('firebase') ||
+    url.hostname.includes('googleapis.com')
+  ) {
     return true;
   }
   // Jangan ganggu modul dev server Vite
@@ -70,11 +97,20 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
+  const rawUrl = request && typeof request.url === 'string' ? request.url : '';
+  if (isSupabaseOrExternalBypassRaw(rawUrl)) {
+    return;
+  }
   if (request.method !== 'GET') {
     return;
   }
 
-  const url = new URL(request.url);
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return;
+  }
   if (isBypassRequest(url) || url.origin !== self.location.origin) {
     return;
   }

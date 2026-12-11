@@ -17,11 +17,14 @@ import { AlHikamEmblem } from '../ornaments/IslamicPattern';
 import { resetBodyScrollLock, useBodyScrollLock } from '../ui/Primitives';
 import { useAdaptiveLayout } from '../../hooks/useAdaptiveLayout';
 import { useBackLayer, useBackSectionSync } from '../../lib/backNavigation';
+import { filterPengumumanForUser } from '../../lib/notificationsRead';
+import { startPortalRealtimeSubscription } from '../../lib/supabaseRealtime';
 import {
   FCM_TOKEN_UPDATED_EVENT,
   initAndRegisterPushNotifications,
   isNativeCapacitorRuntime,
   listenForegroundPushMessages,
+  showPortalDeviceNotification,
   syncGrantedWebFcmToken,
 } from '../../utils/pushNotifications';
 
@@ -159,18 +162,12 @@ export function PortalShell({
         'Ada informasi terbaru dari Pondok Pesantren Al-Hikam.';
       setForegroundToast({ title, body });
       playForegroundNotificationChime();
-      try {
-        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-          new Notification(title, {
-            body,
-            icon: '/logo.png',
-            badge: '/logo.png',
-            tag: payload.data?.tag || 'alhikam-fcm-foreground',
-          });
-        }
-      } catch {
-        // Beberapa browser mobile mewajibkan showNotification via ServiceWorker; abaikan fallback Web Notification
-      }
+      void showPortalDeviceNotification({
+        title,
+        body,
+        tag: payload.data?.tag || 'alhikam-fcm-foreground',
+        url: payload.data?.url || '/',
+      });
     }).then((unsub) => {
       if (active) {
         unsubscribe = unsub;
@@ -184,6 +181,90 @@ export function PortalShell({
       unsubscribe();
     };
   }, [isNativeRuntime, notifPermission, user]);
+
+  useEffect(() => {
+    const linkedSantriSet = new Set(extractUserLinkedSantriIds(user));
+    const userRoles = getUserRoles(user);
+    const activeRole = user.authenticatedRole ?? user.role;
+    const isApprover =
+      activeRole === 'superadmin' ||
+      activeRole === 'dewan_pengasuh' ||
+      activeRole === 'pengurus' ||
+      userRoles.includes('dewan_pengasuh') ||
+      userRoles.includes('pengurus');
+    const isSantriOrWali =
+      activeRole === 'santri' ||
+      activeRole === 'wali_santri' ||
+      userRoles.includes('santri') ||
+      userRoles.includes('wali_santri');
+
+    const cleanup = startPortalRealtimeSubscription({
+      onNewPengumuman: (items) => {
+        const relevant = filterPengumumanForUser(items, user).filter(
+          (item) => !user.id || item.penulisId !== user.id
+        );
+        const latest = relevant[0];
+        if (!latest) return;
+        const title = latest.judul || 'Pengumuman Baru Al-Hikam';
+        const body =
+          latest.isi?.slice(0, 140) ||
+          'Ada pengumuman terbaru dari Pondok Pesantren Al-Hikam Kemayoran.';
+        setForegroundToast({ title, body });
+        playForegroundNotificationChime();
+        void showPortalDeviceNotification({
+          title,
+          body,
+          tag: `alhikam-pengumuman-${latest.id}`,
+        });
+      },
+      onPerizinanUpdates: (items) => {
+        for (const izin of items) {
+          const belongsToUser =
+            linkedSantriSet.has(izin.santriId) || linkedSantriSet.has(izin.nisSantri);
+
+          if (isSantriOrWali && belongsToUser && izin.status !== 'menunggu_persetujuan') {
+            const statusText =
+              izin.status === 'disetujui'
+                ? 'telah disetujui'
+                : izin.status === 'ditolak'
+                ? 'ditolak'
+                : izin.status === 'sedang_keluar'
+                ? 'telah diverifikasi keluar gerbang'
+                : izin.status === 'kembali_tepat_waktu'
+                ? 'telah kembali tepat waktu'
+                : izin.status === 'kembali_terlambat'
+                ? 'tercatat kembali terlambat'
+                : izin.status;
+            const title = `Pembaruan Izin: ${izin.namaSantri}`;
+            const body = `${izin.jenisIzin} (${izin.kodeIzin}) ${statusText}.`;
+            setForegroundToast({ title, body });
+            playForegroundNotificationChime();
+            void showPortalDeviceNotification({
+              title,
+              body,
+              tag: `alhikam-izin-${izin.id}-${izin.status}`,
+            });
+            break;
+          }
+
+          if (isApprover && izin.status === 'menunggu_persetujuan') {
+            const title = `Permohonan Izin Baru: ${izin.namaSantri}`;
+            const body = `${izin.jenisIzin} (${izin.kodeIzin}) ke ${izin.tujuan} menunggu persetujuan.`;
+            setForegroundToast({ title, body });
+            playForegroundNotificationChime();
+            void showPortalDeviceNotification({
+              title,
+              body,
+              tag: `alhikam-izin-baru-${izin.id}`,
+            });
+            break;
+          }
+        }
+      },
+    });
+
+    return cleanup;
+  }, [user]);
 
   useEffect(() => {
     if (!foregroundToast) return;

@@ -31,6 +31,7 @@ import type {
 } from '../shared/types';
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatDateTimeId, formatRupiah } from '../lib/format';
+import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
 import { usePortalSwrCache } from '../lib/portalSwrCache';
 import {
   formatAnnouncementTargetLabel,
@@ -349,6 +350,16 @@ export function WaliSantriPortal({
 
   useEffect(() => {
     void loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    const onRealtimeSync = (event: Event) => {
+      const key = (event as CustomEvent<{ key?: string }>).detail?.key;
+      if (key === 'deviceTokens') return;
+      void loadData();
+    };
+    window.addEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+    return () => window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
   }, [loadData]);
 
   const {

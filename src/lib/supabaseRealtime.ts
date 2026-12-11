@@ -1,0 +1,191 @@
+import type { PengumumanRecord, PerizinanRecord } from '../shared/types';
+import { getSupabaseClient } from './supabaseClient';
+import {
+  REALTIME_SYNC_EVENT,
+  applyRealtimeCollectionRow,
+  getRealtimeCollectionSnapshot,
+  syncPortalCollectionsFromSupabase,
+} from './portalBackend';
+import { notifyPortalDataMutated } from './portalSwrCache';
+
+export interface PortalRealtimeCallbacks {
+  onNewPengumuman?: (items: PengumumanRecord[]) => void;
+  onPerizinanUpdates?: (items: PerizinanRecord[]) => void;
+}
+
+function parseRealtimeData(raw: unknown): unknown {
+  if (typeof raw !== 'string') return raw;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return raw;
+  }
+}
+
+export function startPortalRealtimeSubscription(
+  callbacks: PortalRealtimeCallbacks = {}
+): () => void {
+  if (typeof window === 'undefined') {
+    return () => {};
+  }
+
+  let disposed = false;
+  let snapshotReady = false;
+  let realtimeSubscribed = false;
+  const knownPengumumanIds = new Set<string>();
+  const knownPerizinanStatus = new Map<string, string>();
+
+  const seedSnapshot = (
+    pengumumanList: PengumumanRecord[],
+    perizinanList: PerizinanRecord[]
+  ) => {
+    knownPengumumanIds.clear();
+    for (const item of pengumumanList) {
+      if (item && typeof item.id === 'string' && item.id) {
+        knownPengumumanIds.add(item.id);
+      }
+    }
+    knownPerizinanStatus.clear();
+    for (const item of perizinanList) {
+      if (item && typeof item.id === 'string' && item.id) {
+        knownPerizinanStatus.set(item.id, item.status);
+      }
+    }
+    snapshotReady = true;
+  };
+
+  const evaluatePengumumanDiff = (list: PengumumanRecord[], emitNotifications: boolean) => {
+    if (!snapshotReady) {
+      for (const item of list) {
+        if (item?.id) knownPengumumanIds.add(item.id);
+      }
+      return;
+    }
+    const added: PengumumanRecord[] = [];
+    for (const item of list) {
+      if (!item || typeof item.id !== 'string' || !item.id) continue;
+      if (!knownPengumumanIds.has(item.id)) {
+        knownPengumumanIds.add(item.id);
+        added.push(item);
+      }
+    }
+    if (emitNotifications && added.length > 0) {
+      callbacks.onNewPengumuman?.(added);
+    }
+  };
+
+  const evaluatePerizinanDiff = (list: PerizinanRecord[], emitNotifications: boolean) => {
+    if (!snapshotReady) {
+      for (const item of list) {
+        if (item?.id) knownPerizinanStatus.set(item.id, item.status);
+      }
+      return;
+    }
+    const changed: PerizinanRecord[] = [];
+    for (const item of list) {
+      if (!item || typeof item.id !== 'string' || !item.id) continue;
+      const prevStatus = knownPerizinanStatus.get(item.id);
+      if (prevStatus !== item.status) {
+        knownPerizinanStatus.set(item.id, item.status);
+        changed.push(item);
+      }
+    }
+    if (emitNotifications && changed.length > 0) {
+      callbacks.onPerizinanUpdates?.(changed);
+    }
+  };
+
+  const handleCollectionPayload = (key: string, rawData: unknown, emitNotifications: boolean) => {
+    if (disposed || !key) return;
+    const parsed = parseRealtimeData(rawData);
+    applyRealtimeCollectionRow(key, parsed);
+    notifyPortalDataMutated();
+
+    if (key === 'pengumuman' && Array.isArray(parsed)) {
+      evaluatePengumumanDiff(parsed as PengumumanRecord[], emitNotifications);
+    } else if (key === 'perizinan' && Array.isArray(parsed)) {
+      evaluatePerizinanDiff(parsed as PerizinanRecord[], emitNotifications);
+    }
+
+    window.dispatchEvent(new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key } }));
+  };
+
+  void getRealtimeCollectionSnapshot()
+    .then((snap) => {
+      if (disposed) return;
+      seedSnapshot(snap.pengumuman, snap.perizinan);
+    })
+    .catch(() => {
+      // Abaikan jika snapshot awal gagal, akan di-seed pada sync berikutnya
+    });
+
+  const supabase = getSupabaseClient();
+  const channelName = `portal-alhikam-realtime-${Math.random().toString(36).slice(2, 8)}`;
+  const channel = supabase
+    ? supabase
+        .channel(channelName)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'portal_collections' },
+          (payload) => {
+            if (disposed) return;
+            const row = (payload.new || payload.old) as
+              | { key?: unknown; data?: unknown }
+              | undefined;
+            const key = typeof row?.key === 'string' ? row.key : '';
+            if (!key || !payload.new) return;
+            handleCollectionPayload(key, row?.data, true);
+          }
+        )
+        .subscribe((status) => {
+          if (disposed) return;
+          realtimeSubscribed = status === 'SUBSCRIBED';
+        })
+    : null;
+
+  const runResync = async () => {
+    if (disposed) return;
+    const res = await syncPortalCollectionsFromSupabase(true);
+    if (disposed || !res.ok) return;
+    const snap = await getRealtimeCollectionSnapshot();
+    if (disposed) return;
+    if (!snapshotReady) {
+      seedSnapshot(snap.pengumuman, snap.perizinan);
+    } else {
+      evaluatePengumumanDiff(snap.pengumuman, true);
+      evaluatePerizinanDiff(snap.perizinan, true);
+    }
+    notifyPortalDataMutated();
+    window.dispatchEvent(
+      new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key: 'all' } })
+    );
+  };
+
+  const onVisibilityOrFocus = () => {
+    if (document.visibilityState === 'visible') {
+      void runResync();
+    }
+  };
+  const onOnline = () => {
+    void runResync();
+  };
+
+  document.addEventListener('visibilitychange', onVisibilityOrFocus);
+  window.addEventListener('online', onOnline);
+
+  const fallbackPollId = window.setInterval(() => {
+    if (!realtimeSubscribed && document.visibilityState === 'visible') {
+      void runResync();
+    }
+  }, 25_000);
+
+  return () => {
+    disposed = true;
+    window.clearInterval(fallbackPollId);
+    document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+    window.removeEventListener('online', onOnline);
+    if (supabase && channel) {
+      void supabase.removeChannel(channel).catch(() => {});
+    }
+  };
+}

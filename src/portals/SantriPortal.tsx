@@ -34,6 +34,7 @@ import type {
 } from '../shared/types';
 import { apiRequest, updateMySantriPhoto } from '../lib/api';
 import { uploadSantriPhoto } from '../lib/storage';
+import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
 import { PortalSuspenseFallback, usePortalSwrCache } from '../lib/portalSwrCache';
 import {
   formatDateId,
@@ -265,6 +266,16 @@ export function SantriPortal({
 
   useEffect(() => {
     void loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    const onRealtimeSync = (event: Event) => {
+      const key = (event as CustomEvent<{ key?: string }>).detail?.key;
+      if (key === 'deviceTokens') return;
+      void loadData();
+    };
+    window.addEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+    return () => window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
   }, [loadData]);
 
   const activePhotoUrl = profil?.fotoUrl || user.fotoUrl || '';

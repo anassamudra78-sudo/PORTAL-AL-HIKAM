@@ -62,6 +62,7 @@ import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTicke
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
 import { canUserManageTicker, TickerManagerModal } from '../components/shared/TickerManagerModal';
 import { apiRequest } from '../lib/api';
+import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
 import { formatDateId, formatRupiah } from '../lib/format';
 import {
   ModalSuspenseFallback,
@@ -668,6 +669,16 @@ export function PengurusPortal({
 
   useEffect(() => {
     void loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    const onRealtimeSync = (event: Event) => {
+      const key = (event as CustomEvent<{ key?: string }>).detail?.key;
+      if (key === 'deviceTokens') return;
+      void loadData();
+    };
+    window.addEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+    return () => window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
   }, [loadData]);
 
   useEffect(() => {

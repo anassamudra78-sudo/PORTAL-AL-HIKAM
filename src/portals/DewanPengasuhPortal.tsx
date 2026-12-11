@@ -50,6 +50,7 @@ import { getStaffRanahList } from '../shared/types';
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatRupiah } from '../lib/format';
 import { useNotificationInbox } from '../lib/notificationsRead';
+import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
 import { usePortalSwrCache } from '../lib/portalSwrCache';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
@@ -488,6 +489,16 @@ export function DewanPengasuhPortal({
 
   useEffect(() => {
     void loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    const onRealtimeSync = (event: Event) => {
+      const key = (event as CustomEvent<{ key?: string }>).detail?.key;
+      if (key === 'deviceTokens') return;
+      void loadData();
+    };
+    window.addEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+    return () => window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
   }, [loadData]);
 
   useEffect(() => {

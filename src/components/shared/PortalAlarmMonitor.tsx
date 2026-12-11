@@ -9,6 +9,7 @@ import {
   playPrayerEntryAlarm,
   playScheduleChimeAlarm,
 } from '../../lib/portalAlarms';
+import { showPortalDeviceNotification } from '../../utils/pushNotifications';
 import { AlHikamEmblem } from '../ornaments/IslamicPattern';
 
 interface AlarmBannerItem {
@@ -41,18 +42,7 @@ function markTriggeredFlag(storageKey: string): void {
 }
 
 function showGrantedSystemNotification(title: string, body: string, tag: string): void {
-  if (typeof window === 'undefined' || !('Notification' in window)) return;
-  if (Notification.permission !== 'granted') return;
-  try {
-    new Notification(title, {
-      body,
-      icon: '/logo-alhikam.png',
-      badge: '/logo-alhikam.png',
-      tag,
-    });
-  } catch {
-    // Beberapa browser mobile mewajibkan SW notification; banner in-app tetap tampil
-  }
+  void showPortalDeviceNotification({ title, body, tag });
 }
 
 export const PortalAlarmMonitor: React.FC<PortalAlarmMonitorProps> = ({ activeRole }) => {
