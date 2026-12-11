@@ -98,12 +98,6 @@ function getJakartaPeriodeNow(): string {
   }).format(new Date());
 }
 
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'AH';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
-}
 
 function downloadCsvFile(filename: string, headers: string[], rows: Array<Array<string | number>>) {
   const escapeCell = (val: string | number) => {
@@ -1258,248 +1252,124 @@ export function DewanPengasuhPortal({
               </div>
 
               {monitorTab === 'santri' ? (
-                <>
-                  {/* Tampilan Mobile (< 768px): Kartu Santri */}
-                  <div className="md:hidden space-y-3">
-                    {filteredSantri.map((s) => (
-                      <div
-                        key={`m-santri-${s.id}`}
-                        className="rounded-2xl bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] p-4 shadow-sm"
-                      >
-                        <div className="flex items-start justify-between gap-2.5">
-                          <div className="flex items-start gap-3 min-w-0">
-                            <div className="w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/70 text-[#0B3D2E] dark:text-emerald-200 font-display text-xs font-bold flex items-center justify-center shrink-0">
-                              {getInitials(s.nama)}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="font-semibold text-sm text-[#0C3B2E] dark:text-emerald-200 leading-snug">
-                                {s.nama}
+                <DataPanel noPadding>
+                  <div className="w-full overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
+                          <th className="py-3 px-4 whitespace-nowrap">Santri & NIS</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Asrama & Kelas</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Wali Santri</th>
+                          <th className="py-3 px-4 text-right whitespace-nowrap">Capaian Tahfidz</th>
+                          <th className="py-3 px-4 text-right whitespace-nowrap">Poin Disiplin</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
+                        {filteredSantri.map((s) => (
+                          <tr key={s.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{s.nama}</div>
+                              <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 tabular-nums">
+                                NIS {s.nis} · {s.jenisKelamin} · {s.kotaAsal}
                               </div>
-                              <div className="text-[11px] text-[#597067] dark:text-slate-300 mt-0.5 leading-snug">
-                                NIS {s.nis} · {s.asrama} · {s.jenjang}
+                            </td>
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <div className="text-[#14241E] dark:text-slate-100">
+                                {s.asrama} · Kamar {s.kamar}
                               </div>
-                            </div>
-                          </div>
-                          <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-                              s.status === 'aktif'
-                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70'
-                                : s.status === 'pendaftar_baru'
-                                ? 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/60'
-                                : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60'
-                            }`}
-                          >
-                            {s.status === 'aktif'
-                              ? 'Santri Aktif'
-                              : s.status === 'pendaftar_baru'
-                              ? 'Pendaftar Baru'
-                              : 'Cuti'}
-                          </span>
-                        </div>
-
-                        <div className="mt-3 pt-3 border-t border-slate-100 dark:border-[#19332A] space-y-1 text-xs text-slate-600 dark:text-slate-300">
-                          <div className="truncate">
-                            <span className="font-semibold text-slate-700 dark:text-slate-200">Wali:</span> {s.namaWali}{' '}
-                            ({s.kontakWali})
-                          </div>
-                          <div>
-                            <span className="font-semibold text-slate-700 dark:text-slate-200">Tahfidz:</span>{' '}
-                            <span className="font-mono font-semibold text-[#0C3B2E] dark:text-emerald-200 tabular-nums">
+                              <div className="text-[11px] text-[#597067] dark:text-slate-300">
+                                {s.jenjang} · {s.namaKelas}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <div className="text-[#14241E] dark:text-slate-100">{s.namaWali}</div>
+                              <div className="text-[11px] text-[#647D73] dark:text-slate-400">{s.kontakWali}</div>
+                            </td>
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#0C3B2E] dark:text-emerald-200 font-semibold whitespace-nowrap">
                               {s.capaianJuz} / {s.targetJuz} Juz
-                            </span>
-                          </div>
-                          <div>
-                            <span className="font-semibold text-slate-700 dark:text-slate-200">Poin Disiplin:</span>{' '}
-                            <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                            </td>
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold whitespace-nowrap">
                               {s.poinKedisiplinan}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
+                            </td>
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <StatusIndicator
+                                label={
+                                  s.status === 'aktif'
+                                    ? 'Santri Aktif'
+                                    : s.status === 'pendaftar_baru'
+                                    ? 'Pendaftar Baru'
+                                    : 'Cuti'
+                                }
+                                tone={
+                                  s.status === 'aktif'
+                                    ? 'success'
+                                    : s.status === 'pendaftar_baru'
+                                    ? 'info'
+                                    : 'warning'
+                                }
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-
-                  {/* Tampilan Tablet & Laptop (>= 768px): Tabel Tetap Utuh */}
-                  <div className="hidden md:block">
-                    <DataPanel noPadding>
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
-                          <thead>
-                            <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                              <th className="py-3 px-4">Santri & NIS</th>
-                              <th className="py-3 px-4">Asrama & Kelas</th>
-                              <th className="py-3 px-4">Wali Santri</th>
-                              <th className="py-3 px-4 text-right">Capaian Tahfidz</th>
-                              <th className="py-3 px-4 text-right">Poin Disiplin</th>
-                              <th className="py-3 px-4">Status</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
-                            {filteredSantri.map((s) => (
-                              <tr key={s.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
-                                <td className="py-3.5 px-4">
-                                  <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{s.nama}</div>
-                                  <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 tabular-nums">
-                                    NIS {s.nis} · {s.jenisKelamin} · {s.kotaAsal}
-                                  </div>
-                                </td>
-                                <td className="py-3.5 px-4">
-                                  <div className="text-[#14241E] dark:text-slate-100">
-                                    {s.asrama} · Kamar {s.kamar}
-                                  </div>
-                                  <div className="text-[11px] text-[#597067] dark:text-slate-300">
-                                    {s.jenjang} · {s.namaKelas}
-                                  </div>
-                                </td>
-                                <td className="py-3.5 px-4">
-                                  <div className="text-[#14241E] dark:text-slate-100">{s.namaWali}</div>
-                                  <div className="text-[11px] text-[#647D73] dark:text-slate-400">{s.kontakWali}</div>
-                                </td>
-                                <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#0C3B2E] dark:text-emerald-200 font-semibold">
-                                  {s.capaianJuz} / {s.targetJuz} Juz
-                                </td>
-                                <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold">
-                                  {s.poinKedisiplinan}
-                                </td>
-                                <td className="py-3.5 px-4">
-                                  <StatusIndicator
-                                    label={
-                                      s.status === 'aktif'
-                                        ? 'Santri Aktif'
-                                        : s.status === 'pendaftar_baru'
-                                        ? 'Pendaftar Baru'
-                                        : 'Cuti'
-                                    }
-                                    tone={
-                                      s.status === 'aktif'
-                                        ? 'success'
-                                        : s.status === 'pendaftar_baru'
-                                        ? 'info'
-                                        : 'warning'
-                                    }
-                                  />
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </DataPanel>
-                  </div>
-                </>
+                </DataPanel>
               ) : (
-                <>
-                  {/* Tampilan Mobile (< 768px): Kartu Asatidz & Pengurus/Pengasuh */}
-                  <div className="md:hidden space-y-3">
-                    {filteredStaff.map((st) => (
-                      <div
-                        key={`m-staff-${st.id}`}
-                        className="rounded-2xl bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] p-4 shadow-sm"
-                      >
-                        <div className="flex items-start justify-between gap-2.5">
-                          <div className="flex items-start gap-3 min-w-0">
-                            <div className="w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/70 text-[#0B3D2E] dark:text-emerald-200 font-display text-xs font-bold flex items-center justify-center shrink-0">
-                              {getInitials(st.nama)}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="font-semibold text-sm text-[#0C3B2E] dark:text-emerald-200 leading-snug">
-                                {st.nama}
-                              </div>
-                              <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
-                                {st.nip}
-                              </div>
-                            </div>
-                          </div>
-                          <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-                              st.statusKehadiran === 'hadir'
-                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70'
-                                : st.statusKehadiran === 'tugas_luar'
-                                ? 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/60'
-                                : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60'
-                            }`}
-                          >
-                            {st.statusKehadiran === 'hadir'
-                              ? 'Hadir'
-                              : st.statusKehadiran === 'tugas_luar'
-                              ? 'Tugas Luar'
-                              : 'Izin'}
-                          </span>
-                        </div>
-
-                        <div className="mt-3 pt-3 border-t border-slate-100 dark:border-[#19332A] space-y-1 text-xs text-slate-600 dark:text-slate-300">
-                          <div>
-                            <span className="font-semibold text-slate-700 dark:text-slate-200">Jabatan:</span> {st.jabatan}
-                          </div>
-                          <div>
-                            <span className="font-semibold text-slate-700 dark:text-slate-200">
-                              Bidang / Kelas Diampu:
-                            </span>{' '}
-                            {st.bidang || st.bidangPengurus || '-'}
-                            {st.kelasDiampu ? ` · ${st.kelasDiampu}` : ''}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
+                <DataPanel noPadding>
+                  <div className="w-full overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
+                          <th className="py-3 px-4 whitespace-nowrap">Nama & NIP</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Jabatan</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Bidang / Kelas Diampu</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Status Hari Ini</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
+                        {filteredStaff.map((st) => (
+                          <tr key={st.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{st.nama}</div>
+                              <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400">{st.nip}</div>
+                            </td>
+                            <td className="py-3.5 px-4 text-[#14241E] dark:text-slate-100 font-medium whitespace-nowrap">
+                              {st.jabatan}
+                            </td>
+                            <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300 whitespace-nowrap">
+                              <div>{st.bidang || st.bidangPengurus || '-'}</div>
+                              {st.kelasDiampu && (
+                                <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
+                                  {st.kelasDiampu}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <StatusIndicator
+                                label={
+                                  st.statusKehadiran === 'hadir'
+                                    ? 'Hadir Bertugas'
+                                    : st.statusKehadiran === 'tugas_luar'
+                                    ? 'Tugas Luar'
+                                    : 'Izin'
+                                }
+                                tone={
+                                  st.statusKehadiran === 'hadir'
+                                    ? 'success'
+                                    : st.statusKehadiran === 'tugas_luar'
+                                    ? 'info'
+                                    : 'warning'
+                                }
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-
-                  {/* Tampilan Tablet & Laptop (>= 768px): Tabel Tetap Utuh */}
-                  <div className="hidden md:block">
-                    <DataPanel noPadding>
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
-                          <thead>
-                            <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                              <th className="py-3 px-4">Nama & NIP</th>
-                              <th className="py-3 px-4">Jabatan</th>
-                              <th className="py-3 px-4">Bidang / Kelas Diampu</th>
-                              <th className="py-3 px-4">Status Hari Ini</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
-                            {filteredStaff.map((st) => (
-                              <tr key={st.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
-                                <td className="py-3.5 px-4">
-                                  <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{st.nama}</div>
-                                  <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400">{st.nip}</div>
-                                </td>
-                                <td className="py-3.5 px-4 text-[#14241E] dark:text-slate-100 font-medium">
-                                  {st.jabatan}
-                                </td>
-                                <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">
-                                  <div>{st.bidang || st.bidangPengurus || '-'}</div>
-                                  {st.kelasDiampu && (
-                                    <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
-                                      {st.kelasDiampu}
-                                    </div>
-                                  )}
-                                </td>
-                                <td className="py-3.5 px-4">
-                                  <StatusIndicator
-                                    label={
-                                      st.statusKehadiran === 'hadir'
-                                        ? 'Hadir Bertugas'
-                                        : st.statusKehadiran === 'tugas_luar'
-                                        ? 'Tugas Luar'
-                                        : 'Izin'
-                                    }
-                                    tone={
-                                      st.statusKehadiran === 'hadir'
-                                        ? 'success'
-                                        : st.statusKehadiran === 'tugas_luar'
-                                        ? 'info'
-                                        : 'warning'
-                                    }
-                                  />
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </DataPanel>
-                  </div>
-                </>
+                </DataPanel>
               )}
             </div>
           )}

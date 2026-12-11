@@ -1046,44 +1046,15 @@ export function SantriPortal({
                 </DataPanel>
               ) : (
                 <DataPanel title="Jadwal Pelajaran Diniyah, Kitab Kuning & Tahfidz" noPadding>
-                  {/* Tampilan Mobile: Card List */}
-                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
-                    {jadwalPelajaran.map((jp) => (
-                      <div key={`m-${jp.id}`} className="p-4 flex items-start gap-3">
-                        <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-[#0B3D2E] dark:text-emerald-200 flex items-center justify-center shrink-0">
-                          <CalendarClock className="w-5 h-5" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 leading-snug">
-                            {jp.mataPelajaran}
-                          </div>
-                          <div className="text-xs text-[#4C635A] dark:text-slate-300 mt-0.5">
-                            {jp.kitab} · {jp.ustadzNama}
-                          </div>
-                          <div className="text-[11px] text-[#597067] dark:text-slate-300 mt-1">
-                            {jp.kategori} · {jp.ruang}
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <div className="text-xs font-bold text-[#0B3D2E] dark:text-emerald-200">{jp.hari}</div>
-                          <div className="font-mono text-[11px] text-[#9A721A] dark:text-[#E8C55A] tabular-nums mt-0.5">
-                            {jp.waktu}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Tampilan Tablet & Desktop: Tabel */}
-                  <div className="hidden md:block overflow-x-auto">
+                  <div className="w-full overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                          <th className="py-3 px-4">Hari &amp; Waktu</th>
-                          <th className="py-3 px-4">Mata Pelajaran / Kitab</th>
-                          <th className="py-3 px-4">Bidang</th>
-                          <th className="py-3 px-4">Pengampu</th>
-                          <th className="py-3 px-4">Ruang</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Hari &amp; Waktu</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Mata Pelajaran / Kitab</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Bidang</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Pengampu</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Ruang</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
@@ -1095,13 +1066,13 @@ export function SantriPortal({
                                 {jp.waktu}
                               </div>
                             </td>
-                            <td className="py-3.5 px-4">
+                            <td className="py-3.5 px-4 whitespace-nowrap">
                               <div className="font-semibold text-[#14241E] dark:text-slate-100">{jp.mataPelajaran}</div>
                               <div className="text-[11px] text-[#597067] dark:text-slate-300">{jp.kitab}</div>
                             </td>
-                            <td className="py-3.5 px-4 text-[#597067] dark:text-slate-300">{jp.kategori}</td>
-                            <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">{jp.ustadzNama}</td>
-                            <td className="py-3.5 px-4 text-[#597067] dark:text-slate-300">{jp.ruang}</td>
+                            <td className="py-3.5 px-4 text-[#597067] dark:text-slate-300 whitespace-nowrap">{jp.kategori}</td>
+                            <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300 whitespace-nowrap">{jp.ustadzNama}</td>
+                            <td className="py-3.5 px-4 text-[#597067] dark:text-slate-300 whitespace-nowrap">{jp.ruang}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1406,52 +1377,14 @@ export function SantriPortal({
                       description="Presensi halaqah dan kelas diniyah Anda akan tampil di sini."
                     />
                   ) : (
-                    <>
-                      {/* Tampilan Mobile: Card List */}
-                      <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
-                        {absensi.map((a) => (
-                          <div key={`m-${a.id}`} className="p-4 flex items-center justify-between gap-3">
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-[#0B3D2E] dark:text-emerald-200 flex items-center justify-center shrink-0">
-                                <ClipboardCheck className="w-5 h-5" />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
-                                  {a.namaKelas}
-                                </div>
-                                <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
-                                  {formatDateId(a.tanggal)} · {a.sesi}
-                                </div>
-                                <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5 truncate">
-                                  {a.keterangan || `Oleh ${a.dicatatOleh}`}
-                                </div>
-                              </div>
-                            </div>
-                            <div className="shrink-0">
-                              <StatusIndicator
-                                label={a.status.toUpperCase()}
-                                tone={
-                                  a.status === 'hadir'
-                                    ? 'success'
-                                    : a.status === 'alpa'
-                                    ? 'danger'
-                                    : 'warning'
-                                }
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Tampilan Tablet & Desktop: Tabel */}
-                      <div className="hidden md:block overflow-x-auto">
+                      <div className="w-full overflow-x-auto">
                         <table className="w-full text-left border-collapse text-xs">
                           <thead>
                             <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                              <th className="py-3 px-4">Tanggal</th>
-                              <th className="py-3 px-4">Kelas &amp; Sesi</th>
-                              <th className="py-3 px-4">Status</th>
-                              <th className="py-3 px-4">Keterangan &amp; Pengampu</th>
+                              <th className="py-3 px-4 whitespace-nowrap">Tanggal</th>
+                              <th className="py-3 px-4 whitespace-nowrap">Kelas &amp; Sesi</th>
+                              <th className="py-3 px-4 whitespace-nowrap">Status</th>
+                              <th className="py-3 px-4 whitespace-nowrap">Keterangan &amp; Pengampu</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
@@ -1460,11 +1393,11 @@ export function SantriPortal({
                                 <td className="py-3.5 px-4 font-mono text-[11px] whitespace-nowrap">
                                   {formatDateId(a.tanggal)}
                                 </td>
-                                <td className="py-3.5 px-4">
+                                <td className="py-3.5 px-4 whitespace-nowrap">
                                   <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{a.namaKelas}</div>
                                   <div className="text-[#597067] dark:text-slate-300">{a.sesi}</div>
                                 </td>
-                                <td className="py-3.5 px-4">
+                                <td className="py-3.5 px-4 whitespace-nowrap">
                                   <StatusIndicator
                                     label={a.status.toUpperCase()}
                                     tone={
@@ -1476,7 +1409,7 @@ export function SantriPortal({
                                     }
                                   />
                                 </td>
-                                <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">
+                                <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300 whitespace-nowrap">
                                   <div>{a.keterangan}</div>
                                   <div className="text-[11px] text-[#647D73] dark:text-slate-400">Oleh {a.dicatatOleh}</div>
                                 </td>
@@ -1485,7 +1418,6 @@ export function SantriPortal({
                           </tbody>
                         </table>
                       </div>
-                    </>
                   )}
                 </DataPanel>
               )}
@@ -1555,72 +1487,37 @@ export function SantriPortal({
 
               {riwayatTab === 'raport' && (
                 <DataPanel title={`Nilai & Raport Semester · Rata-Rata ${rataNilai}`} noPadding>
-                  {/* Tampilan Mobile: Card List Nilai ala Referensi */}
-                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
-                    {nilai.map((n) => (
-                      <div key={`m-${n.id}`} className="p-4 flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-11 h-11 rounded-2xl bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 flex items-center justify-center shrink-0">
-                            <GraduationCap className="w-5 h-5" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
-                              {n.mataPelajaran}
-                            </div>
-                            <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
-                              {n.kategori} · Tugas {n.nilaiTugas} · Ujian {n.nilaiUjian}
-                            </div>
-                            {n.catatan && (
-                              <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5 truncate">
-                                {n.catatan}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <div className="font-display text-lg font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums">
-                            {n.nilaiAkhir}
-                          </div>
-                          <div className="text-[11px] font-bold text-[#9A721A] dark:text-[#E8C55A]">
-                            {n.predikat}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Tampilan Tablet & Desktop: Tabel */}
-                  <div className="hidden md:block overflow-x-auto">
+                  <div className="w-full overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                          <th className="py-3 px-4">Mata Pelajaran</th>
-                          <th className="py-3 px-4">Bidang</th>
-                          <th className="py-3 px-4 text-right">Tugas</th>
-                          <th className="py-3 px-4 text-right">Ujian</th>
-                          <th className="py-3 px-4 text-right">Akhir</th>
-                          <th className="py-3 px-4">Predikat</th>
-                          <th className="py-3 px-4">Catatan Ustadz</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Mata Pelajaran</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Bidang</th>
+                          <th className="py-3 px-4 text-right whitespace-nowrap">Tugas</th>
+                          <th className="py-3 px-4 text-right whitespace-nowrap">Ujian</th>
+                          <th className="py-3 px-4 text-right whitespace-nowrap">Akhir</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Predikat</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Catatan Ustadz</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                         {nilai.map((n) => (
                           <tr key={n.id}>
-                            <td className="py-3.5 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                            <td className="py-3.5 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
                               {n.mataPelajaran}
                             </td>
-                            <td className="py-3.5 px-4 text-[#597067] dark:text-slate-300">{n.kategori}</td>
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums">
+                            <td className="py-3.5 px-4 text-[#597067] dark:text-slate-300 whitespace-nowrap">{n.kategori}</td>
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
                               {n.nilaiTugas}
                             </td>
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums">
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
                               {n.nilaiUjian}
                             </td>
-                            <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#0C3B2E] dark:text-emerald-200">
+                            <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
                               {n.nilaiAkhir}
                             </td>
-                            <td className="py-3.5 px-4 font-bold text-[#9A721A] dark:text-[#E8C55A]">{n.predikat}</td>
-                            <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">{n.catatan}</td>
+                            <td className="py-3.5 px-4 font-bold text-[#9A721A] dark:text-[#E8C55A] whitespace-nowrap">{n.predikat}</td>
+                            <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300 whitespace-nowrap">{n.catatan}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1631,48 +1528,15 @@ export function SantriPortal({
 
               {riwayatTab === 'hafalan' && (
                 <DataPanel title="Riwayat Setoran Hafalan Al-Qur'an Saya" noPadding>
-                  {/* Tampilan Mobile: Card List */}
-                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
-                    {hafalan.map((h) => (
-                      <div key={`m-${h.id}`} className="p-4 flex items-start justify-between gap-3">
-                        <div className="flex items-start gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-2xl bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
-                            <BookOpenCheck className="w-5 h-5" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
-                              Juz {h.juz} · QS. {h.surah} ({h.ayatMulai}–{h.ayatSelesai})
-                            </div>
-                            <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
-                              {formatDateId(h.tanggal)} · {h.jenisSetoran}
-                            </div>
-                            {h.catatan && (
-                              <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">{h.catatan}</div>
-                            )}
-                          </div>
-                        </div>
-                        <div className="shrink-0">
-                          <StatusIndicator
-                            label={
-                              h.statusVerifikasi === 'terverifikasi' ? h.predikat : 'Menunggu Uji'
-                            }
-                            tone={h.statusVerifikasi === 'terverifikasi' ? 'success' : 'warning'}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Tampilan Tablet & Desktop: Tabel */}
-                  <div className="hidden md:block overflow-x-auto">
+                  <div className="w-full overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                          <th className="py-3 px-4">Tanggal</th>
-                          <th className="py-3 px-4">Juz & Surah</th>
-                          <th className="py-3 px-4">Jenis</th>
-                          <th className="py-3 px-4">Status & Predikat</th>
-                          <th className="py-3 px-4">Catatan</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Tanggal</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Juz & Surah</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Jenis</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Status & Predikat</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Catatan</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
@@ -1681,11 +1545,11 @@ export function SantriPortal({
                             <td className="py-3.5 px-4 font-mono text-[11px] whitespace-nowrap">
                               {formatDateId(h.tanggal)}
                             </td>
-                            <td className="py-3.5 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                            <td className="py-3.5 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
                               Juz {h.juz} · QS. {h.surah} ({h.ayatMulai}–{h.ayatSelesai})
                             </td>
-                            <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">{h.jenisSetoran}</td>
-                            <td className="py-3.5 px-4">
+                            <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300 whitespace-nowrap">{h.jenisSetoran}</td>
+                            <td className="py-3.5 px-4 whitespace-nowrap">
                               <StatusIndicator
                                 label={
                                   h.statusVerifikasi === 'terverifikasi'
@@ -1697,7 +1561,7 @@ export function SantriPortal({
                                 }
                               />
                             </td>
-                            <td className="py-3.5 px-4 text-[#597067] dark:text-slate-300">{h.catatan}</td>
+                            <td className="py-3.5 px-4 text-[#597067] dark:text-slate-300 whitespace-nowrap">{h.catatan}</td>
                           </tr>
                         ))}
                       </tbody>

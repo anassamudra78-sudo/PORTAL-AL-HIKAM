@@ -1063,43 +1063,15 @@ export function AsatidzPortal({
                 subtitle="Tersinkron ke Portal Santri untuk mata pelajaran Diniyah, Kitab Kuning, Tahfidz, dan Umum."
                 noPadding
               >
-                <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
-                  {jadwalPelajaran.map((jp) => (
-                    <div key={`mob-jp-${jp.id}`} className="p-4 flex items-start gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-[#0B3D2E] dark:text-emerald-200 flex items-center justify-center shrink-0 mt-0.5">
-                        <BookOpen className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-[#14241E] dark:text-slate-100 truncate">
-                            {jp.mataPelajaran}
-                          </span>
-                          <span className="text-[11px] font-semibold text-[#9A721A] dark:text-[#E8C55A] shrink-0">
-                            {jp.kategori}
-                          </span>
-                        </div>
-                        <div className="text-xs text-[#597067] dark:text-slate-300">{jp.kitab}</div>
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4C635A] dark:text-slate-300 pt-0.5">
-                          <span className="font-mono font-semibold text-[#0B3D2E] dark:text-emerald-200">
-                            {jp.hari} · {jp.waktu}
-                          </span>
-                          <span>
-                            {jp.ustadzNama} · {jp.ruang}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="hidden md:block overflow-x-auto">
+                <div className="w-full overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                        <th className="py-3 px-4">Hari &amp; Jam</th>
-                        <th className="py-3 px-4">Mata Pelajaran / Kitab</th>
-                        <th className="py-3 px-4">Bidang</th>
-                        <th className="py-3 px-4">Pengampu</th>
-                        <th className="py-3 px-4">Ruang</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Hari &amp; Jam</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Mata Pelajaran / Kitab</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Bidang</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Pengampu</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Ruang</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
@@ -1111,13 +1083,13 @@ export function AsatidzPortal({
                               {jp.waktu}
                             </div>
                           </td>
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-4 whitespace-nowrap">
                             <div className="font-semibold text-[#14241E] dark:text-slate-100">{jp.mataPelajaran}</div>
                             <div className="text-[11px] text-[#597067] dark:text-slate-300">{jp.kitab}</div>
                           </td>
-                          <td className="py-3 px-4 text-[#597067] dark:text-slate-300">{jp.kategori}</td>
-                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">{jp.ustadzNama}</td>
-                          <td className="py-3 px-4 text-[#597067] dark:text-slate-300">{jp.ruang}</td>
+                          <td className="py-3 px-4 text-[#597067] dark:text-slate-300 whitespace-nowrap">{jp.kategori}</td>
+                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300 whitespace-nowrap">{jp.ustadzNama}</td>
+                          <td className="py-3 px-4 text-[#597067] dark:text-slate-300 whitespace-nowrap">{jp.ruang}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1459,63 +1431,15 @@ export function AsatidzPortal({
                   }
                   noPadding
                 >
-                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
-                    {scopedAbsensi
-                      .filter((a) => {
-                        if (absFilter === 'hadir') return a.status === 'hadir';
-                        if (absFilter === 'izin_sakit')
-                          return a.status === 'izin' || a.status === 'sakit';
-                        if (absFilter === 'alpa') return a.status === 'alpa';
-                        return true;
-                      })
-                      .map((a) => (
-                    <div key={`mob-abs-${a.id}`} className="p-4 flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-800/70 text-[#0B3D2E] dark:text-emerald-200 font-display text-xs font-bold flex items-center justify-center shrink-0">
-                        {a.namaSantri
-                          .split(/\s+/)
-                          .filter(Boolean)
-                          .slice(0, 2)
-                          .map((p) => p[0]?.toUpperCase() ?? '')
-                          .join('')}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-semibold text-[#0C3B2E] dark:text-emerald-200 truncate">
-                          {a.namaSantri}
-                        </div>
-                        <div className="text-xs text-[#597067] dark:text-slate-300 truncate">
-                          {a.namaKelas} · {a.namaKitab || a.sesi}
-                        </div>
-                        <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 mt-0.5">
-                          {formatDateId(a.tanggal)}
-                          {a.waktuCatat ? ` · ${a.waktuCatat}` : ''}
-                          {a.dicatatOleh ? ` · ${a.dicatatOleh}` : ''}
-                          {a.keterangan && a.keterangan !== '-' ? ` · ${a.keterangan}` : ''}
-                        </div>
-                      </div>
-                      <div className="shrink-0">
-                        <StatusIndicator
-                          label={a.status.toUpperCase()}
-                          tone={
-                            a.status === 'hadir'
-                              ? 'success'
-                              : a.status === 'alpa'
-                              ? 'danger'
-                              : 'warning'
-                          }
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="hidden md:block overflow-x-auto">
+                <div className="w-full overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                        <th className="py-3 px-4">Tanggal &amp; Waktu</th>
-                        <th className="py-3 px-4">Santri</th>
-                        <th className="py-3 px-4">Kelas &amp; Kitab / Sesi</th>
-                        <th className="py-3 px-4">Status</th>
-                        <th className="py-3 px-4">Keterangan &amp; Pencatat</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Tanggal &amp; Waktu</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Santri</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Kelas &amp; Kitab / Sesi</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Status</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Keterangan &amp; Pencatat</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
@@ -1537,16 +1461,16 @@ export function AsatidzPortal({
                               </div>
                             )}
                           </td>
-                          <td className="py-3 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                          <td className="py-3 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
                             {a.namaSantri}
                           </td>
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-4 whitespace-nowrap">
                             <div>{a.namaKelas}</div>
                             <div className="text-[11px] text-[#597067] dark:text-slate-300">
                               {a.namaKitab || a.sesi}
                             </div>
                           </td>
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-4 whitespace-nowrap">
                             <StatusIndicator
                               label={a.status.toUpperCase()}
                               tone={
@@ -1558,7 +1482,7 @@ export function AsatidzPortal({
                               }
                             />
                           </td>
-                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">
+                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300 whitespace-nowrap">
                             <div>{a.keterangan}</div>
                             {a.dicatatOleh && (
                               <div className="text-[10px] text-[#647D73] dark:text-slate-400">
@@ -1672,45 +1596,17 @@ export function AsatidzPortal({
                   }
                   noPadding
                 >
-                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
-                    {scopedNilai
-                      .filter((n) => (nilaiFilter === 'semua' ? true : n.kategori === nilaiFilter))
-                      .map((n) => (
-                      <div key={`mob-nil-${n.id}`} className="p-4 flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-[#9A721A] dark:text-[#E8C55A] flex items-center justify-center shrink-0">
-                          <ClipboardEdit className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm font-semibold text-[#0C3B2E] dark:text-emerald-200 truncate">
-                            {n.namaSantri}
-                          </div>
-                          <div className="text-xs text-[#14241E] dark:text-slate-100 truncate">
-                            {n.mataPelajaran} · {n.kategori}
-                          </div>
-                          <div className="text-[11px] text-[#597067] dark:text-slate-300 font-mono mt-0.5 tabular-nums">
-                            Tugas {n.nilaiTugas} · Ujian {n.nilaiUjian}
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <div className="font-mono text-base font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums">
-                            {n.nilaiAkhir}
-                          </div>
-                          <div className="text-[11px] font-bold text-[#9A721A] dark:text-[#E8C55A]">{n.predikat}</div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="hidden md:block overflow-x-auto">
+                  <div className="w-full overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                          <th className="py-3 px-4">Santri</th>
-                          <th className="py-3 px-4">Mata Pelajaran</th>
-                          <th className="py-3 px-4 text-right">Tugas</th>
-                          <th className="py-3 px-4 text-right">Ujian</th>
-                          <th className="py-3 px-4 text-right">Akhir</th>
-                          <th className="py-3 px-4">Predikat</th>
-                          <th className="py-3 px-4">Catatan</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Santri</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Mata Pelajaran</th>
+                          <th className="py-3 px-4 text-right whitespace-nowrap">Tugas</th>
+                          <th className="py-3 px-4 text-right whitespace-nowrap">Ujian</th>
+                          <th className="py-3 px-4 text-right whitespace-nowrap">Akhir</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Predikat</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Catatan</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
@@ -1718,24 +1614,24 @@ export function AsatidzPortal({
                           .filter((n) => (nilaiFilter === 'semua' ? true : n.kategori === nilaiFilter))
                           .map((n) => (
                           <tr key={n.id}>
-                            <td className="py-3.5 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                            <td className="py-3.5 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
                               {n.namaSantri}
                             </td>
-                            <td className="py-3.5 px-4">
+                            <td className="py-3.5 px-4 whitespace-nowrap">
                               <div>{n.mataPelajaran}</div>
                               <div className="text-[11px] text-[#597067] dark:text-slate-300">{n.kategori}</div>
                             </td>
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums">
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
                               {n.nilaiTugas}
                             </td>
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums">
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
                               {n.nilaiUjian}
                             </td>
-                            <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#0C3B2E] dark:text-emerald-200">
+                            <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
                               {n.nilaiAkhir}
                             </td>
-                            <td className="py-3.5 px-4 font-bold text-[#9A721A] dark:text-[#E8C55A]">{n.predikat}</td>
-                            <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">{n.catatan}</td>
+                            <td className="py-3.5 px-4 font-bold text-[#9A721A] dark:text-[#E8C55A] whitespace-nowrap">{n.predikat}</td>
+                            <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300 whitespace-nowrap">{n.catatan}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1749,58 +1645,15 @@ export function AsatidzPortal({
                 subtitle="Ringkasan rata-rata nilai Diniyah, Kitab Kuning, Tahfidz, dan capaian hafalan santri."
                 noPadding
               >
-                <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
-                  {scopedSantri
-                    .filter((s) => s.status === 'aktif')
-                    .map((s) => {
-                      const list = scopedNilai.filter((n) => n.santriId === s.id);
-                      const avg =
-                        list.length > 0
-                          ? Math.round(
-                              (list.reduce((a, b) => a + b.nilaiAkhir, 0) / list.length) * 10
-                            ) / 10
-                          : null;
-                      return (
-                        <div key={`mob-rapor-${s.id}`} className="p-4 flex items-center justify-between gap-3">
-                          <div className="min-w-0 flex-1">
-                            <div className="text-sm font-semibold text-[#0C3B2E] dark:text-emerald-200 truncate">
-                              {s.nama}
-                            </div>
-                            <div className="text-xs text-[#597067] dark:text-slate-300">
-                              NIS {s.nis} · {s.jenjang}
-                            </div>
-                            <div className="text-[11px] font-mono text-[#4C635A] dark:text-slate-300 mt-0.5 tabular-nums">
-                              {list.length} Mapel · {s.capaianJuz}/{s.targetJuz} Juz
-                            </div>
-                          </div>
-                          <div className="text-right shrink-0 space-y-1">
-                            <div className="font-mono text-base font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums">
-                              {avg ?? '—'}
-                            </div>
-                            <StatusIndicator
-                              label={
-                                avg === null
-                                  ? 'Menunggu'
-                                  : avg >= 75
-                                  ? 'Tuntas'
-                                  : 'Pembinaan'
-                              }
-                              tone={avg === null ? 'neutral' : avg >= 75 ? 'success' : 'warning'}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                </div>
-                <div className="hidden md:block overflow-x-auto">
+                <div className="w-full overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                        <th className="py-3 px-4">Santri &amp; Jenjang</th>
-                        <th className="py-3 px-4 text-right">Mapel Dinilai</th>
-                        <th className="py-3 px-4 text-right">Rata-Rata Rapor</th>
-                        <th className="py-3 px-4 text-right">Capaian Tahfidz</th>
-                        <th className="py-3 px-4">Status Kelulusan Semester</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Santri &amp; Jenjang</th>
+                        <th className="py-3 px-4 text-right whitespace-nowrap">Mapel Dinilai</th>
+                        <th className="py-3 px-4 text-right whitespace-nowrap">Rata-Rata Rapor</th>
+                        <th className="py-3 px-4 text-right whitespace-nowrap">Capaian Tahfidz</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Status Kelulusan Semester</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
@@ -1816,22 +1669,22 @@ export function AsatidzPortal({
                               : null;
                           return (
                             <tr key={`rapor-${s.id}`}>
-                              <td className="py-3 px-4">
+                              <td className="py-3 px-4 whitespace-nowrap">
                                 <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{s.nama}</div>
                                 <div className="text-[11px] text-[#597067] dark:text-slate-300">
                                   NIS {s.nis} · {s.jenjang}
                                 </div>
                               </td>
-                              <td className="py-3 px-4 text-right font-mono tabular-nums">
+                              <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
                                 {list.length}
                               </td>
-                              <td className="py-3 px-4 text-right font-mono font-bold text-[#0C3B2E] dark:text-emerald-200 tabular-nums">
+                              <td className="py-3 px-4 text-right font-mono font-bold text-[#0C3B2E] dark:text-emerald-200 tabular-nums whitespace-nowrap">
                                 {avg ?? '—'}
                               </td>
-                              <td className="py-3 px-4 text-right font-mono tabular-nums">
+                              <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
                                 {s.capaianJuz}/{s.targetJuz} Juz
                               </td>
-                              <td className="py-3 px-4">
+                              <td className="py-3 px-4 whitespace-nowrap">
                                 <StatusIndicator
                                   label={
                                     avg === null
@@ -1936,72 +1789,15 @@ export function AsatidzPortal({
                   }
                   noPadding
                 >
-                  <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
-                    {scopedHafalan
-                      .filter((h) =>
-                        hafalanFilter === 'semua' ? true : h.statusVerifikasi === hafalanFilter
-                      )
-                      .map((h) => (
-                      <div key={`mob-hfl-${h.id}`} className="p-4 space-y-2.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-sm font-semibold text-[#0C3B2E] dark:text-emerald-200 truncate">
-                              {h.namaSantri}
-                            </div>
-                            <div className="text-xs font-medium text-[#14241E] dark:text-slate-100 mt-0.5">
-                              Juz {h.juz} · QS. {h.surah} ({h.ayatMulai}–{h.ayatSelesai})
-                            </div>
-                            <div className="text-[11px] text-[#597067] dark:text-slate-300 mt-0.5">
-                              {formatDateId(h.tanggal)} · {h.jenisSetoran}
-                            </div>
-                          </div>
-                          <StatusIndicator
-                            label={h.predikat}
-                            tone={h.statusVerifikasi === 'terverifikasi' ? 'success' : 'warning'}
-                          />
-                        </div>
-                        {h.catatan && <div className="text-xs text-[#4C635A] dark:text-slate-300">{h.catatan}</div>}
-                        {h.statusVerifikasi === 'menunggu' ? (
-                          <div className="grid grid-cols-3 gap-2 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => handleVerifyHafalan(h.id, 'Mumtaz')}
-                              className="min-h-[40px] px-2.5 py-2 rounded-xl bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold hover:bg-[#134E3D] cursor-pointer"
-                            >
-                              Mumtaz
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleVerifyHafalan(h.id, 'Jayyid Jiddan')}
-                              className="min-h-[40px] px-2.5 py-2 rounded-xl bg-[#E5F3EC] dark:bg-[#132B23] text-[#0C3B2E] dark:text-emerald-200 text-xs font-semibold hover:bg-[#D4EBDE] dark:hover:bg-[#1B3D32] cursor-pointer"
-                            >
-                              Jayyid
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleVerifyHafalan(h.id, 'Perlu Murajaah')}
-                              className="min-h-[40px] px-2.5 py-2 rounded-xl border border-[#CBD7D1] dark:border-[#214237] text-[#526B61] dark:text-slate-300 text-xs font-semibold hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
-                            >
-                              Ulangi
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="text-[11px] text-[#647D73] dark:text-slate-400">
-                            Diverifikasi oleh {h.ustadzPenguji}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="hidden md:block overflow-x-auto">
+                  <div className="w-full overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                          <th className="py-3 px-4">Tanggal & Santri</th>
-                          <th className="py-3 px-4">Juz & Surah</th>
-                          <th className="py-3 px-4">Jenis</th>
-                          <th className="py-3 px-4">Status / Predikat</th>
-                          <th className="py-3 px-4 text-right">Penilaian Uji</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Tanggal & Santri</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Juz & Surah</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Jenis</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Status / Predikat</th>
+                          <th className="py-3 px-4 text-right whitespace-nowrap">Penilaian Uji</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
@@ -2011,20 +1807,20 @@ export function AsatidzPortal({
                           )
                           .map((h) => (
                         <tr key={h.id}>
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4 whitespace-nowrap">
                             <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{h.namaSantri}</div>
                             <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400">
                               {formatDateId(h.tanggal)}
                             </div>
                           </td>
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4 whitespace-nowrap">
                             <div className="font-medium text-[#14241E] dark:text-slate-100">
                               Juz {h.juz} · QS. {h.surah} ({h.ayatMulai}–{h.ayatSelesai})
                             </div>
                             <div className="text-[11px] text-[#597067] dark:text-slate-300">{h.catatan}</div>
                           </td>
-                          <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300">{h.jenisSetoran}</td>
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300 whitespace-nowrap">{h.jenisSetoran}</td>
+                          <td className="py-3.5 px-4 whitespace-nowrap">
                             <StatusIndicator
                               label={h.predikat}
                               tone={

@@ -589,245 +589,38 @@ export function PerizinanSecurityModule({
             description="Ubah filter kategori/status atau buat pencatatan perizinan baru."
           />
         ) : (
-          <>
-            {/* Tampilan Kartu Khusus Mobile (< 768px) */}
-            <div className="md:hidden space-y-3 p-3.5">
-              {filteredList.map((izin) => {
-                const isPulang = izin.jenisIzin === 'Izin Pulang';
-                const st = getPerizinanStatusLabel(
-                  izin.status,
-                  isPulang ? 'izin_pulang' : 'izin_keluar'
-                );
-                const statusPillClass =
-                  st.tone === 'success'
-                    ? 'bg-emerald-100 dark:bg-emerald-950/70 text-[#157347] dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/70'
-                    : st.tone === 'danger'
-                    ? 'bg-rose-100 dark:bg-rose-950/70 text-[#B91C1C] dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/70'
-                    : st.tone === 'warning'
-                    ? 'bg-amber-100 dark:bg-amber-950/70 text-[#9A6700] dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/70'
-                    : 'bg-sky-100 dark:bg-sky-950/70 text-sky-800 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800/70';
-
-                const activeMethod = izin.metodeVerifikasiKembali ?? izin.metodeVerifikasiKeluar;
-                const activePetugas = izin.metodeVerifikasiKembali
-                  ? izin.petugasKembali
-                  : izin.petugasKeluar;
-                const hasPendingOrGatePhase =
-                  izin.status === 'menunggu_persetujuan' ||
-                  izin.status === 'disetujui' ||
-                  izin.status === 'sedang_keluar';
-                const hasGateActions = canVerify && hasPendingOrGatePhase;
-
-                return (
-                  <div
-                    key={izin.id}
-                    className="rounded-2xl bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] p-3.5 shadow-xs space-y-3"
-                  >
-                    {/* Baris Atas */}
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-bold text-sm text-[#0C3B2E] dark:text-emerald-200 leading-snug">
-                          {izin.namaSantri}
+          <div className="w-full overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
+                  <th className="py-3 px-4 whitespace-nowrap">Santri & Kode Izin</th>
+                  <th className="py-3 px-4 whitespace-nowrap">Kategori & Alasan</th>
+                  <th className="py-3 px-4 whitespace-nowrap">Keluar / Batas / Kembali</th>
+                  <th className="py-3 px-4 whitespace-nowrap">Verifikasi & Petugas</th>
+                  <th className="py-3 px-4 whitespace-nowrap">Status & Keterlambatan</th>
+                  {(canVerify || Boolean(securityRestrictionLabel)) && (
+                    <th className="py-3 px-4 text-right whitespace-nowrap">Aksi Gerbang</th>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
+                {filteredList.map((izin) => {
+                  const isPulang = izin.jenisIzin === 'Izin Pulang';
+                  const st = getPerizinanStatusLabel(
+                    izin.status,
+                    isPulang ? 'izin_pulang' : 'izin_keluar'
+                  );
+                  return (
+                    <tr key={izin.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23] align-top">
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{izin.namaSantri}</div>
+                        <div className="text-[11px] text-[#597067] dark:text-slate-300 mt-0.5 font-mono tabular-nums">
+                          {izin.kodeIzin} · NIS {izin.nisSantri}
                         </div>
-                        <div className="text-[11px] text-[#597067] dark:text-slate-300 mt-0.5 leading-snug font-mono tabular-nums">
-                          {izin.kodeIzin} · NIS {izin.nisSantri} · {izin.asrama}
-                        </div>
-                      </div>
-                      <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 whitespace-nowrap ${statusPillClass}`}
-                      >
-                        {st.label}
-                      </span>
-                    </div>
+                        <div className="text-[11px] text-[#647D73] dark:text-slate-400">{izin.asrama}</div>
+                      </td>
 
-                    {/* Baris Tengah */}
-                    <div className="space-y-2.5">
-                      <div className="space-y-1 text-xs">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              isPulang
-                                ? 'bg-amber-100 dark:bg-amber-950/60 text-[#9A721A] dark:text-[#E8C55A]'
-                                : 'bg-emerald-50 dark:bg-emerald-950/50 text-[#0C3B2E] dark:text-emerald-200'
-                            }`}
-                          >
-                            {isPulang ? (
-                              <Home className="w-3 h-3" />
-                            ) : (
-                              <DoorOpen className="w-3 h-3" />
-                            )}
-                            {isPulang ? 'Izin Pulang' : 'Izin Keluar'}
-                          </span>
-                          {!isPulang && (
-                            <span className="text-[11px] font-medium text-[#526B61] dark:text-slate-300">
-                              ({izin.jenisIzin})
-                            </span>
-                          )}
-                        </div>
-                        {izin.tujuan && (
-                          <div className="text-[11px] font-semibold text-[#0C3B2E] dark:text-emerald-200">
-                            Tujuan: {izin.tujuan}
-                          </div>
-                        )}
-                        <div className="text-xs text-[#4C635A] dark:text-slate-300 leading-snug">
-                          {izin.alasan}
-                        </div>
-                        {izin.penjemput && (
-                          <div className="text-[11px] text-[#647D73] dark:text-slate-400">
-                            Penjemput: {izin.penjemput}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 dark:bg-[#132B23] p-2.5 text-[11px]">
-                        <div className="min-w-0">
-                          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#647D73] dark:text-slate-400">
-                            Keluar
-                          </div>
-                          <div className="mt-0.5 font-mono tabular-nums text-[10.5px] leading-tight text-[#14241E] dark:text-slate-100 break-words">
-                            {izin.waktuKeluarAktual
-                              ? formatDateTimeId(izin.waktuKeluarAktual)
-                              : `Rencana ${formatDateTimeId(izin.waktuKeluarRencana)}`}
-                          </div>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#647D73] dark:text-slate-400">
-                            Batas
-                          </div>
-                          <div className="mt-0.5 font-mono tabular-nums text-[10.5px] leading-tight font-semibold text-[#9A721A] dark:text-[#E8C55A] break-words">
-                            {formatDateTimeId(izin.batasKembali)}
-                          </div>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#647D73] dark:text-slate-400">
-                            Kembali
-                          </div>
-                          <div className="mt-0.5 font-mono tabular-nums text-[10.5px] leading-tight text-[#14241E] dark:text-slate-100 break-words">
-                            {formatDateTimeId(izin.waktuKembaliAktual)}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Baris Bawah */}
-                    <div className="pt-2.5 border-t border-slate-100 dark:border-emerald-900/50 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="text-[11px] font-medium text-[#526B61] dark:text-slate-300">
-                        {activeMethod ? (
-                          <span>
-                            {formatVerificationMethod(activeMethod)}
-                            {activePetugas ? ` · ${activePetugas}` : ''}
-                          </span>
-                        ) : (
-                          <span className="text-[#647D73] dark:text-slate-400">
-                            Belum diverifikasi gerbang
-                          </span>
-                        )}
-                      </div>
-                      {izin.waktuKembaliAktual ? (
-                        <span
-                          className={`text-[11px] font-semibold tabular-nums ${
-                            izin.keterlambatanMenit > 0
-                              ? 'text-[#B91C1C] dark:text-rose-300'
-                              : 'text-[#157347] dark:text-emerald-300'
-                          }`}
-                        >
-                          {formatLateness(izin.keterlambatanMenit)}
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-[#647D73] dark:text-slate-400">
-                          {izin.disetujuiOleh ? `Disetujui: ${izin.disetujuiOleh}` : 'Menunggu proses'}
-                        </span>
-                      )}
-                    </div>
-
-                    {hasGateActions && (
-                      <div className="pt-2 border-t border-slate-100 dark:border-emerald-900/50 flex flex-wrap items-center justify-end gap-1.5">
-                        {izin.status === 'menunggu_persetujuan' && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleDecision(izin.id, 'disetujui')}
-                              className="px-2.5 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] text-white text-[11px] font-semibold hover:bg-[#134E3D] cursor-pointer"
-                            >
-                              Setujui
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDecision(izin.id, 'ditolak')}
-                              className="px-2.5 py-1.5 rounded-md border border-[#E5C5C5] dark:border-rose-800/60 text-[#B91C1C] dark:text-rose-300 text-[11px] font-medium hover:bg-[#FEF2F2] dark:hover:bg-rose-950/60 cursor-pointer"
-                            >
-                              Tolak
-                            </button>
-                          </>
-                        )}
-                        {izin.status === 'disetujui' && (
-                          <button
-                            type="button"
-                            onClick={() => openVerification(izin, 'checkout')}
-                            className="px-3 py-1.5 rounded-md bg-[#C99A2E] hover:bg-[#B08320] text-[#06211A] text-[11px] font-bold cursor-pointer"
-                          >
-                            Verifikasi Keluar
-                          </button>
-                        )}
-                        {izin.status === 'sedang_keluar' && (
-                          <button
-                            type="button"
-                            onClick={() => openVerification(izin, 'checkin')}
-                            className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer"
-                          >
-                            Verifikasi Kembali
-                          </button>
-                        )}
-                      </div>
-                    )}
-                    {!canVerify && securityRestrictionLabel && hasPendingOrGatePhase && (
-                      <div className="pt-2 border-t border-slate-100 dark:border-emerald-900/50 flex items-center justify-end">
-                        <span
-                          aria-disabled="true"
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 text-[11px] font-semibold cursor-not-allowed"
-                        >
-                          <Lock className="w-3 h-3 shrink-0" />
-                          <span>{securityRestrictionLabel}</span>
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Tabel Desktop & Tablet (>= 768px) — Tidak Diubah */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                    <th className="py-3 px-4">Santri & Kode Izin</th>
-                    <th className="py-3 px-4">Kategori & Alasan</th>
-                    <th className="py-3 px-4">Keluar / Batas / Kembali</th>
-                    <th className="py-3 px-4">Verifikasi & Petugas</th>
-                    <th className="py-3 px-4">Status & Keterlambatan</th>
-                    {(canVerify || Boolean(securityRestrictionLabel)) && (
-                      <th className="py-3 px-4 text-right">Aksi Gerbang</th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
-                  {filteredList.map((izin) => {
-                    const isPulang = izin.jenisIzin === 'Izin Pulang';
-                    const st = getPerizinanStatusLabel(
-                      izin.status,
-                      isPulang ? 'izin_pulang' : 'izin_keluar'
-                    );
-                    return (
-                      <tr key={izin.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23] align-top">
-                        <td className="py-3.5 px-4">
-                          <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{izin.namaSantri}</div>
-                          <div className="text-[11px] text-[#597067] dark:text-slate-300 mt-0.5 font-mono tabular-nums">
-                            {izin.kodeIzin} · NIS {izin.nisSantri}
-                          </div>
-                          <div className="text-[11px] text-[#647D73] dark:text-slate-400">{izin.asrama}</div>
-                        </td>
-
-                        <td className="py-3.5 px-4 max-w-[250px]">
+                      <td className="py-3.5 px-4 min-w-[220px] max-w-[260px]">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -1004,10 +797,9 @@ export function PerizinanSecurityModule({
                       </tr>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
-          </>
+              </tbody>
+            </table>
+          </div>
         )}
       </DataPanel>
 

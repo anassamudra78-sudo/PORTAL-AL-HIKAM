@@ -758,136 +758,16 @@ export function SuperadminPortal({
             </div>
           </div>
 
-          {/* Tampilan Mobile (< 768px): Kartu SDM */}
-          <div className="md:hidden space-y-3">
-            {sdmList
-              .filter((st) => {
-                if (sdmFilterRanah === 'semua') return true;
-                return getStaffRanahList(st).includes(sdmFilterRanah);
-              })
-              .map((st) => {
-                const ranahList = getStaffRanahList(st);
-                const initials =
-                  st.nama
-                    .trim()
-                    .split(/\s+/)
-                    .filter(Boolean)
-                    .slice(0, 2)
-                    .map((p) => p[0]?.toUpperCase() ?? '')
-                    .join('') || 'AH';
-                return (
-                  <div
-                    key={`m-sdm-${st.id}`}
-                    className="rounded-2xl bg-white dark:bg-[#0A1914] border border-slate-200/80 dark:border-[#1E3B31] p-4 shadow-sm"
-                  >
-                    <div className="flex items-start justify-between gap-2.5">
-                      <div className="flex items-start gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200/80 dark:border-emerald-800/70 text-[#0B3D2E] dark:text-[#E8C55A] font-display text-xs font-bold flex items-center justify-center shrink-0">
-                          {initials}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="font-semibold text-sm text-slate-900 dark:text-slate-100 leading-snug">
-                            {st.nama}
-                          </div>
-                          <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                            {st.nip}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1 mt-1.5">
-                            {ranahList.map((r) => (
-                              <span
-                                key={r}
-                                className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/70 text-[#0B3D2E] dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60 font-semibold text-[11px]"
-                              >
-                                {STAFF_RANAH_LABELS[r]}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                      <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-                          st.isActivated
-                            ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70'
-                            : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70'
-                        }`}
-                      >
-                        {st.isActivated ? 'Aktif' : 'Menunggu'}
-                      </span>
-                    </div>
-
-                    <div className="mt-3 pt-3 border-t border-slate-100 dark:border-[#19332A] space-y-1 text-xs text-slate-600 dark:text-slate-300">
-                      <div>
-                        <span className="font-semibold text-slate-700 dark:text-slate-200">
-                          Jabatan:
-                        </span>{' '}
-                        {st.jabatan}
-                      </div>
-                      <div>
-                        <span className="font-semibold text-slate-700 dark:text-slate-200">
-                          Bidang:
-                        </span>{' '}
-                        {st.bidang}
-                        {st.kelasDiampu ? ` · ${st.kelasDiampu}` : ''}
-                      </div>
-                      {ranahList.includes('pengurus') && (
-                        <div className="space-y-1">
-                          <div className="text-[11px] font-semibold text-[#9A721A] dark:text-[#E8C55A]">
-                            RBAC: {st.bidangPengurus || 'Pilih saat aktivasi'}
-                          </div>
-                          <div className="flex flex-wrap gap-1">
-                            {extractValidPengurusTasks(st.pengurusTasks).length > 0 ? (
-                              extractValidPengurusTasks(st.pengurusTasks).map((task) => (
-                                <span
-                                  key={task}
-                                  className="inline-block px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-[10px] font-semibold"
-                                >
-                                  {PENGURUS_TASK_LABELS[task]}
-                                </span>
-                              ))
-                            ) : (
-                              <span className="inline-block px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#132B23] text-slate-600 dark:text-slate-300 text-[10px] font-medium">
-                                Wewenang: Akses Penuh Default
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-[#19332A] flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openEditSdmModal(st)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#132B23] hover:bg-slate-200 dark:hover:bg-[#1B3D32] text-xs text-slate-700 dark:text-slate-200 font-medium transition cursor-pointer"
-                      >
-                        <Pencil className="w-3 h-3" />
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteSdm(st)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-xs text-rose-700 dark:text-rose-300 font-medium transition cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                        Hapus
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-          </div>
-
-          {/* Tampilan Tablet & Laptop (>= 768px): Tabel Tetap Utuh */}
-          <div className="hidden md:block overflow-x-auto">
+          <div className="w-full overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-[#1E3B31] text-slate-500 dark:text-slate-300 bg-slate-50 dark:bg-[#0A1914]">
-                  <th className="py-2.5 px-3 font-semibold">Nama & NIP</th>
-                  <th className="py-2.5 px-3 font-semibold">Ranah & Jabatan</th>
-                  <th className="py-2.5 px-3 font-semibold">Bidang / Hak Akses</th>
-                  <th className="py-2.5 px-3 font-semibold">Komplek</th>
-                  <th className="py-2.5 px-3 font-semibold">Status Aktivasi</th>
-                  <th className="py-2.5 px-3 font-semibold text-right">Aksi</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Nama & NIP</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Ranah & Jabatan</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Bidang / Hak Akses</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Komplek</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Status Aktivasi</th>
+                  <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-[#19332A]">
@@ -900,7 +780,7 @@ export function SuperadminPortal({
                     const ranahList = getStaffRanahList(st);
                     return (
                       <tr key={st.id} className="hover:bg-slate-50/80 dark:hover:bg-[#122921]">
-                        <td className="py-2.5 px-3">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
                           <div className="font-semibold text-slate-900 dark:text-slate-100">
                             {st.nama}
                           </div>
@@ -908,7 +788,7 @@ export function SuperadminPortal({
                             {st.nip}
                           </div>
                         </td>
-                        <td className="py-2.5 px-3">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
                           <div className="flex flex-wrap gap-1">
                             {ranahList.map((r) => (
                               <span
@@ -921,7 +801,7 @@ export function SuperadminPortal({
                           </div>
                           <div className="text-slate-700 dark:text-slate-300 mt-0.5">{st.jabatan}</div>
                         </td>
-                        <td className="py-2.5 px-3">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
                           <div className="text-slate-800 dark:text-slate-200">{st.bidang}</div>
                           {ranahList.includes('pengurus') && (
                             <div className="mt-0.5 space-y-1">
@@ -952,10 +832,10 @@ export function SuperadminPortal({
                             </div>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">
+                        <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
                           {st.komplek || 'Semua'}
                         </td>
-                        <td className="py-2.5 px-3">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
                           {st.isActivated ? (
                             <div>
                               <span className="text-emerald-700 dark:text-emerald-400 font-semibold">

@@ -1004,154 +1004,90 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
             Belum ada data santri yang sesuai.
           </div>
         ) : (
-          <>
-            {/* Tampilan Mobile: Card List Bersih */}
-            <div className="md:hidden space-y-2.5">
-              {filteredSantri.map((s) => (
-                <div
-                  key={`m-${s.id}`}
-                  className="rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-slate-50/50 dark:bg-[#0A1914] p-3.5 flex items-start justify-between gap-3"
-                >
-                  <div className="flex items-start gap-3 min-w-0">
-                    {s.fotoUrl ? (
-                      <img
-                        src={s.fotoUrl}
-                        alt={s.nama}
-                        className="h-10 w-10 rounded-full object-cover ring-1 ring-slate-200 shrink-0"
-                      />
-                    ) : (
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B3D2E]/10 dark:bg-emerald-950/60 text-xs font-bold text-[#0B3D2E] dark:text-emerald-200">
-                        {s.nama.slice(0, 2).toUpperCase()}
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">{s.nama}</div>
-                      <div className="font-mono text-[11px] text-[#597067] dark:text-slate-300 mt-0.5">
-                        NIS {s.nis} · {s.namaKelas}
-                      </div>
-                      <div className="text-xs text-[#4C635A] dark:text-slate-300 mt-1">
-                        {s.asrama} · Kamar {s.kamar}
-                      </div>
-                      <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
-                        Wali: {s.namaWali}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="shrink-0">
-                    {canManage ? (
-                      <select
-                        value={s.status}
-                        onChange={(e) =>
-                          onUpdateSantriStatus(s.id, e.target.value as SantriRecord['status'])
-                        }
-                        className={`min-h-[36px] rounded-xl border px-2 py-1 text-[11px] font-semibold ${
-                          s.status === 'aktif'
-                            ? 'border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
-                            : s.status === 'pendaftar_baru'
-                            ? 'border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
-                            : 'border-slate-200 dark:border-[#1E3B31] bg-slate-100 dark:bg-[#132B23] text-slate-700 dark:text-slate-200'
-                        }`}
-                      >
-                        <option value="aktif">Aktif</option>
-                        <option value="pendaftar_baru">Pendaftar Baru</option>
-                        <option value="cuti">Cuti</option>
-                      </select>
-                    ) : (
-                      <span className="rounded-xl bg-emerald-50 dark:bg-emerald-950/50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                        {s.status}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Tampilan Tablet & Desktop: Tabel Terstruktur */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-[#1E3B31] bg-slate-50 dark:bg-[#0A1914] text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    <th className="px-3.5 py-3">Santri & NIS</th>
-                    <th className="px-3.5 py-3">Kelas / Halaqah</th>
-                    <th className="px-3.5 py-3">Daerah / Asrama & Kamar</th>
-                    <th className="px-3.5 py-3">Wali & Daerah Asal</th>
-                    <th className="px-3.5 py-3">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-[#19332A]">
-                  {filteredSantri.map((s) => (
-                    <tr key={s.id} className="hover:bg-slate-50/80 dark:hover:bg-[#132B23]">
-                      <td className="px-3.5 py-3">
-                        <div className="flex items-center gap-2.5">
-                          {s.fotoUrl ? (
-                            <img
-                              src={s.fotoUrl}
-                              alt={s.nama}
-                              className="h-9 w-9 rounded-full object-cover ring-1 ring-slate-200"
-                            />
-                          ) : (
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0B3D2E]/10 dark:bg-emerald-950/60 text-xs font-bold text-[#0B3D2E] dark:text-emerald-200">
-                              {s.nama.slice(0, 2).toUpperCase()}
-                            </div>
-                          )}
-                          <div>
-                            <div className="font-semibold text-slate-900 dark:text-slate-100">{s.nama}</div>
-                            <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                              NIS: {s.nis} · {s.jenisKelamin}
-                            </div>
+          <div className="w-full overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-[#1E3B31] bg-slate-50 dark:bg-[#0A1914] text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  <th className="px-3.5 py-3 whitespace-nowrap">Santri & NIS</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Kelas / Halaqah</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Daerah / Asrama & Kamar</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Wali & Daerah Asal</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-[#19332A]">
+                {filteredSantri.map((s) => (
+                  <tr key={s.id} className="hover:bg-slate-50/80 dark:hover:bg-[#132B23]">
+                    <td className="px-3.5 py-3 whitespace-nowrap">
+                      <div className="flex items-center gap-2.5">
+                        {s.fotoUrl ? (
+                          <img
+                            src={s.fotoUrl}
+                            alt={s.nama}
+                            className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
+                          />
+                        ) : (
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0B3D2E]/10 dark:bg-emerald-950/60 text-xs font-bold text-[#0B3D2E] dark:text-emerald-200">
+                            {s.nama.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <div>
+                          <div className="font-semibold text-slate-900 dark:text-slate-100">{s.nama}</div>
+                          <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                            NIS: {s.nis} · {s.jenisKelamin}
                           </div>
                         </div>
-                      </td>
-                      <td className="px-3.5 py-3">
-                        <div className="font-medium text-slate-800 dark:text-slate-100">{s.namaKelas}</div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {s.jenjang} {s.angkatan ? `· ${s.angkatan}` : ''}
-                        </div>
-                      </td>
-                      <td className="px-3.5 py-3">
-                        <div className="inline-flex items-center gap-1 font-medium text-slate-800 dark:text-slate-100">
-                          <DoorOpen className="h-3.5 w-3.5 text-[#0B3D2E] dark:text-emerald-200" />
-                          {s.asrama}
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">Kamar: {s.kamar}</div>
-                      </td>
-                      <td className="px-3.5 py-3">
-                        <div className="font-medium text-slate-800 dark:text-slate-100">{s.namaWali}</div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {s.kabupaten || s.kotaAsal}
-                        </div>
-                      </td>
-                      <td className="px-3.5 py-3">
-                        {canManage ? (
-                          <select
-                            value={s.status}
-                            onChange={(e) =>
-                              onUpdateSantriStatus(s.id, e.target.value as SantriRecord['status'])
-                            }
-                            className={`rounded-lg border px-2 py-1 text-[11px] font-semibold ${
-                              s.status === 'aktif'
-                                ? 'border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
-                                : s.status === 'pendaftar_baru'
-                                ? 'border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
-                                : 'border-slate-200 dark:border-[#1E3B31] bg-slate-100 dark:bg-[#132B23] text-slate-700 dark:text-slate-200'
-                            }`}
-                          >
-                            <option value="aktif">Aktif</option>
-                            <option value="pendaftar_baru">Pendaftar Baru</option>
-                            <option value="cuti">Cuti</option>
-                          </select>
-                        ) : (
-                          <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                            {s.status}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
+                      </div>
+                    </td>
+                    <td className="px-3.5 py-3 whitespace-nowrap">
+                      <div className="font-medium text-slate-800 dark:text-slate-100">{s.namaKelas}</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {s.jenjang} {s.angkatan ? `· ${s.angkatan}` : ''}
+                      </div>
+                    </td>
+                    <td className="px-3.5 py-3 whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1 font-medium text-slate-800 dark:text-slate-100">
+                        <DoorOpen className="h-3.5 w-3.5 text-[#0B3D2E] dark:text-emerald-200" />
+                        {s.asrama}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">Kamar: {s.kamar}</div>
+                    </td>
+                    <td className="px-3.5 py-3 whitespace-nowrap">
+                      <div className="font-medium text-slate-800 dark:text-slate-100">{s.namaWali}</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {s.kabupaten || s.kotaAsal}
+                      </div>
+                    </td>
+                    <td className="px-3.5 py-3 whitespace-nowrap">
+                      {canManage ? (
+                        <select
+                          value={s.status}
+                          onChange={(e) =>
+                            onUpdateSantriStatus(s.id, e.target.value as SantriRecord['status'])
+                          }
+                          className={`rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                            s.status === 'aktif'
+                              ? 'border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
+                              : s.status === 'pendaftar_baru'
+                              ? 'border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
+                              : 'border-slate-200 dark:border-[#1E3B31] bg-slate-100 dark:bg-[#132B23] text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          <option value="aktif">Aktif</option>
+                          <option value="pendaftar_baru">Pendaftar Baru</option>
+                          <option value="cuti">Cuti</option>
+                        </select>
+                      ) : (
+                        <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          {s.status}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

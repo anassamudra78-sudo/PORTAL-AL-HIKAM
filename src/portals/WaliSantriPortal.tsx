@@ -1207,88 +1207,49 @@ export function WaliSantriPortal({
                     description="Presensi harian yang diinput Asatidz akan tampil di sini."
                   />
                 ) : (
-                  <>
-                    {/* Tampilan Mobile: Card List Absensi */}
-                    <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
-                      {childAbsensi.map((a) => (
-                        <div key={`m-${a.id}`} className="p-4 flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-10 h-10 rounded-2xl bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
-                              <CalendarCheck2 className="w-5 h-5" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
-                                {a.namaKelas}
+                  <div className="w-full overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
+                          <th className="py-3 px-4 whitespace-nowrap">Tanggal</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Kelas & Sesi</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Status</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Keterangan & Pencatat</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
+                        {childAbsensi.map((a) => (
+                          <tr key={a.id}>
+                            <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
+                              {formatDateId(a.tanggal)}
+                            </td>
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{a.namaKelas}</div>
+                              <div className="text-[#597067] dark:text-slate-300">{a.sesi}</div>
+                            </td>
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <StatusIndicator
+                                label={a.status.toUpperCase()}
+                                tone={
+                                  a.status === 'hadir'
+                                    ? 'success'
+                                    : a.status === 'izin' || a.status === 'sakit'
+                                    ? 'warning'
+                                    : 'danger'
+                                }
+                              />
+                            </td>
+                            <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300 whitespace-nowrap">
+                              <div>{a.keterangan}</div>
+                              <div className="text-[11px] text-[#647D73] dark:text-slate-400">
+                                Oleh {a.dicatatOleh}
                               </div>
-                              <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
-                                {formatDateId(a.tanggal)} · {a.sesi}
-                              </div>
-                              <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5 truncate">
-                                {a.keterangan || `Oleh ${a.dicatatOleh}`}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="shrink-0">
-                            <StatusIndicator
-                              label={a.status.toUpperCase()}
-                              tone={
-                                a.status === 'hadir'
-                                  ? 'success'
-                                  : a.status === 'izin' || a.status === 'sakit'
-                                  ? 'warning'
-                                  : 'danger'
-                              }
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Tampilan Tablet & Desktop: Tabel */}
-                    <div className="hidden md:block overflow-x-auto">
-                      <table className="w-full text-left border-collapse">
-                        <thead>
-                          <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                            <th className="py-3 px-4">Tanggal</th>
-                            <th className="py-3 px-4">Kelas & Sesi</th>
-                            <th className="py-3 px-4">Status</th>
-                            <th className="py-3 px-4">Keterangan & Pencatat</th>
+                            </td>
                           </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
-                          {childAbsensi.map((a) => (
-                            <tr key={a.id}>
-                              <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
-                                {formatDateId(a.tanggal)}
-                              </td>
-                              <td className="py-3 px-4">
-                                <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{a.namaKelas}</div>
-                                <div className="text-[#597067] dark:text-slate-300">{a.sesi}</div>
-                              </td>
-                              <td className="py-3 px-4">
-                                <StatusIndicator
-                                  label={a.status.toUpperCase()}
-                                  tone={
-                                    a.status === 'hadir'
-                                      ? 'success'
-                                      : a.status === 'izin' || a.status === 'sakit'
-                                      ? 'warning'
-                                      : 'danger'
-                                  }
-                                />
-                              </td>
-                              <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">
-                                <div>{a.keterangan}</div>
-                                <div className="text-[11px] text-[#647D73] dark:text-slate-400">
-                                  Oleh {a.dicatatOleh}
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </DataPanel>
 
@@ -1342,47 +1303,16 @@ export function WaliSantriPortal({
               />
 
               <DataPanel title="Riwayat Setoran Hafalan Al-Qur'an" noPadding>
-                {/* Tampilan Mobile: Card List Hafalan */}
-                <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
-                  {childHafalan.map((h) => (
-                    <div key={`m-${h.id}`} className="p-4 flex items-start justify-between gap-3">
-                      <div className="flex items-start gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-[#0B3D2E] dark:text-emerald-200 flex items-center justify-center shrink-0">
-                          <BookOpenCheck className="w-5 h-5" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
-                            Juz {h.juz} · {h.surah} ({h.ayatMulai}–{h.ayatSelesai})
-                          </div>
-                          <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
-                            {formatDateId(h.tanggal)} · {h.jenisSetoran} · {h.ustadzPenguji}
-                          </div>
-                          {h.catatan && (
-                            <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">{h.catatan}</div>
-                          )}
-                        </div>
-                      </div>
-                      <div className="shrink-0">
-                        <StatusIndicator
-                          label={h.predikat}
-                          tone={h.statusVerifikasi === 'terverifikasi' ? 'success' : 'warning'}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Tampilan Tablet & Desktop: Tabel */}
-                <div className="hidden md:block overflow-x-auto">
+                <div className="w-full overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                        <th className="py-3 px-4">Tanggal</th>
-                        <th className="py-3 px-4">Juz & Surah</th>
-                        <th className="py-3 px-4">Jenis</th>
-                        <th className="py-3 px-4">Penguji</th>
-                        <th className="py-3 px-4">Predikat</th>
-                        <th className="py-3 px-4">Catatan Ustadz</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Tanggal</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Juz & Surah</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Jenis</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Penguji</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Predikat</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Catatan Ustadz</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
@@ -1391,12 +1321,12 @@ export function WaliSantriPortal({
                           <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
                             {formatDateId(h.tanggal)}
                           </td>
-                          <td className="py-3 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                          <td className="py-3 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
                             Juz {h.juz} · {h.surah} ({h.ayatMulai}–{h.ayatSelesai})
                           </td>
-                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">{h.jenisSetoran}</td>
-                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">{h.ustadzPenguji}</td>
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300 whitespace-nowrap">{h.jenisSetoran}</td>
+                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300 whitespace-nowrap">{h.ustadzPenguji}</td>
+                          <td className="py-3 px-4 whitespace-nowrap">
                             <StatusIndicator
                               label={h.predikat}
                               tone={
@@ -1404,7 +1334,7 @@ export function WaliSantriPortal({
                               }
                             />
                           </td>
-                          <td className="py-3 px-4 text-[#597067] dark:text-slate-300">{h.catatan}</td>
+                          <td className="py-3 px-4 text-[#597067] dark:text-slate-300 whitespace-nowrap">{h.catatan}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1413,74 +1343,39 @@ export function WaliSantriPortal({
               </DataPanel>
 
               <DataPanel title="Daftar Nilai Akademik & Diniyah" noPadding>
-                {/* Tampilan Mobile: Card List Nilai */}
-                <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
-                  {childNilai.map((n) => (
-                    <div key={`m-${n.id}`} className="p-4 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-11 h-11 rounded-2xl bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 flex items-center justify-center shrink-0">
-                          <GraduationCap className="w-5 h-5" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
-                            {n.mataPelajaran}
-                          </div>
-                          <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
-                            {n.kategori} · Tugas {n.nilaiTugas} · Ujian {n.nilaiUjian}
-                          </div>
-                          {n.catatan && (
-                            <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5 truncate">
-                              {n.catatan}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <div className="font-display text-lg font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums">
-                          {n.nilaiAkhir}
-                        </div>
-                        <div className="text-[11px] font-bold text-[#9A721A] dark:text-[#E8C55A]">
-                          {n.predikat}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Tampilan Tablet & Desktop: Tabel */}
-                <div className="hidden md:block overflow-x-auto">
+                <div className="w-full overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                        <th className="py-3 px-4">Mata Pelajaran</th>
-                        <th className="py-3 px-4">Kategori</th>
-                        <th className="py-3 px-4 text-right">Tugas</th>
-                        <th className="py-3 px-4 text-right">Ujian</th>
-                        <th className="py-3 px-4 text-right">Akhir</th>
-                        <th className="py-3 px-4">Predikat</th>
-                        <th className="py-3 px-4">Catatan</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Mata Pelajaran</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Kategori</th>
+                        <th className="py-3 px-4 text-right whitespace-nowrap">Tugas</th>
+                        <th className="py-3 px-4 text-right whitespace-nowrap">Ujian</th>
+                        <th className="py-3 px-4 text-right whitespace-nowrap">Akhir</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Predikat</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Catatan</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                       {childNilai.map((n) => (
                         <tr key={n.id}>
-                          <td className="py-3 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                          <td className="py-3 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
                             {n.mataPelajaran}
                           </td>
-                          <td className="py-3 px-4 text-[#597067] dark:text-slate-300">{n.kategori}</td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums">
+                          <td className="py-3 px-4 text-[#597067] dark:text-slate-300 whitespace-nowrap">{n.kategori}</td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
                             {n.nilaiTugas}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums">
+                          <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
                             {n.nilaiUjian}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#0C3B2E] dark:text-emerald-200">
+                          <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
                             {n.nilaiAkhir}
                           </td>
-                          <td className="py-3 px-4 font-semibold text-[#9A721A] dark:text-[#E8C55A]">
+                          <td className="py-3 px-4 font-semibold text-[#9A721A] dark:text-[#E8C55A] whitespace-nowrap">
                             {n.predikat}
                           </td>
-                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">{n.catatan}</td>
+                          <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300 whitespace-nowrap">{n.catatan}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1505,101 +1400,38 @@ export function WaliSantriPortal({
               )}
 
               <DataPanel title="Daftar Tagihan Ananda" noPadding>
-                {/* Tampilan Mobile: Card List Tagihan */}
-                <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
-                  {childTagihan.map((t) => (
-                    <div key={`m-${t.id}`} className="p-4 space-y-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-start gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-[#9A721A] dark:text-[#E8C55A] flex items-center justify-center shrink-0">
-                            <Wallet className="w-5 h-5" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
-                              {t.periode} · {t.jenisTagihan}
-                            </div>
-                            <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5 truncate">
-                              {t.namaSantri} · {t.kodeTagihan}
-                            </div>
-                            <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
-                              Jatuh tempo {formatDateId(t.jatuhTempo)}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <div className="font-display text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums">
-                            {formatRupiah(t.nominal)}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 pt-1">
-                        <StatusIndicator
-                          label={
-                            t.status === 'lunas'
-                              ? 'Lunas Terverifikasi'
-                              : t.status === 'menunggu_verifikasi'
-                              ? 'Menunggu Verifikasi'
-                              : 'Belum Dibayar'
-                          }
-                          tone={
-                            t.status === 'lunas'
-                              ? 'success'
-                              : t.status === 'menunggu_verifikasi'
-                              ? 'warning'
-                              : 'danger'
-                          }
-                        />
-                        {t.status === 'belum_bayar' ? (
-                          <button
-                            type="button"
-                            onClick={() => handleConfirmPayment(t.id)}
-                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-                          >
-                            Konfirmasi Bayar
-                          </button>
-                        ) : (
-                          <span className="text-[11px] text-[#647D73] dark:text-slate-400">
-                            {t.tanggalBayar ? formatDateId(t.tanggalBayar) : '—'}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Tampilan Tablet & Desktop: Tabel */}
-                <div className="hidden md:block overflow-x-auto">
+                <div className="w-full overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                        <th className="py-3 px-4">Kode & Santri</th>
-                        <th className="py-3 px-4">Periode & Jenis</th>
-                        <th className="py-3 px-4">Jatuh Tempo</th>
-                        <th className="py-3 px-4 text-right">Nominal</th>
-                        <th className="py-3 px-4">Status</th>
-                        <th className="py-3 px-4 text-right">Aksi</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Kode & Santri</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Periode & Jenis</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Jatuh Tempo</th>
+                        <th className="py-3 px-4 text-right whitespace-nowrap">Nominal</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Status</th>
+                        <th className="py-3 px-4 text-right whitespace-nowrap">Aksi</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                       {childTagihan.map((t) => (
                         <tr key={t.id}>
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4 whitespace-nowrap">
                             <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{t.namaSantri}</div>
                             <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400">
                               {t.kodeTagihan}
                             </div>
                           </td>
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4 whitespace-nowrap">
                             <div className="font-medium text-[#14241E] dark:text-slate-100">{t.periode}</div>
                             <div className="text-[#597067] dark:text-slate-300">{t.jenisTagihan}</div>
                           </td>
                           <td className="py-3.5 px-4 font-mono text-[11px] whitespace-nowrap">
                             {formatDateId(t.jatuhTempo)}
                           </td>
-                          <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#14241E] dark:text-slate-100">
+                          <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#14241E] dark:text-slate-100 whitespace-nowrap">
                             {formatRupiah(t.nominal)}
                           </td>
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4 whitespace-nowrap">
                             <StatusIndicator
                               label={
                                 t.status === 'lunas'
@@ -1617,7 +1449,7 @@ export function WaliSantriPortal({
                               }
                             />
                           </td>
-                          <td className="py-3.5 px-4 text-right">
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
                             {t.status === 'belum_bayar' ? (
                               <button
                                 type="button"
@@ -1650,68 +1482,44 @@ export function WaliSantriPortal({
                     description="Pembayaran yang telah diverifikasi bendahara akan tampil pada tabel ini."
                   />
                 ) : (
-                  <>
-                    {/* Tampilan Mobile: Card List Pembayaran Lunas */}
-                    <div className="md:hidden divide-y divide-slate-100 dark:divide-[#19332A]">
-                      {childTagihan
-                        .filter((t) => t.status === 'lunas')
-                        .map((t) => (
-                          <div key={`m-paid-${t.id}`} className="p-4 flex items-center justify-between gap-3">
-                            <div className="min-w-0">
-                              <div className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200 truncate">
-                                {t.periode} · {t.namaSantri}
-                              </div>
-                              <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
-                                {formatDateId(t.tanggalBayar)} · {t.metodeBayar ?? 'Transfer Bank'}
-                              </div>
-                            </div>
-                            <div className="font-mono text-sm font-bold text-[#157347] dark:text-emerald-300 tabular-nums shrink-0">
-                              {formatRupiah(t.nominal)}
-                            </div>
-                          </div>
-                        ))}
-                    </div>
-
-                    {/* Tampilan Tablet & Desktop: Tabel */}
-                    <div className="hidden md:block overflow-x-auto">
-                      <table className="w-full text-left border-collapse">
-                        <thead>
-                          <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                            <th className="py-3 px-4">Tanggal Bayar</th>
-                            <th className="py-3 px-4">Santri &amp; Periode</th>
-                            <th className="py-3 px-4">Metode &amp; Catatan</th>
-                            <th className="py-3 px-4 text-right">Nominal Lunas</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
-                          {childTagihan
-                            .filter((t) => t.status === 'lunas')
-                            .map((t) => (
-                              <tr key={`paid-${t.id}`}>
-                                <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
-                                  {formatDateId(t.tanggalBayar)}
-                                </td>
-                                <td className="py-3 px-4">
-                                  <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{t.namaSantri}</div>
-                                  <div className="text-[11px] text-[#597067] dark:text-slate-300">
-                                    {t.periode} · {t.kodeTagihan}
-                                  </div>
-                                </td>
-                                <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300">
-                                  <div>{t.metodeBayar ?? 'Transfer Bank'}</div>
-                                  {t.catatan && (
-                                    <div className="text-[11px] text-[#647D73] dark:text-slate-400">{t.catatan}</div>
-                                  )}
-                                </td>
-                                <td className="py-3 px-4 text-right font-mono font-bold text-[#157347] dark:text-emerald-300 tabular-nums whitespace-nowrap">
-                                  {formatRupiah(t.nominal)}
-                                </td>
-                              </tr>
-                            ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
+                  <div className="w-full overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
+                          <th className="py-3 px-4 whitespace-nowrap">Tanggal Bayar</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Santri &amp; Periode</th>
+                          <th className="py-3 px-4 whitespace-nowrap">Metode &amp; Catatan</th>
+                          <th className="py-3 px-4 text-right whitespace-nowrap">Nominal Lunas</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
+                        {childTagihan
+                          .filter((t) => t.status === 'lunas')
+                          .map((t) => (
+                            <tr key={`paid-${t.id}`}>
+                              <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
+                                {formatDateId(t.tanggalBayar)}
+                              </td>
+                              <td className="py-3 px-4 whitespace-nowrap">
+                                <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{t.namaSantri}</div>
+                                <div className="text-[11px] text-[#597067] dark:text-slate-300">
+                                  {t.periode} · {t.kodeTagihan}
+                                </div>
+                              </td>
+                              <td className="py-3 px-4 text-[#4C635A] dark:text-slate-300 whitespace-nowrap">
+                                <div>{t.metodeBayar ?? 'Transfer Bank'}</div>
+                                {t.catatan && (
+                                  <div className="text-[11px] text-[#647D73] dark:text-slate-400">{t.catatan}</div>
+                                )}
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono font-bold text-[#157347] dark:text-emerald-300 tabular-nums whitespace-nowrap">
+                                {formatRupiah(t.nominal)}
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </DataPanel>
             </div>
