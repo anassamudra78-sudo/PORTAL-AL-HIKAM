@@ -1867,7 +1867,7 @@ export function SantriPortal({
                 placeholder="1–30"
                 value={juz}
                 onChange={(e) => setJuz(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
             </div>
             <div>
@@ -1879,10 +1879,10 @@ export function SantriPortal({
                 onChange={(e) =>
                   setJenisSetoran(e.target.value as 'Ziyadah' | 'Murajaah')
                 }
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               >
-                <option value="Ziyadah">Ziyadah (Hafalan Baru)</option>
-                <option value="Murajaah">Murajaah (Pengulangan)</option>
+                <option value="Ziyadah" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Ziyadah (Hafalan Baru)</option>
+                <option value="Murajaah" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Murajaah (Pengulangan)</option>
               </select>
             </div>
           </div>
@@ -1897,7 +1897,7 @@ export function SantriPortal({
               value={surah}
               onChange={(e) => setSurah(e.target.value)}
               placeholder="Contoh: Yunus / At-Taubah"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             />
           </div>
 
@@ -1914,7 +1914,7 @@ export function SantriPortal({
                 placeholder="1"
                 value={ayatMulai}
                 onChange={(e) => setAyatMulai(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
             </div>
             <div>
@@ -1929,7 +1929,7 @@ export function SantriPortal({
                 placeholder="15"
                 value={ayatSelesai}
                 onChange={(e) => setAyatSelesai(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
             </div>
           </div>
@@ -1943,7 +1943,7 @@ export function SantriPortal({
               value={catatan}
               onChange={(e) => setCatatan(e.target.value)}
               placeholder="Contoh: Siap disimak pada halaqah bakda Subuh."
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             />
           </div>
 

@@ -527,7 +527,7 @@ export const TickerManagerModal: React.FC<TickerManagerModalProps> = ({
                 }
               }}
               placeholder="Contoh: Dawuh Pengasuh — Jagalah salat berjamaah & adab kepada guru..."
-              className="flex-1 px-3 py-2 text-sm rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-[#14241E] dark:text-slate-100"
+              className="flex-1 px-3 py-2 text-sm rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37]"
             />
             <button
               type="button"
@@ -576,7 +576,7 @@ export const TickerManagerModal: React.FC<TickerManagerModalProps> = ({
                           maxLength={260}
                           value={editingText}
                           onChange={(e) => setEditingText(e.target.value)}
-                          className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-[#0B3D2E]/40 dark:border-[#D4AF37]/50 bg-white dark:bg-[#0D201A]"
+                          className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-[#0B3D2E]/40 dark:border-[#D4AF37]/50 bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none"
                         />
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button

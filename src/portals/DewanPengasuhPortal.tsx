@@ -2323,7 +2323,7 @@ export function DewanPengasuhPortal({
               value={policyJudul}
               onChange={(e) => setPolicyJudul(e.target.value)}
               placeholder="Contoh: Pedoman Penjemputan Santri Libur Semester"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -2336,12 +2336,12 @@ export function DewanPengasuhPortal({
                 onChange={(e) =>
                   setPolicyBidang(e.target.value as KebijakanRecord['bidang'])
                 }
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               >
-                <option value="Pendidikan">Pendidikan</option>
-                <option value="Keamanan & Perizinan">Keamanan & Perizinan</option>
-                <option value="Keuangan">Keuangan</option>
-                <option value="Kesantrian">Kesantrian</option>
+                <option value="Pendidikan" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Pendidikan</option>
+                <option value="Keamanan & Perizinan" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Keamanan &amp; Perizinan</option>
+                <option value="Keuangan" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Keuangan</option>
+                <option value="Kesantrian" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Kesantrian</option>
               </select>
             </div>
             <div>
@@ -2353,10 +2353,10 @@ export function DewanPengasuhPortal({
                 onChange={(e) =>
                   setPolicyStatus(e.target.value as KebijakanRecord['status'])
                 }
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               >
-                <option value="berlaku">Langsung Berlaku</option>
-                <option value="dalam_tinjauan">Dalam Tinjauan</option>
+                <option value="berlaku" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Langsung Berlaku</option>
+                <option value="dalam_tinjauan" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Dalam Tinjauan</option>
               </select>
             </div>
           </div>
@@ -2370,7 +2370,7 @@ export function DewanPengasuhPortal({
               value={policyRingkasan}
               onChange={(e) => setPolicyRingkasan(e.target.value)}
               placeholder="Tuliskan inti kebijakan dan ruang lingkup pengawasannya..."
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">

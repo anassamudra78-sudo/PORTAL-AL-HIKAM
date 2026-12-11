@@ -3311,10 +3311,10 @@ export function PengurusPortal({
             <select
               value={dspSantriId}
               onChange={(e) => setDspSantriId(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             >
               {scopedSantri.map((s) => (
-                <option key={s.id} value={s.id}>
+                <option key={s.id} value={s.id} className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">
                   {s.nama} (Poin: {s.poinKedisiplinan})
                 </option>
               ))}
@@ -3326,10 +3326,10 @@ export function PengurusPortal({
               <select
                 value={dspJenis}
                 onChange={(e) => setDspJenis(e.target.value as 'apresiasi' | 'pelanggaran')}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               >
-                <option value="apresiasi">Apresiasi (+ Poin)</option>
-                <option value="pelanggaran">Pelanggaran (- Poin)</option>
+                <option value="apresiasi" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Apresiasi (+ Poin)</option>
+                <option value="pelanggaran" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Pelanggaran (- Poin)</option>
               </select>
             </div>
             <div>
@@ -3344,7 +3344,7 @@ export function PengurusPortal({
                 placeholder="1–30"
                 value={dspPoin}
                 onChange={(e) => setDspPoin(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
             </div>
           </div>
@@ -3356,7 +3356,7 @@ export function PengurusPortal({
               value={dspKategori}
               onChange={(e) => setDspKategori(e.target.value)}
               placeholder="Contoh: Ketertiban Asrama / Keteladanan Ibadah"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             />
           </div>
           <div>
@@ -3366,7 +3366,8 @@ export function PengurusPortal({
               required
               value={dspKet}
               onChange={(e) => setDspKet(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+              placeholder="Tuliskan keterangan singkat..."
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             />
           </div>
           <div className="flex justify-end gap-2">
@@ -3400,10 +3401,10 @@ export function PengurusPortal({
             <select
               value={tghSantriId}
               onChange={(e) => setTghSantriId(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             >
               {scopedSantri.map((s) => (
-                <option key={s.id} value={s.id}>
+                <option key={s.id} value={s.id} className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">
                   {s.nama} — NIS {s.nis}
                 </option>
               ))}
@@ -3417,7 +3418,8 @@ export function PengurusPortal({
                 required
                 value={tghPeriode}
                 onChange={(e) => setTghPeriode(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                placeholder="Contoh: Desember 2026"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
             </div>
             <div>
@@ -3432,7 +3434,7 @@ export function PengurusPortal({
                 placeholder="1650000"
                 value={tghNominal}
                 onChange={(e) => setTghNominal(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
             </div>
           </div>
@@ -3468,10 +3470,10 @@ export function PengurusPortal({
               <select
                 value={kasJenis}
                 onChange={(e) => setKasJenis(e.target.value as 'pemasukan' | 'pengeluaran')}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               >
-                <option value="pemasukan">Pemasukan</option>
-                <option value="pengeluaran">Pengeluaran</option>
+                <option value="pemasukan" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Pemasukan</option>
+                <option value="pengeluaran" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Pengeluaran</option>
               </select>
             </div>
             <div>
@@ -3486,7 +3488,7 @@ export function PengurusPortal({
                 placeholder="500000"
                 value={kasNominal}
                 onChange={(e) => setKasNominal(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
             </div>
           </div>
@@ -3498,7 +3500,7 @@ export function PengurusPortal({
               value={kasKategori}
               onChange={(e) => setKasKategori(e.target.value)}
               placeholder="Contoh: Operasional Dapur / Infaq Wakaf"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             />
           </div>
           <div>
@@ -3508,7 +3510,8 @@ export function PengurusPortal({
               required
               value={kasKet}
               onChange={(e) => setKasKet(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+              placeholder="Tuliskan keterangan transaksi kas..."
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             />
           </div>
           <div className="flex justify-end gap-2">
@@ -3550,7 +3553,8 @@ export function PengurusPortal({
               required
               value={pgmJudul}
               onChange={(e) => setPgmJudul(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+              placeholder="Contoh: Pemberitahuan Libur Semester & Penjemputan Santri"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -3561,13 +3565,13 @@ export function PengurusPortal({
                 onChange={(e) =>
                   setPgmKategori(e.target.value as PengumumanRecord['kategori'])
                 }
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               >
-                <option value="Keamanan">Keamanan</option>
-                <option value="Akademik">Akademik</option>
-                <option value="Keuangan">Keuangan</option>
-                <option value="Kegiatan">Kegiatan</option>
-                <option value="Kebijakan">Kebijakan</option>
+                <option value="Keamanan" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Keamanan</option>
+                <option value="Akademik" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Akademik</option>
+                <option value="Keuangan" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Keuangan</option>
+                <option value="Kegiatan" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Kegiatan</option>
+                <option value="Kebijakan" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Kebijakan</option>
               </select>
             </div>
             <div>
@@ -3575,10 +3579,10 @@ export function PengurusPortal({
               <select
                 value={pgmPrioritas}
                 onChange={(e) => setPgmPrioritas(e.target.value as 'normal' | 'penting')}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               >
-                <option value="normal">Normal</option>
-                <option value="penting">Penting</option>
+                <option value="normal" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Normal</option>
+                <option value="penting" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Penting</option>
               </select>
             </div>
           </div>
@@ -3676,7 +3680,8 @@ export function PengurusPortal({
                 required
                 value={pgmIsi}
                 onChange={(e) => setPgmIsi(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                placeholder="Tuliskan isi pengumuman atau edaran secara lengkap..."
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
             </div>
 

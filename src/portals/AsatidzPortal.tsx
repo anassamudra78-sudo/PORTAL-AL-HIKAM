@@ -2206,10 +2206,10 @@ export function AsatidzPortal({
             <select
               value={nilSantriId}
               onChange={(e) => setNilSantriId(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             >
               {scopedSantri.map((s) => (
-                <option key={s.id} value={s.id}>
+                <option key={s.id} value={s.id} className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">
                   {s.nama} — NIS {s.nis}
                 </option>
               ))}
@@ -2225,7 +2225,8 @@ export function AsatidzPortal({
                 required
                 value={nilMapel}
                 onChange={(e) => setNilMapel(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                placeholder="Contoh: Nahwu / Fiqih"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
             </div>
             <div>
@@ -2233,12 +2234,12 @@ export function AsatidzPortal({
               <select
                 value={nilKategori}
                 onChange={(e) => setNilKategori(e.target.value as NilaiRecord['kategori'])}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               >
-                <option value="Diniyah">Diniyah</option>
-                <option value="Kitab Kuning">Kitab Kuning</option>
-                <option value="Tahfidz">Tahfidz</option>
-                <option value="Umum">Umum</option>
+                <option value="Diniyah" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Diniyah</option>
+                <option value="Kitab Kuning" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Kitab Kuning</option>
+                <option value="Tahfidz" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Tahfidz</option>
+                <option value="Umum" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Umum</option>
               </select>
             </div>
           </div>
@@ -2255,7 +2256,7 @@ export function AsatidzPortal({
                 placeholder="0–100"
                 value={nilTugas}
                 onChange={(e) => setNilTugas(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
             </div>
             <div>
@@ -2270,7 +2271,7 @@ export function AsatidzPortal({
                 placeholder="0–100"
                 value={nilUjian}
                 onChange={(e) => setNilUjian(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
             </div>
           </div>
@@ -2282,7 +2283,8 @@ export function AsatidzPortal({
               rows={2}
               value={nilCatatan}
               onChange={(e) => setNilCatatan(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+              placeholder="Catatan perkembangan belajar santri..."
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             />
           </div>
           <div className="flex justify-end gap-2">
@@ -2316,10 +2318,10 @@ export function AsatidzPortal({
             <select
               value={hflSantriId}
               onChange={(e) => setHflSantriId(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             >
               {scopedSantri.map((s) => (
-                <option key={s.id} value={s.id}>
+                <option key={s.id} value={s.id} className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">
                   {s.nama} (Capaian {s.capaianJuz} Juz)
                 </option>
               ))}
@@ -2336,7 +2338,7 @@ export function AsatidzPortal({
                 placeholder="1–30"
                 value={hflJuz}
                 onChange={(e) => setHflJuz(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
             </div>
             <div>
@@ -2344,10 +2346,10 @@ export function AsatidzPortal({
               <select
                 value={hflJenis}
                 onChange={(e) => setHflJenis(e.target.value as 'Ziyadah' | 'Murajaah')}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               >
-                <option value="Ziyadah">Ziyadah</option>
-                <option value="Murajaah">Murajaah</option>
+                <option value="Ziyadah" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Ziyadah</option>
+                <option value="Murajaah" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Murajaah</option>
               </select>
             </div>
             <div>
@@ -2357,12 +2359,12 @@ export function AsatidzPortal({
                 onChange={(e) =>
                   setHflPredikat(e.target.value as HafalanRecord['predikat'])
                 }
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               >
-                <option value="Mumtaz">Mumtaz</option>
-                <option value="Jayyid Jiddan">Jayyid Jiddan</option>
-                <option value="Jayyid">Jayyid</option>
-                <option value="Perlu Murajaah">Perlu Murajaah</option>
+                <option value="Mumtaz" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Mumtaz</option>
+                <option value="Jayyid Jiddan" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Jayyid Jiddan</option>
+                <option value="Jayyid" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Jayyid</option>
+                <option value="Perlu Murajaah" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Perlu Murajaah</option>
               </select>
             </div>
           </div>
@@ -2375,7 +2377,7 @@ export function AsatidzPortal({
                 value={hflSurah}
                 onChange={(e) => setHflSurah(e.target.value)}
                 placeholder="Yunus"
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
             </div>
             <div>
@@ -2388,7 +2390,7 @@ export function AsatidzPortal({
                 placeholder="1"
                 value={hflMulai}
                 onChange={(e) => setHflMulai(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
             </div>
             <div>
@@ -2403,7 +2405,7 @@ export function AsatidzPortal({
                 placeholder="20"
                 value={hflSelesai}
                 onChange={(e) => setHflSelesai(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
             </div>
           </div>
@@ -2415,7 +2417,8 @@ export function AsatidzPortal({
               rows={2}
               value={hflCatatan}
               onChange={(e) => setHflCatatan(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+              placeholder="Catatan makhraj, tajwid, atau kelancaran..."
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             />
           </div>
           <div className="flex justify-end gap-2">
@@ -2451,10 +2454,10 @@ export function AsatidzPortal({
             <select
               value={lprKelasId}
               onChange={(e) => setLprKelasId(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             >
               {kelas.map((k) => (
-                <option key={k.id} value={k.id}>
+                <option key={k.id} value={k.id} className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">
                   {k.namaKelas}
                 </option>
               ))}
@@ -2470,7 +2473,7 @@ export function AsatidzPortal({
               value={lprMateri}
               onChange={(e) => setLprMateri(e.target.value)}
               placeholder="Contoh: Kajian Bab Puasa Ramadhan & Murajaah Juz 11"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -2486,7 +2489,7 @@ export function AsatidzPortal({
                 placeholder="0"
                 value={lprHadir}
                 onChange={(e) => setLprHadir(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
             </div>
             <div>
@@ -2501,7 +2504,7 @@ export function AsatidzPortal({
                 placeholder="1"
                 value={lprTotal}
                 onChange={(e) => setLprTotal(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
             </div>
           </div>
@@ -2513,7 +2516,8 @@ export function AsatidzPortal({
               rows={2}
               value={lprKendala}
               onChange={(e) => setLprKendala(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+              placeholder="Tuliskan kendala pembelajaran (jika ada)..."
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             />
           </div>
           <div>
@@ -2524,7 +2528,8 @@ export function AsatidzPortal({
               rows={2}
               value={lprRekomendasi}
               onChange={(e) => setLprRekomendasi(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
+              placeholder="Tuliskan usulan atau tindak lanjut..."
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
             />
           </div>
           <div className="flex justify-end gap-2">

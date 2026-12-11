@@ -72,6 +72,25 @@
     color: #E2E8F0;
   }
 
+  .dark input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='hidden']):not([type='range']),
+  .dark textarea,
+  .dark select {
+    background-color: #0B2E22;
+    color: #FFFFFF;
+    caret-color: #FBBF24;
+  }
+
+  .dark input::placeholder,
+  .dark textarea::placeholder {
+    color: rgb(167 243 208 / 0.5);
+  }
+
+  .dark select option,
+  .dark select optgroup {
+    background-color: #0B2E22;
+    color: #FFFFFF;
+  }
+
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
   }
