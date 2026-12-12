@@ -455,9 +455,9 @@ export function SuperadminPortal({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#071410] text-slate-900 dark:text-slate-100 pb-12 transition-colors duration-200">
+    <div className="min-h-screen bg-[#E7EFEA] light-sage-canvas dark:bg-[#071410] text-slate-900 dark:text-slate-100 pb-12 transition-colors duration-200">
       {/* Header */}
-      <header className="bg-[#0B3D2E] dark:bg-[#051B14] text-white border-b border-[#D4AF37]/30 px-4 sm:px-6 py-4">
+      <header className="light-emerald-topbar bg-[#0B3D2E] dark:bg-[#051B14] text-white border-b border-[#185643] dark:border-[#D4AF37]/30 px-4 sm:px-6 py-4">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/20 border border-[#D4AF37]/50 flex items-center justify-center text-[#D4AF37]">
@@ -470,7 +470,7 @@ export function SuperadminPortal({
                   {user.kodeIdentitas}
                 </span>
               </div>
-              <p className="text-xs text-emerald-100/80">
+              <p className="text-xs text-emerald-200">
                 {user.nama} · Akses Penuh Lintas 5 Portal & Audit Database Supabase
               </p>
             </div>
@@ -482,7 +482,7 @@ export function SuperadminPortal({
               onClick={() => setTheme(isDark ? 'light' : 'dark')}
               aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
               title={isDark ? 'Mode Terang' : 'Mode Gelap'}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-[#E8C55A] text-xs font-medium transition cursor-pointer"
+              className="light-glass-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-[#E8C55A] text-xs font-medium transition cursor-pointer"
             >
               {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
               <span className="hidden sm:inline">{isDark ? 'Terang' : 'Gelap'}</span>
@@ -491,7 +491,7 @@ export function SuperadminPortal({
               type="button"
               disabled={refreshing || loading}
               onClick={() => void handleRefreshAllData()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-60 text-xs font-medium transition cursor-pointer"
+              className="light-glass-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-60 text-xs font-medium transition cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading || refreshing ? 'animate-spin' : ''}`} />
               {refreshing ? 'Menyegarkan...' : 'Segarkan Data'}
@@ -499,7 +499,7 @@ export function SuperadminPortal({
             <button
               type="button"
               onClick={onLogout}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-600/90 hover:bg-rose-600 text-xs font-medium transition cursor-pointer"
+              className="light-glass-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-600/90 hover:bg-rose-600 text-xs font-medium transition cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               Keluar
@@ -527,7 +527,7 @@ export function SuperadminPortal({
         )}
 
         {/* Live Database Metrics */}
-        <section className="bg-white dark:bg-[#0D201A] rounded-2xl border border-slate-200 dark:border-[#1E3B31] p-5 shadow-sm">
+        <section className="bg-[#FAFDFB] dark:bg-[#0D201A] rounded-2xl border border-[#D3E2DA] dark:border-[#1E3B31] p-5 shadow-sm light-card-shadow">
           <div className="flex items-center gap-2 mb-4">
             <Database className="w-5 h-5 text-[#0B3D2E] dark:text-[#E8C55A]" />
             <h2 className="font-bold text-slate-900 dark:text-emerald-100">
@@ -545,7 +545,7 @@ export function SuperadminPortal({
             ].map((item) => (
               <div
                 key={item.label}
-                className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0A1914] border border-slate-200/80 dark:border-[#1E3B31]"
+                className="p-3.5 rounded-xl bg-[#F2F7F4] dark:bg-[#0A1914] border border-[#D3E2DA] dark:border-[#1E3B31]"
               >
                 <p className="text-xs text-slate-500 dark:text-slate-400">{item.label}</p>
                 <p className="text-2xl font-bold text-[#0B3D2E] dark:text-[#E8C55A] mt-1">
@@ -557,7 +557,7 @@ export function SuperadminPortal({
         </section>
 
         {/* 5 Realms Quick Audit Launcher */}
-        <section className="bg-white dark:bg-[#0D201A] rounded-2xl border border-slate-200 dark:border-[#1E3B31] p-5 shadow-sm space-y-4">
+        <section className="bg-[#FAFDFB] dark:bg-[#0D201A] rounded-2xl border border-[#D3E2DA] dark:border-[#1E3B31] p-5 shadow-sm light-card-shadow space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <Layers className="w-5 h-5 text-[#0B3D2E] dark:text-[#E8C55A]" />
@@ -598,7 +598,7 @@ export function SuperadminPortal({
             {REALM_CARDS.map((card) => (
               <div
                 key={card.role}
-                className="rounded-xl border border-slate-200 dark:border-[#1E3B31] p-4 flex flex-col justify-between hover:border-[#0B3D2E]/50 dark:hover:border-[#D4AF37]/50 transition bg-slate-50/50 dark:bg-[#0A1914]"
+                className="rounded-xl border border-[#D3E2DA] dark:border-[#1E3B31] p-4 flex flex-col justify-between hover:border-[#0B3D2E]/50 dark:hover:border-[#D4AF37]/50 transition bg-[#F2F7F4] dark:bg-[#0A1914]"
               >
                 <div>
                   <span className="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-[#0B3D2E] dark:text-emerald-300">
@@ -625,7 +625,7 @@ export function SuperadminPortal({
         </section>
 
         {/* Kelola Teks Berjalan & Mutiara Hikmah Global */}
-        <section className="bg-white dark:bg-[#0D201A] rounded-2xl border border-slate-200 dark:border-[#1E3B31] p-5 shadow-sm">
+        <section className="bg-[#FAFDFB] dark:bg-[#0D201A] rounded-2xl border border-[#D3E2DA] dark:border-[#1E3B31] p-5 shadow-sm light-card-shadow">
           <div className="flex items-start gap-3">
             <button
               type="button"
@@ -685,7 +685,7 @@ export function SuperadminPortal({
         </section>
 
         {/* Master Data SDM Pesantren */}
-        <section className="bg-white dark:bg-[#0D201A] rounded-2xl border border-slate-200 dark:border-[#1E3B31] p-5 shadow-sm space-y-4">
+        <section className="bg-[#FAFDFB] dark:bg-[#0D201A] rounded-2xl border border-[#D3E2DA] dark:border-[#1E3B31] p-5 shadow-sm light-card-shadow space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-2">
               <UserCog className="w-5 h-5 text-[#0B3D2E] dark:text-[#E8C55A]" />
@@ -709,7 +709,7 @@ export function SuperadminPortal({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex flex-wrap p-1 bg-slate-100 dark:bg-[#081611] rounded-xl gap-1">
+            <div className="inline-flex flex-wrap p-1 bg-[#E5EFE9] dark:bg-[#081611] rounded-xl gap-1">
               {(
                 [
                   { id: 'semua', label: `Semua (${sdmList.length})` },
@@ -761,7 +761,7 @@ export function SuperadminPortal({
           <div className="w-full overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-[#1E3B31] text-slate-500 dark:text-slate-300 bg-slate-50 dark:bg-[#0A1914]">
+                <tr className="border-b border-[#D3E2DA] dark:border-[#1E3B31] text-slate-500 dark:text-slate-300 bg-[#F2F7F4] dark:bg-[#0A1914]">
                   <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Nama & NIP</th>
                   <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Ranah & Jabatan</th>
                   <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Bidang / Hak Akses</th>
@@ -880,7 +880,7 @@ export function SuperadminPortal({
         </section>
 
         {/* Accounts Audit & Cleanup */}
-        <section className="bg-white dark:bg-[#0D201A] rounded-2xl border border-slate-200 dark:border-[#1E3B31] p-5 shadow-sm space-y-4">
+        <section className="bg-[#FAFDFB] dark:bg-[#0D201A] rounded-2xl border border-[#D3E2DA] dark:border-[#1E3B31] p-5 shadow-sm light-card-shadow space-y-4">
           <div className="flex items-center gap-2">
             <Users className="w-5 h-5 text-[#0B3D2E] dark:text-[#E8C55A]" />
             <div>
@@ -896,7 +896,7 @@ export function SuperadminPortal({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-[#1E3B31] text-slate-500 dark:text-slate-300 bg-slate-50 dark:bg-[#0A1914]">
+                <tr className="border-b border-[#D3E2DA] dark:border-[#1E3B31] text-slate-500 dark:text-slate-300 bg-[#F2F7F4] dark:bg-[#0A1914]">
                   <th className="py-2.5 px-3 font-semibold">Nama Pengguna</th>
                   <th className="py-2.5 px-3 font-semibold">Role</th>
                   <th className="py-2.5 px-3 font-semibold">ID / NIS</th>
@@ -964,7 +964,7 @@ export function SuperadminPortal({
         </section>
 
         {/* Security: Update Superadmin Password */}
-        <section className="bg-white dark:bg-[#0D201A] rounded-2xl border border-slate-200 dark:border-[#1E3B31] p-5 shadow-sm max-w-2xl">
+        <section className="bg-[#FAFDFB] dark:bg-[#0D201A] rounded-2xl border border-[#D3E2DA] dark:border-[#1E3B31] p-5 shadow-sm light-card-shadow max-w-2xl">
             <div className="flex items-center gap-2 mb-3">
               <KeyRound className="w-5 h-5 text-[#0B3D2E] dark:text-[#E8C55A]" />
               <h2 className="font-bold text-slate-900 dark:text-emerald-100">

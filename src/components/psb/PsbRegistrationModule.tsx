@@ -478,7 +478,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 rounded-xl border border-[#D4AF37] bg-white dark:bg-[#0D201A] px-3.5 py-2">
+            <div className="flex items-center gap-2 rounded-xl border border-[#D4AF37] bg-[#FAFDFB] dark:bg-[#0D201A] px-3.5 py-2">
               <KeyRound className="h-4 w-4 text-[#9a7b16] dark:text-[#E8C55A]" />
               <div>
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -497,7 +497,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
       {canManage && (
         <form
           onSubmit={handleSubmit}
-          className="rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-4 sm:p-6 shadow-xs"
+          className="rounded-2xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0D201A] p-4 sm:p-6 shadow-xs light-card-shadow"
         >
           <div className="mb-6 flex flex-wrap items-start sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-[#19332A] pb-4">
             <div className="flex items-start sm:items-center gap-3 min-w-0">
@@ -526,7 +526,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
             {/* ==================== KOLOM KIRI: AKADEMIK & DOMISILI ==================== */}
-            <div className="space-y-4 rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-slate-50/70 dark:bg-[#0A1914] p-4 sm:p-5 xl:col-span-5">
+            <div className="space-y-4 rounded-2xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-[#F2F7F4] dark:bg-[#0A1914] p-4 sm:p-5 xl:col-span-5">
               <div className="flex items-center gap-2 border-b border-slate-200 dark:border-[#1E3B31] pb-2.5">
                 <Building2 className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200" />
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#0B3D2E] dark:text-emerald-200">
@@ -1073,7 +1073,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
       )}
 
       {/* DAFTAR SANTRI TERDAFTAR */}
-      <div className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm">
+      <div className="rounded-2xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0D201A] p-6 shadow-sm light-card-shadow">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -1096,14 +1096,14 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
         </div>
 
         {filteredSantri.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#1E3B31] py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+          <div className="rounded-xl border border-dashed border-[#D3E2DA] dark:border-[#1E3B31] py-10 text-center text-xs text-slate-500 dark:text-slate-400">
             Belum ada data santri yang sesuai.
           </div>
         ) : (
           <div className="w-full overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-[#1E3B31] bg-slate-50 dark:bg-[#0A1914] text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                <tr className="border-b border-[#D3E2DA] dark:border-[#1E3B31] bg-[#F2F7F4] dark:bg-[#0A1914] text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                   <th className="px-3.5 py-3 whitespace-nowrap">Santri & NIS</th>
                   <th className="px-3.5 py-3 whitespace-nowrap">Kelas / Halaqah</th>
                   <th className="px-3.5 py-3 whitespace-nowrap">Daerah / Asrama & Kamar</th>

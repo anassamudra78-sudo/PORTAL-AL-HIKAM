@@ -679,7 +679,7 @@ export function WaliSantriPortal({
 
           {/* Pilihan Anak jika Wali memiliki lebih dari satu anak */}
           {allowedAnakList.length > 1 && section !== 'pengumuman' && section !== 'perizinan' && (
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#0D201A] border border-[#DCE5E0] dark:border-[#1E3B31] rounded-2xl px-4 py-3 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-[#FAFDFB] dark:bg-[#0D201A] border border-[#D3E2DA] dark:border-[#1E3B31] rounded-2xl px-4 py-3 shadow-xs light-card-shadow">
               <div className="text-xs font-semibold text-[#0B3D2E] dark:text-emerald-200">
                 Menampilkan data ananda ({allowedAnakList.length} santri tertaut):
               </div>
@@ -790,7 +790,7 @@ export function WaliSantriPortal({
                 </section>
 
                 {/* Floating White Summary Card */}
-                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-white dark:bg-[#0D201A] shadow-md border border-emerald-900/5 dark:border-[#1E3B31] p-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-[#FAFDFB] dark:bg-[#0D201A] shadow-md light-card-shadow border border-[#D3E2DA] dark:border-[#1E3B31] p-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div className="grid grid-cols-2 sm:flex sm:items-center gap-4 sm:gap-8">
                     <div>
                       <div className="text-[11px] font-medium text-[#597067] dark:text-slate-300">
@@ -839,14 +839,14 @@ export function WaliSantriPortal({
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
               <div
-                className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 sm:gap-3"
+                className="light-quick-panel grid grid-cols-3 sm:grid-cols-6 gap-2.5 sm:gap-3"
                 aria-label="Pintasan Cepat Wali Santri"
               >
                 {[
                   {
                     label: 'Absensi',
                     icon: CalendarCheck2,
-                    tint: 'bg-teal-100/80 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300',
+                    tint: 'bg-emerald-100/80 dark:bg-teal-950/60 text-[#0B3D2E] dark:text-teal-300',
                     target: 'absensi',
                   },
                   {
@@ -858,7 +858,7 @@ export function WaliSantriPortal({
                   {
                     label: 'Perizinan',
                     icon: DoorOpen,
-                    tint: 'bg-orange-100/80 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300',
+                    tint: 'bg-rose-100/80 dark:bg-orange-950/60 text-rose-700 dark:text-orange-300',
                     target: 'perizinan',
                   },
                   {
@@ -870,7 +870,7 @@ export function WaliSantriPortal({
                   {
                     label: 'Aktivitas',
                     icon: GraduationCap,
-                    tint: 'bg-emerald-100/80 dark:bg-emerald-950/70 text-[#0B3D2E] dark:text-emerald-200',
+                    tint: 'bg-indigo-100/80 dark:bg-emerald-950/70 text-indigo-700 dark:text-emerald-200',
                     target: 'profil_ananda',
                   },
                   {
@@ -886,10 +886,10 @@ export function WaliSantriPortal({
                       key={shortcut.label}
                       type="button"
                       onClick={() => setSection(shortcut.target)}
-                      className="min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/30 hover:shadow-sm transition-[transform,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] transform-gpu cursor-pointer"
+                      className="light-quick-item min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/30 hover:shadow-sm transition-[transform,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] transform-gpu cursor-pointer"
                     >
                       <div
-                        className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${shortcut.tint}`}
+                        className={`light-quick-icon w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${shortcut.tint}`}
                       >
                         <Icon className="w-[18px] h-[18px]" />
                       </div>
@@ -985,7 +985,7 @@ export function WaliSantriPortal({
 
               {/* KARTU AKTIVITAS ANANDA SAAT INI (REAL-TIME BERBASIS JAM) */}
               {liveActivity && (
-                <div className="bg-white dark:bg-[#0D201A] border-2 border-[#0C3B2E]/20 dark:border-[#D4AF37]/40 rounded-2xl p-5 shadow-xs space-y-3">
+                <div className="bg-[#FAFDFB] dark:bg-[#0D201A] border-2 border-[#0C3B2E]/20 dark:border-[#D4AF37]/40 rounded-2xl p-5 shadow-xs light-card-shadow space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E5F3EC] dark:bg-[#132B23] text-[#0C3B2E] dark:text-emerald-200 text-xs font-bold">

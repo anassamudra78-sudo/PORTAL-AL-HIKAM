@@ -446,7 +446,7 @@ export function PemantauanSantriPulangModule({
                   key={`${row.santriId}-${row.kodeIzin ?? 'lib'}`}
                   type="button"
                   onClick={() => setSelectedPemantauanItem(row)}
-                  className="w-full text-left rounded-2xl bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] p-3.5 sm:p-4 shadow-sm hover:border-emerald-400 hover:shadow-md transition-all cursor-pointer"
+                  className="w-full text-left rounded-2xl bg-[#FAFDFB] dark:bg-[#0D201A] border border-[#D3E2DA] dark:border-[#1E3B31] p-3.5 sm:p-4 shadow-sm light-card-shadow hover:border-[#0B3D2E]/40 hover:shadow-md transition-all cursor-pointer"
                 >
                   <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 md:gap-4">
                     {/* Kiri: Avatar Inisial + Nama Santri + Badge Jenis Izin */}
@@ -545,7 +545,7 @@ export function PemantauanSantriPulangModule({
           return (
             <div className="space-y-4">
               {/* Identitas Santri */}
-              <div className="flex items-center gap-3.5 p-3.5 rounded-xl bg-slate-50 dark:bg-[#0A1914] border border-slate-200/80 dark:border-[#1E3B31]">
+              <div className="flex items-center gap-3.5 p-3.5 rounded-xl bg-[#F2F7F4] dark:bg-[#0A1914] border border-[#D3E2DA] dark:border-[#1E3B31]">
                 <div className="w-11 h-11 rounded-full bg-[#0B3D2E] dark:bg-[#14533E] text-white font-display text-sm font-bold flex items-center justify-center shrink-0">
                   {getInitials(item.namaSantri)}
                 </div>
@@ -565,19 +565,19 @@ export function PemantauanSantriPulangModule({
 
               {/* Jenis & Status Izin */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                <div className="p-3 rounded-xl border border-slate-200/80 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A]">
+                <div className="p-3 rounded-xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0D201A]">
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">Nomor Izin</div>
                   <div className="font-mono font-bold text-[#0B3D2E] dark:text-emerald-200 mt-0.5 tabular-nums">
                     {item.kodeIzin ? `#${item.kodeIzin}` : 'Liburan Resmi'}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl border border-slate-200/80 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A]">
+                <div className="p-3 rounded-xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0D201A]">
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">Jenis Izin</div>
                   <div className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
                     {isPulang ? 'Izin Pulang' : item.jenisIzin}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl border border-slate-200/80 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A]">
+                <div className="p-3 rounded-xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0D201A]">
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 mb-1">Status Terkini</div>
                   <span
                     className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-[11px] font-semibold whitespace-nowrap ${modalStatusBadge}`}
@@ -609,19 +609,19 @@ export function PemantauanSantriPulangModule({
 
               {/* Rincian Waktu & Penyetuju */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="p-3 rounded-xl border border-slate-200/80 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A]">
+                <div className="p-3 rounded-xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0D201A]">
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">Waktu Keluar</div>
                   <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 mt-0.5 tabular-nums">
                     {formatDateTimeId(item.waktuKeluar)}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl border border-slate-200/80 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A]">
+                <div className="p-3 rounded-xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0D201A]">
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">Batas Waktu Kembali</div>
                   <div className="font-mono font-semibold text-[#9A6700] dark:text-amber-300 mt-0.5 tabular-nums">
                     {formatDateTimeId(item.batasKembali)}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl border border-slate-200/80 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A]">
+                <div className="p-3 rounded-xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0D201A]">
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">Waktu Aktual Kembali</div>
                   <div className="font-mono font-semibold text-[#157347] dark:text-emerald-300 mt-0.5 tabular-nums">
                     {item.waktuKembaliAktual
@@ -635,7 +635,7 @@ export function PemantauanSantriPulangModule({
                     </div>
                   )}
                 </div>
-                <div className="p-3 rounded-xl border border-slate-200/80 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A]">
+                <div className="p-3 rounded-xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0D201A]">
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">Disetujui Oleh</div>
                   <div className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
                     {item.disetujuiOleh ?? 'Menunggu persetujuan pengurus'}

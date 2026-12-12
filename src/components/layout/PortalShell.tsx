@@ -529,7 +529,7 @@ export function PortalShell({
   );
 
   return (
-    <div className="h-full min-h-0 flex-1 overflow-hidden flex flex-row bg-[#F3F6F4] dark:bg-[#071410] text-[#14241E] dark:text-slate-100 transition-colors duration-200">
+    <div className="h-full min-h-0 flex-1 overflow-hidden flex flex-row bg-[#E7EFEA] light-sage-canvas dark:bg-[#071410] text-[#14241E] dark:text-slate-100 transition-colors duration-200">
       {/* Desktop & Tablet Fixed Emerald Sidebar (dikendalikan CSS .st-sidebar >= 640px) */}
       <aside className="st-sidebar h-full overflow-y-auto overscroll-contain border-r border-transparent dark:border-[#19332A]">
         {renderSidebarContent()}
@@ -565,12 +565,12 @@ export function PortalShell({
       {/* Main Workspace Area */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full overflow-hidden">
         {/* Top App Bar (Tombol Hamburger .st-hamburger tampil < 640px, otomatis tersembunyi >= 640px) */}
-        <header className="shrink-0 z-30 h-14 sm:h-16 bg-white dark:bg-[#0D201A] border-b border-slate-200/80 dark:border-[#1E3B31] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+        <header className="shrink-0 z-30 h-14 sm:h-16 light-emerald-topbar bg-[#0B3D2E] dark:bg-[#0D201A] border-b border-[#185643] dark:border-[#1E3B31] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="st-hamburger min-w-[36px] min-h-[36px] -ml-1 rounded-xl text-[#0B3D2E] dark:text-emerald-200 hover:bg-[#EDF4F0] dark:hover:bg-[#143027] transition-[transform,background-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] transform-gpu cursor-pointer items-center justify-center shrink-0"
+              className="st-hamburger min-w-[36px] min-h-[36px] -ml-1 rounded-xl text-white dark:text-emerald-200 hover:bg-white/15 dark:hover:bg-[#143027] transition-[transform,background-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] transform-gpu cursor-pointer items-center justify-center shrink-0"
               aria-label="Buka semua menu navigasi"
             >
               <Menu className="w-5 h-5" />
@@ -582,19 +582,19 @@ export function PortalShell({
             )}
             <div className="min-w-0 flex items-center gap-3">
               <div className="min-w-0">
-                <h2 className="font-display text-[13px] sm:text-lg font-bold text-[#0B3D2E] dark:text-emerald-100 truncate leading-tight">
+                <h2 className="font-display text-[13px] sm:text-lg font-bold text-white dark:text-emerald-100 truncate leading-tight">
                   {isWideLayout
                     ? activeNav?.label ?? getRoleDisplayLabel(user.role)
                     : `Portal ${getRoleDisplayLabel(user.role)}`}
                 </h2>
                 {!isWideLayout && (
-                  <div className="text-[11px] text-[#526B61] dark:text-slate-300 truncate leading-tight">
+                  <div className="text-[11px] text-emerald-200 dark:text-slate-300 truncate leading-tight">
                     {activeNav?.label ?? 'Beranda'}
                   </div>
                 )}
               </div>
               {isWideLayout && (
-                <span className="text-xs font-medium px-2.5 py-1 rounded-xl bg-[#EFF5F2] dark:bg-[#132B23] text-[#4F685E] dark:text-emerald-200 whitespace-nowrap shrink-0">
+                <span className="light-header-chip text-xs font-medium px-2.5 py-1 rounded-xl bg-white/15 dark:bg-[#132B23] text-emerald-100 dark:text-emerald-200 whitespace-nowrap shrink-0">
                   {getRoleDisplayLabel(user.role)}
                 </span>
               )}
@@ -602,7 +602,7 @@ export function PortalShell({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            <span className="hidden lg:inline text-xs text-[#597067] dark:text-slate-300 whitespace-nowrap">
+            <span className="hidden lg:inline text-xs text-emerald-200 dark:text-slate-300 whitespace-nowrap">
               {user.unit}
             </span>
             <button
@@ -610,7 +610,7 @@ export function PortalShell({
               onClick={() => setTheme(isDark ? 'light' : 'dark')}
               aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
               title={isDark ? 'Mode Terang' : 'Mode Gelap'}
-              className="inline-flex items-center justify-center gap-1.5 min-w-[36px] min-h-[36px] sm:min-h-[40px] px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-[#132B23] text-[#0B3D2E] dark:text-[#E8C55A] hover:bg-slate-200 dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 min-w-[36px] min-h-[36px] sm:min-h-[40px] px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-semibold bg-white/15 dark:bg-[#132B23] text-white dark:text-[#E8C55A] hover:bg-white/25 dark:hover:bg-[#1B3D32] border border-white/25 dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               {isDark ? <Sun className="w-4 h-4 shrink-0" /> : <Moon className="w-4 h-4 shrink-0" />}
               <span className="hidden xl:inline">{isDark ? 'Mode Terang' : 'Mode Gelap'}</span>
@@ -620,7 +620,7 @@ export function PortalShell({
               onClick={() => {
                 void onLogout();
               }}
-              className="inline-flex items-center justify-center gap-1 sm:gap-1.5 min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs font-semibold text-[#0B3D2E] dark:text-emerald-100 bg-[#E5F3EC] dark:bg-[#132B23] hover:bg-[#D5ECDF] dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1 sm:gap-1.5 min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs font-semibold text-white dark:text-emerald-100 bg-white/15 dark:bg-[#132B23] hover:bg-white/25 dark:hover:bg-[#1B3D32] border border-white/25 dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span>Keluar</span>
@@ -746,7 +746,7 @@ export function PortalShell({
       {/* Anchored Mobile Portrait Bottom Navigation Bar (dikendalikan CSS .st-bottomnav < 640px) */}
       <nav
         aria-label="Menu Utama Ponsel"
-        className="st-bottomnav fixed bottom-0 inset-x-0 bg-white dark:bg-[#0D201A] border-t border-slate-200/80 dark:border-[#1E3B31] h-16 z-40"
+        className="st-bottomnav light-bottomnav fixed bottom-0 inset-x-0 bg-[#FAFDFB] dark:bg-[#0D201A] border-t border-[#D3E2DA] dark:border-[#1E3B31] h-16 z-40"
       >
         <div
           className="grid w-full h-full max-w-3xl mx-auto px-1 items-center"
@@ -771,23 +771,29 @@ export function PortalShell({
               >
                 {isActive && (
                   <span
-                    className="absolute top-0 w-8 h-0.5 rounded-full bg-[#D4AF37]"
+                    className="light-bottomnav-topline absolute top-0 w-8 h-0.5 rounded-full bg-[#D4AF37]"
                     aria-hidden="true"
                   />
                 )}
-                <div className="relative flex items-center justify-center">
-                  <Icon
-                    className={`w-5 h-5 shrink-0 ${
-                      isActive
-                        ? 'text-[#0B3D2E] dark:text-[#E8C55A]'
-                        : 'text-[#597067] dark:text-slate-400'
-                    }`}
-                  />
-                  {typeof item.badgeCount === 'number' && item.badgeCount > 0 && (
-                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#B91C1C] text-white font-mono text-[10px] font-bold leading-none flex items-center justify-center tabular-nums">
-                      {item.badgeCount > 99 ? '99+' : item.badgeCount}
-                    </span>
-                  )}
+                <div
+                  className={`flex items-center justify-center ${
+                    isActive ? 'light-bottomnav-pill' : ''
+                  }`}
+                >
+                  <div className="relative flex items-center justify-center">
+                    <Icon
+                      className={`w-5 h-5 shrink-0 ${
+                        isActive
+                          ? 'text-[#0B3D2E] dark:text-[#E8C55A]'
+                          : 'text-[#597067] dark:text-slate-400'
+                      }`}
+                    />
+                    {typeof item.badgeCount === 'number' && item.badgeCount > 0 && (
+                      <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#B91C1C] text-white font-mono text-[10px] font-bold leading-none flex items-center justify-center tabular-nums">
+                        {item.badgeCount > 99 ? '99+' : item.badgeCount}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <span
                   className={`text-[11px] leading-none whitespace-nowrap ${
@@ -814,12 +820,18 @@ export function PortalShell({
           >
             {activeSection === 'akun' && (
               <span
-                className="absolute top-0 w-8 h-0.5 rounded-full bg-[#D4AF37]"
+                className="light-bottomnav-topline absolute top-0 w-8 h-0.5 rounded-full bg-[#D4AF37]"
                 aria-hidden="true"
               />
             )}
-            <div className="relative flex items-center justify-center">
-              {renderAccountAvatarIcon(activeSection === 'akun', 'bottom')}
+            <div
+              className={`flex items-center justify-center ${
+                activeSection === 'akun' ? 'light-bottomnav-pill' : ''
+              }`}
+            >
+              <div className="relative flex items-center justify-center">
+                {renderAccountAvatarIcon(activeSection === 'akun', 'bottom')}
+              </div>
             </div>
             <span
               className={`text-[11px] leading-none whitespace-nowrap ${

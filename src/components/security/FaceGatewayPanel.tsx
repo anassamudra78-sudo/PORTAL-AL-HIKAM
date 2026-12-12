@@ -660,7 +660,7 @@ export function FaceGatewayPanel({
         <div className="space-y-3.5">
           {/* Pemilih Santri (jika bukan self-enroll) */}
           {!selfEnrollOnly && (
-            <div className="p-3 rounded-lg bg-white dark:bg-[#0D201A] border border-[#DCE5E0] dark:border-[#1E3B31] space-y-2.5">
+            <div className="p-3 rounded-lg bg-[#FAFDFB] dark:bg-[#0D201A] border border-[#D3E2DA] dark:border-[#1E3B31] space-y-2.5">
               <label className="block text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200">
                 Pilih Santri untuk Pendaftaran / Pembaruan Wajah
               </label>
@@ -697,7 +697,7 @@ export function FaceGatewayPanel({
           {enrollTargetSantri && (
             <>
               {/* Status Pendaftaran Wajah Saat Ini */}
-              <div className="p-3 rounded-lg bg-white dark:bg-[#0D201A] border border-[#DCE5E0] dark:border-[#1E3B31] flex items-center justify-between gap-3">
+              <div className="p-3 rounded-lg bg-[#FAFDFB] dark:bg-[#0D201A] border border-[#D3E2DA] dark:border-[#1E3B31] flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   {enrollTargetSantri.faceEnrolled && enrollTargetSantri.faceThumbnail ? (
                     <img

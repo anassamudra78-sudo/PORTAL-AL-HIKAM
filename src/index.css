@@ -31,7 +31,7 @@
   }
 
   body {
-    background-color: #F7F9F8;
+    background-color: #E7EFEA;
     color: #14241E;
     overscroll-behavior-y: contain;
     -webkit-tap-highlight-color: transparent;
@@ -487,3 +487,116 @@
   }
 }
 
+/* ==========================================================================
+   Mode Siang (Light Mode Only: html:not(.dark)) Super-App Visual System
+   Zero impact on html.dark
+   ========================================================================== */
+
+html:not(.dark) .light-sage-canvas {
+  background: linear-gradient(180deg, #DCE8E1 0%, #E7EFEA 240px, #EBF1ED 100%);
+}
+
+html:not(.dark) .light-emerald-topbar {
+  background: linear-gradient(135deg, #0B3D2E 0%, #11523E 100%);
+  box-shadow: 0 2px 12px -2px rgba(11, 61, 46, 0.18);
+}
+
+html:not(.dark) .light-header-chip {
+  background-color: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #ECFDF5;
+}
+
+html:not(.dark) .light-card-shadow {
+  box-shadow: 0 4px 16px -4px rgba(11, 61, 46, 0.08);
+}
+
+html:not(.dark) .light-quick-panel {
+  background-color: #FAFDFB;
+  border: 1px solid #D3E2DA;
+  border-radius: 1rem;
+  padding: 0.75rem 0.625rem;
+  box-shadow: 0 4px 16px -4px rgba(11, 61, 46, 0.08);
+  gap: 0.5rem 0.25rem;
+}
+
+@media (min-width: 640px) {
+  html:not(.dark) .light-quick-panel {
+    padding: 0.875rem 1rem;
+    gap: 0.5rem;
+  }
+}
+
+html:not(.dark) .light-quick-item {
+  min-height: 58px;
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  padding: 0.45rem 0.25rem;
+  border-radius: 0.875rem;
+}
+
+html:not(.dark) .light-quick-item:hover {
+  background-color: #EFF6F2;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+html:not(.dark) .light-quick-icon {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.95rem;
+}
+
+html:not(.dark) .light-glass-btn {
+  background-color: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #FFFFFF;
+}
+
+html:not(.dark) .light-glass-btn:hover {
+  background-color: rgba(255, 255, 255, 0.25);
+}
+
+html:not(.dark) .light-bottomnav {
+  box-shadow: 0 -4px 16px rgba(11, 61, 46, 0.06);
+}
+
+html:not(.dark) .light-bottomnav-topline {
+  display: none;
+}
+
+html:not(.dark) .light-bottomnav-pill {
+  background-color: #E2F2E9;
+  color: #0B3D2E;
+  padding: 3px 14px;
+  border-radius: 9999px;
+}
+
+html:not(.dark) main input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='hidden']):not([type='range']),
+html:not(.dark) main textarea,
+html:not(.dark) main select,
+html:not(.dark) [role='dialog'] input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='hidden']):not([type='range']),
+html:not(.dark) [role='dialog'] textarea,
+html:not(.dark) [role='dialog'] select {
+  background-color: #F2F7F4;
+  border-color: #C6D8CE;
+  color: #14241E;
+}
+
+html:not(.dark) main input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='hidden']):not([type='range']):focus,
+html:not(.dark) main textarea:focus,
+html:not(.dark) main select:focus,
+html:not(.dark) [role='dialog'] input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='hidden']):not([type='range']):focus,
+html:not(.dark) [role='dialog'] textarea:focus,
+html:not(.dark) [role='dialog'] select:focus {
+  outline: none;
+  border-color: #0B3D2E;
+  box-shadow: 0 0 0 3px rgba(11, 61, 46, 0.14);
+}
+
+html:not(.dark) main select option,
+html:not(.dark) [role='dialog'] select option {
+  background-color: #FAFDFB;
+  color: #14241E;
+}

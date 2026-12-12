@@ -778,7 +778,7 @@ export function AsatidzPortal({
                 </section>
 
                 {/* Floating White Summary Card */}
-                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-white dark:bg-[#0D201A] shadow-md border border-emerald-900/5 dark:border-[#1E3B31] p-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-[#FAFDFB] dark:bg-[#0D201A] shadow-md light-card-shadow border border-[#D3E2DA] dark:border-[#1E3B31] p-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div className="grid grid-cols-2 sm:flex sm:items-center gap-4 sm:gap-8">
                     <div>
                       <div className="text-[11px] font-medium text-[#597067] dark:text-slate-300">
@@ -838,7 +838,7 @@ export function AsatidzPortal({
 
               {/* Grid Ikon Aplikasi Pastel (Semua Perangkat: HP, Tablet, Desktop) */}
               <div
-                className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 sm:gap-3"
+                className="light-quick-panel grid grid-cols-3 sm:grid-cols-6 gap-2.5 sm:gap-3"
                 aria-label="Pintasan Cepat Asatidz"
               >
                 {[
@@ -851,7 +851,7 @@ export function AsatidzPortal({
                   {
                     label: 'Absensi',
                     icon: CalendarCheck,
-                    tint: 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 ring-1 ring-teal-200/70',
+                    tint: 'bg-indigo-50 dark:bg-teal-950/50 text-indigo-700 dark:text-teal-300 ring-1 ring-indigo-200/70',
                     target: 'absensi',
                   },
                   {
@@ -869,7 +869,7 @@ export function AsatidzPortal({
                   {
                     label: 'Pulang',
                     icon: Home,
-                    tint: 'bg-orange-50 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 ring-1 ring-orange-200/70 dark:ring-orange-800/50',
+                    tint: 'bg-rose-50 dark:bg-orange-950/60 text-rose-700 dark:text-orange-300 ring-1 ring-rose-200/70 dark:ring-orange-800/50',
                     target: 'pemantauan_pulang',
                   },
                   {
@@ -885,10 +885,10 @@ export function AsatidzPortal({
                       key={shortcut.label}
                       type="button"
                       onClick={() => setSection(shortcut.target)}
-                      className="min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/35 hover:shadow-sm transition-[transform,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] transform-gpu cursor-pointer"
+                      className="light-quick-item min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/35 hover:shadow-sm transition-[transform,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] transform-gpu cursor-pointer"
                     >
                       <div
-                        className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${shortcut.tint}`}
+                        className={`light-quick-icon w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${shortcut.tint}`}
                       >
                         <Icon className="w-[18px] h-[18px]" />
                       </div>
@@ -1243,7 +1243,7 @@ export function AsatidzPortal({
                         </div>
                       </div>
 
-                      <div className="rounded-xl border border-[#E3ECE8] dark:border-[#1E3B31] divide-y divide-[#EBF1EE] dark:divide-[#19332A] bg-white dark:bg-[#0D201A]">
+                      <div className="rounded-xl border border-[#D3E2DA] dark:border-[#1E3B31] divide-y divide-[#E3EDE7] dark:divide-[#19332A] bg-[#FAFDFB] dark:bg-[#0D201A]">
                         {santriInSelectedKelas.map((s, idx) => {
                           const entry = absBatchEntries[s.id] ?? {
                             status: 'hadir' as const,

@@ -158,7 +158,7 @@ export function SantriCountDrilldownCard({
             if (e.target === e.currentTarget) setIsOpen(false);
           }}
         >
-          <div className="bg-white dark:bg-[#0D201A] w-full max-w-3xl rounded-2xl border border-slate-200 dark:border-[#1E3B31] shadow-2xl max-h-[85dvh] flex flex-col overflow-hidden animate-modal-responsive">
+          <div className="bg-[#FAFDFB] dark:bg-[#0D201A] w-full max-w-3xl rounded-2xl border border-[#D3E2DA] dark:border-[#1E3B31] shadow-2xl max-h-[85dvh] flex flex-col overflow-hidden animate-modal-responsive">
             <div className="shrink-0 bg-[#0B3D2E] dark:bg-[#14533E] text-white px-5 py-4 flex items-center justify-between gap-3">
               <div>
                 <h3 className="font-bold text-base">
@@ -182,11 +182,11 @@ export function SantriCountDrilldownCard({
               className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y"
               style={{ WebkitOverflowScrolling: 'touch' }}
             >
-              <div className="p-4 bg-slate-50 dark:bg-[#0A1914] border-b border-slate-200 dark:border-[#1E3B31] space-y-3">
+              <div className="p-4 bg-[#F2F7F4] dark:bg-[#0A1914] border-b border-[#D3E2DA] dark:border-[#1E3B31] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Mode Komplek Santri:</span>
                   {canSwitchAll ? (
-                    <div className="inline-flex rounded-xl bg-white dark:bg-[#0D201A] border border-slate-200 dark:border-[#1E3B31] p-1">
+                    <div className="inline-flex rounded-xl bg-[#FAFDFB] dark:bg-[#0D201A] border border-[#D3E2DA] dark:border-[#1E3B31] p-1">
                     {(['Semua', 'Putra', 'Putri'] as const).map((mode) => (
                       <button
                         key={mode}
@@ -225,7 +225,7 @@ export function SantriCountDrilldownCard({
                       setSelectedKelas(e.target.value);
                       setSelectedKamar('SEMUA');
                     }}
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#0D201A] border border-slate-300 dark:border-[#214237] text-xs font-medium text-slate-800 dark:text-slate-100"
+                    className="w-full px-3 py-2 rounded-xl bg-[#F2F7F4] dark:bg-[#0D201A] border border-[#C6D8CE] dark:border-[#214237] text-xs font-medium text-slate-800 dark:text-slate-100"
                   >
                     <option value="SEMUA">Semua Kelas ({santriByKomplek.length} santri)</option>
                     {kelasOptions.map((kls) => {
@@ -247,7 +247,7 @@ export function SantriCountDrilldownCard({
                   <select
                     value={selectedKamar}
                     onChange={(e) => setSelectedKamar(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#0D201A] border border-slate-300 dark:border-[#214237] text-xs font-medium text-slate-800 dark:text-slate-100"
+                    className="w-full px-3 py-2 rounded-xl bg-[#F2F7F4] dark:bg-[#0D201A] border border-[#C6D8CE] dark:border-[#214237] text-xs font-medium text-slate-800 dark:text-slate-100"
                   >
                     <option value="SEMUA">Semua Kamar</option>
                     {kamarOptions.map((kmr) => {
@@ -286,7 +286,7 @@ export function SantriCountDrilldownCard({
                 ) : (
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-[#1E3B31] text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-[#0A1914]">
+                      <tr className="border-b border-[#D3E2DA] dark:border-[#1E3B31] text-slate-500 dark:text-slate-400 bg-[#F2F7F4] dark:bg-[#0A1914]">
                         <th className="py-2 px-3 font-semibold">No</th>
                         <th className="py-2 px-3 font-semibold">NIS</th>
                         <th className="py-2 px-3 font-semibold">Nama Santri</th>

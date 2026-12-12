@@ -1529,7 +1529,7 @@ export function PengurusPortal({
                 </section>
 
                 {/* Floating White Summary Card */}
-                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-white dark:bg-[#0D201A] shadow-md border border-emerald-900/5 dark:border-[#1E3B31] p-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="-mt-5 relative z-10 mx-2 sm:mx-4 rounded-2xl bg-[#FAFDFB] dark:bg-[#0D201A] shadow-md light-card-shadow border border-[#D3E2DA] dark:border-[#1E3B31] p-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div className="grid grid-cols-2 sm:flex sm:items-center gap-4 sm:gap-8">
                     <div>
                       <div className="text-[11px] font-medium text-[#597067] dark:text-slate-300">
@@ -1608,7 +1608,7 @@ export function PengurusPortal({
 
               {/* Grid Ikon Aplikasi Pastel (Difilter Sesuai RBAC Bidang) */}
               <div
-                className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 sm:gap-3"
+                className="light-quick-panel grid grid-cols-3 sm:grid-cols-6 gap-2.5 sm:gap-3"
                 aria-label="Pintasan Cepat Pengurus"
               >
                 {[
@@ -1645,7 +1645,7 @@ export function PengurusPortal({
                   {
                     label: 'PSB Baru',
                     icon: UserPlus,
-                    tint: 'bg-orange-50 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 ring-1 ring-orange-200/70 dark:ring-orange-800/50',
+                    tint: 'bg-rose-50 dark:bg-orange-950/60 text-rose-700 dark:text-orange-300 ring-1 ring-rose-200/70 dark:ring-orange-800/50',
                     target: 'psb',
                   },
                   {
@@ -1670,10 +1670,10 @@ export function PengurusPortal({
                         key={shortcut.label}
                         type="button"
                         onClick={() => setSection(shortcut.target)}
-                        className="min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/35 hover:shadow-sm transition-[transform,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] transform-gpu cursor-pointer"
+                        className="light-quick-item min-h-[76px] sm:min-h-[80px] rounded-2xl bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] py-3 px-3 flex flex-col items-center justify-center gap-1.5 text-center shadow-xs hover:border-[#0B3D2E]/35 hover:shadow-sm transition-[transform,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] transform-gpu cursor-pointer"
                       >
                         <div
-                          className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${shortcut.tint}`}
+                          className={`light-quick-icon w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${shortcut.tint}`}
                         >
                           <Icon className="w-[18px] h-[18px]" />
                         </div>
