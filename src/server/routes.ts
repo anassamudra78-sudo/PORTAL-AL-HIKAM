@@ -1890,29 +1890,6 @@ export function createApiRouter(): Router {
   // SANTRI & PSB ROUTES
   // =========================================================================
 
-  const computeNextSequentialNis = (santriList: SantriRecord[]): string => {
-    let maxNumericNis = 0;
-    const usedSet = new Set<string>();
-    for (const s of santriList) {
-      const raw = (s.nis || '').trim();
-      if (!raw) continue;
-      usedSet.add(raw.toLowerCase());
-      if (/^\d{1,5}$/.test(raw)) {
-        const parsed = Number.parseInt(raw, 10);
-        if (Number.isFinite(parsed) && parsed > maxNumericNis) {
-          maxNumericNis = parsed;
-        }
-      }
-    }
-    let candidateNum = maxNumericNis > 0 ? maxNumericNis + 1 : 1;
-    let candidate = String(candidateNum).padStart(4, '0');
-    while (usedSet.has(candidate.toLowerCase())) {
-      candidateNum += 1;
-      candidate = String(candidateNum).padStart(4, '0');
-    }
-    return candidate;
-  };
-
   router.get('/santri', requireAuth, (req: AuthenticatedRequest, res) => {
     const scopedIds = getScopedSantriIds(req.user!);
     const list = scopedIds
@@ -1920,15 +1897,6 @@ export function createApiRouter(): Router {
       : store.santri;
     res.json({ data: list });
   });
-
-  router.get(
-    '/santri/next-nis',
-    requireAuth,
-    requireRole(['pengurus', 'dewan_pengasuh']),
-    (_req: AuthenticatedRequest, res) => {
-      res.json({ nextNis: computeNextSequentialNis(store.santri) });
-    }
-  );
 
   router.post(
     '/santri',
@@ -2004,21 +1972,15 @@ export function createApiRouter(): Router {
         return;
       }
 
-      const isAdminActor = userHasRole(req.user!, 'superadmin');
-      const manualNisOverride = isAdminActor && req.body?.manualNisOverride === true;
       const requestedNis = cleanStr(req.body?.nis, 30);
+      const nextNum = String(store.santri.length + 101).padStart(3, '0');
+      const nis = requestedNis || `2026${jenisKelamin === 'Putri' ? '02' : '01'}${nextNum}`;
 
-      let nis: string;
-      if (manualNisOverride && requestedNis) {
-        if (store.santri.some((s) => s.nis.trim().toLowerCase() === requestedNis.toLowerCase())) {
-          res.status(409).json({
-            error: `NIS ${requestedNis} sudah terdaftar di sistem. Gunakan NIS lain yang belum dipakai.`,
-          });
-          return;
-        }
-        nis = requestedNis;
-      } else {
-        nis = computeNextSequentialNis(store.santri);
+      if (store.santri.some((s) => s.nis === nis)) {
+        res.status(409).json({
+          error: `NIS ${nis} sudah terdaftar di sistem. Pendaftaran santri ganda tidak diizinkan.`,
+        });
+        return;
       }
 
       const tahunParsed = Number.parseInt(angkatan.slice(0, 4), 10);
@@ -2362,67 +2324,6 @@ export function createApiRouter(): Router {
   );
 
   router.patch(
-    '/santri/me/biodata',
-    requireAuth,
-    requireRole(['santri']),
-    (req: AuthenticatedRequest, res) => {
-      const body = req.body ?? {};
-      const requestedSantriId =
-        userHasRole(req.user!, 'superadmin') && typeof body.santriId === 'string' && body.santriId.trim()
-          ? cleanStr(body.santriId, 60)
-          : undefined;
-      const santriId = requestedSantriId || req.user?.santriId;
-      if (!santriId) {
-        res.status(404).json({ error: 'Profil santri tidak tertaut pada akun ini.' });
-        return;
-      }
-      const target = store.santri.find((s) => s.id === santriId);
-      if (!target) {
-        res.status(404).json({ error: 'Data santri tidak ditemukan.' });
-        return;
-      }
-      const namaWali = cleanStr(body.namaWali, 120);
-      if (!namaWali) {
-        res.status(400).json({ error: 'Nama Wali Penanggung Jawab wajib diisi.' });
-        return;
-      }
-      if (body.jenisKelamin === 'Putra' || body.jenisKelamin === 'Putri') {
-        target.jenisKelamin = body.jenisKelamin;
-      }
-      if (typeof body.tempatLahir === 'string') target.tempatLahir = cleanStr(body.tempatLahir, 80);
-      if (typeof body.tanggalLahir === 'string') target.tanggalLahir = cleanStr(body.tanggalLahir, 20);
-      if (typeof body.nik === 'string') target.nik = cleanStr(body.nik, 30);
-      if (typeof body.noKk === 'string') target.noKk = cleanStr(body.noKk, 30);
-      if (typeof body.provinsi === 'string') target.provinsi = cleanStr(body.provinsi, 80);
-      if (typeof body.kabupaten === 'string') target.kabupaten = cleanStr(body.kabupaten, 80);
-      if (typeof body.kecamatan === 'string') target.kecamatan = cleanStr(body.kecamatan, 80);
-      if (typeof body.desa === 'string') target.desa = cleanStr(body.desa, 80);
-      if (typeof body.jalan === 'string') target.jalan = cleanStr(body.jalan, 160);
-      if (typeof body.kotaAsal === 'string' && body.kotaAsal.trim()) {
-        target.kotaAsal = cleanStr(body.kotaAsal, 80);
-      } else if (typeof body.kabupaten === 'string' || typeof body.provinsi === 'string') {
-        target.kotaAsal = target.kabupaten || target.provinsi || target.kotaAsal || 'Indonesia';
-      }
-      if (typeof body.namaAyah === 'string') target.namaAyah = cleanStr(body.namaAyah, 120);
-      if (typeof body.namaIbu === 'string') target.namaIbu = cleanStr(body.namaIbu, 120);
-      target.namaWali = namaWali;
-      if (typeof body.kontakWali === 'string') target.kontakWali = cleanStr(body.kontakWali, 50) || '-';
-
-      store.addAuditLog({
-        aksi: 'PERBARUI_BIODATA_SANTRI_MANDIRI',
-        kategori: 'Administrasi',
-        aktorId: req.user!.id,
-        aktorNama: req.user!.nama,
-        aktorRole: req.user!.role,
-        target: `${target.nama} (NIS ${target.nis})`,
-        detail: 'Santri memperbarui biodata diri dan wali secara mandiri.',
-        status: 'berhasil',
-      });
-      res.json({ data: target });
-    }
-  );
-
-  router.patch(
     '/santri/:id/face',
     requireAuth,
     requireRole(['pengurus', 'dewan_pengasuh']),
@@ -2509,24 +2410,16 @@ export function createApiRouter(): Router {
           res.status(400).json({ error: 'NIS santri tidak boleh kosong.' });
           return;
         }
-        if (nextNis.toLowerCase() !== target.nis.trim().toLowerCase()) {
-          if (!userHasRole(user, 'superadmin')) {
-            res.status(403).json({
-              error: 'Akses ditolak: Perubahan NIS hanya dapat dilakukan oleh Superadmin / Admin.',
-            });
-            return;
-          }
-          const duplicateNis = store.santri.some(
-            (s) => s.id !== target.id && s.nis.trim().toLowerCase() === nextNis.toLowerCase()
-          );
-          if (duplicateNis) {
-            res.status(409).json({
-              error: `NIS ${nextNis} sudah digunakan santri lain. Gunakan NIS yang unik.`,
-            });
-            return;
-          }
-          target.nis = nextNis;
+        const duplicateNis = store.santri.some(
+          (s) => s.id !== target.id && s.nis.trim().toLowerCase() === nextNis.toLowerCase()
+        );
+        if (duplicateNis) {
+          res.status(409).json({
+            error: `NIS ${nextNis} sudah digunakan santri lain. Gunakan NIS yang unik.`,
+          });
+          return;
         }
+        target.nis = nextNis;
       }
 
       if (typeof body.nama === 'string' && body.nama.trim()) {

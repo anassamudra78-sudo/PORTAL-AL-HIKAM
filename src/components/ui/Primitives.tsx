@@ -449,7 +449,7 @@ export function Modal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-4 bg-black/60 overflow-y-auto overscroll-contain touch-pan-y"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/60 overflow-y-auto overscroll-contain touch-pan-y"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -458,12 +458,12 @@ export function Modal({
       }}
     >
       <div
-        className={`relative z-10 w-full ${maxWidth} max-h-[90dvh] overflow-y-auto overflow-x-hidden my-auto bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] rounded-2xl shadow-xl flex flex-col opacity-100 transform-none`}
+        className={`relative z-10 w-full ${maxWidth} max-h-[88vh] overflow-y-auto my-auto bg-white dark:bg-[#0D201A] border border-slate-200/80 dark:border-[#1E3B31] rounded-2xl shadow-xl flex flex-col opacity-100 transform-none`}
         style={{ WebkitOverflowScrolling: 'touch' }}
       >
-        <div className="shrink-0 sticky top-0 z-10 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 dark:border-[#19332A] flex items-start justify-between gap-3 bg-[#FBFDFC] dark:bg-[#0A1914]">
+        <div className="shrink-0 sticky top-0 z-10 px-5 sm:px-6 py-4 border-b border-slate-100 dark:border-[#19332A] flex items-start justify-between gap-4 bg-[#FBFDFC] dark:bg-[#0A1914]">
           <div className="min-w-0">
-            <h3 className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] dark:text-emerald-100 leading-snug">
+            <h3 className="font-display text-lg font-bold text-[#0B3D2E] dark:text-emerald-100">
               {title}
             </h3>
             {subtitle && (
@@ -481,7 +481,7 @@ export function Modal({
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-4 sm:p-6 min-w-0">
+        <div className="p-5 sm:p-6">
           {children}
         </div>
       </div>

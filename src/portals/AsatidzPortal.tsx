@@ -92,7 +92,8 @@ export function AsatidzPortal({
   accessWarning?: string | null;
   onDismissWarning?: () => void;
 }) {
-  const { threeCardGridClass } = useAdaptiveLayout(true);
+  const { kpiGridClass, threeCardGridClass, contentWidth } =
+    useAdaptiveLayout(true);
   const swrCache = usePortalSwrCache();
   const cacheKey = `asatidz:${user.id}`;
   const initialCache = swrCache.getSnapshot<AsatidzCacheSnapshot>(cacheKey);
@@ -1020,7 +1021,13 @@ export function AsatidzPortal({
                 </DataPanel>
               )}
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 min-w-0">
+              <div
+                className={
+                  contentWidth < 640
+                    ? 'grid grid-cols-1 gap-4 min-w-0'
+                    : 'grid grid-cols-2 gap-4 min-w-0'
+                }
+              >
                 {kelas.map((k) => {
                   const anggota = scopedSantri.filter((s) => s.kelasId === k.id);
                   const subtitleParts = [
@@ -1116,7 +1123,13 @@ export function AsatidzPortal({
                 subtitle={`Pencatat: ${user.nama} · Seluruh santri otomatis ditandai Hadir; ubah status bila Izin, Sakit, atau Alpa.`}
               >
                 <form onSubmit={handleSaveBatchAbsensi} className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 min-w-0">
+                  <div
+                    className={
+                      contentWidth < 600
+                        ? 'grid grid-cols-1 gap-3 min-w-0'
+                        : 'grid grid-cols-3 gap-3 min-w-0'
+                    }
+                  >
                     <div>
                       <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
                         Tanggal

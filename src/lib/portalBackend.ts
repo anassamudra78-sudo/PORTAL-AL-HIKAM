@@ -3323,59 +3323,12 @@ export async function dispatchPortalRequest<T>(
   // SANTRI & PSB ROUTES
   // -------------------------------------------------------------------------
 
-  const computeNextSequentialNis = (
-    santriList: SantriRecord[],
-    reservedNis?: Set<string>
-  ): string => {
-    let maxNumericNis = 0;
-    const usedSet = new Set<string>();
-    for (const s of santriList) {
-      const raw = (s.nis || '').trim();
-      if (!raw) continue;
-      usedSet.add(raw.toLowerCase());
-      if (/^\d{1,5}$/.test(raw)) {
-        const parsed = Number.parseInt(raw, 10);
-        if (Number.isFinite(parsed) && parsed > maxNumericNis) {
-          maxNumericNis = parsed;
-        }
-      }
-    }
-    if (reservedNis) {
-      for (const item of reservedNis) {
-        const clean = item.trim();
-        if (!clean) continue;
-        usedSet.add(clean.toLowerCase());
-        if (/^\d{1,5}$/.test(clean)) {
-          const parsed = Number.parseInt(clean, 10);
-          if (Number.isFinite(parsed) && parsed > maxNumericNis) {
-            maxNumericNis = parsed;
-          }
-        }
-      }
-    }
-    let candidateNum = maxNumericNis > 0 ? maxNumericNis + 1 : 1;
-    let candidate = String(candidateNum).padStart(4, '0');
-    while (usedSet.has(candidate.toLowerCase())) {
-      candidateNum += 1;
-      candidate = String(candidateNum).padStart(4, '0');
-    }
-    return candidate;
-  };
-
   if (method === 'GET' && route === '/santri') {
     const scopedIds = getScopedSantriIds(user);
     const list = scopedIds
       ? store.santri.filter((s) => scopedIds.includes(s.id))
       : store.santri;
     return { data: list } as T;
-  }
-
-  if (method === 'GET' && route === '/santri/next-nis') {
-    requireRole(user, ['pengurus', 'dewan_pengasuh']);
-    if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(store, ['santri'], true);
-    }
-    return { nextNis: computeNextSequentialNis(store.santri) } as T;
   }
 
   if (method === 'POST' && route === '/santri') {
@@ -3469,22 +3422,15 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Silakan pilih Kelas / Halaqah tujuan terlebih dahulu.', 400);
     }
 
-    const isAdminActor = userHasRole(user, 'superadmin');
-    const manualNisOverride = isAdminActor && body.manualNisOverride === true;
     const requestedNis = cleanStr(body.nis, 30);
+    const nextNum = String(store.santri.length + 101).padStart(3, '0');
+    const nis = requestedNis || `2026${jenisKelamin === 'Putri' ? '02' : '01'}${nextNum}`;
 
-    let nis: string;
-    if (manualNisOverride && requestedNis) {
-      if (store.santri.some((s) => normalizeTextKey(s.nis) === normalizeTextKey(requestedNis))) {
-        throw new BackendHttpError(
-          `NIS ${requestedNis} sudah terdaftar di sistem. Gunakan NIS lain yang belum dipakai.`,
-          409
-        );
-      }
-      nis = requestedNis;
-    } else {
-      // Hitung ulang dari data Supabase terbaru agar aman terhadap pendaftaran bersamaan
-      nis = computeNextSequentialNis(store.santri);
+    if (store.santri.some((s) => normalizeTextKey(s.nis) === normalizeTextKey(nis))) {
+      throw new BackendHttpError(
+        `NIS ${nis} sudah terdaftar di sistem. Pendaftaran santri ganda tidak diizinkan.`,
+        409
+      );
     }
 
     const tahunParsed = Number.parseInt(angkatan.slice(0, 4), 10);
@@ -3622,8 +3568,11 @@ export async function dispatchPortalRequest<T>(
       const requestedNis = cleanStr(row.nis, 30);
       let nis = requestedNis;
       if (!nis) {
-        const reserved = new Set(insertedList.map((item) => item.nis));
-        nis = computeNextSequentialNis(store.santri, reserved);
+        const nextNum = String(store.santri.length + insertedList.length + 101).padStart(3, '0');
+        nis = `2026${jenisKelamin === 'Putri' ? '02' : '01'}${nextNum}`;
+        while (store.santri.some((s) => normalizeTextKey(s.nis) === normalizeTextKey(nis))) {
+          nis = `${nis}1`;
+        }
       } else if (store.santri.some((s) => normalizeTextKey(s.nis) === normalizeTextKey(nis))) {
         skipped += 1;
         errors.push(`Baris ${rowNum}: NIS ${nis} (${nama}) sudah terdaftar.`);
@@ -3851,98 +3800,6 @@ export async function dispatchPortalRequest<T>(
     return { data: target } as T;
   }
 
-  if (method === 'PATCH' && route === '/santri/me/biodata') {
-    requireRole(user, ['santri']);
-    if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(store, ['santri', 'users'], true);
-    }
-    const requestedSantriId =
-      userHasRole(user, 'superadmin') && typeof body.santriId === 'string' && body.santriId.trim()
-        ? cleanStr(body.santriId, 60)
-        : undefined;
-    const santriId = requestedSantriId || user.santriId;
-    if (!santriId) {
-      throw new BackendHttpError('Profil santri tidak tertaut pada akun ini.', 404);
-    }
-
-    const target = store.santri.find((s) => s.id === santriId);
-    if (!target) {
-      throw new BackendHttpError('Data santri tidak ditemukan.', 404);
-    }
-
-    const namaWali = cleanStr(body.namaWali, 120);
-    if (!namaWali) {
-      throw new BackendHttpError('Nama Wali Penanggung Jawab wajib diisi.', 400);
-    }
-
-    const snapshotBiodata = captureCollectionSnapshot(store, ['santri', 'auditLogs']);
-    if (body.jenisKelamin === 'Putra' || body.jenisKelamin === 'Putri') {
-      target.jenisKelamin = body.jenisKelamin;
-    }
-    if (typeof body.tempatLahir === 'string') {
-      target.tempatLahir = cleanStr(body.tempatLahir, 80);
-    }
-    if (typeof body.tanggalLahir === 'string') {
-      target.tanggalLahir = cleanStr(body.tanggalLahir, 20);
-    }
-    if (typeof body.nik === 'string') {
-      target.nik = cleanStr(body.nik, 30);
-    }
-    if (typeof body.noKk === 'string') {
-      target.noKk = cleanStr(body.noKk, 30);
-    }
-    if (typeof body.provinsi === 'string') {
-      target.provinsi = cleanStr(body.provinsi, 80);
-    }
-    if (typeof body.kabupaten === 'string') {
-      target.kabupaten = cleanStr(body.kabupaten, 80);
-    }
-    if (typeof body.kecamatan === 'string') {
-      target.kecamatan = cleanStr(body.kecamatan, 80);
-    }
-    if (typeof body.desa === 'string') {
-      target.desa = cleanStr(body.desa, 80);
-    }
-    if (typeof body.jalan === 'string') {
-      target.jalan = cleanStr(body.jalan, 160);
-    }
-    if (typeof body.kotaAsal === 'string' && body.kotaAsal.trim()) {
-      target.kotaAsal = cleanStr(body.kotaAsal, 80);
-    } else if (typeof body.kabupaten === 'string' || typeof body.provinsi === 'string') {
-      target.kotaAsal = target.kabupaten || target.provinsi || target.kotaAsal || 'Indonesia';
-    }
-    if (typeof body.namaAyah === 'string') {
-      target.namaAyah = cleanStr(body.namaAyah, 120);
-    }
-    if (typeof body.namaIbu === 'string') {
-      target.namaIbu = cleanStr(body.namaIbu, 120);
-    }
-    target.namaWali = namaWali;
-    if (typeof body.kontakWali === 'string') {
-      target.kontakWali = cleanStr(body.kontakWali, 50) || '-';
-    }
-
-    addAuditLog(store, {
-      aksi: 'PERBARUI_BIODATA_SANTRI_MANDIRI',
-      kategori: 'Administrasi',
-      aktorId: user.id,
-      aktorNama: user.nama,
-      aktorRole: user.role,
-      target: `${target.nama} (NIS ${target.nis})`,
-      detail:
-        'Santri melengkapi atau memperbarui biodata kependudukan, alamat, dan keluarga/wali secara mandiri.',
-      status: 'berhasil',
-    });
-
-    await persistOrThrow(
-      store,
-      ['santri', 'auditLogs'],
-      snapshotBiodata,
-      'Menyimpan biodata diri santri'
-    );
-    return { data: target } as T;
-  }
-
   const santriFaceMatch = route.match(/^\/santri\/([^/]+)\/face$/);
   if (method === 'PATCH' && santriFaceMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
@@ -4035,24 +3892,16 @@ export async function dispatchPortalRequest<T>(
       if (!nextNis) {
         throw new BackendHttpError('NIS santri tidak boleh kosong.', 400);
       }
-      if (normalizeTextKey(nextNis) !== normalizeTextKey(target.nis)) {
-        if (!userHasRole(user, 'superadmin')) {
-          throw new BackendHttpError(
-            'Akses ditolak: Perubahan NIS hanya dapat dilakukan oleh Superadmin / Admin.',
-            403
-          );
-        }
-        const duplicateNis = store.santri.some(
-          (s) => s.id !== target.id && normalizeTextKey(s.nis) === normalizeTextKey(nextNis)
+      const duplicateNis = store.santri.some(
+        (s) => s.id !== target.id && normalizeTextKey(s.nis) === normalizeTextKey(nextNis)
+      );
+      if (duplicateNis) {
+        throw new BackendHttpError(
+          `NIS ${nextNis} sudah digunakan santri lain. Gunakan NIS yang unik.`,
+          409
         );
-        if (duplicateNis) {
-          throw new BackendHttpError(
-            `NIS ${nextNis} sudah digunakan santri lain. Gunakan NIS yang unik.`,
-            409
-          );
-        }
-        target.nis = nextNis;
       }
+      target.nis = nextNis;
     }
 
     if (typeof body.nama === 'string' && body.nama.trim()) {

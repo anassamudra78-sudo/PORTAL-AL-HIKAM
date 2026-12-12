@@ -699,23 +699,23 @@ export function PortalLogin({
 
   // Seragam & bersih untuk seluruh input dan select
   const uniformInputClass =
-    'w-full min-h-[44px] h-12 md:min-h-0 md:h-auto md:py-2 pl-11 pr-11 rounded-xl bg-slate-50/80 dark:bg-[#0A1914] border border-slate-200 dark:border-[#214237] text-sm font-sans text-slate-800 dark:text-slate-100 placeholder:text-slate-500/80 dark:placeholder:text-white/45 placeholder:font-sans focus:bg-white dark:focus:bg-[#0D201A] focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] md:focus:border-[#D4AF37] dark:md:focus:border-[#D4AF37] focus:ring-2 focus:ring-[#D4AF37]/40 dark:focus:ring-[#D4AF37]/50 md:focus:ring-2 md:focus:ring-[#D4AF37]/20 dark:md:focus:ring-[#D4AF37]/25 focus-within:ring-1 focus-within:ring-[#D4AF37]/60 transition-all';
+    'w-full min-h-[44px] h-12 lg:min-h-0 lg:h-auto lg:py-2 pl-11 pr-11 rounded-xl bg-slate-50/80 dark:bg-[#0A1914] border border-slate-200 dark:border-[#214237] text-sm lg:text-sm font-sans text-slate-800 dark:text-slate-100 placeholder:text-slate-500/80 dark:placeholder:text-white/45 placeholder:font-sans focus:bg-white dark:focus:bg-[#0D201A] focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] lg:focus:border-[#D4AF37] dark:lg:focus:border-[#D4AF37] focus:ring-2 focus:ring-[#D4AF37]/40 dark:focus:ring-[#D4AF37]/50 lg:focus:ring-2 lg:focus:ring-[#D4AF37]/20 dark:lg:focus:ring-[#D4AF37]/25 focus-within:ring-1 focus-within:ring-[#D4AF37]/60 transition-all';
   const uniformPlainInputClass =
-    'w-full min-h-[44px] h-12 md:min-h-0 md:h-auto md:py-2 px-3.5 rounded-xl bg-slate-50/80 dark:bg-[#0A1914] border border-slate-200 dark:border-[#214237] text-sm font-sans text-slate-800 dark:text-slate-100 placeholder:text-slate-500/80 dark:placeholder:text-white/45 placeholder:font-sans focus:bg-white dark:focus:bg-[#0D201A] focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] md:focus:border-[#D4AF37] dark:md:focus:border-[#D4AF37] focus:ring-2 focus:ring-[#D4AF37]/40 dark:focus:ring-[#D4AF37]/50 md:focus:ring-2 md:focus:ring-[#D4AF37]/20 dark:md:focus:ring-[#D4AF37]/25 focus-within:ring-1 focus-within:ring-[#D4AF37]/60 transition-all';
+    'w-full min-h-[44px] h-12 lg:min-h-0 lg:h-auto lg:py-2 px-3.5 rounded-xl bg-slate-50/80 dark:bg-[#0A1914] border border-slate-200 dark:border-[#214237] text-sm lg:text-sm font-sans text-slate-800 dark:text-slate-100 placeholder:text-slate-500/80 dark:placeholder:text-white/45 placeholder:font-sans focus:bg-white dark:focus:bg-[#0D201A] focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] lg:focus:border-[#D4AF37] dark:lg:focus:border-[#D4AF37] focus:ring-2 focus:ring-[#D4AF37]/40 dark:focus:ring-[#D4AF37]/50 lg:focus:ring-2 lg:focus:ring-[#D4AF37]/20 dark:lg:focus:ring-[#D4AF37]/25 focus-within:ring-1 focus-within:ring-[#D4AF37]/60 transition-all';
   const primaryButtonClass =
-    'w-full min-h-[44px] h-12 md:min-h-0 md:h-auto md:py-2.5 md:mt-2.5 px-4 rounded-xl bg-gradient-to-r from-[#0B3D2E] via-[#104D3A] to-[#16634B] md:from-[#0B3D2E] md:via-[#115E46] md:to-[#0B3D2E] md:border md:border-[#D4AF37]/40 text-white font-semibold text-sm shadow-lg shadow-emerald-950/25 md:shadow-[0_10px_28px_rgba(11,61,46,0.28)] dark:md:shadow-[0_10px_28px_rgba(0,0,0,0.45)] hover:brightness-110 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]/60 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2';
+    'w-full min-h-[44px] h-12 lg:min-h-0 lg:h-auto lg:py-2.5 lg:mt-2.5 px-4 rounded-xl bg-gradient-to-r from-[#0B3D2E] via-[#104D3A] to-[#16634B] lg:from-[#0B3D2E] lg:via-[#115E46] lg:to-[#0B3D2E] lg:border lg:border-[#D4AF37]/40 text-white font-semibold text-sm lg:text-sm shadow-lg shadow-emerald-950/25 lg:shadow-[0_10px_28px_rgba(11,61,46,0.28)] dark:lg:shadow-[0_10px_28px_rgba(0,0,0,0.45)] hover:brightness-110 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]/60 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2';
 
   const highlightedTab: LoginTab = activeTab === 'aktivasi' ? 'staf' : activeTab;
 
   return (
-    <div className="relative min-h-[100dvh] md:fixed md:inset-0 md:w-full md:h-full md:overflow-hidden w-full bg-gradient-to-br from-[#051F17] via-[#0B3D2E] to-[#13523F] dark:from-[#03120D] dark:via-[#071E16] dark:to-[#0C2F24] flex flex-col justify-center px-4 py-6 landscape:pt-14 md:block md:p-0 md:pt-0 md:py-0 md:px-0 overflow-y-auto overflow-x-hidden transition-colors duration-200">
+    <div className="relative min-h-[100dvh] lg:fixed lg:inset-0 lg:w-full lg:h-full lg:overflow-hidden w-full bg-gradient-to-br from-[#051F17] via-[#0B3D2E] to-[#13523F] dark:from-[#03120D] dark:via-[#071E16] dark:to-[#0C2F24] flex flex-col justify-center px-4 py-6 landscape:pt-14 md:landscape:py-8 lg:block lg:p-0 lg:pt-0 lg:py-0 lg:px-0 overflow-y-auto overflow-x-hidden transition-colors duration-200">
       {/* Tombol Mode Gelap / Terang di Pojok Kanan Atas */}
       <button
         type="button"
         onClick={() => setTheme(isDark ? 'light' : 'dark')}
         aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
         title={isDark ? 'Mode Terang' : 'Mode Gelap'}
-        className="fixed top-4 right-4 z-20 md:absolute md:top-4 md:right-5 md:z-20 inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[38px] px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/20 md:bg-white/90 md:hover:bg-white dark:bg-[#0D201A]/90 dark:hover:bg-[#132B23] dark:md:bg-[#0B241D]/90 dark:md:hover:bg-[#103329] text-white md:text-[#0B3D2E] dark:text-[#E8C55A] dark:md:text-[#E8C55A] border border-white/20 md:border-emerald-900/15 dark:border-[#D4AF37]/40 dark:md:border-[#D4AF37]/30 backdrop-blur-md text-xs font-semibold shadow-md md:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]/60 transition-all cursor-pointer"
+        className="fixed top-4 right-4 z-20 lg:absolute lg:top-4 lg:right-5 lg:z-20 inline-flex items-center gap-1.5 min-h-[44px] lg:min-h-[38px] px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/20 lg:bg-white/90 lg:hover:bg-white dark:bg-[#0D201A]/90 dark:hover:bg-[#132B23] dark:lg:bg-[#0B241D]/90 dark:lg:hover:bg-[#103329] text-white lg:text-[#0B3D2E] dark:text-[#E8C55A] dark:lg:text-[#E8C55A] border border-white/20 lg:border-emerald-900/15 dark:border-[#D4AF37]/40 dark:lg:border-[#D4AF37]/30 backdrop-blur-md text-xs font-semibold shadow-md lg:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]/60 transition-all cursor-pointer"
       >
         {isDark ? <Sun className="w-4 h-4 shrink-0" /> : <Moon className="w-4 h-4 shrink-0" />}
         <span className="hidden sm:inline">{isDark ? 'Terang' : 'Gelap'}</span>
@@ -733,15 +733,15 @@ export function PortalLogin({
 
       {/* Pendar Cahaya Radial Emas Hangat */}
       <div
-        className="pointer-events-none fixed top-10 left-1/2 -translate-x-1/2 w-80 h-80 rounded-full bg-[#D4AF37]/15 blur-3xl md:hidden"
+        className="pointer-events-none fixed top-10 left-1/2 -translate-x-1/2 w-80 h-80 rounded-full bg-[#D4AF37]/15 blur-3xl lg:hidden"
         aria-hidden="true"
       />
 
-      <div className="relative z-10 my-auto grid grid-cols-1 md:grid-cols-2 landscape:grid-cols-2 items-center gap-4 sm:gap-6 max-w-4xl w-full mx-auto md:my-0 md:max-w-none md:fixed md:inset-0 md:grid md:grid-cols-2 md:w-full md:h-full md:overflow-hidden md:items-stretch md:gap-0">
+      <div className="relative z-10 my-auto grid grid-cols-1 md:grid-cols-2 landscape:grid-cols-2 items-center gap-4 sm:gap-6 max-w-4xl w-full mx-auto lg:my-0 lg:max-w-none lg:fixed lg:inset-0 lg:grid lg:grid-cols-2 lg:w-full lg:h-full lg:overflow-hidden lg:items-stretch lg:gap-0">
         {/* Kolom Kiri: Identitas Pesantren */}
-        <header className="flex flex-col items-center text-center max-w-md w-full mx-auto md:max-w-none md:mx-0 md:relative md:h-full md:overflow-hidden md:bg-gradient-to-br md:from-[#051F17] md:via-[#0B3D2E] md:to-[#13523F] dark:md:from-[#03120D] dark:md:via-[#071E16] dark:md:to-[#0C2F24] md:flex md:flex-col md:items-center md:justify-center md:text-center md:px-6 lg:px-10 md:py-6">
+        <header className="flex flex-col items-center text-center max-w-md w-full mx-auto lg:max-w-none lg:mx-0 lg:relative lg:h-full lg:overflow-hidden lg:bg-gradient-to-br lg:from-[#051F17] lg:via-[#0B3D2E] lg:to-[#13523F] dark:lg:from-[#03120D] dark:lg:via-[#071E16] dark:lg:to-[#0C2F24] lg:flex lg:flex-col lg:items-center lg:justify-center lg:text-center lg:px-10 lg:py-6">
           <div
-            className="hidden md:block md:absolute md:inset-0 md:pointer-events-none md:opacity-[0.07]"
+            className="hidden lg:block lg:absolute lg:inset-0 lg:pointer-events-none lg:opacity-[0.07]"
             aria-hidden="true"
             style={{
               backgroundImage:
@@ -749,17 +749,17 @@ export function PortalLogin({
             }}
           />
           <div
-            className="hidden md:block md:absolute md:inset-0 md:pointer-events-none md:z-0 md:bg-[radial-gradient(circle_at_center,rgba(212,175,55,0.14)_0%,transparent_75%)]"
+            className="hidden lg:block lg:absolute lg:inset-0 lg:pointer-events-none lg:z-0 lg:bg-[radial-gradient(circle_at_center,rgba(212,175,55,0.14)_0%,transparent_75%)]"
             aria-hidden="true"
           />
 
-          <div className="flex flex-col items-center text-center md:relative md:z-10 md:items-center md:text-center">
+          <div className="flex flex-col items-center text-center lg:relative lg:z-10 lg:items-center lg:text-center">
             <div className="relative">
               <div
-                className="absolute -inset-6 rounded-full bg-[#D4AF37]/15 blur-3xl pointer-events-none md:hidden"
+                className="absolute -inset-6 rounded-full bg-[#D4AF37]/15 blur-3xl pointer-events-none lg:hidden"
                 aria-hidden="true"
               />
-              <div className="relative w-20 h-20 md:w-28 md:h-28 landscape:w-20 landscape:h-20 md:mx-auto md:mb-4 flex items-center justify-center">
+              <div className="relative w-20 h-20 md:w-28 md:h-28 landscape:w-20 landscape:h-20 lg:w-28 lg:h-28 lg:mx-auto lg:mb-4 flex items-center justify-center">
                 <img
                   src="/logo-alhikam.png"
                   alt="Logo Pondok Pesantren Al-Hikam Kemayoran"
@@ -767,28 +767,28 @@ export function PortalLogin({
                 />
               </div>
             </div>
-            <h1 className="mt-3.5 sm:mt-4 md:mt-0 font-sans font-extrabold text-2xl sm:text-3xl tracking-tight text-white">
+            <h1 className="mt-3.5 sm:mt-4 lg:mt-0 font-sans font-extrabold text-2xl sm:text-3xl lg:text-3xl tracking-tight text-white">
               PORTAL AL-HIKAM
             </h1>
-            <p className="mt-1 md:mt-1.5 text-xs sm:text-sm font-medium text-[#E8C55A]">
+            <p className="mt-1 lg:mt-1.5 text-xs sm:text-sm lg:text-sm font-medium text-[#E8C55A]">
               Pondok Pesantren Al-Hikam Kemayoran
             </p>
-            <p className="hidden md:block landscape:block mt-3 text-xs sm:text-sm text-emerald-100/80 max-w-xs lg:max-w-sm md:mx-auto leading-relaxed">
+            <p className="hidden md:block landscape:block mt-3 lg:mt-3 text-xs sm:text-sm text-emerald-100/80 max-w-xs lg:max-w-sm lg:mx-auto leading-relaxed">
               Sistem Informasi dan Manajemen Pesantren Terpadu untuk Santri, Wali Santri, Asatidz, dan Pengurus.
             </p>
           </div>
 
-          <div className="hidden items-center justify-between w-full pt-4 border-t border-white/10 text-xs text-emerald-100/70">
+          <div className="hidden lg:hidden items-center justify-between w-full pt-4 border-t border-white/10 text-xs text-emerald-100/70">
             <span>Pondok Pesantren Al-Hikam Kemayoran</span>
             <span className="text-[#E8C55A]/80 font-medium">Terpadu &amp; Amanah</span>
           </div>
         </header>
 
-        {/* Kolom Kanan: Kartu Form Login (Mobile < 768px) & Panel Penuh (Tablet & Desktop >= 768px) */}
-        <div className="w-full max-w-md mx-auto bg-white dark:bg-[#0D201A] rounded-3xl shadow-[0_24px_60px_rgba(0,0,0,0.35)] border border-white/20 dark:border-[#1E3B31] border-t-2 border-t-[#D4AF37]/80 p-5 sm:p-6 md:max-w-none md:mx-0 md:w-full md:h-full md:overflow-hidden md:relative md:bg-[#F8FAFC] dark:md:bg-[#071914] md:flex md:flex-col md:items-center md:justify-center md:px-5 lg:px-8 md:py-4 md:rounded-none md:shadow-none md:border-t-0 md:border-r-0 md:border-b-0 md:border-l md:border-[#D4AF37]/25">
-          {/* Pendar cahaya radial halus khusus layar Tablet & Desktop >= 768px */}
+        {/* Kolom Kanan: Kartu Form Login (Mobile/Tablet) & Panel Penuh (Desktop) */}
+        <div className="w-full max-w-md mx-auto bg-white dark:bg-[#0D201A] rounded-3xl shadow-[0_24px_60px_rgba(0,0,0,0.35)] border border-white/20 dark:border-[#1E3B31] border-t-2 border-t-[#D4AF37]/80 p-5 sm:p-6 lg:max-w-none lg:mx-0 lg:w-full lg:h-full lg:overflow-hidden lg:relative lg:bg-[#F8FAFC] dark:lg:bg-[#071914] lg:flex lg:flex-col lg:items-center lg:justify-center lg:px-8 lg:py-4 lg:rounded-none lg:shadow-none lg:border-t-0 lg:border-r-0 lg:border-b-0 lg:border-l lg:border-[#D4AF37]/25">
+          {/* Pendar cahaya radial halus khusus layar lebar lg: */}
           <div
-            className="hidden md:block md:pointer-events-none md:absolute md:inset-0 md:z-0"
+            className="hidden lg:block lg:pointer-events-none lg:absolute lg:inset-0 lg:z-0"
             aria-hidden="true"
             style={{
               background: isDark
@@ -797,14 +797,14 @@ export function PortalLogin({
             }}
           />
 
-          <div className="w-full md:relative md:z-10 md:w-full md:max-w-[460px] md:max-h-[calc(100dvh-2rem)] md:overflow-y-auto no-scrollbar md:px-5 lg:px-7 md:py-5 md:my-auto md:rounded-2xl md:border md:border-emerald-900/10 dark:md:border-[#D4AF37]/20 md:bg-white/90 dark:md:bg-[#0B241D]/80 md:backdrop-blur-md md:shadow-[0_20px_50px_rgba(0,0,0,0.25)]">
-            <h2 className="hidden md:block text-center font-sans text-base font-bold text-[#0B3D2E] dark:text-white md:mb-3">
+          <div className="w-full lg:relative lg:z-10 lg:w-full lg:max-w-[460px] lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto no-scrollbar lg:px-7 lg:py-5 lg:my-auto lg:rounded-2xl lg:border lg:border-emerald-900/10 dark:lg:border-[#D4AF37]/20 lg:bg-white/90 dark:lg:bg-[#0B241D]/80 lg:backdrop-blur-md lg:shadow-[0_20px_50px_rgba(0,0,0,0.25)]">
+            <h2 className="hidden lg:block text-center font-sans text-base font-bold text-[#0B3D2E] dark:text-white lg:mb-3">
               Masuk ke Portal
             </h2>
 
         {/* Pemilih 3 Ranah: Santri · Wali · Staf */}
         <div
-          className="grid grid-cols-3 gap-1.5 bg-slate-100/90 dark:bg-[#081611] p-1.5 rounded-2xl mb-4 md:p-1 md:mb-3 border border-transparent dark:border-[#19332A]"
+          className="grid grid-cols-3 gap-1.5 bg-slate-100/90 dark:bg-[#081611] p-1.5 rounded-2xl mb-4 lg:p-1 lg:mb-3 border border-transparent dark:border-[#19332A]"
           role="tablist"
           aria-label="Pilih Ranah Masuk Portal"
         >
@@ -824,10 +824,10 @@ export function PortalLogin({
                 role="tab"
                 aria-selected={active}
                 onClick={() => switchTab(ranah.id)}
-                className={`min-h-[44px] md:min-h-0 px-2 py-2 md:py-1.5 rounded-xl text-xs sm:text-sm md:text-xs font-semibold flex items-center justify-center gap-1.5 transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                className={`min-h-[44px] lg:min-h-0 px-2 py-2 lg:py-1.5 rounded-xl text-xs sm:text-sm lg:text-xs font-semibold flex items-center justify-center gap-1.5 transition-all duration-200 cursor-pointer whitespace-nowrap ${
                   active
-                    ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-md md:border md:border-[#D4AF37]/65 dark:md:border-[#D4AF37]/70'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-[#0B3D2E] dark:hover:text-emerald-200 md:border md:border-transparent'
+                    ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-md lg:border lg:border-[#D4AF37]/65 dark:lg:border-[#D4AF37]/70'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-[#0B3D2E] dark:hover:text-emerald-200 lg:border lg:border-transparent'
                 }`}
               >
                 <Icon
@@ -844,7 +844,7 @@ export function PortalLogin({
         {externalNotice && (
           <div
             role="alert"
-            className="mb-4 md:mb-2 p-3.5 md:p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-700/60 text-xs text-amber-900 dark:text-amber-200 leading-relaxed"
+            className="mb-4 lg:mb-2 p-3.5 lg:p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-700/60 text-xs text-amber-900 dark:text-amber-200 leading-relaxed"
           >
             {externalNotice}
           </div>
@@ -853,14 +853,14 @@ export function PortalLogin({
         {error && (
           <div
             role="alert"
-            className="mb-4 md:mb-2 p-3.5 md:p-2.5 rounded-xl bg-red-50 dark:bg-rose-950/60 border border-red-200 dark:border-rose-800/60 text-xs text-red-800 dark:text-rose-200 leading-relaxed"
+            className="mb-4 lg:mb-2 p-3.5 lg:p-2.5 rounded-xl bg-red-50 dark:bg-rose-950/60 border border-red-200 dark:border-rose-800/60 text-xs text-red-800 dark:text-rose-200 leading-relaxed"
           >
             {error}
           </div>
         )}
 
         {info && (
-          <div className="mb-4 md:mb-2 p-3.5 md:p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-700/60 text-xs text-[#0B3D2E] dark:text-emerald-200 leading-relaxed">
+          <div className="mb-4 lg:mb-2 p-3.5 lg:p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-700/60 text-xs text-[#0B3D2E] dark:text-emerald-200 leading-relaxed">
             {info}
           </div>
         )}
@@ -869,16 +869,16 @@ export function PortalLogin({
         {/* A. RANAH SANTRI                                                 */}
         {/* =============================================================== */}
         {activeTab === 'santri' && (
-          <div className="space-y-4 md:space-y-2.5">
+          <div className="space-y-4 lg:space-y-2.5">
             {santriMode === 'masuk' && (
               <form
                 onSubmit={handleSantriLogin}
-                className="space-y-3.5 md:space-y-2.5"
+                className="space-y-3.5 lg:space-y-2.5"
               >
                 <div>
                   <label
                     htmlFor="santri-identifier"
-                    className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5 md:text-xs md:mb-1"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5 lg:text-xs lg:mb-1"
                   >
                     Username atau NIS
                   </label>
@@ -901,7 +901,7 @@ export function PortalLogin({
                 <div>
                   <label
                     htmlFor="santri-password"
-                    className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5 md:text-xs md:mb-1"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5 lg:text-xs lg:mb-1"
                   >
                     Kata Sandi
                   </label>
@@ -944,7 +944,7 @@ export function PortalLogin({
                   <ArrowRight className="w-4 h-4 text-[#E8C55A] shrink-0" />
                 </button>
 
-                <div className="pt-1 md:pt-0 md:mt-2 text-center text-xs text-slate-600 dark:text-slate-300">
+                <div className="pt-1 lg:pt-0 lg:mt-2 text-center text-xs lg:text-xs text-slate-600 dark:text-slate-300">
                   Santri baru belum punya akun?{' '}
                   <button
                     type="button"
@@ -1338,16 +1338,16 @@ export function PortalLogin({
         {/* B. RANAH WALI SANTRI                                            */}
         {/* =============================================================== */}
         {activeTab === 'wali' && (
-          <div className="space-y-4 md:space-y-2.5">
+          <div className="space-y-4 lg:space-y-2.5">
             {waliMode === 'masuk' && (
               <form
                 onSubmit={handleWaliLogin}
-                className="space-y-3.5 md:space-y-2.5"
+                className="space-y-3.5 lg:space-y-2.5"
               >
                 <div>
                   <label
                     htmlFor="wali-identifier"
-                    className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5 md:text-xs md:mb-1"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5 lg:text-xs lg:mb-1"
                   >
                     Username Wali atau NIS Anak
                   </label>
@@ -1370,7 +1370,7 @@ export function PortalLogin({
                 <div>
                   <label
                     htmlFor="wali-password"
-                    className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5 md:text-xs md:mb-1"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5 lg:text-xs lg:mb-1"
                   >
                     Kata Sandi
                   </label>
@@ -1413,7 +1413,7 @@ export function PortalLogin({
                   <ArrowRight className="w-4 h-4 text-[#E8C55A] shrink-0" />
                 </button>
 
-                <div className="pt-1 md:pt-0 md:mt-2 text-center text-xs text-slate-600 dark:text-slate-300 flex flex-col items-center gap-0.5">
+                <div className="pt-1 lg:pt-0 lg:mt-2 text-center text-xs lg:text-xs text-slate-600 dark:text-slate-300 flex flex-col items-center gap-0.5">
                   <span>Wali santri belum punya akun?</span>
                   <button
                     type="button"
@@ -1762,12 +1762,12 @@ export function PortalLogin({
               )}
             <form
               onSubmit={handleStafLogin}
-              className="space-y-3.5 md:space-y-2.5"
+              className="space-y-3.5 lg:space-y-2.5"
             >
               <div>
                 <label
                   htmlFor="staf-identifier"
-                  className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5 md:text-xs md:mb-1"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5 lg:text-xs lg:mb-1"
                 >
                   Username atau ID Staf
                 </label>
@@ -1790,7 +1790,7 @@ export function PortalLogin({
               <div>
                 <label
                   htmlFor="staf-password"
-                  className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5 md:text-xs md:mb-1"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5 lg:text-xs lg:mb-1"
                 >
                   Kata Sandi
                 </label>
@@ -1827,7 +1827,7 @@ export function PortalLogin({
                 <ArrowRight className="w-4 h-4 text-[#E8C55A] shrink-0" />
               </button>
 
-              <div className="pt-1 md:pt-0 md:mt-2 text-center text-xs text-slate-600 dark:text-slate-300 flex flex-col items-center gap-0.5">
+              <div className="pt-1 lg:pt-0 lg:mt-2 text-center text-xs lg:text-xs text-slate-600 dark:text-slate-300 flex flex-col items-center gap-0.5">
                 <span>Staf baru belum punya akun?</span>
                 <button
                   type="button"

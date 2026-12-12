@@ -1215,9 +1215,9 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       {/* TAB 2: DAERAH / ASRAMA & NAMA KAMAR                                   */}
       {/* ===================================================================== */}
       {activeTab === 'asrama' && (
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* KOLOM KIRI: DAERAH / ASRAMA */}
-          <div className="space-y-4 rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-5 shadow-sm md:col-span-5">
+          <div className="space-y-4 rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-5 shadow-sm lg:col-span-5">
             <div className="flex items-center gap-2 border-b border-slate-100 dark:border-[#19332A] pb-3">
               <Building2 className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200" />
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -1415,7 +1415,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           </div>
 
           {/* KOLOM KANAN: NAMA KAMAR PADA DAERAH TERPILIH */}
-          <div className="space-y-4 rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-5 shadow-sm md:col-span-7">
+          <div className="space-y-4 rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-5 shadow-sm lg:col-span-7">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#19332A] pb-3">
               <div className="flex items-center gap-2">
                 <DoorOpen className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200" />

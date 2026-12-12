@@ -106,7 +106,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
   }, [showInstallGuideModal]);
 
   return (
-    <div className="font-welcome-jakarta relative min-h-[100dvh] w-full bg-gradient-to-br from-[#051F17] via-[#0B3D2E] to-[#13523F] text-white flex items-center justify-center px-4 py-4 sm:px-6 md:px-6 lg:px-10 md:py-6 overflow-x-hidden overflow-y-auto">
+    <div className="font-welcome-jakarta relative min-h-[100dvh] w-full bg-gradient-to-br from-[#051F17] via-[#0B3D2E] to-[#13523F] text-white flex items-center justify-center px-4 py-4 sm:px-6 md:px-10 md:py-6 overflow-x-hidden overflow-y-auto">
       {/* Ornamen Geometris Islami Transparan Tipis */}
       <div
         className="fixed inset-0 pointer-events-none opacity-[0.06]"
@@ -123,7 +123,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
         aria-hidden="true"
       />
 
-      <main className="relative z-10 w-full max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 lg:gap-12 items-center">
+      <main className="relative z-10 w-full max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-8 lg:gap-12 items-center">
         {/* Kolom Kiri: Logo Al-Hikam & Salam Pesantren */}
         <section className="flex flex-col items-center text-center">
           {/* Tahap 1 (Delay 0ms): Logo Muncul Mekar Agung dengan Pancaran Cahaya Emas */}
@@ -148,7 +148,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
               <p
                 dir="rtl"
                 lang="ar"
-                className="font-arabic-pesantren text-gold-shimmer text-2xl sm:text-3xl md:text-3xl lg:text-4xl font-bold py-2 px-1"
+                className="font-arabic-pesantren text-gold-shimmer text-2xl sm:text-3xl md:text-4xl font-bold py-2 px-1"
               >
                 اَلسَّلَامُ عَلَيْكُمْ وَرَحْمَةُ اللهِ وَبَرَكَاتُهُ
               </p>
@@ -156,7 +156,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
 
             {/* Tahap 2B (Delay 3400ms): Salam Latin Mengalir Kiri ke Kanan */}
             <div className={`mt-0.5 ${stageSalamLatin ? 'animate-ltr-greeting' : 'opacity-0'}`}>
-              <p className="text-emerald-100/95 text-xs sm:text-sm md:text-sm lg:text-base font-medium tracking-wide">
+              <p className="text-emerald-100/95 text-xs sm:text-sm md:text-base font-medium tracking-wide">
                 Assalamu&apos;alaikum Warahmatullahi Wabarakatuh
               </p>
             </div>
@@ -164,11 +164,11 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
         </section>
 
         {/* Kolom Kanan: Kartu Sambutan Lengkap & Tombol Unduhan */}
-        <section className="w-full min-w-0 border border-amber-400/20 bg-emerald-950/40 backdrop-blur-md rounded-2xl p-4 sm:p-6 md:p-6 lg:p-8 shadow-[0_24px_60px_rgba(0,0,0,0.32)] text-center md:text-left">
+        <section className="w-full border border-amber-400/20 bg-emerald-950/40 backdrop-blur-md rounded-2xl p-4 sm:p-6 md:p-7 shadow-[0_24px_60px_rgba(0,0,0,0.32)] text-center md:text-left">
           {/* Tahap 3 (Delay 5000ms): Judul Utama Kata per Kata */}
           <h1
             aria-label="Selamat Datang di Portal Al-Hikam"
-            className="font-display text-[clamp(17px,4.8vw,22px)] sm:text-2xl md:text-2xl lg:text-[26px] xl:text-3xl font-extrabold tracking-tight whitespace-nowrap md:whitespace-normal leading-snug pr-1 inline-flex flex-nowrap md:flex-wrap items-baseline justify-center md:justify-start gap-x-[0.26em]"
+            className="font-display text-[clamp(17px,4.8vw,22px)] sm:text-2xl md:text-3xl font-extrabold tracking-tight whitespace-nowrap leading-snug pr-1 inline-flex flex-nowrap items-baseline justify-center md:justify-start gap-x-[0.26em]"
           >
             {TITLE_WORDS.map((word, index) => (
               <span
@@ -188,7 +188,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
           {/* Tahap 4 (Delay 6600ms): Subjudul Instansi & Garis Tirai Emas */}
           <div>
             <p
-              className={`text-sm sm:text-base md:text-base lg:text-lg font-semibold text-amber-300 mt-1 transition-opacity duration-1000 ease-out ${
+              className={`text-sm sm:text-base md:text-lg font-semibold text-amber-300 mt-1 transition-opacity duration-1000 ease-out ${
                 stageInstansi ? 'opacity-100' : 'opacity-0'
               }`}
             >
@@ -206,7 +206,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
           <div className="mt-3">
             <p
               aria-label={MOTTO_TEXT}
-              className={`text-[15px] sm:text-base md:text-base lg:text-lg text-white font-medium leading-snug ${
+              className={`text-[15px] sm:text-base md:text-lg text-white font-medium leading-snug ${
                 stageMottoSettled ? 'animate-motto-breath' : ''
               }`}
             >
@@ -237,7 +237,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
             {/* Tahap 6 (Delay 9900ms): Penjelasan Layanan Per Kata */}
             <p
               aria-label={SERVICE_TEXT}
-              className={`text-sm sm:text-[15px] md:text-[15px] lg:text-base text-emerald-50/95 mt-2 leading-snug ${
+              className={`text-sm sm:text-[15px] md:text-base text-emerald-50/95 mt-2 leading-snug ${
                 stageServiceSettled ? 'animate-service-breath' : ''
               }`}
             >

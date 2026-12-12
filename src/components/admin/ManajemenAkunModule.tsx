@@ -264,7 +264,7 @@ export function ManajemenAkunModule({
   return (
     <div className="space-y-6">
       {/* Top Security Metrics */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         <MetricTile
           label="Total Akun Terdaftar"
           value={accounts.length}
@@ -382,7 +382,7 @@ export function ManajemenAkunModule({
       {tab === 'akun' && (
         <div className="space-y-4">
           {/* Role Filter + Search */}
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
             <div className="flex flex-wrap gap-1 p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg w-fit">
               {(
                 [

@@ -345,7 +345,7 @@
   min-width: 0;
 }
 
-@media (min-width: 768px) {
+@media (min-width: 640px) {
   .st-kpi-grid {
     gap: 1rem;
   }
@@ -354,29 +354,22 @@
   }
 }
 
-/* Mobile (< 768px) */
+/* Mobile Portrait (< 640px) */
 .st-sidebar { display: none !important; }
 .st-bottomnav { display: flex !important; }
 .st-hamburger { display: inline-flex !important; }
 
-/* Tablet (>= 768px) & Laptop/Desktop */
-@media (min-width: 768px) {
+/* Tablet (Huawei 11.5s Portrait/Landscape >= 640px) & Laptop/Desktop */
+@media (min-width: 640px) {
   .st-sidebar {
     display: flex !important;
     flex-direction: column !important;
-    width: 220px !important;
-    min-width: 220px !important;
+    width: 250px !important;
+    min-width: 250px !important;
     flex-shrink: 0 !important;
   }
   .st-bottomnav { display: none !important; }
   .st-hamburger { display: none !important; }
-}
-
-@media (min-width: 1024px) {
-  .st-sidebar {
-    width: 250px !important;
-    min-width: 250px !important;
-  }
 }
 
 .ticker-neon-text {

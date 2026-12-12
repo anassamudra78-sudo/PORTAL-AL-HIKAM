@@ -325,7 +325,7 @@ export function SantriComprehensiveReport({
         subtitle="Laporan terpadu mencakup kehadiran, ibadah & pembiasaan harian, nilai & tahfidz, serta kedisiplinan santri."
       >
         <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="relative">
               <Search className="w-4 h-4 text-[#647D73] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -477,7 +477,7 @@ export function SantriComprehensiveReport({
           </div>
 
           {/* 4-Pillar Comprehensive Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* PILAR 1: KEHADIRAN & ABSENSI */}
             <DataPanel
               title="1. Kehadiran & Absensi Kelas"

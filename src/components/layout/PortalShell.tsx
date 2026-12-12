@@ -564,8 +564,8 @@ export function PortalShell({
 
       {/* Main Workspace Area */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full overflow-hidden">
-        {/* Top App Bar (Tombol Hamburger .st-hamburger tampil < 768px, otomatis tersembunyi >= 768px) */}
-        <header className="shrink-0 z-30 h-14 md:h-16 bg-white dark:bg-[#0D201A] border-b border-slate-200/80 dark:border-[#1E3B31] px-3 sm:px-5 md:px-6 lg:px-8 flex items-center justify-between gap-3">
+        {/* Top App Bar (Tombol Hamburger .st-hamburger tampil < 640px, otomatis tersembunyi >= 640px) */}
+        <header className="shrink-0 z-30 h-14 sm:h-16 bg-white dark:bg-[#0D201A] border-b border-slate-200/80 dark:border-[#1E3B31] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -602,7 +602,7 @@ export function PortalShell({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            <span className="hidden md:inline max-w-[150px] lg:max-w-none truncate text-xs text-[#597067] dark:text-slate-300 whitespace-nowrap">
+            <span className="hidden lg:inline text-xs text-[#597067] dark:text-slate-300 whitespace-nowrap">
               {user.unit}
             </span>
             <button
@@ -610,10 +610,10 @@ export function PortalShell({
               onClick={() => setTheme(isDark ? 'light' : 'dark')}
               aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
               title={isDark ? 'Mode Terang' : 'Mode Gelap'}
-              className="inline-flex items-center justify-center gap-1.5 min-w-[36px] min-h-[36px] md:min-h-[40px] px-2 md:px-3 py-1.5 md:py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-[#132B23] text-[#0B3D2E] dark:text-[#E8C55A] hover:bg-slate-200 dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 min-w-[36px] min-h-[36px] sm:min-h-[40px] px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-[#132B23] text-[#0B3D2E] dark:text-[#E8C55A] hover:bg-slate-200 dark:hover:bg-[#1B3D32] border border-transparent dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               {isDark ? <Sun className="w-4 h-4 shrink-0" /> : <Moon className="w-4 h-4 shrink-0" />}
-              <span className="hidden lg:inline">{isDark ? 'Mode Terang' : 'Mode Gelap'}</span>
+              <span className="hidden xl:inline">{isDark ? 'Mode Terang' : 'Mode Gelap'}</span>
             </button>
             <button
               type="button"
@@ -659,10 +659,10 @@ export function PortalShell({
 
         {/* Content Viewport (hanya area tengah yang bergulir mulus antara Top App Bar dan Bottom Navigation Bar) */}
         <main
-          className="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y w-full pb-24 md:pb-8"
+          className="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y w-full pb-24 sm:pb-8"
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
-          <div className="w-full max-w-7xl mx-auto px-3.5 sm:px-5 md:px-6 lg:px-8 pt-4 md:pt-5 min-w-0 @container">
+          <div className="w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-5 min-w-0 @container">
             {accessWarning && (
               <div
                 role="alert"
@@ -743,7 +743,7 @@ export function PortalShell({
         </main>
       </div>
 
-      {/* Anchored Mobile Bottom Navigation Bar (dikendalikan CSS .st-bottomnav < 768px) */}
+      {/* Anchored Mobile Portrait Bottom Navigation Bar (dikendalikan CSS .st-bottomnav < 640px) */}
       <nav
         aria-label="Menu Utama Ponsel"
         className="st-bottomnav fixed bottom-0 inset-x-0 bg-white dark:bg-[#0D201A] border-t border-slate-200/80 dark:border-[#1E3B31] h-16 z-40"

@@ -288,7 +288,7 @@ export function LaporanJadwalTerpaduModule({
       {/* TAB 1: LAPORAN KEUANGAN & ARUS KAS */}
       {subTab === 'laporan_keuangan' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
             <MetricTile
               label="Total Pemasukan Kas"
               value={formatRupiah(totalPemasukan)}
@@ -416,7 +416,7 @@ export function LaporanJadwalTerpaduModule({
       {/* TAB 2: REKAP TERPADU SANTRI, IZIN & DISIPLIN */}
       {subTab === 'laporan_santri' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
             <MetricTile
               label={`Total Santri (${komplek})`}
               value={santri.length}

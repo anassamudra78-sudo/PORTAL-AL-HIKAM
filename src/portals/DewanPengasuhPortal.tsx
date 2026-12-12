@@ -2098,7 +2098,7 @@ export function DewanPengasuhPortal({
                     {kebijakan.map((kb) => (
                       <div
                         key={kb.id}
-                        className="p-5 flex flex-col md:flex-row md:items-start md:justify-between gap-4"
+                        className="p-5 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4"
                       >
                         <div className="space-y-1.5 max-w-3xl">
                           <div className="text-xs text-[#597067] dark:text-slate-300 font-mono">
@@ -2115,7 +2115,7 @@ export function DewanPengasuhPortal({
                           </div>
                         </div>
 
-                        <div className="flex flex-row md:flex-col items-center md:items-end justify-between gap-2 shrink-0">
+                        <div className="flex flex-row lg:flex-col items-center lg:items-end justify-between gap-2 shrink-0">
                           <StatusIndicator
                             label={
                               kb.status === 'berlaku'
