@@ -3108,6 +3108,7 @@ export function PengurusPortal({
               onUserUpdated={onUserUpdated}
               mataPelajaranList={mataPelajaranList}
               staffActivityStats={pengurusActivityStats}
+              onLogout={onLogout}
             />
           )}
         </div>

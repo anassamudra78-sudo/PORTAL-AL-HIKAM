@@ -1605,6 +1605,7 @@ export function WaliSantriPortal({
               absensiList={childAbsensi}
               hafalanList={childHafalan}
               tagihanList={childTagihan}
+              onLogout={onLogout}
             />
           )}
         </div>

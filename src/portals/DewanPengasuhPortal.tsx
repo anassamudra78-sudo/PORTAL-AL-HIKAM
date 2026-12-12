@@ -2181,6 +2181,7 @@ export function DewanPengasuhPortal({
               onUserUpdated={onUserUpdated}
               mataPelajaranList={mataPelajaranList}
               staffActivityStats={pengasuhActivityStats}
+              onLogout={onLogout}
             />
           )}
         </div>

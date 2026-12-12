@@ -1996,6 +1996,7 @@ export function AsatidzPortal({
               onUserUpdated={onUserUpdated}
               mataPelajaranList={mataPelajaranList}
               staffActivityStats={asatidzActivityStats}
+              onLogout={onLogout}
             />
           )}
         </div>

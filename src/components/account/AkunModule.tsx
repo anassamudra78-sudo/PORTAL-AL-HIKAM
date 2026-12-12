@@ -12,6 +12,7 @@ import {
   ImagePlus,
   KeyRound,
   Lock,
+  LogOut,
   QrCode,
   Shield,
   Trash2,
@@ -67,6 +68,7 @@ interface AkunModuleProps {
   // Props khusus Asatidz / Pengurus / Dewan Pengasuh
   mataPelajaranList?: MataPelajaranRecord[];
   staffActivityStats?: StaffActivityStat[];
+  onLogout?: () => Promise<void> | void;
 }
 
 function getSantriBiodataCompleteness(santri: SantriRecord): {
@@ -137,6 +139,7 @@ export function AkunModule({
   biodataSavedNotice,
   mataPelajaranList = [],
   staffActivityStats = [],
+  onLogout,
 }: AkunModuleProps) {
   const isSantriOrWali = user.role === 'santri' || user.role === 'wali_santri';
   const isStaff = !isSantriOrWali;
@@ -1014,6 +1017,29 @@ export function AkunModule({
             </form>
           </DataPanel>
         </div>
+      )}
+
+      {onLogout && (
+        <DataPanel
+          title="Sesi Akun"
+          subtitle="Keluar dengan aman dari akun portal Anda pada perangkat ini."
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs text-[#597067] dark:text-slate-300">
+              Pastikan perubahan data telah tersimpan sebelum keluar dari portal.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                void onLogout();
+              }}
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span>Keluar dari Portal</span>
+            </button>
+          </div>
+        </DataPanel>
       )}
 
       {/* MODAL PILIH SUMBER FOTO PROFIL (KAMERA / GALERI / HAPUS) */}

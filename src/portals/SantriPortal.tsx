@@ -13,7 +13,6 @@ import {
   Info,
   LayoutDashboard,
   Lock,
-  Plus,
   ScanFace,
   User,
 } from 'lucide-react';
@@ -147,17 +146,6 @@ export function SantriPortal({
   const [selectedDate, setSelectedDate] = useState<string>(() => initialCache?.data.selectedDate ?? '');
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [liburanError, setLiburanError] = useState<string | null>(null);
-
-  // Modal setoran hafalan mandiri
-  const [hafalanModal, setHafalanModal] = useState(false);
-  const [juz, setJuz] = useState('11');
-  const [surah, setSurah] = useState('');
-  const [ayatMulai, setAyatMulai] = useState('1');
-  const [ayatSelesai, setAyatSelesai] = useState('15');
-  const [jenisSetoran, setJenisSetoran] = useState<'Ziyadah' | 'Murajaah'>('Ziyadah');
-  const [catatan, setCatatan] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoImgFailed, setPhotoImgFailed] = useState(false);
   const [photoStatus, setPhotoStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -424,32 +412,6 @@ export function SantriPortal({
     await loadLiburan(tgl);
   };
 
-  const handleCatatHafalan = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setNotice(null);
-    try {
-      await apiRequest('/api/hafalan', {
-        method: 'POST',
-        body: {
-          juz: Math.max(1, Math.min(30, Number(juz) || 1)),
-          surah,
-          ayatMulai: Math.max(1, Number(ayatMulai) || 1),
-          ayatSelesai: Math.max(1, Number(ayatSelesai) || 1),
-          jenisSetoran,
-          catatan,
-        },
-      });
-      setHafalanModal(false);
-      setSurah('');
-      setCatatan('');
-      await loadData();
-      setNotice('Catatan setoran hafalan berhasil dikirim ke antrean uji Ustadz Musyrif.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
   return (
     <PortalShell
       user={user}
@@ -458,7 +420,6 @@ export function SantriPortal({
       activeSection={section}
       onSelectSection={(id) => {
         setLiburanError(null);
-        setNotice(null);
         if (id === 'kegiatan_rumah') {
           void loadLiburan();
         }
@@ -476,7 +437,6 @@ export function SantriPortal({
             <BackToBerandaButton
               onClick={() => {
                 setLiburanError(null);
-                setNotice(null);
                 setSection('beranda');
               }}
             />
@@ -569,7 +529,7 @@ export function SantriPortal({
                     </div>
                   </div>
 
-                  {isModeLiburanAktif ? (
+                  {isModeLiburanAktif && (
                     <button
                       type="button"
                       onClick={() => {
@@ -580,15 +540,6 @@ export function SantriPortal({
                     >
                       <ClipboardCheck className="w-4 h-4 text-[#D4AF37] shrink-0" />
                       <span>Isi Kegiatan Liburan</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setHafalanModal(true)}
-                      className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
-                    >
-                      <Plus className="w-4 h-4 text-[#D4AF37] shrink-0" />
-                      <span>Setoran Hafalan</span>
                     </button>
                   )}
                 </div>
@@ -1347,25 +1298,7 @@ export function SantriPortal({
               <PageHeader
                 title="Riwayat Kegiatan Santri"
                 subtitle="Arsip pribadi laporan kegiatan selama liburan, nilai raport, setoran hafalan, dan kartu QR Anda."
-                action={
-                  riwayatTab === 'hafalan' ? (
-                    <button
-                      type="button"
-                      onClick={() => setHafalanModal(true)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-                    >
-                      <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
-                      <span>Catat Setoran Hafalan</span>
-                    </button>
-                  ) : undefined
-                }
               />
-
-              {notice && (
-                <div className="p-3.5 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200">
-                  {notice}
-                </div>
-              )}
 
               <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
                 {[
@@ -1552,7 +1485,11 @@ export function SantriPortal({
               )}
 
               {riwayatTab === 'hafalan' && (
-                <DataPanel title="Riwayat Setoran Hafalan Al-Qur'an Saya" noPadding>
+                <DataPanel
+                  title="Riwayat Setoran Hafalan Al-Qur'an Saya"
+                  subtitle="Catatan dan pengesahan hafalan oleh Ustadz Musyrif (hanya baca)."
+                  noPadding
+                >
                   <div className="w-full overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
@@ -1724,6 +1661,7 @@ export function SantriPortal({
             <AkunModule
               user={user}
               onUserUpdated={onUserUpdated}
+              onLogout={onLogout}
               santriProfile={profil}
               nilaiList={nilai}
               absensiList={absensi}
@@ -1741,124 +1679,6 @@ export function SantriPortal({
           )}
         </div>
       )}
-
-      {/* Modal Catat Setoran Hafalan */}
-      <Modal
-        open={hafalanModal}
-        onClose={() => setHafalanModal(false)}
-        title="Catat Setoran Hafalan Al-Qur'an"
-        subtitle="Setoran akan diteruskan ke portal Ustadz Musyrif untuk verifikasi dan penilaian."
-      >
-        <form onSubmit={handleCatatHafalan} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Juz</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                required
-                placeholder="1–30"
-                value={juz}
-                onChange={(e) => setJuz(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-                Jenis Setoran
-              </label>
-              <select
-                value={jenisSetoran}
-                onChange={(e) =>
-                  setJenisSetoran(e.target.value as 'Ziyadah' | 'Murajaah')
-                }
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
-              >
-                <option value="Ziyadah" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Ziyadah (Hafalan Baru)</option>
-                <option value="Murajaah" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Murajaah (Pengulangan)</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-              Nama Surah
-            </label>
-            <input
-              type="text"
-              required
-              value={surah}
-              onChange={(e) => setSurah(e.target.value)}
-              placeholder="Contoh: Yunus / At-Taubah"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-                Ayat Mulai
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                required
-                placeholder="1"
-                value={ayatMulai}
-                onChange={(e) => setAyatMulai(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-                Ayat Selesai
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                required
-                placeholder="15"
-                value={ayatSelesai}
-                onChange={(e) => setAyatSelesai(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-              Catatan Persiapan (Opsional)
-            </label>
-            <textarea
-              rows={2}
-              value={catatan}
-              onChange={(e) => setCatatan(e.target.value)}
-              placeholder="Contoh: Siap disimak pada halaqah bakda Subuh."
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setHafalanModal(false)}
-              className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold text-[#4C635A] dark:text-slate-300 cursor-pointer"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold hover:bg-[#134E3D] cursor-pointer disabled:opacity-60"
-            >
-              {saving ? 'Mengirim...' : 'Simpan Setoran'}
-            </button>
-          </div>
-        </form>
-      </Modal>
 
       {/* Modal Daftar / Perbarui Wajah Mandiri Santri */}
       {profil && (

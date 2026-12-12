@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   LogOut,
   Menu,
+  MonitorSmartphone,
   Moon,
   Sun,
   User,
@@ -96,8 +97,13 @@ export function PortalShell({
   const [drawerOpenVisual, setDrawerOpenVisual] = useState(false);
   const [slidingSection, setSlidingSection] = useState(true);
   const [avatarFailed, setAvatarFailed] = useState(false);
-  const [theme, setTheme] = useTheme();
-  const isDark = theme === 'dark';
+  const [, , { preference: themePreference, cycleTheme }] = useTheme();
+  const themeCycleLabel =
+    themePreference === 'auto'
+      ? 'Tema: Otomatis (Ikuti HP)'
+      : themePreference === 'light'
+      ? 'Tema: Siang'
+      : 'Tema: Malam';
   const { isWideLayout } = useAdaptiveLayout(true);
   const isNativeRuntime = isNativeCapacitorRuntime();
   const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
@@ -486,11 +492,11 @@ export function PortalShell({
           );
         })}
 
-        <div className="pt-2 mt-2 border-t border-[#185643]">
+        <div className="pt-2 mt-2 border-t border-[#185643] flex items-center gap-2">
           <button
             type="button"
             onClick={() => handleNavClick('akun')}
-            className={`relative w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left rounded-xl text-sm transition-[transform,background-color,color,border-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] transform-gpu cursor-pointer min-h-[44px] ${
+            className={`relative flex-1 min-w-0 flex items-center justify-between gap-3 px-3.5 py-2.5 text-left rounded-xl text-sm transition-[transform,background-color,color,border-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] transform-gpu cursor-pointer min-h-[44px] ${
               activeSection === 'akun'
                 ? 'bg-[#14533E] text-white font-semibold ring-1 ring-[#D4AF37]/60 shadow-xs'
                 : 'text-[#D8ECE2] hover:bg-[#114A38] hover:text-white font-normal'
@@ -498,8 +504,24 @@ export function PortalShell({
           >
             <span className="flex items-center gap-3 min-w-0">
               {renderAccountAvatarIcon(activeSection === 'akun', 'sidebar')}
-              <span className="leading-snug text-left">Akun Saya</span>
+              <span className="leading-snug text-left truncate">Akun Saya</span>
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={cycleTheme}
+            aria-label={themeCycleLabel}
+            title={themeCycleLabel}
+            className="w-9 h-9 shrink-0 rounded-xl bg-[#14533E]/90 hover:bg-[#1B664D] border border-[#25745A] text-[#E8C55A] flex items-center justify-center transition-colors cursor-pointer active:scale-95"
+          >
+            {themePreference === 'auto' ? (
+              <MonitorSmartphone className="w-4 h-4 shrink-0" />
+            ) : themePreference === 'light' ? (
+              <Sun className="w-4 h-4 shrink-0" />
+            ) : (
+              <Moon className="w-4 h-4 shrink-0" />
+            )}
           </button>
         </div>
       </nav>
@@ -601,30 +623,10 @@ export function PortalShell({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            <span className="hidden lg:inline text-xs text-emerald-200 dark:text-slate-300 whitespace-nowrap">
+          <div className="hidden lg:flex items-center shrink-0">
+            <span className="text-xs text-emerald-200 dark:text-slate-300 whitespace-nowrap">
               {user.unit}
             </span>
-            <button
-              type="button"
-              onClick={() => setTheme(isDark ? 'light' : 'dark')}
-              aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
-              title={isDark ? 'Mode Terang' : 'Mode Gelap'}
-              className="inline-flex items-center justify-center gap-1.5 min-w-[36px] min-h-[36px] sm:min-h-[40px] px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-semibold bg-white/15 dark:bg-[#132B23] text-white dark:text-[#E8C55A] hover:bg-white/25 dark:hover:bg-[#1B3D32] border border-white/25 dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              {isDark ? <Sun className="w-4 h-4 shrink-0" /> : <Moon className="w-4 h-4 shrink-0" />}
-              <span className="hidden xl:inline">{isDark ? 'Mode Terang' : 'Mode Gelap'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                void onLogout();
-              }}
-              className="inline-flex items-center justify-center gap-1 sm:gap-1.5 min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs font-semibold text-white dark:text-emerald-100 bg-white/15 dark:bg-[#132B23] hover:bg-white/25 dark:hover:bg-[#1B3D32] border border-white/25 dark:border-[#214237] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span>Keluar</span>
-            </button>
           </div>
         </header>
 

@@ -51,7 +51,13 @@
         } catch (e) {}
         try {
           var mode = localStorage.getItem('alhikam_theme');
-          if (mode === 'dark') {
+          var prefersDark =
+            window.matchMedia &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var shouldDark =
+            mode === 'dark' ||
+            ((mode === null || mode === '' || mode === 'auto') && prefersDark);
+          if (shouldDark) {
             document.documentElement.classList.add('dark');
           } else {
             document.documentElement.classList.remove('dark');
