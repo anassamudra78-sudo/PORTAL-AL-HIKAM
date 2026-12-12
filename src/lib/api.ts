@@ -245,6 +245,17 @@ export async function updateMySantriPhoto(fotoUrl: string) {
   });
 }
 
+export async function fetchNextSantriNis() {
+  return apiRequest<{ nextNis: string }>('/api/santri/next-nis');
+}
+
+export async function updateMySantriBiodata(payload: Record<string, unknown>) {
+  return apiRequest<{ data: import('../shared/types').SantriRecord }>('/api/santri/me/biodata', {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
 export async function updateMyAccountPhoto(fotoUrl: string) {
   return apiRequest<{ user: UserAccount }>('/api/account/profile/photo', {
     method: 'PATCH',

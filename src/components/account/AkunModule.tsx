@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  FilePenLine,
   ImagePlus,
   KeyRound,
   Lock,
@@ -61,9 +62,40 @@ interface AkunModuleProps {
   hafalanList?: HafalanRecord[];
   tagihanList?: TagihanRecord[];
   onSantriPhotoSynced?: (fotoUrl: string) => void;
+  onOpenEditBiodata?: () => void;
+  biodataSavedNotice?: string | null;
   // Props khusus Asatidz / Pengurus / Dewan Pengasuh
   mataPelajaranList?: MataPelajaranRecord[];
   staffActivityStats?: StaffActivityStat[];
+}
+
+function getSantriBiodataCompleteness(santri: SantriRecord): {
+  isComplete: boolean;
+  filledCount: number;
+  totalCount: number;
+} {
+  const fields = [
+    santri.tempatLahir,
+    santri.tanggalLahir,
+    santri.nik,
+    santri.noKk,
+    santri.provinsi,
+    santri.kabupaten,
+    santri.kecamatan,
+    santri.desa,
+    santri.jalan,
+    santri.namaAyah,
+    santri.namaIbu,
+    santri.namaWali,
+    santri.kontakWali && santri.kontakWali.trim() !== '-' ? santri.kontakWali : '',
+  ];
+  const filledCount = fields.filter((val) => typeof val === 'string' && val.trim().length > 0).length;
+  const totalCount = fields.length;
+  return {
+    isComplete: filledCount === totalCount,
+    filledCount,
+    totalCount,
+  };
 }
 
 function getJakartaCurrentMonthInfo(): { ym: string; monthLabel: string } {
@@ -101,6 +133,8 @@ export function AkunModule({
   hafalanList = [],
   tagihanList = [],
   onSantriPhotoSynced,
+  onOpenEditBiodata,
+  biodataSavedNotice,
   mataPelajaranList = [],
   staffActivityStats = [],
 }: AkunModuleProps) {
@@ -471,8 +505,117 @@ export function AkunModule({
       {/* KONTEN KHUSUS SANTRI / WALI SANTRI */}
       {isSantriOrWali && (
         <div className="space-y-5">
+          {biodataSavedNotice && (
+            <div
+              role="status"
+              className="p-3.5 rounded-xl text-xs font-medium border bg-[#E5F3EC] dark:bg-[#132B23] border-[#BBDCC9] dark:border-emerald-800/70 text-[#0C3B2E] dark:text-emerald-200"
+            >
+              {biodataSavedNotice}
+            </div>
+          )}
+
           {santriProfile ? (
             <>
+              {/* KARTU DATA DIRI & KELENGKAPAN BIODATA (KHUSUS SANTRI) */}
+              {user.role === 'santri' && onOpenEditBiodata && (() => {
+                const completeness = getSantriBiodataCompleteness(santriProfile);
+                const ttlDisplay =
+                  santriProfile.tempatLahir || santriProfile.tanggalLahir
+                    ? [santriProfile.tempatLahir, santriProfile.tanggalLahir].filter(Boolean).join(', ')
+                    : '';
+                const wilayahDisplay = [
+                  santriProfile.jalan,
+                  santriProfile.desa,
+                  santriProfile.kecamatan,
+                  santriProfile.kabupaten,
+                  santriProfile.provinsi,
+                ]
+                  .filter(Boolean)
+                  .join(', ');
+
+                return (
+                  <DataPanel
+                    title="Biodata Diri & Keluarga"
+                    subtitle="Lengkapi biodata kependudukan, alamat asal, dan data orang tua/wali Anda."
+                    action={
+                      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                            completeness.isComplete
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-300'
+                          }`}
+                        >
+                          {completeness.isComplete
+                            ? 'Lengkap'
+                            : `Belum Lengkap (${completeness.filledCount}/${completeness.totalCount})`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={onOpenEditBiodata}
+                          className="w-full sm:w-auto min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer shadow-xs"
+                        >
+                          <FilePenLine className="w-3.5 h-3.5 text-[#D4AF37]" />
+                          <span>Lengkapi / Edit Data Diri</span>
+                        </button>
+                      </div>
+                    }
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                      <div className="p-3 rounded-xl bg-[#F7FAF8] dark:bg-[#0A1914] border border-[#E2ECE7] dark:border-[#1E3B31] min-w-0">
+                        <div className="text-[11px] font-semibold text-[#597067] dark:text-slate-400">
+                          Tempat &amp; Tanggal Lahir
+                        </div>
+                        <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200 mt-0.5 break-words">
+                          {ttlDisplay || 'Belum diisi'}
+                        </div>
+                        <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
+                          Jenis Kelamin: {santriProfile.jenisKelamin}
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-[#F7FAF8] dark:bg-[#0A1914] border border-[#E2ECE7] dark:border-[#1E3B31] min-w-0">
+                        <div className="text-[11px] font-semibold text-[#597067] dark:text-slate-400">
+                          NIK &amp; Nomor KK
+                        </div>
+                        <div className="font-mono font-semibold text-[#0C3B2E] dark:text-emerald-200 mt-0.5 break-all">
+                          {santriProfile.nik || 'NIK belum diisi'}
+                        </div>
+                        <div className="font-mono text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5 break-all">
+                          KK: {santriProfile.noKk || 'Belum diisi'}
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-[#F7FAF8] dark:bg-[#0A1914] border border-[#E2ECE7] dark:border-[#1E3B31] min-w-0">
+                        <div className="text-[11px] font-semibold text-[#597067] dark:text-slate-400">
+                          Orang Tua &amp; Wali
+                        </div>
+                        <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200 mt-0.5 break-words">
+                          Wali: {santriProfile.namaWali || 'Belum diisi'}
+                        </div>
+                        <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5 break-words">
+                          {santriProfile.namaAyah || santriProfile.namaIbu
+                            ? `${santriProfile.namaAyah || '-'} / ${santriProfile.namaIbu || '-'}`
+                            : 'Nama Ayah & Ibu belum diisi'}
+                          {santriProfile.kontakWali && santriProfile.kontakWali !== '-'
+                            ? ` · ${santriProfile.kontakWali}`
+                            : ''}
+                        </div>
+                      </div>
+
+                      <div className="sm:col-span-2 lg:col-span-3 p-3 rounded-xl bg-[#F7FAF8] dark:bg-[#0A1914] border border-[#E2ECE7] dark:border-[#1E3B31] min-w-0">
+                        <div className="text-[11px] font-semibold text-[#597067] dark:text-slate-400">
+                          Alamat Asal
+                        </div>
+                        <div className="font-medium text-[#0C3B2E] dark:text-emerald-200 mt-0.5 break-words">
+                          {wilayahDisplay || santriProfile.kotaAsal || 'Belum diisi'}
+                        </div>
+                      </div>
+                    </div>
+                  </DataPanel>
+                );
+              })()}
+
               {/* KARTU QR IDENTITAS SANTRI */}
               <DataPanel
                 title="QR Identitas Santri"
