@@ -32,7 +32,7 @@ import type {
   TickerConfig,
   UserAccount,
 } from '../shared/types';
-import { apiRequest, updateMySantriPhoto } from '../lib/api';
+import { apiRequest, updateMySantriBiodata, updateMySantriPhoto } from '../lib/api';
 import { uploadSantriPhoto } from '../lib/storage';
 import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
 import { PortalSuspenseFallback, usePortalSwrCache } from '../lib/portalSwrCache';
@@ -67,6 +67,11 @@ import {
 const FaceGatewayPanel = lazy(() =>
   import('../components/security/FaceGatewayPanel').then((m) => ({
     default: m.FaceGatewayPanel,
+  }))
+);
+const EditSantriModal = lazy(() =>
+  import('../components/santri/EditSantriModal').then((m) => ({
+    default: m.EditSantriModal,
   }))
 );
 
@@ -157,6 +162,8 @@ export function SantriPortal({
   const [photoImgFailed, setPhotoImgFailed] = useState(false);
   const [photoStatus, setPhotoStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [faceEnrollOpen, setFaceEnrollOpen] = useState(false);
+  const [editBiodataOpen, setEditBiodataOpen] = useState(false);
+  const [biodataNotice, setBiodataNotice] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [kegiatanFilter, setKegiatanFilter] = useState<'semua' | 'sudah' | 'belum'>('semua');
   const checklistRef = useRef<HTMLDivElement | null>(null);
@@ -263,6 +270,13 @@ export function SantriPortal({
       setLoading(false);
     }
   }, [cacheKey, swrCache]);
+
+  const handleSaveMyBiodata = async (_id: string, payload: Record<string, unknown>) => {
+    const res = await updateMySantriBiodata(payload);
+    setProfil(res.data);
+    setBiodataNotice('Data diri, alamat asal, dan data keluarga/wali berhasil disimpan ke sistem.');
+    await loadData();
+  };
 
   useEffect(() => {
     void loadData();
@@ -1718,6 +1732,11 @@ export function SantriPortal({
               onSantriPhotoSynced={(url) =>
                 setProfil((prev) => (prev ? { ...prev, fotoUrl: url } : prev))
               }
+              onOpenEditBiodata={() => {
+                setBiodataNotice(null);
+                setEditBiodataOpen(true);
+              }}
+              biodataSavedNotice={biodataNotice}
             />
           )}
         </div>
@@ -1904,6 +1923,19 @@ export function SantriPortal({
           config={tickerConfig}
           onSaved={(next) => setTickerConfig(next)}
         />
+      )}
+
+      {profil && editBiodataOpen && (
+        <Suspense fallback={<PortalSuspenseFallback label="Membuka formulir data diri..." />}>
+          <EditSantriModal
+            open={editBiodataOpen}
+            santri={profil}
+            isSantriSelfEdit
+            username={user.username}
+            onClose={() => setEditBiodataOpen(false)}
+            onSave={handleSaveMyBiodata}
+          />
+        </Suspense>
       )}
     </PortalShell>
   );

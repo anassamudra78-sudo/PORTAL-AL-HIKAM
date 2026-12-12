@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   Camera,
@@ -7,9 +7,11 @@ import {
   GraduationCap,
   KeyRound,
   Layers,
+  Lock,
   MapPin,
   Plus,
   Search,
+  Unlock,
   UserCheck,
   UserPlus,
   Users,
@@ -21,6 +23,7 @@ import type {
   KelasRecord,
   SantriRecord,
 } from '../../shared/types';
+import { fetchNextSantriNis } from '../../lib/api';
 import { uploadSantriPhoto } from '../../lib/storage';
 
 interface WilayahItem {
@@ -35,12 +38,36 @@ interface PsbRegistrationModuleProps {
   kamarList: KamarAsramaRecord[];
   jenjangList?: JenjangRecord[];
   canManage: boolean;
+  isAdmin?: boolean;
   onCreateSantri: (payload: Record<string, unknown>) => Promise<{
     data: SantriRecord;
     activationCode: string;
   }>;
   onUpdateSantriStatus: (id: string, status: SantriRecord['status']) => Promise<void>;
   onOpenMasterSetup?: (tab: 'kelas' | 'asrama' | 'jenjang' | 'mapel' | 'jadwal') => void;
+}
+
+function computeLocalNextSequentialNis(santriList: SantriRecord[]): string {
+  let maxNumericNis = 0;
+  const usedSet = new Set<string>();
+  for (const s of santriList) {
+    const raw = (s.nis || '').trim();
+    if (!raw) continue;
+    usedSet.add(raw.toLowerCase());
+    if (/^\d{1,5}$/.test(raw)) {
+      const parsed = Number.parseInt(raw, 10);
+      if (Number.isFinite(parsed) && parsed > maxNumericNis) {
+        maxNumericNis = parsed;
+      }
+    }
+  }
+  let candidateNum = maxNumericNis > 0 ? maxNumericNis + 1 : 1;
+  let candidate = String(candidateNum).padStart(4, '0');
+  while (usedSet.has(candidate.toLowerCase())) {
+    candidateNum += 1;
+    candidate = String(candidateNum).padStart(4, '0');
+  }
+  return candidate;
 }
 
 const FALLBACK_JENJANG: JenjangRecord[] = [
@@ -70,6 +97,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
   kamarList,
   jenjangList = [],
   canManage,
+  isAdmin = false,
   onCreateSantri,
   onUpdateSantriStatus,
   onOpenMasterSetup,
@@ -83,7 +111,9 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
   const [kamarId, setKamarId] = useState('');
 
   // Kolom Kanan: Biodata Santri & Wali
-  const [nis, setNis] = useState('');
+  const [nis, setNis] = useState(() => computeLocalNextSequentialNis(santriList));
+  const [nisUnlocked, setNisUnlocked] = useState(false);
+  const [loadingNextNis, setLoadingNextNis] = useState(false);
   const [nama, setNama] = useState('');
   const [jenisKelamin, setJenisKelamin] = useState<'Putra' | 'Putri'>('Putra');
   const [tempatLahir, setTempatLahir] = useState('');
@@ -165,6 +195,33 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
       setKamarId('');
     }
   }, [filteredKamar, kamarId]);
+
+  const refreshNextSequentialNis = useCallback(async () => {
+    if (!canManage) return;
+    setLoadingNextNis(true);
+    try {
+      const res = await fetchNextSantriNis();
+      if (res?.nextNis) {
+        setNis(res.nextNis);
+        return;
+      }
+    } catch {
+      // Fallback ke perhitungan lokal bila offline
+    } finally {
+      setLoadingNextNis(false);
+    }
+    setNis(computeLocalNextSequentialNis(santriList));
+  }, [canManage, santriList]);
+
+  useEffect(() => {
+    if (!canManage || nisUnlocked) return;
+    setNis(computeLocalNextSequentialNis(santriList));
+  }, [canManage, nisUnlocked, santriList]);
+
+  useEffect(() => {
+    if (!canManage || nisUnlocked) return;
+    void refreshNextSequentialNis();
+  }, [canManage, nisUnlocked, refreshNextSequentialNis]);
 
   // Load Provinsi Indonesia
   useEffect(() => {
@@ -286,6 +343,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
     try {
       const res = await onCreateSantri({
         nis: nis.trim(),
+        manualNisOverride: Boolean(isAdmin && nisUnlocked),
         nama: nama.trim(),
         jenisKelamin,
         kelasId,
@@ -316,8 +374,8 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
         activationCode: res.activationCode,
       });
 
-      // Reset form biodata
-      setNis('');
+      // Reset form biodata & siapkan NIS berurutan berikutnya
+      setNisUnlocked(false);
       setNama('');
       setTempatLahir('');
       setTanggalLahir('');
@@ -330,6 +388,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
       setKontakWali('');
       setFotoUrl('');
       setFotoInfo(null);
+      void refreshNextSequentialNis();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan data santri baru.');
     } finally {
@@ -537,7 +596,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
               </div>
 
               {/* Angkatan & Status Masuk */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Angkatan
@@ -547,7 +606,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                     value={angkatan}
                     onChange={(e) => setAngkatan(e.target.value)}
                     placeholder="2026/2027"
-                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div>
@@ -557,7 +616,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                   <select
                     value={statusMasuk}
                     onChange={(e) => setStatusMasuk(e.target.value as 'BARU' | 'PINDAHAN')}
-                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   >
                     <option value="BARU">SANTRI BARU</option>
                     <option value="PINDAHAN">PINDAHAN / MUTASI</option>
@@ -672,16 +731,53 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
               {/* NIS, Nama Lengkap, Jenis Kelamin */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
                 <div className="sm:col-span-4">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    NIS (Opsional)
-                  </label>
+                  <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      NIS {isAdmin && nisUnlocked ? '(Manual Admin)' : '(Otomatis)'}
+                    </label>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNisUnlocked((prev) => {
+                            const next = !prev;
+                            if (!next) {
+                              void refreshNextSequentialNis();
+                            }
+                            return next;
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#D4AF37]/60 bg-[#FDF8EA] dark:bg-amber-950/40 px-1.5 py-0.5 text-[10px] font-semibold text-[#8B6514] dark:text-[#E8C55A] hover:bg-[#F9EFC9] dark:hover:bg-amber-900/50 cursor-pointer"
+                      >
+                        {nisUnlocked ? (
+                          <Unlock className="h-2.5 w-2.5" />
+                        ) : (
+                          <Lock className="h-2.5 w-2.5" />
+                        )}
+                        <span>{nisUnlocked ? 'Kunci Otomatis' : 'Ubah NIS (Khusus Admin)'}</span>
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="text"
+                    readOnly={!isAdmin || !nisUnlocked}
+                    disabled={!isAdmin || !nisUnlocked}
                     value={nis}
-                    onChange={(e) => setNis(e.target.value)}
-                    placeholder="Otomatis jika kosong"
-                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                    onChange={(e) => {
+                      if (isAdmin && nisUnlocked) setNis(e.target.value);
+                    }}
+                    placeholder={loadingNextNis ? 'Memuat...' : '0140'}
+                    className={`w-full min-h-[40px] rounded-xl border px-3 py-2 font-mono text-xs focus:outline-none ${
+                      !isAdmin || !nisUnlocked
+                        ? 'border-slate-200 dark:border-[#1E3B31] bg-slate-100 dark:bg-[#08130F] text-slate-600 dark:text-slate-300 cursor-not-allowed'
+                        : 'border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37]'
+                    }`}
                   />
+                  {(!isAdmin || !nisUnlocked) && (
+                    <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                      {loadingNextNis ? 'Menyiapkan nomor NIS terbaru...' : 'Otomatis berurutan'}
+                    </p>
+                  )}
                 </div>
                 <div className="sm:col-span-5">
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
@@ -693,7 +789,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                     value={nama}
                     onChange={(e) => setNama(e.target.value)}
                     placeholder="Nama sesuai akta/ijazah"
-                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
                 <div className="sm:col-span-3">
@@ -703,7 +799,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                   <select
                     value={jenisKelamin}
                     onChange={(e) => setJenisKelamin(e.target.value as 'Putra' | 'Putri')}
-                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   >
                     <option value="Putra">Putra (L)</option>
                     <option value="Putri">Putri (P)</option>

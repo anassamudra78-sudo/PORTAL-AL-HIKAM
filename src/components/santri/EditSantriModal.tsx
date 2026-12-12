@@ -1,5 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Building2, Camera, CheckCircle2, MapPin, Plus, QrCode, Trash2, Users } from 'lucide-react';
+import {
+  Building2,
+  Camera,
+  CheckCircle2,
+  Lock,
+  MapPin,
+  Plus,
+  QrCode,
+  Trash2,
+  Unlock,
+  Users,
+} from 'lucide-react';
 import type {
   DaerahAsramaRecord,
   JenjangRecord,
@@ -38,10 +49,13 @@ const FALLBACK_PROVINSI: WilayahItem[] = [
 export interface EditSantriModalProps {
   open: boolean;
   santri: SantriRecord | null;
-  kelasList: KelasRecord[];
-  daerahList: DaerahAsramaRecord[];
-  kamarList: KamarAsramaRecord[];
-  jenjangList: JenjangRecord[];
+  kelasList?: KelasRecord[];
+  daerahList?: DaerahAsramaRecord[];
+  kamarList?: KamarAsramaRecord[];
+  jenjangList?: JenjangRecord[];
+  isSantriSelfEdit?: boolean;
+  username?: string;
+  isAdmin?: boolean;
   onClose: () => void;
   onSave: (id: string, payload: Record<string, unknown>) => Promise<void>;
 }
@@ -49,14 +63,17 @@ export interface EditSantriModalProps {
 export const EditSantriModal: React.FC<EditSantriModalProps> = ({
   open,
   santri,
-  kelasList,
-  daerahList,
-  kamarList,
-  jenjangList,
+  kelasList = [],
+  daerahList = [],
+  kamarList = [],
+  jenjangList = [],
+  isSantriSelfEdit = false,
+  username,
+  isAdmin = false,
   onClose,
   onSave,
 }) => {
-  // 1. Akademik & Domisili
+  // 1. Akademik & Domisili (khusus Pengurus / Admin)
   const [kelasId, setKelasId] = useState('');
   const [jenjang, setJenjang] = useState('Tsanawiyah / VII');
   const [angkatan, setAngkatan] = useState('2026/2027');
@@ -68,6 +85,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
 
   // 2. Biodata Kependudukan
   const [nis, setNis] = useState('');
+  const [nisUnlocked, setNisUnlocked] = useState(false);
   const [nama, setNama] = useState('');
   const [jenisKelamin, setJenisKelamin] = useState<'Putra' | 'Putri'>('Putra');
   const [tempatLahir, setTempatLahir] = useState('');
@@ -143,6 +161,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
     if (!open || !santri) return;
     setErrorMsg(null);
     setFotoInfo(null);
+    setNisUnlocked(false);
 
     const matchedKelas =
       kelasList.find((k) => k.id === santri.kelasId) ||
@@ -150,7 +169,10 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
     setKelasId(matchedKelas?.id ?? santri.kelasId ?? '');
 
     setJenjang(santri.jenjang || 'Tsanawiyah / VII');
-    setAngkatan(santri.angkatan || (santri.tahunMasuk ? `${santri.tahunMasuk}/${santri.tahunMasuk + 1}` : '2026/2027'));
+    setAngkatan(
+      santri.angkatan ||
+        (santri.tahunMasuk ? `${santri.tahunMasuk}/${santri.tahunMasuk + 1}` : '2026/2027')
+    );
     setStatusMasuk(santri.statusMasuk === 'PINDAHAN' ? 'PINDAHAN' : 'BARU');
 
     const matchedDaerah =
@@ -195,9 +217,21 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
     setNamaAyah(santri.namaAyah || '');
     setNamaIbu(santri.namaIbu || '');
     setNamaWali(santri.namaWali || '');
-    setKontakWali(santri.kontakWali || '');
+    setKontakWali(santri.kontakWali === '-' ? '' : santri.kontakWali || '');
     setFotoUrl(santri.fotoUrl || '');
-  }, [open, santri, kelasList, daerahList, kamarList, provinsiList]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, santri?.id]);
+
+  // Sinkronkan provinsiId bila daftar provinsi selesai dimuat dari API tanpa mereset input lain
+  useEffect(() => {
+    if (!open || provinsiId || !provinsiNama) return;
+    const matchedProv = provinsiList.find(
+      (p) => p.name.toLowerCase() === provinsiNama.trim().toLowerCase()
+    );
+    if (matchedProv) {
+      setProvinsiId(matchedProv.id);
+    }
+  }, [open, provinsiId, provinsiNama, provinsiList]);
 
   // Muat Kabupaten jika provinsiId tersedia tanpa menghapus teks lama
   useEffect(() => {
@@ -288,6 +322,41 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
     if (!santri) return;
     setErrorMsg(null);
 
+    if (isSantriSelfEdit) {
+      if (!namaWali.trim()) {
+        setErrorMsg('Nama Wali Penanggung Jawab wajib diisi.');
+        return;
+      }
+
+      setSaving(true);
+      try {
+        await onSave(santri.id, {
+          santriId: santri.id,
+          jenisKelamin,
+          tempatLahir: tempatLahir.trim(),
+          tanggalLahir,
+          nik: nik.trim(),
+          noKk: noKk.trim(),
+          provinsi: provinsiNama.trim(),
+          kabupaten: kabupatenNama.trim(),
+          kecamatan: kecamatanNama.trim(),
+          desa: desaNama.trim(),
+          jalan: jalan.trim(),
+          kotaAsal: kabupatenNama.trim() || provinsiNama.trim() || santri.kotaAsal || 'Indonesia',
+          namaAyah: namaAyah.trim(),
+          namaIbu: namaIbu.trim(),
+          namaWali: namaWali.trim(),
+          kontakWali: kontakWali.trim(),
+        });
+        onClose();
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan data diri santri.');
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     const trimmedNis = nis.trim();
     if (!trimmedNis) {
       setErrorMsg('NIS santri wajib diisi.');
@@ -301,7 +370,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
     setSaving(true);
     try {
       await onSave(santri.id, {
-        nis: trimmedNis,
+        nis: isAdmin && nisUnlocked ? trimmedNis : santri.nis,
         nama: nama.trim(),
         jenisKelamin,
         kelasId: kelasId || undefined,
@@ -336,280 +405,350 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
     }
   };
 
+  const resolvedUsername = username || (santri?.nis ? `santri.${santri.nis}` : '');
+  const canEditNis = !isSantriSelfEdit && isAdmin && nisUnlocked;
+
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="Edit Data Santri"
+      title={isSantriSelfEdit ? 'Lengkapi / Edit Data Diri' : 'Edit Data Santri'}
       subtitle={
         santri
-          ? `Perbarui data induk ${santri.nama} (NIS ${santri.nis}) secara lengkap.`
+          ? isSantriSelfEdit
+            ? `Periksa dan lengkapi biodata diri, alamat asal, serta informasi orang tua/wali untuk ${santri.nama} (NIS ${santri.nis}).`
+            : `Perbarui data induk ${santri.nama} (NIS ${santri.nis}) secara lengkap.`
           : undefined
       }
-      maxWidth="max-w-4xl"
+      maxWidth={isSantriSelfEdit ? 'max-w-3xl' : 'max-w-4xl'}
     >
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5 min-w-0">
         {errorMsg && (
-          <div className="rounded-xl border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/50 px-4 py-3 text-xs font-medium text-rose-700 dark:text-rose-300">
+          <div className="rounded-xl border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:text-rose-300">
             {errorMsg}
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-          {/* KOLOM KIRI: AKADEMIK, DOMISILI, STATUS & FOTO */}
-          <div className="space-y-4 rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-slate-50/70 dark:bg-[#0A1914] p-4 xl:col-span-5">
-            <div className="flex items-center gap-2 border-b border-slate-200 dark:border-[#1E3B31] pb-2">
-              <Building2 className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200" />
-              <h4 className="text-xs font-bold uppercase tracking-wider text-[#0B3D2E] dark:text-emerald-200">
-                1. Penempatan, Status &amp; Kartu
-              </h4>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                Kelas / Halaqah
-              </label>
-              <select
-                value={kelasId}
-                onChange={(e) => setKelasId(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
-              >
-                <option value="">
-                  {kelasList.length === 0
-                    ? '-- Belum ada kelas --'
-                    : '-- Pilih Kelas / Halaqah --'}
-                </option>
-                {kelasList.map((k) => (
-                  <option key={k.id} value={k.id}>
-                    {k.namaKelas} ({k.program})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                Jenjang Pendidikan
-              </label>
-              <select
-                value={jenjang}
-                onChange={(e) => setJenjang(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
-              >
-                {activeJenjangOptions.map((j) => (
-                  <option key={j.id} value={j.namaJenjang}>
-                    {j.namaJenjang}
-                    {j.kode ? ` (${j.kode})` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Angkatan
-                </label>
-                <input
-                  type="text"
-                  value={angkatan}
-                  onChange={(e) => setAngkatan(e.target.value)}
-                  placeholder="2026/2027"
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
-                />
+        <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-12 min-w-0">
+          {/* KOLOM KIRI: AKADEMIK, DOMISILI, STATUS & FOTO (DISEMBUNYIKAN SAAT SANTRI SELF-EDIT) */}
+          {!isSantriSelfEdit && (
+            <div className="space-y-4 rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-slate-50/70 dark:bg-[#0A1914] p-3.5 sm:p-4 xl:col-span-5 min-w-0">
+              <div className="flex items-center gap-2 border-b border-slate-200 dark:border-[#1E3B31] pb-2">
+                <Building2 className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200 shrink-0" />
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[#0B3D2E] dark:text-emerald-200">
+                  1. Penempatan, Status &amp; Kartu
+                </h4>
               </div>
+
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Status Masuk
+                  Kelas / Halaqah
                 </label>
                 <select
-                  value={statusMasuk}
-                  onChange={(e) => setStatusMasuk(e.target.value as 'BARU' | 'PINDAHAN')}
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  value={kelasId}
+                  onChange={(e) => setKelasId(e.target.value)}
+                  className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                 >
-                  <option value="BARU">SANTRI BARU</option>
-                  <option value="PINDAHAN">PINDAHAN / MUTASI</option>
+                  <option value="">
+                    {kelasList.length === 0
+                      ? '-- Belum ada kelas --'
+                      : '-- Pilih Kelas / Halaqah --'}
+                  </option>
+                  {kelasList.map((k) => (
+                    <option key={k.id} value={k.id}>
+                      {k.namaKelas} ({k.program})
+                    </option>
+                  ))}
                 </select>
               </div>
-            </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                Daerah / Asrama
-              </label>
-              <select
-                value={daerahId}
-                onChange={(e) => {
-                  setDaerahId(e.target.value);
-                  setKamarId('');
-                }}
-                className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
-              >
-                <option value="">-- Pilih Daerah / Asrama --</option>
-                {daerahList.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.namaDaerah} ({d.komplek})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                Nama Kamar
-              </label>
-              <select
-                value={kamarId}
-                onChange={(e) => setKamarId(e.target.value)}
-                disabled={!daerahId}
-                className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none disabled:bg-slate-100 dark:disabled:bg-[#08130F] disabled:text-slate-400"
-              >
-                <option value="">
-                  {!daerahId
-                    ? '-- Pilih Daerah / Asrama dulu --'
-                    : filteredKamar.length === 0
-                    ? '-- Belum ada kamar di daerah ini --'
-                    : '-- Pilih Nama Kamar --'}
-                </option>
-                {filteredKamar.map((km) => (
-                  <option key={km.id} value={km.id}>
-                    {km.namaKamar} (Kapasitas {km.kapasitas})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Status Santri
+                  Jenjang Pendidikan
                 </label>
                 <select
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as SantriRecord['status'])}
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  value={jenjang}
+                  onChange={(e) => setJenjang(e.target.value)}
+                  className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                 >
-                  <option value="aktif">Aktif</option>
-                  <option value="cuti">Cuti</option>
-                  <option value="alumni">Alumni</option>
-                  <option value="pendaftar_baru">Pendaftar PSB</option>
+                  {activeJenjangOptions.map((j) => (
+                    <option key={j.id} value={j.namaJenjang}>
+                      {j.namaJenjang}
+                      {j.kode ? ` (${j.kode})` : ''}
+                    </option>
+                  ))}
                 </select>
               </div>
-              <div>
-                <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  <QrCode className="h-3 w-3 text-[#0B3D2E] dark:text-[#D4AF37]" />
-                  Token QR Kartu
-                </label>
-                <input
-                  type="text"
-                  value={qrCodeToken}
-                  onChange={(e) => setQrCodeToken(e.target.value)}
-                  placeholder="QR-ALHIKAM-..."
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
-                />
-              </div>
-            </div>
 
-            {/* Pas Foto Santri */}
-            <div className="rounded-xl border border-dashed border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] p-3.5">
-              <div className="flex items-center gap-3">
-                {fotoUrl ? (
-                  <img
-                    src={fotoUrl}
-                    alt="Pas Foto Santri"
-                    className="h-14 w-14 rounded-full object-cover border border-[#D4AF37]/60 shrink-0"
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Angkatan
+                  </label>
+                  <input
+                    type="text"
+                    value={angkatan}
+                    onChange={(e) => setAngkatan(e.target.value)}
+                    placeholder="2026/2027"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
-                ) : (
-                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[#0B3D2E]/10 border border-[#D4AF37]/50 text-[#0B3D2E] dark:bg-emerald-950/60 dark:text-emerald-200">
-                    <Camera className="h-5 w-5" />
-                  </div>
-                )}
-                <div className="flex-1 min-w-0">
-                  <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                    Pas Foto Santri
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    JPG/PNG untuk profil tabel &amp; kartu identitas
-                  </p>
-                  {fotoInfo && (
-                    <p className="mt-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                      {fotoInfo}
-                    </p>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Status Masuk
+                  </label>
+                  <select
+                    value={statusMasuk}
+                    onChange={(e) => setStatusMasuk(e.target.value as 'BARU' | 'PINDAHAN')}
+                    className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  >
+                    <option value="BARU">SANTRI BARU</option>
+                    <option value="PINDAHAN">PINDAHAN / MUTASI</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Daerah / Asrama
+                </label>
+                <select
+                  value={daerahId}
+                  onChange={(e) => {
+                    setDaerahId(e.target.value);
+                    setKamarId('');
+                  }}
+                  className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                >
+                  <option value="">-- Pilih Daerah / Asrama --</option>
+                  {daerahList.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.namaDaerah} ({d.komplek})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Nama Kamar
+                </label>
+                <select
+                  value={kamarId}
+                  onChange={(e) => setKamarId(e.target.value)}
+                  disabled={!daerahId}
+                  className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none disabled:bg-slate-100 dark:disabled:bg-[#08130F] disabled:text-slate-400"
+                >
+                  <option value="">
+                    {!daerahId
+                      ? '-- Pilih Daerah / Asrama dulu --'
+                      : filteredKamar.length === 0
+                      ? '-- Belum ada kamar di daerah ini --'
+                      : '-- Pilih Nama Kamar --'}
+                  </option>
+                  {filteredKamar.map((km) => (
+                    <option key={km.id} value={km.id}>
+                      {km.namaKamar} (Kapasitas {km.kapasitas})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Status Santri
+                  </label>
+                  <select
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as SantriRecord['status'])}
+                    className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  >
+                    <option value="aktif">Aktif</option>
+                    <option value="cuti">Cuti</option>
+                    <option value="alumni">Alumni</option>
+                    <option value="pendaftar_baru">Pendaftar PSB</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    <QrCode className="h-3 w-3 text-[#0B3D2E] dark:text-[#D4AF37]" />
+                    Token QR Kartu
+                  </label>
+                  <input
+                    type="text"
+                    value={qrCodeToken}
+                    onChange={(e) => setQrCodeToken(e.target.value)}
+                    placeholder="QR-ALHIKAM-..."
+                    className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Pas Foto Santri */}
+              <div className="rounded-xl border border-dashed border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] p-3.5">
+                <div className="flex items-center gap-3">
+                  {fotoUrl ? (
+                    <img
+                      src={fotoUrl}
+                      alt="Pas Foto Santri"
+                      className="h-14 w-14 rounded-full object-cover border border-[#D4AF37]/60 shrink-0"
+                    />
+                  ) : (
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[#0B3D2E]/10 border border-[#D4AF37]/50 text-[#0B3D2E] dark:bg-emerald-950/60 dark:text-emerald-200">
+                      <Camera className="h-5 w-5" />
+                    </div>
                   )}
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-100 dark:bg-[#132B23] px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#1B3D32]">
-                      <Plus className="h-3 w-3" />
-                      {fotoUrl ? 'Ganti Foto' : 'Unggah Foto'}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handlePhotoUpload}
-                        className="hidden"
-                      />
-                    </label>
-                    {fotoUrl && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFotoUrl('');
-                          setFotoInfo(null);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 dark:border-rose-800/60 px-2 py-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                        Hapus Foto
-                      </button>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                      Pas Foto Santri
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      JPG/PNG untuk profil tabel &amp; kartu identitas
+                    </p>
+                    {fotoInfo && (
+                      <p className="mt-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                        {fotoInfo}
+                      </p>
                     )}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-100 dark:bg-[#132B23] px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#1B3D32]">
+                        <Plus className="h-3 w-3" />
+                        {fotoUrl ? 'Ganti Foto' : 'Unggah Foto'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handlePhotoUpload}
+                          className="hidden"
+                        />
+                      </label>
+                      {fotoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFotoUrl('');
+                            setFotoInfo(null);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 dark:border-rose-800/60 px-2 py-1.5 text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Hapus Foto
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* KOLOM KANAN: BIODATA, WILAYAH & WALI */}
-          <div className="space-y-4 xl:col-span-7">
+          <div className={`space-y-4 min-w-0 ${isSantriSelfEdit ? 'xl:col-span-12' : 'xl:col-span-7'}`}>
             <div className="flex items-center gap-2 border-b border-slate-200 dark:border-[#1E3B31] pb-2">
-              <Users className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200" />
+              <Users className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200 shrink-0" />
               <h4 className="text-xs font-bold uppercase tracking-wider text-[#0B3D2E] dark:text-emerald-200">
-                2. Biodata Kependudukan, Alamat &amp; Wali Santri
+                {isSantriSelfEdit
+                  ? 'Biodata Kependudukan, Alamat & Wali Santri'
+                  : '2. Biodata Kependudukan, Alamat & Wali Santri'}
               </h4>
             </div>
 
+            {isSantriSelfEdit && (
+              <div className="rounded-xl border border-amber-200/80 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed flex items-start gap-2">
+                <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#9A721A] dark:text-[#E8C55A]" />
+                <span>
+                  NIS, Nama Lengkap, dan Username dikunci sistem untuk keamanan identitas. Jika ada
+                  kekeliruan pada data tersebut atau penempatan asrama/kelas, silakan hubungi Pengurus.
+                </span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-              <div className="sm:col-span-4">
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  NIS <span className="text-rose-600 dark:text-rose-400">*</span>
-                </label>
+              <div className={isSantriSelfEdit ? 'sm:col-span-4' : 'sm:col-span-4'}>
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    NIS {!isSantriSelfEdit && <span className="text-rose-600 dark:text-rose-400">*</span>}
+                  </label>
+                  {!isSantriSelfEdit && isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setNisUnlocked((prev) => !prev)}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#D4AF37]/60 bg-[#FDF8EA] dark:bg-amber-950/40 px-1.5 py-0.5 text-[10px] font-semibold text-[#8B6514] dark:text-[#E8C55A] hover:bg-[#F9EFC9] dark:hover:bg-amber-900/50 cursor-pointer"
+                    >
+                      {nisUnlocked ? <Unlock className="w-2.5 h-2.5" /> : <Lock className="w-2.5 h-2.5" />}
+                      <span>{nisUnlocked ? 'Kunci NIS' : 'Ubah NIS (Khusus Admin)'}</span>
+                    </button>
+                  )}
+                </div>
                 <input
                   type="text"
-                  required
+                  required={!isSantriSelfEdit}
+                  readOnly={isSantriSelfEdit || !canEditNis}
+                  disabled={isSantriSelfEdit || !canEditNis}
                   value={nis}
-                  onChange={(e) => setNis(e.target.value)}
-                  placeholder="Contoh: 0110"
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  onChange={(e) => {
+                    if (canEditNis) setNis(e.target.value);
+                  }}
+                  placeholder="Contoh: 0140"
+                  className={`w-full min-h-[40px] rounded-xl border px-3 py-2 font-mono text-xs focus:outline-none ${
+                    isSantriSelfEdit || !canEditNis
+                      ? 'border-slate-200 dark:border-[#1E3B31] bg-slate-100 dark:bg-[#08130F] text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                      : 'border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37]'
+                  }`}
                 />
+                {!isSantriSelfEdit && !canEditNis && (
+                  <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                    Otomatis berurutan (hanya dapat diubah oleh Admin)
+                  </p>
+                )}
               </div>
-              <div className="sm:col-span-5">
+
+              <div className={isSantriSelfEdit ? 'sm:col-span-4' : 'sm:col-span-5'}>
                 <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Nama Lengkap Santri <span className="text-rose-600 dark:text-rose-400">*</span>
+                  Nama Lengkap Santri{' '}
+                  {!isSantriSelfEdit && <span className="text-rose-600 dark:text-rose-400">*</span>}
                 </label>
                 <input
                   type="text"
-                  required
+                  required={!isSantriSelfEdit}
+                  readOnly={isSantriSelfEdit}
+                  disabled={isSantriSelfEdit}
                   value={nama}
-                  onChange={(e) => setNama(e.target.value)}
+                  onChange={(e) => {
+                    if (!isSantriSelfEdit) setNama(e.target.value);
+                  }}
                   placeholder="Nama sesuai akta/ijazah"
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  className={`w-full min-h-[40px] rounded-xl border px-3 py-2 text-xs focus:outline-none ${
+                    isSantriSelfEdit
+                      ? 'border-slate-200 dark:border-[#1E3B31] bg-slate-100 dark:bg-[#08130F] text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                      : 'border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37]'
+                  }`}
                 />
               </div>
-              <div className="sm:col-span-3">
+
+              {isSantriSelfEdit && (
+                <div className="sm:col-span-4">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Username Akun
+                  </label>
+                  <input
+                    type="text"
+                    readOnly
+                    disabled
+                    value={resolvedUsername ? `@${resolvedUsername}` : '-'}
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-[#1E3B31] bg-slate-100 dark:bg-[#08130F] px-3 py-2 font-mono text-xs text-slate-500 dark:text-slate-400 cursor-not-allowed focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <div className={isSantriSelfEdit ? 'sm:col-span-12' : 'sm:col-span-3'}>
                 <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                   Jenis Kelamin
                 </label>
                 <select
                   value={jenisKelamin}
                   onChange={(e) => setJenisKelamin(e.target.value as 'Putra' | 'Putri')}
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                 >
                   <option value="Putra">Putra (L)</option>
                   <option value="Putri">Putri (P)</option>
@@ -627,7 +766,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                   value={tempatLahir}
                   onChange={(e) => setTempatLahir(e.target.value)}
                   placeholder="Kota/Kab. lahir"
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                 />
               </div>
               <div>
@@ -638,7 +777,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                   type="date"
                   value={tanggalLahir}
                   onChange={(e) => setTanggalLahir(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                 />
               </div>
               <div>
@@ -647,10 +786,11 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
                   value={nik}
                   onChange={(e) => setNik(e.target.value)}
                   placeholder="16 digit NIK"
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                 />
               </div>
               <div>
@@ -659,10 +799,11 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
                   value={noKk}
                   onChange={(e) => setNoKk(e.target.value)}
                   placeholder="16 digit No. KK"
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                 />
               </div>
             </div>
@@ -670,7 +811,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
             {/* Wilayah Administrasi Berjenjang */}
             <div className="rounded-xl border border-slate-200 dark:border-[#1E3B31] bg-slate-50/70 dark:bg-[#0A1914] p-3.5">
               <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                <MapPin className="h-3.5 w-3.5 text-[#0B3D2E] dark:text-emerald-200" />
+                <MapPin className="h-3.5 w-3.5 text-[#0B3D2E] dark:text-emerald-200 shrink-0" />
                 Alamat Asal (Wilayah Administrasi Berjenjang)
               </div>
 
@@ -692,7 +833,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                       setKecamatanNama('');
                       setDesaNama('');
                     }}
-                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   >
                     <option value="">
                       {provinsiNama ? `${provinsiNama} (pilih untuk ubah)` : '-- Pilih Provinsi --'}
@@ -721,7 +862,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                         setKecamatanNama('');
                         setDesaNama('');
                       }}
-                      className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                      className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                     >
                       <option value="">-- Pilih Kabupaten / Kota --</option>
                       {kabupatenList.map((k) => (
@@ -736,7 +877,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                       value={kabupatenNama}
                       onChange={(e) => setKabupatenNama(e.target.value)}
                       placeholder="Ketik Kabupaten / Kota"
-                      className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                      className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                     />
                   )}
                 </div>
@@ -755,7 +896,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                         setKecamatanNama(found?.name || '');
                         setDesaNama('');
                       }}
-                      className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                      className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                     >
                       <option value="">-- Pilih Kecamatan --</option>
                       {kecamatanList.map((kc) => (
@@ -770,7 +911,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                       value={kecamatanNama}
                       onChange={(e) => setKecamatanNama(e.target.value)}
                       placeholder="Ketik Kecamatan"
-                      className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                      className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                     />
                   )}
                 </div>
@@ -783,7 +924,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                     <select
                       value={desaNama}
                       onChange={(e) => setDesaNama(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                      className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                     >
                       <option value="">-- Pilih Desa / Kelurahan --</option>
                       {desaList.map((ds) => (
@@ -798,7 +939,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                       value={desaNama}
                       onChange={(e) => setDesaNama(e.target.value)}
                       placeholder="Ketik Desa / Kelurahan"
-                      className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                      className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                     />
                   )}
                 </div>
@@ -813,7 +954,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                   value={jalan}
                   onChange={(e) => setJalan(e.target.value)}
                   placeholder="Contoh: Jl. KH. Hasyim Asy'ari No. 12, RT 02 / RW 04"
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                 />
               </div>
             </div>
@@ -829,7 +970,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                   value={namaAyah}
                   onChange={(e) => setNamaAyah(e.target.value)}
                   placeholder="Nama lengkap ayah"
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                 />
               </div>
               <div>
@@ -841,7 +982,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                   value={namaIbu}
                   onChange={(e) => setNamaIbu(e.target.value)}
                   placeholder="Nama lengkap ibu"
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                 />
               </div>
               <div>
@@ -854,7 +995,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                   value={namaWali}
                   onChange={(e) => setNamaWali(e.target.value)}
                   placeholder="Nama wali santri"
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                 />
               </div>
               <div>
@@ -862,30 +1003,30 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                   No. HP / WhatsApp Wali
                 </label>
                 <input
-                  type="text"
+                  type="tel"
                   value={kontakWali}
                   onChange={(e) => setKontakWali(e.target.value)}
                   placeholder="08xx-xxxx-xxxx"
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                 />
               </div>
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 dark:border-[#19332A] pt-4">
+        <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 border-t border-slate-100 dark:border-[#19332A] pt-4">
           <button
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="px-4 py-2 rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-xs font-semibold text-[#4C635A] dark:text-slate-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer disabled:opacity-60"
+            className="w-full sm:w-auto min-h-[42px] px-4 py-2 rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-xs font-semibold text-[#4C635A] dark:text-slate-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer disabled:opacity-60"
           >
             Batal
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#082c21] px-5 py-2 text-xs font-bold text-white shadow-sm transition cursor-pointer disabled:opacity-60"
+            className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#082c21] px-5 py-2 text-xs font-bold text-white shadow-sm transition cursor-pointer disabled:opacity-60"
           >
             <CheckCircle2 className="h-4 w-4 text-[#D4AF37]" />
             {saving ? 'Menyimpan Perubahan...' : 'Simpan Perubahan'}

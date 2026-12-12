@@ -2316,6 +2316,7 @@ export function PengurusPortal({
                   kamarList={kamarAsrama}
                   jenjangList={jenjangList}
                   canManage={rbac.canPsbAdmin}
+                  isAdmin={user.role === 'superadmin' || user.authenticatedRole === 'superadmin'}
                   onCreateSantri={handleCreateSantriPsb}
                   onUpdateSantriStatus={handleActivateSantri}
                   onOpenMasterSetup={(tab) => {
@@ -3557,6 +3558,7 @@ export function PengurusPortal({
             daerahList={daerahAsrama}
             kamarList={kamarAsrama}
             jenjangList={jenjangList}
+            isAdmin={user.role === 'superadmin' || user.authenticatedRole === 'superadmin'}
             onClose={() => setEditSantriTarget(null)}
             onSave={handleSaveEditSantri}
           />
