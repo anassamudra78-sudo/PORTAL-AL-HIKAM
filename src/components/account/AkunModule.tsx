@@ -561,7 +561,7 @@ export function AkunModule({
                       </div>
                     }
                   >
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs">
                       <div className="p-3 rounded-xl bg-[#F7FAF8] dark:bg-[#0A1914] border border-[#E2ECE7] dark:border-[#1E3B31] min-w-0">
                         <div className="text-[11px] font-semibold text-[#597067] dark:text-slate-400">
                           Tempat &amp; Tanggal Lahir
@@ -603,7 +603,7 @@ export function AkunModule({
                         </div>
                       </div>
 
-                      <div className="sm:col-span-2 lg:col-span-3 p-3 rounded-xl bg-[#F7FAF8] dark:bg-[#0A1914] border border-[#E2ECE7] dark:border-[#1E3B31] min-w-0">
+                      <div className="sm:col-span-2 md:col-span-3 p-3 rounded-xl bg-[#F7FAF8] dark:bg-[#0A1914] border border-[#E2ECE7] dark:border-[#1E3B31] min-w-0">
                         <div className="text-[11px] font-semibold text-[#597067] dark:text-slate-400">
                           Alamat Asal
                         </div>
@@ -663,7 +663,7 @@ export function AkunModule({
                 title="Ringkasan Akademik & Kerajinan"
                 subtitle={`Evaluasi terkini ${santriProfile.nama} · ${santriProfile.namaKelas || santriProfile.jenjang}`}
               >
-                <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
                   <div className="p-3.5 rounded-2xl bg-[#F7FAF8] dark:bg-[#0A1914] border border-[#E2ECE7] dark:border-[#1E3B31]">
                     <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#597067] dark:text-slate-300">
                       <BookOpen className="w-3.5 h-3.5 text-[#0B3D2E] dark:text-emerald-300" />
@@ -718,7 +718,7 @@ export function AkunModule({
                     </div>
                   </div>
 
-                  <div className="col-span-2 lg:col-span-1 p-3.5 rounded-2xl bg-[#F7FAF8] dark:bg-[#0A1914] border border-[#E2ECE7] dark:border-[#1E3B31]">
+                  <div className="col-span-2 md:col-span-1 p-3.5 rounded-2xl bg-[#F7FAF8] dark:bg-[#0A1914] border border-[#E2ECE7] dark:border-[#1E3B31]">
                     <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#597067] dark:text-slate-300">
                       <Wallet className="w-3.5 h-3.5 text-[#9A721A] dark:text-[#E8C55A]" />
                       <span>SPP Bulan Berjalan</span>
@@ -862,7 +862,7 @@ export function AkunModule({
                     Belum ada data Kitab / Mata Pelajaran tersedia.
                   </p>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
                     {activeMapelList.map((mp) => {
                       const checked = selectedKitabIds.includes(mp.id);
                       return (

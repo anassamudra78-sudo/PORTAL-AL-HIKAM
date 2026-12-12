@@ -400,7 +400,7 @@ export function PerizinanSecurityModule({
   return (
     <div className="space-y-6">
       {/* Header Banner & Action Buttons */}
-      <div className="bg-[#F3FAF6] dark:bg-[#10261F] border border-[#CFE4D8] dark:border-emerald-800/70 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="bg-[#F3FAF6] dark:bg-[#10261F] border border-[#CFE4D8] dark:border-emerald-800/70 rounded-lg p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div className="flex items-start gap-3">
           <ShieldAlert className="w-5 h-5 text-[#0C3B2E] dark:text-emerald-200 shrink-0 mt-0.5" />
           <div className="text-xs sm:text-sm text-[#1F352D] dark:text-slate-100 leading-relaxed">

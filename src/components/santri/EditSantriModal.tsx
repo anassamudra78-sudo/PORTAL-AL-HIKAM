@@ -429,10 +429,10 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-12 min-w-0">
+        <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-12 min-w-0">
           {/* KOLOM KIRI: AKADEMIK, DOMISILI, STATUS & FOTO (DISEMBUNYIKAN SAAT SANTRI SELF-EDIT) */}
           {!isSantriSelfEdit && (
-            <div className="space-y-4 rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-slate-50/70 dark:bg-[#0A1914] p-3.5 sm:p-4 xl:col-span-5 min-w-0">
+            <div className="space-y-4 rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-slate-50/70 dark:bg-[#0A1914] p-3.5 sm:p-4 md:col-span-5 min-w-0">
               <div className="flex items-center gap-2 border-b border-slate-200 dark:border-[#1E3B31] pb-2">
                 <Building2 className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200 shrink-0" />
                 <h4 className="text-xs font-bold uppercase tracking-wider text-[#0B3D2E] dark:text-emerald-200">
@@ -643,7 +643,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
           )}
 
           {/* KOLOM KANAN: BIODATA, WILAYAH & WALI */}
-          <div className={`space-y-4 min-w-0 ${isSantriSelfEdit ? 'xl:col-span-12' : 'xl:col-span-7'}`}>
+          <div className={`space-y-4 min-w-0 ${isSantriSelfEdit ? 'md:col-span-12' : 'md:col-span-7'}`}>
             <div className="flex items-center gap-2 border-b border-slate-200 dark:border-[#1E3B31] pb-2">
               <Users className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200 shrink-0" />
               <h4 className="text-xs font-bold uppercase tracking-wider text-[#0B3D2E] dark:text-emerald-200">

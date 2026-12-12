@@ -25,12 +25,12 @@ export interface AdaptiveLayoutState {
   shortcutGridClass: string;
 }
 
-const SIDEBAR_WIDTH_PX = 250;
+const DESKTOP_SIDEBAR_WIDTH_PX = 250;
+const TABLET_SIDEBAR_WIDTH_PX = 220;
 
 interface ViewportSnapshot {
   width: number;
   height: number;
-  isFinePointer: boolean;
 }
 
 function readViewportSnapshot(): ViewportSnapshot {
@@ -38,50 +38,46 @@ function readViewportSnapshot(): ViewportSnapshot {
     return {
       width: 1280,
       height: 800,
-      isFinePointer: true,
     };
   }
 
   const width = window.innerWidth || document.documentElement.clientWidth || 1280;
   const height = window.innerHeight || document.documentElement.clientHeight || 800;
-  const isFinePointer =
-    typeof window.matchMedia === 'function'
-      ? window.matchMedia('(pointer: fine)').matches
-      : width >= 1024;
 
-  return { width, height, isFinePointer };
+  return { width, height };
 }
 
 export function computeAdaptiveLayout(
   width: number,
   height: number,
-  isFinePointer: boolean,
   hasSidebarShell = true,
 ): AdaptiveLayoutState {
   const isLandscape = width > height;
-  const isWideLayout = width >= 640;
+  const isWideLayout = width >= 768;
   const showSidebar = isWideLayout;
   const showBottomNav = !isWideLayout;
 
   let deviceMode: AdaptiveDeviceMode = 'mobile';
   if (width >= 1024) {
     deviceMode = 'desktop';
-  } else if (width >= 640 && isLandscape) {
+  } else if (width >= 768 && isLandscape) {
     deviceMode = 'tablet_landscape';
-  } else if (width >= 640) {
+  } else if (width >= 768) {
     deviceMode = 'tablet_portrait';
   }
 
+  const sidebarWidth =
+    width >= 1024 ? DESKTOP_SIDEBAR_WIDTH_PX : TABLET_SIDEBAR_WIDTH_PX;
   const contentWidth = Math.max(
     280,
-    width - (hasSidebarShell && isWideLayout ? SIDEBAR_WIDTH_PX : 0),
+    width - (hasSidebarShell && isWideLayout ? sidebarWidth : 0),
   );
 
   return {
     width,
     height,
     isLandscape,
-    isFinePointer,
+    isFinePointer: false,
     deviceMode,
     isWideLayout,
     showSidebar,
@@ -104,11 +100,7 @@ export function useAdaptiveLayout(hasSidebarShell = true): AdaptiveLayoutState {
     const sync = () => {
       const next = readViewportSnapshot();
       setSnapshot((prev) => {
-        if (
-          prev.width === next.width &&
-          prev.height === next.height &&
-          prev.isFinePointer === next.isFinePointer
-        ) {
+        if (prev.width === next.width && prev.height === next.height) {
           return prev;
         }
         return next;
@@ -137,19 +129,6 @@ export function useAdaptiveLayout(hasSidebarShell = true): AdaptiveLayoutState {
       vv.addEventListener('resize', sync, { passive: true });
     }
 
-    const pointerMql =
-      typeof window.matchMedia === 'function'
-        ? window.matchMedia('(pointer: fine)')
-        : null;
-
-    if (pointerMql) {
-      if (typeof pointerMql.addEventListener === 'function') {
-        pointerMql.addEventListener('change', sync);
-      } else if (typeof pointerMql.addListener === 'function') {
-        pointerMql.addListener(sync);
-      }
-    }
-
     sync();
 
     return () => {
@@ -164,20 +143,8 @@ export function useAdaptiveLayout(hasSidebarShell = true): AdaptiveLayoutState {
       if (vv) {
         vv.removeEventListener('resize', sync);
       }
-      if (pointerMql) {
-        if (typeof pointerMql.removeEventListener === 'function') {
-          pointerMql.removeEventListener('change', sync);
-        } else if (typeof pointerMql.removeListener === 'function') {
-          pointerMql.removeListener(sync);
-        }
-      }
     };
   }, []);
 
-  return computeAdaptiveLayout(
-    snapshot.width,
-    snapshot.height,
-    snapshot.isFinePointer,
-    hasSidebarShell,
-  );
+  return computeAdaptiveLayout(snapshot.width, snapshot.height, hasSidebarShell);
 }

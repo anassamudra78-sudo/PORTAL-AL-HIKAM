@@ -1041,8 +1041,8 @@ export function WaliSantriPortal({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <div className="lg:col-span-7 space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+                <div className="md:col-span-7 space-y-6">
                   {/* Catatan Pelanggaran & Pembinaan Privat (Hanya Wali Anak Terkait) */}
                   <DataPanel
                     title="Catatan Kedisiplinan & Pembinaan Privat Ananda"
@@ -1142,7 +1142,7 @@ export function WaliSantriPortal({
                   </DataPanel>
                 </div>
 
-                <div className="lg:col-span-5 space-y-6">
+                <div className="md:col-span-5 space-y-6">
                   <DataPanel
                     title="Progres Target Tahfidz & Kedisiplinan"
                     subtitle="Ringkasan capaian belajar ananda semester berjalan."

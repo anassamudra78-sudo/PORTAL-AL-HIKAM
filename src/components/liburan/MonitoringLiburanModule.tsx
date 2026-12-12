@@ -245,7 +245,7 @@ export function MonitoringLiburanModule({
   return (
     <div className="space-y-6">
       {/* Mode Liburan Policy & Status Banner */}
-      <div className="bg-white dark:bg-[#0D201A] border border-[#DCE5E0] dark:border-[#1E3B31] rounded-lg p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="bg-white dark:bg-[#0D201A] border border-[#DCE5E0] dark:border-[#1E3B31] rounded-lg p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-3">
             <StatusIndicator
@@ -311,7 +311,7 @@ export function MonitoringLiburanModule({
       )}
 
       {/* 4 Required Holiday Monitoring Metrics */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
         <MetricTile
           label="Total Santri Mengikuti Liburan"
           value={data.ringkasan.totalSantriLiburan}

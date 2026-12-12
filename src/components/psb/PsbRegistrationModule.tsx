@@ -524,9 +524,9 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
             {/* ==================== KOLOM KIRI: AKADEMIK & DOMISILI ==================== */}
-            <div className="space-y-4 rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-slate-50/70 dark:bg-[#0A1914] p-4 sm:p-5 xl:col-span-5">
+            <div className="space-y-4 rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-slate-50/70 dark:bg-[#0A1914] p-4 sm:p-5 md:col-span-5">
               <div className="flex items-center gap-2 border-b border-slate-200 dark:border-[#1E3B31] pb-2.5">
                 <Building2 className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200" />
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#0B3D2E] dark:text-emerald-200">
@@ -720,7 +720,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
             </div>
 
             {/* ==================== KOLOM KANAN: BIODATA & WILAYAH ==================== */}
-            <div className="space-y-4 xl:col-span-7">
+            <div className="space-y-4 md:col-span-7">
               <div className="flex items-center gap-2 border-b border-slate-200 dark:border-[#1E3B31] pb-2.5">
                 <Users className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200" />
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#0B3D2E] dark:text-emerald-200">
@@ -808,7 +808,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
               </div>
 
               {/* Tempat Lahir, Tanggal Lahir, NIK, No KK */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Tempat Lahir

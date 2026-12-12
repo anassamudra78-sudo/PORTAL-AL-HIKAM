@@ -801,8 +801,8 @@ export function SantriPortal({
                 </DataPanel>
               )}
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <div className="lg:col-span-7">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+                <div className="md:col-span-7">
                   <DataPanel title="Profil Pribadi Santri">
                     <div className="space-y-4">
                       <div className="flex flex-wrap items-center gap-3.5 pb-3.5 border-b border-[#E6EEEA] dark:border-[#1E3B31]">
@@ -969,7 +969,7 @@ export function SantriPortal({
                   </DataPanel>
                 </div>
 
-                <div className="lg:col-span-5">
+                <div className="md:col-span-5">
                   <DataPanel title="Kartu Identitas QR Santri">
                     <div className="flex flex-col items-center text-center gap-3 py-2">
                       <DeterministicQR value={profil.qrCodeToken} size={140} />
@@ -1596,8 +1596,8 @@ export function SantriPortal({
               )}
 
               {riwayatTab === 'izin_qr' && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                  <div className="lg:col-span-7 space-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+                  <div className="md:col-span-7 space-y-6">
                     <DataPanel title="Riwayat Perizinan Keluar & Kembali" noPadding>
                       <div className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                         {perizinan.map((iz) => {
@@ -1656,7 +1656,7 @@ export function SantriPortal({
                     </DataPanel>
                   </div>
 
-                  <div className="lg:col-span-5">
+                  <div className="md:col-span-5">
                     <DataPanel title="Kartu Digital QR Santri">
                       <div className="flex flex-col items-center text-center gap-3 py-3">
                         <DeterministicQR value={profil.qrCodeToken} size={150} />
