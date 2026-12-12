@@ -237,6 +237,7 @@ export interface UserAccount {
   pengurusTasks?: PengurusTask[];
   komplek?: KomplekSantri | 'Semua';
   kodeIdentitas: string;
+  nis?: string;
   santriId?: string;
   anakIds?: string[];
   linkedSantriIds?: string[];

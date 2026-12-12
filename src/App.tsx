@@ -377,19 +377,32 @@ function AppContent() {
     updatePersistedSessionPortal(nextRole);
   };
 
+  const previewSantri =
+    santriList.find((s) => s.id === selectedSantriId) || santriList[0];
+
   const effectiveUser: UserAccount =
     isSuperadmin && effectiveRole !== 'superadmin'
       ? {
           ...user,
           role: effectiveRole,
           authenticatedRole: user.role,
-          santriId: selectedSantriId || santriList[0]?.id,
-          anakIds: selectedSantriId
+          santriId: previewSantri?.id ?? (selectedSantriId || undefined),
+          anakIds: previewSantri?.id
+            ? [previewSantri.id]
+            : selectedSantriId
             ? [selectedSantriId]
-            : santriList[0]?.id
-            ? [santriList[0].id]
             : [],
           hubunganWali: 'Wali',
+          ...((effectiveRole === 'santri' || effectiveRole === 'wali_santri') &&
+          previewSantri
+            ? {
+                nama: previewSantri.nama,
+                nis: previewSantri.nis,
+                ...(effectiveRole === 'santri'
+                  ? { kodeIdentitas: previewSantri.nis }
+                  : {}),
+              }
+            : {}),
         }
       : hasMultiStaffRoles && effectiveRole !== user.role
       ? {
@@ -441,9 +454,14 @@ function AppContent() {
       case 'dewan_pengasuh':
         return <DewanPengasuhPortal {...portalProps} />;
       case 'wali_santri':
-        return <WaliSantriPortal {...portalProps} />;
+        return <WaliSantriPortal key={selectedSantriId} {...portalProps} />;
       case 'santri':
-        return <SantriPortal {...portalProps} />;
+        return (
+          <SantriPortal
+            key={effectiveUser.santriId || selectedSantriId}
+            {...portalProps}
+          />
+        );
       case 'pengurus':
         return <PengurusPortal {...portalProps} />;
       case 'asatidz':

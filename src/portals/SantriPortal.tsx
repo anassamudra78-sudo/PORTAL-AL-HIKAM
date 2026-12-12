@@ -75,7 +75,7 @@ const EditSantriModal = lazy(() =>
 );
 
 interface SantriCacheSnapshot {
-  profil: SantriRecord | null;
+  santriList: SantriRecord[];
   jadwal: JadwalHarianItem[];
   jadwalPelajaran: JadwalPelajaranItem[];
   absensi: AbsensiRecord[];
@@ -117,14 +117,49 @@ export function SantriPortal({
     'kegiatan_rumah' | 'absensi' | 'raport' | 'hafalan' | 'izin_qr'
   >('kegiatan_rumah');
 
-  const [profil, setProfil] = useState<SantriRecord | null>(() => initialCache?.data.profil ?? null);
+  const [santriList, setSantriList] = useState<SantriRecord[]>(
+    () => initialCache?.data.santriList ?? []
+  );
+  const currentSantri = useMemo(
+    () =>
+      santriList.find((s) => Boolean(user.santriId) && s.id === user.santriId) ??
+      santriList.find(
+        (s) =>
+          (Boolean(user.nis) && s.nis === user.nis) ||
+          (Boolean(user.kodeIdentitas) && s.nis === user.kodeIdentitas)
+      ) ??
+      santriList[0] ??
+      null,
+    [santriList, user.santriId, user.nis, user.kodeIdentitas]
+  );
+  const profil = currentSantri;
+
+  const updateSantriInList = useCallback((updated: SantriRecord) => {
+    setSantriList((prev) => {
+      if (prev.length === 0) return [updated];
+      let replaced = false;
+      const next = prev.map((s) => {
+        if (s.id === updated.id) {
+          replaced = true;
+          return updated;
+        }
+        return s;
+      });
+      return replaced ? next : [updated, ...prev];
+    });
+  }, []);
+
   const [jadwal, setJadwal] = useState<JadwalHarianItem[]>(() => initialCache?.data.jadwal ?? []);
   const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>(
     () => initialCache?.data.jadwalPelajaran ?? []
   );
-  const [absensi, setAbsensi] = useState<AbsensiRecord[]>(() => initialCache?.data.absensi ?? []);
-  const [nilai, setNilai] = useState<NilaiRecord[]>(() => initialCache?.data.nilai ?? []);
-  const [hafalan, setHafalan] = useState<HafalanRecord[]>(() => initialCache?.data.hafalan ?? []);
+  const [rawAbsensi, setRawAbsensi] = useState<AbsensiRecord[]>(
+    () => initialCache?.data.absensi ?? []
+  );
+  const [rawNilai, setRawNilai] = useState<NilaiRecord[]>(() => initialCache?.data.nilai ?? []);
+  const [rawHafalan, setRawHafalan] = useState<HafalanRecord[]>(
+    () => initialCache?.data.hafalan ?? []
+  );
   const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>(
     () => initialCache?.data.pengumuman ?? []
   );
@@ -132,10 +167,28 @@ export function SantriPortal({
   const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>(
     () => initialCache?.data.kedisiplinan ?? []
   );
-  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>(
+  const [rawPerizinan, setRawPerizinan] = useState<PerizinanRecord[]>(
     () => initialCache?.data.perizinan ?? []
   );
   const [tagihan, setTagihan] = useState<TagihanRecord[]>(() => initialCache?.data.tagihan ?? []);
+
+  const absensi = useMemo(
+    () => (currentSantri ? rawAbsensi.filter((a) => a.santriId === currentSantri.id) : rawAbsensi),
+    [rawAbsensi, currentSantri]
+  );
+  const nilai = useMemo(
+    () => (currentSantri ? rawNilai.filter((n) => n.santriId === currentSantri.id) : rawNilai),
+    [rawNilai, currentSantri]
+  );
+  const hafalan = useMemo(
+    () => (currentSantri ? rawHafalan.filter((h) => h.santriId === currentSantri.id) : rawHafalan),
+    [rawHafalan, currentSantri]
+  );
+  const perizinan = useMemo(
+    () =>
+      currentSantri ? rawPerizinan.filter((p) => p.santriId === currentSantri.id) : rawPerizinan,
+    [rawPerizinan, currentSantri]
+  );
   const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(
     () => initialCache?.data.liburanData ?? null
   );
@@ -175,7 +228,7 @@ export function SantriPortal({
     try {
       const uploaded = await uploadSantriPhoto(file, profil.nis || profil.nama);
       const updated = await updateMySantriPhoto(uploaded.url);
-      setProfil(updated.data);
+      updateSantriInList(updated.data);
       onUserUpdated?.({ ...user, fotoUrl: updated.data.fotoUrl ?? uploaded.url });
       setPhotoImgFailed(false);
       setPhotoStatus({
@@ -222,25 +275,24 @@ export function SantriPortal({
           data: null as TickerConfig | null,
         })),
       ]);
-      const nextProfil = snt.data[0] ?? null;
       const nextTagihan = keu.tagihan ?? [];
       const nextTickerConfig = tck.data ?? null;
-      setProfil(nextProfil);
+      setSantriList(snt.data);
       setJadwal(jdw.data);
       setJadwalPelajaran(jpl.data);
-      setAbsensi(abs.data);
-      setNilai(nil.data);
-      setHafalan(hfl.data);
+      setRawAbsensi(abs.data);
+      setRawNilai(nil.data);
+      setRawHafalan(hfl.data);
       setPengumuman(pgm.data);
       setKedisiplinan(dsp.data);
-      setPerizinan(izn.data);
+      setRawPerizinan(izn.data);
       setTagihan(nextTagihan);
       setLiburanData(lib);
       setTickerConfig(nextTickerConfig);
       setSelectedDate(lib.tanggalTerpilih);
       hasLoadedRef.current = true;
       swrCache.setSnapshot<SantriCacheSnapshot>(cacheKey, {
-        profil: nextProfil,
+        santriList: snt.data,
         jadwal: jdw.data,
         jadwalPelajaran: jpl.data,
         absensi: abs.data,
@@ -261,7 +313,7 @@ export function SantriPortal({
 
   const handleSaveMyBiodata = async (_id: string, payload: Record<string, unknown>) => {
     const res = await updateMySantriBiodata(payload);
-    setProfil(res.data);
+    updateSantriInList(res.data);
     setBiodataNotice('Data diri, alamat asal, dan data keluarga/wali berhasil disimpan ke sistem.');
     await loadData();
   };
@@ -317,7 +369,15 @@ export function SantriPortal({
     };
   }, [liburanData?.hariIni, loadLiburan]);
 
-  const myLiburanReport = liburanData?.santriReports[0] ?? null;
+  const myLiburanReport = useMemo(
+    () =>
+      (currentSantri
+        ? liburanData?.santriReports.find((r) => r.santriId === currentSantri.id)
+        : undefined) ??
+      liburanData?.santriReports[0] ??
+      null,
+    [liburanData, currentSantri]
+  );
   const config = liburanData?.config ?? null;
   const isPesertaLiburan = Boolean(
     profil && config?.pesertaSantriIds?.includes(profil.id)
@@ -1667,9 +1727,11 @@ export function SantriPortal({
               absensiList={absensi}
               hafalanList={hafalan}
               tagihanList={tagihan.filter((t) => !profil || t.santriId === profil.id)}
-              onSantriPhotoSynced={(url) =>
-                setProfil((prev) => (prev ? { ...prev, fotoUrl: url } : prev))
-              }
+              onSantriPhotoSynced={(url) => {
+                if (profil) {
+                  updateSantriInList({ ...profil, fotoUrl: url });
+                }
+              }}
               onOpenEditBiodata={() => {
                 setBiodataNotice(null);
                 setEditBiodataOpen(true);
@@ -1699,7 +1761,7 @@ export function SantriPortal({
                   initialTab="daftar"
                   initialSantriId={profil.id}
                   onSantriEnrolled={async (updated) => {
-                    setProfil(updated);
+                    updateSantriInList(updated);
                     setPhotoStatus({
                       type: 'ok',
                       text: 'Profil wajah Face Recognition berhasil didaftarkan dan tersinkron ke Pos Gerbang.',
