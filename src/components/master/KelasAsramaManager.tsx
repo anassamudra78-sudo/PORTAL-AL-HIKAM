@@ -23,7 +23,9 @@ import type {
   KamarAsramaRecord,
   KelasRecord,
   MataPelajaranRecord,
+  RaporConfig,
   SantriRecord,
+  StaffRecord,
 } from '../../shared/types';
 import {
   downloadKelasTemplate,
@@ -58,14 +60,18 @@ interface KelasAsramaManagerProps {
   daerahList: DaerahAsramaRecord[];
   kamarList: KamarAsramaRecord[];
   santriList: SantriRecord[];
+  staffList?: StaffRecord[];
   jenjangList?: JenjangRecord[];
   mataPelajaranList?: MataPelajaranRecord[];
   jadwalPelajaranList?: JadwalPelajaranItem[];
+  raporConfig?: RaporConfig | null;
   canManage: boolean;
   onCreateKelas: (payload: {
     namaKelas: string;
     program: string;
     kapasitas?: number;
+    waliKelas?: string;
+    mapelIds?: string[];
   }) => Promise<void>;
   onUpdateKelas: (
     id: string,
@@ -73,6 +79,8 @@ interface KelasAsramaManagerProps {
       namaKelas: string;
       program: string;
       kapasitas?: number;
+      waliKelas?: string;
+      mapelIds?: string[];
     }
   ) => Promise<void>;
   onDeleteKelas: (id: string) => Promise<void>;
@@ -126,6 +134,10 @@ interface KelasAsramaManagerProps {
     kode?: string;
     namaPelajaran: string;
     kkm?: number;
+    kategori?: MataPelajaranRecord['kategori'];
+    jenjangNama?: string;
+    kelasId?: string;
+    kelasNama?: string;
   }) => Promise<void>;
   onUpdateMapel?: (
     id: string,
@@ -133,12 +145,17 @@ interface KelasAsramaManagerProps {
       kode?: string;
       namaPelajaran: string;
       kkm?: number;
+      kategori?: MataPelajaranRecord['kategori'];
+      jenjangNama?: string;
+      kelasId?: string;
+      kelasNama?: string;
     }
   ) => Promise<void>;
   onDeleteMapel?: (id: string) => Promise<void>;
   onImportMapel?: (
     rows: Array<{ kode?: string; namaPelajaran: string; kkm?: number | string }>
   ) => Promise<BulkImportSummary>;
+  onUpdateRaporConfig?: (payload: Partial<RaporConfig>) => Promise<void>;
   onCreateJadwal?: (payload: {
     hari: JadwalPelajaranItem['hari'];
     waktu: string;
@@ -191,9 +208,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   daerahList,
   kamarList,
   santriList,
+  staffList = [],
   jenjangList = [],
   mataPelajaranList = [],
   jadwalPelajaranList = [],
+  raporConfig = null,
   canManage,
   onCreateKelas,
   onUpdateKelas,
@@ -212,6 +231,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   onUpdateMapel,
   onDeleteMapel,
   onImportMapel,
+  onUpdateRaporConfig,
   onCreateJadwal,
   onUpdateJadwal,
   onDeleteJadwal,
@@ -248,13 +268,24 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   const [namaKelas, setNamaKelas] = useState('');
   const [program, setProgram] = useState('');
   const [kapasitasKelas, setKapasitasKelas] = useState('');
+  const [waliKelasInput, setWaliKelasInput] = useState('');
 
   const [editingKelasId, setEditingKelasId] = useState<string | null>(null);
-  const [editKelasData, setEditKelasData] = useState({
+  const [editKelasData, setEditKelasData] = useState<{
+    namaKelas: string;
+    program: string;
+    kapasitas: string;
+    waliKelas: string;
+    mapelIds: string[];
+  }>({
     namaKelas: '',
     program: '',
     kapasitas: '',
+    waliKelas: '',
+    mapelIds: [],
   });
+  const [mapelPickerKelasId, setMapelPickerKelasId] = useState<string | null>(null);
+  const [mapelPickerIds, setMapelPickerIds] = useState<string[]>([]);
 
   // ================= STATE FORM DAERAH / ASRAMA =================
   const [namaDaerah, setNamaDaerah] = useState('');
@@ -332,17 +363,87 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   const [kodeMapel, setKodeMapel] = useState('');
   const [namaPelajaran, setNamaPelajaran] = useState('');
   const [kkmMapel, setKkmMapel] = useState('75');
+  const [kategoriMapel, setKategoriMapel] = useState<MataPelajaranRecord['kategori']>('Diniyah');
+  const [jenjangMapel, setJenjangMapel] = useState('');
+  const [kelasIdMapel, setKelasIdMapel] = useState('');
+  const [filterJenjangMapel, setFilterJenjangMapel] = useState('Semua');
   const [editingMapelId, setEditingMapelId] = useState<string | null>(null);
   const [editMapelData, setEditMapelData] = useState<{
     kode: string;
     namaPelajaran: string;
     kkm: string;
+    kategori: MataPelajaranRecord['kategori'];
+    jenjangNama: string;
+    kelasId: string;
   }>({
     kode: '',
     namaPelajaran: '',
     kkm: '75',
+    kategori: 'Diniyah',
+    jenjangNama: '',
+    kelasId: '',
   });
   const [confirmDeleteMapelId, setConfirmDeleteMapelId] = useState<string | null>(null);
+
+  // ================= STATE PENGATURAN KOP & KEPALA MADRASAH RAPOR =================
+  const [kopMadrasah, setKopMadrasah] = useState(
+    () => raporConfig?.namaMadrasah ?? 'MADRASAH DINIYAH AL-HIKAM'
+  );
+  const [kopSubjudul, setKopSubjudul] = useState(
+    () => raporConfig?.subjudulKop ?? 'Pondok Pesantren Al-Hikam Kemayoran Bangkalan'
+  );
+  const [kopAlamat, setKopAlamat] = useState(
+    () => raporConfig?.alamatKop ?? 'Jl. Kemayoran, Bangkalan, Madura, Jawa Timur'
+  );
+  const [kopTahunPelajaran, setKopTahunPelajaran] = useState(
+    () => raporConfig?.tahunPelajaran ?? '2026/2027'
+  );
+  const [kopSemester, setKopSemester] = useState(() => raporConfig?.semester ?? 'Ganjil');
+  const [kopKotaTtd, setKopKotaTtd] = useState(() => raporConfig?.kotaTanggalTtd ?? 'Bangkalan');
+  const [kopKepalaNama, setKopKepalaNama] = useState(
+    () => raporConfig?.kepalaMadrasahNama ?? 'Kepala Madrasah Diniyah'
+  );
+  const [kopKepalaNip, setKopKepalaNip] = useState(() => raporConfig?.kepalaMadrasahNip ?? '');
+
+  useEffect(() => {
+    if (raporConfig) {
+      setKopMadrasah(raporConfig.namaMadrasah);
+      setKopSubjudul(raporConfig.subjudulKop);
+      setKopAlamat(raporConfig.alamatKop);
+      setKopTahunPelajaran(raporConfig.tahunPelajaran);
+      setKopSemester(raporConfig.semester);
+      setKopKotaTtd(raporConfig.kotaTanggalTtd);
+      setKopKepalaNama(raporConfig.kepalaMadrasahNama);
+      setKopKepalaNip(raporConfig.kepalaMadrasahNip ?? '');
+    }
+  }, [raporConfig]);
+
+  const jenjangFilterOptions = useMemo(() => {
+    const set = new Set<string>();
+    sortedJenjang.forEach((j) => {
+      if (j.namaJenjang.trim()) set.add(j.namaJenjang.trim());
+    });
+    kelasList.forEach((k) => {
+      if (k.program?.trim()) set.add(k.program.trim());
+    });
+    mataPelajaranList.forEach((m) => {
+      if (m.jenjangNama?.trim()) set.add(m.jenjangNama.trim());
+    });
+    return Array.from(set);
+  }, [sortedJenjang, kelasList, mataPelajaranList]);
+
+  const filteredMataPelajaran = useMemo(() => {
+    if (filterJenjangMapel === 'Semua') return mataPelajaranList;
+    if (filterJenjangMapel === '__UMUM__') {
+      return mataPelajaranList.filter((m) => !m.jenjangNama?.trim() && !m.kelasId);
+    }
+    const targetKey = filterJenjangMapel.trim().toLowerCase();
+    return mataPelajaranList.filter((m) => {
+      const mj = (m.jenjangNama || '').trim().toLowerCase();
+      const mk = (m.kelasNama || '').trim().toLowerCase();
+      return mj === targetKey || mk === targetKey || m.kelasId === filterJenjangMapel;
+    });
+  }, [mataPelajaranList, filterJenjangMapel]);
 
   // ================= STATE FORM JADWAL PELAJARAN =================
   const [jadwalHari, setJadwalHari] = useState<JadwalPelajaranItem['hari']>('Senin');
@@ -420,6 +521,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       await onCreateKelas({
         namaKelas: namaKelas.trim(),
         program: program.trim(),
+        ...(waliKelasInput.trim() ? { waliKelas: waliKelasInput.trim() } : {}),
         ...(kapasitasKelas.trim() !== '' && Number.isFinite(parsedCap) && parsedCap > 0
           ? { kapasitas: Math.round(parsedCap) }
           : {}),
@@ -427,6 +529,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       setNamaKelas('');
       setProgram('');
       setKapasitasKelas('');
+      setWaliKelasInput('');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menambah kelas.');
     } finally {
@@ -443,6 +546,8 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       await onUpdateKelas(id, {
         namaKelas: editKelasData.namaKelas.trim(),
         program: editKelasData.program.trim(),
+        waliKelas: editKelasData.waliKelas.trim(),
+        mapelIds: editKelasData.mapelIds,
         kapasitas:
           editKelasData.kapasitas.trim() !== '' && Number.isFinite(parsedCap) && parsedCap > 0
             ? Math.round(parsedCap)
@@ -451,6 +556,28 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       setEditingKelasId(null);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui kelas.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveMapelAcuanKelas = async (kls: KelasRecord) => {
+    setErrorMsg(null);
+    setBusy(true);
+    try {
+      await onUpdateKelas(kls.id, {
+        namaKelas: kls.namaKelas,
+        program: kls.program || '',
+        kapasitas: kls.kapasitas,
+        waliKelas: kls.waliKelas || '',
+        mapelIds: mapelPickerIds,
+      });
+      setMapelPickerKelasId(null);
+      setImportFeedback(
+        `Daftar mapel acuan untuk kelas "${kls.namaKelas}" berhasil disimpan (${mapelPickerIds.length} mapel).`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan mapel acuan kelas.');
     } finally {
       setBusy(false);
     }
@@ -651,6 +778,9 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
     setBusy(true);
     try {
       const kkmVal = Number(kkmMapel);
+      const selectedKelas = kelasIdMapel
+        ? kelasList.find((k) => k.id === kelasIdMapel)
+        : undefined;
       await onCreateMapel({
         kode: kodeMapel.trim().toUpperCase() || undefined,
         namaPelajaran: namaPelajaran.trim(),
@@ -658,6 +788,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           kkmMapel.trim() !== '' && Number.isFinite(kkmVal)
             ? Math.max(0, Math.min(100, Math.round(kkmVal)))
             : 75,
+        kategori: kategoriMapel,
+        jenjangNama: jenjangMapel.trim() || undefined,
+        kelasId: selectedKelas?.id || undefined,
+        kelasNama: selectedKelas?.namaKelas || undefined,
       });
       setKodeMapel('');
       setNamaPelajaran('');
@@ -675,6 +809,9 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
     setBusy(true);
     try {
       const kkmVal = Number(editMapelData.kkm);
+      const selectedKelas = editMapelData.kelasId
+        ? kelasList.find((k) => k.id === editMapelData.kelasId)
+        : undefined;
       await onUpdateMapel(id, {
         kode: editMapelData.kode.trim().toUpperCase() || undefined,
         namaPelajaran: editMapelData.namaPelajaran.trim(),
@@ -682,12 +819,41 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           editMapelData.kkm.trim() !== '' && Number.isFinite(kkmVal)
             ? Math.max(0, Math.min(100, Math.round(kkmVal)))
             : 75,
+        kategori: editMapelData.kategori,
+        jenjangNama: editMapelData.jenjangNama.trim(),
+        kelasId: selectedKelas?.id || '',
+        kelasNama: selectedKelas?.namaKelas || '',
       });
       setEditingMapelId(null);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Gagal memperbarui kitab / mata pelajaran.'
       );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveRaporKopConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpdateRaporConfig) return;
+    setErrorMsg(null);
+    setImportFeedback(null);
+    setBusy(true);
+    try {
+      await onUpdateRaporConfig({
+        namaMadrasah: kopMadrasah.trim() || 'MADRASAH DINIYAH AL-HIKAM',
+        subjudulKop: kopSubjudul.trim(),
+        alamatKop: kopAlamat.trim(),
+        tahunPelajaran: kopTahunPelajaran.trim() || '2026/2027',
+        semester: kopSemester.trim() || 'Ganjil',
+        kotaTanggalTtd: kopKotaTtd.trim() || 'Bangkalan',
+        kepalaMadrasahNama: kopKepalaNama.trim() || 'Kepala Madrasah Diniyah',
+        kepalaMadrasahNip: kopKepalaNip.trim(),
+      });
+      setImportFeedback('Pengaturan Kop Madrasah, Tahun Pelajaran & Kepala Madrasah Rapor tersimpan.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan rapor.');
     } finally {
       setBusy(false);
     }
@@ -926,10 +1092,28 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* TAB 1: KELAS & HALAQAH                                                */}
+      {/* TAB 1: KELAS & HALAQAH + WALI KELAS & MAPEL ACUAN                     */}
       {/* ===================================================================== */}
       {activeTab === 'kelas' && (
         <div className="space-y-6">
+          <datalist id="wali-kelas-staff-datalist">
+            {staffList.map((st) => (
+              <option key={st.id} value={st.nama} />
+            ))}
+          </datalist>
+          <datalist id="kelas-program-datalist">
+            <option value="Ula" />
+            <option value="Wustho" />
+            <option value="Ulya" />
+            <option value="Madrasah Diniyah" />
+            <option value="Tahfidz" />
+            <option value="SMP" />
+            <option value="Kajian Kitab Kuning" />
+            {sortedJenjang.map((j) => (
+              <option key={j.id} value={j.namaJenjang} />
+            ))}
+          </datalist>
+
           {canManage && (
             <form
               onSubmit={handleAddKelas}
@@ -939,15 +1123,15 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                 <div>
                   <h3 className="flex items-center gap-2 text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
                     <Plus className="h-4 w-4" />
-                    Tambah Kelas / Halaqah Baru
+                    Tambah Kelas / Halaqah &amp; Tetapkan Wali Kelas
                   </h3>
                   <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    Fokus pada identitas utama kelas agar fleksibel diajar oleh seluruh ustadz dan kitab.
+                    Wali Kelas otomatis terpasang pada Rekap &amp; Cetak Rapor santri di kelas tersebut.
                   </p>
                 </div>
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 items-end">
-                <div className="sm:col-span-5">
+                <div className="sm:col-span-4">
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Nama Kelas / Halaqah *
                   </label>
@@ -956,36 +1140,39 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     required
                     value={namaKelas}
                     onChange={(e) => setNamaKelas(e.target.value)}
-                    placeholder="Contoh: Kelas VII-A / Halaqah Tahfidz Al-Jazari"
+                    placeholder="Contoh: 1 Ula A / 2 Ulya / Tahfidz"
                     className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
-                <div className="sm:col-span-4">
+                <div className="sm:col-span-3">
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    Program / Jenjang (Opsional)
+                    Jenjang / Program *
                   </label>
                   <input
                     type="text"
                     list="kelas-program-datalist"
                     value={program}
                     onChange={(e) => setProgram(e.target.value)}
-                    placeholder="Madrasah Diniyah, Tahfidz, SMP, Ulya..."
+                    placeholder="Ula, Ulya, Tahfidz..."
                     className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
-                  <datalist id="kelas-program-datalist">
-                    <option value="Madrasah Diniyah" />
-                    <option value="Tahfidz" />
-                    <option value="SMP" />
-                    <option value="Ulya" />
-                    <option value="Kajian Kitab Kuning" />
-                    {sortedJenjang.map((j) => (
-                      <option key={j.id} value={j.namaJenjang} />
-                    ))}
-                  </datalist>
                 </div>
                 <div className="sm:col-span-3">
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    Kapasitas (Opsional)
+                    Wali Kelas (Acuan Rapor)
+                  </label>
+                  <input
+                    type="text"
+                    list="wali-kelas-staff-datalist"
+                    value={waliKelasInput}
+                    onChange={(e) => setWaliKelasInput(e.target.value)}
+                    placeholder="Pilih atau ketik nama ustadz..."
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Kapasitas
                   </label>
                   <input
                     type="text"
@@ -993,7 +1180,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     pattern="[0-9]*"
                     value={kapasitasKelas}
                     onChange={(e) => setKapasitasKelas(e.target.value.replace(/[^0-9]/g, ''))}
-                    placeholder="Contoh: 25"
+                    placeholder="25"
                     className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
@@ -1016,10 +1203,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-[#19332A] pb-3.5">
               <div>
                 <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Daftar Kelas / Halaqah ({kelasList.length})
+                  Daftar Kelas, Wali Kelas &amp; Mapel Acuan Rapor ({kelasList.length})
                 </h4>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Ekspor daftar atau unggah massal melalui berkas Excel (.xlsx) dan CSV.
+                  Geser tabel ke kiri/kanan pada layar HP untuk melihat Wali Kelas dan daftar mapel acuan rapor tiap kelas.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1074,137 +1261,270 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                 Belum ada kelas atau halaqah yang dibuat. Gunakan formulir di atas atau impor Excel/CSV.
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {kelasList.map((kls) => {
-                  const jumlahSantri = santriList.filter((s) => s.kelasId === kls.id).length;
-                  const isEditing = editingKelasId === kls.id;
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-[#1E3B31] bg-slate-50 dark:bg-[#0A1914] text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                      <th className="px-3.5 py-3 whitespace-nowrap">Kelas / Halaqah</th>
+                      <th className="px-3.5 py-3 whitespace-nowrap">Jenjang / Program</th>
+                      <th className="px-3.5 py-3 whitespace-nowrap">Wali Kelas</th>
+                      <th className="px-3.5 py-3 whitespace-nowrap">Mapel Acuan Rapor</th>
+                      <th className="px-3.5 py-3 text-right whitespace-nowrap">Santri</th>
+                      {canManage && <th className="px-3.5 py-3 text-right whitespace-nowrap">Aksi</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-[#19332A]">
+                    {kelasList.map((kls) => {
+                      const jumlahSantri = santriList.filter((s) => s.kelasId === kls.id).length;
+                      const isEditing = editingKelasId === kls.id;
+                      const isPickingMapel = mapelPickerKelasId === kls.id;
+                      const progKey = (kls.program || '').trim().toLowerCase();
+                      const matchedMapelCount =
+                        Array.isArray(kls.mapelIds) && kls.mapelIds.length > 0
+                          ? kls.mapelIds.length
+                          : mataPelajaranList.filter(
+                              (m) =>
+                                m.aktif &&
+                                (m.kelasId === kls.id ||
+                                  (progKey &&
+                                    (m.jenjangNama || '').trim().toLowerCase() === progKey))
+                            ).length;
 
-                  return (
-                    <div
-                      key={kls.id}
-                      className="flex flex-col justify-between rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-slate-50/60 dark:bg-[#0A1914] p-4"
-                    >
-                      {isEditing ? (
-                        <div className="space-y-2.5">
-                          <div>
-                            <label className="mb-1 block text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                              Nama Kelas / Halaqah *
-                            </label>
-                            <input
-                              type="text"
-                              value={editKelasData.namaKelas}
-                              onChange={(e) =>
-                                setEditKelasData({ ...editKelasData, namaKelas: e.target.value })
-                              }
-                              className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs font-semibold"
-                            />
-                          </div>
-                          <div>
-                            <label className="mb-1 block text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                              Program / Jenjang (Opsional)
-                            </label>
-                            <input
-                              type="text"
-                              list="kelas-program-datalist"
-                              value={editKelasData.program}
-                              onChange={(e) =>
-                                setEditKelasData({ ...editKelasData, program: e.target.value })
-                              }
-                              placeholder="Opsional"
-                              className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="mb-1 block text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                              Kapasitas (Opsional)
-                            </label>
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              pattern="[0-9]*"
-                              value={editKelasData.kapasitas}
-                              onChange={(e) =>
-                                setEditKelasData({
-                                  ...editKelasData,
-                                  kapasitas: e.target.value.replace(/[^0-9]/g, ''),
-                                })
-                              }
-                              placeholder="Opsional"
-                              className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
-                            />
-                          </div>
-                          <div className="flex justify-end gap-1.5 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => setEditingKelasId(null)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
-                            >
-                              <X className="h-3 w-3" /> Batal
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSaveEditKelas(kls.id)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
-                            >
-                              <Check className="h-3 w-3" /> Simpan
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <div>
-                            <div className="flex items-start justify-between gap-2">
-                              <span className="rounded-md bg-[#0B3D2E]/10 dark:bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-[#0B3D2E] dark:text-emerald-200">
-                                {kls.program || 'Fleksibel / Umum'}
-                              </span>
-                              {canManage && (
-                                <div className="flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingKelasId(kls.id);
+                      return (
+                        <React.Fragment key={kls.id}>
+                          <tr className="hover:bg-slate-50/70 dark:hover:bg-[#132B23]">
+                            {isEditing ? (
+                              <>
+                                <td className="px-3.5 py-2.5">
+                                  <input
+                                    type="text"
+                                    value={editKelasData.namaKelas}
+                                    onChange={(e) =>
+                                      setEditKelasData({ ...editKelasData, namaKelas: e.target.value })
+                                    }
+                                    className="w-40 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs font-semibold"
+                                  />
+                                </td>
+                                <td className="px-3.5 py-2.5">
+                                  <input
+                                    type="text"
+                                    list="kelas-program-datalist"
+                                    value={editKelasData.program}
+                                    onChange={(e) =>
+                                      setEditKelasData({ ...editKelasData, program: e.target.value })
+                                    }
+                                    placeholder="Ula / Ulya"
+                                    className="w-32 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
+                                  />
+                                </td>
+                                <td className="px-3.5 py-2.5">
+                                  <input
+                                    type="text"
+                                    list="wali-kelas-staff-datalist"
+                                    value={editKelasData.waliKelas}
+                                    onChange={(e) =>
+                                      setEditKelasData({ ...editKelasData, waliKelas: e.target.value })
+                                    }
+                                    placeholder="Nama Wali Kelas"
+                                    className="w-44 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
+                                  />
+                                </td>
+                                <td className="px-3.5 py-2.5">
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    pattern="[0-9]*"
+                                    value={editKelasData.kapasitas}
+                                    onChange={(e) =>
                                       setEditKelasData({
-                                        namaKelas: kls.namaKelas,
-                                        program: kls.program || '',
-                                        kapasitas: kls.kapasitas ? String(kls.kapasitas) : '',
-                                      });
-                                    }}
-                                    className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#132B23] hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer"
-                                    title="Edit Kelas"
-                                  >
-                                    <Edit3 className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveKelas(kls.id, kls.namaKelas)}
-                                    className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#132B23] hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
-                                    title="Hapus Kelas"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
+                                        ...editKelasData,
+                                        kapasitas: e.target.value.replace(/[^0-9]/g, ''),
+                                      })
+                                    }
+                                    placeholder="Kapasitas"
+                                    className="w-24 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
+                                  />
+                                </td>
+                                <td className="px-3.5 py-2.5 text-right font-mono text-slate-600 dark:text-slate-300">
+                                  {jumlahSantri}
+                                </td>
+                                <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingKelasId(null)}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                                    >
+                                      <X className="h-3 w-3" /> Batal
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSaveEditKelas(kls.id)}
+                                      className="inline-flex items-center gap-1 rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                                    >
+                                      <Check className="h-3 w-3" /> Simpan
+                                    </button>
+                                  </div>
+                                </td>
+                              </>
+                            ) : (
+                              <>
+                                <td className="px-3.5 py-3 font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                                  {kls.namaKelas}
+                                </td>
+                                <td className="px-3.5 py-3 whitespace-nowrap">
+                                  <span className="rounded-md bg-[#0B3D2E]/10 dark:bg-emerald-950/60 px-2 py-0.5 text-[11px] font-bold text-[#0B3D2E] dark:text-emerald-200">
+                                    {kls.program || 'Fleksibel / Umum'}
+                                  </span>
+                                </td>
+                                <td className="px-3.5 py-3 whitespace-nowrap">
+                                  {kls.waliKelas ? (
+                                    <span className="font-semibold text-[#0B3D2E] dark:text-emerald-200">
+                                      {kls.waliKelas}
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-400 dark:text-slate-500 italic">
+                                      Belum diatur
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-3.5 py-3 whitespace-nowrap">
+                                  <div className="flex items-center gap-2">
+                                    <span className="rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/60 px-2 py-0.5 text-[10px] font-bold text-[#9A721A] dark:text-[#E8C55A]">
+                                      {Array.isArray(kls.mapelIds) && kls.mapelIds.length > 0
+                                        ? `${kls.mapelIds.length} Mapel Khusus`
+                                        : matchedMapelCount > 0
+                                        ? `${matchedMapelCount} Mapel (${kls.program || 'Kelas'})`
+                                        : 'Semua Mapel Aktif'}
+                                    </span>
+                                    {canManage && mataPelajaranList.length > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (isPickingMapel) {
+                                            setMapelPickerKelasId(null);
+                                          } else {
+                                            setMapelPickerKelasId(kls.id);
+                                            setMapelPickerIds(
+                                              Array.isArray(kls.mapelIds) ? kls.mapelIds : []
+                                            );
+                                          }
+                                        }}
+                                        className="text-[11px] font-semibold text-[#0B3D2E] dark:text-emerald-300 underline hover:opacity-80 cursor-pointer"
+                                      >
+                                        {isPickingMapel ? 'Tutup' : 'Atur Mapel'}
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="px-3.5 py-3 text-right font-mono font-semibold text-[#0B3D2E] dark:text-emerald-200 whitespace-nowrap">
+                                  {jumlahSantri}
+                                  {kls.kapasitas ? ` / ${kls.kapasitas}` : ''}
+                                </td>
+                                {canManage && (
+                                  <td className="px-3.5 py-3 text-right whitespace-nowrap">
+                                    <div className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingKelasId(kls.id);
+                                          setEditKelasData({
+                                            namaKelas: kls.namaKelas,
+                                            program: kls.program || '',
+                                            kapasitas: kls.kapasitas ? String(kls.kapasitas) : '',
+                                            waliKelas: kls.waliKelas || '',
+                                            mapelIds: Array.isArray(kls.mapelIds) ? kls.mapelIds : [],
+                                          });
+                                        }}
+                                        className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#132B23] hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer"
+                                        title="Edit Kelas & Wali Kelas"
+                                      >
+                                        <Edit3 className="h-3.5 w-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveKelas(kls.id, kls.namaKelas)}
+                                        className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#132B23] hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                                        title="Hapus Kelas"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                )}
+                              </>
+                            )}
+                          </tr>
+                          {isPickingMapel && (
+                            <tr>
+                              <td
+                                colSpan={canManage ? 6 : 5}
+                                className="bg-slate-50/90 dark:bg-[#0A1914] px-4 py-3.5"
+                              >
+                                <div className="space-y-2.5">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="text-[11px] font-bold text-[#0B3D2E] dark:text-emerald-200">
+                                      Pilih Daftar Mapel Acuan Rapor untuk Kelas {kls.namaKelas} (kosongkan jika mengikuti otomatis jenjang &quot;{kls.program || 'Umum'}&quot;):
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => setMapelPickerIds([])}
+                                        className="rounded-lg border border-slate-300 dark:border-[#214237] px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                                      >
+                                        Ikuti Otomatis Jenjang
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => void handleSaveMapelAcuanKelas(kls)}
+                                        className="inline-flex items-center gap-1 rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] px-3 py-1 text-[11px] font-bold text-white cursor-pointer disabled:opacity-60"
+                                      >
+                                        <Check className="h-3 w-3" /> Simpan Pilihan ({mapelPickerIds.length})
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                                    {mataPelajaranList.map((mp) => {
+                                      const checked = mapelPickerIds.includes(mp.id);
+                                      return (
+                                        <label
+                                          key={mp.id}
+                                          className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] cursor-pointer ${
+                                            checked
+                                              ? 'border-[#0B3D2E] dark:border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 font-semibold text-[#0B3D2E] dark:text-emerald-200'
+                                              : 'border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] text-slate-700 dark:text-slate-300'
+                                          }`}
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={() =>
+                                              setMapelPickerIds((prev) =>
+                                                prev.includes(mp.id)
+                                                  ? prev.filter((id) => id !== mp.id)
+                                                  : [...prev, mp.id]
+                                              )
+                                            }
+                                            className="accent-[#0B3D2E]"
+                                          />
+                                          <span className="truncate">
+                                            {mp.namaPelajaran}
+                                            {mp.jenjangNama ? ` (${mp.jenjangNama})` : ''}
+                                          </span>
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
                                 </div>
-                              )}
-                            </div>
-                            <h4 className="mt-2 text-sm font-bold text-slate-900 dark:text-slate-100">
-                              {kls.namaKelas}
-                            </h4>
-                            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                              Terbuka untuk seluruh asatidz &amp; semua kitab pelajaran
-                            </p>
-                          </div>
-
-                          <div className="mt-4 flex items-center justify-between border-t border-slate-200/80 dark:border-[#1E3B31] pt-2.5 text-[11px]">
-                            <span className="inline-flex items-center gap-1 font-semibold text-[#0B3D2E] dark:text-emerald-200">
-                              <Users className="h-3.5 w-3.5" />
-                              {jumlahSantri}
-                              {kls.kapasitas ? ` / ${kls.kapasitas}` : ''} Santri
-                            </span>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>
@@ -1860,33 +2180,48 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* TAB 4: DATA KITAB / MATA PELAJARAN                                    */}
+      {/* TAB 4: DATA KITAB / MATA PELAJARAN PER JENJANG/KELAS & KOP RAPOR      */}
       {/* ===================================================================== */}
       {activeTab === 'mapel' && (
         <div className="space-y-6">
+          <datalist id="mapel-jenjang-datalist">
+            <option value="Ula" />
+            <option value="Wustho" />
+            <option value="Ulya" />
+            <option value="Tahfidz" />
+            {sortedJenjang.map((j) => (
+              <option key={j.id} value={j.namaJenjang} />
+            ))}
+          </datalist>
+
           {canManage && onCreateMapel && (
             <form
               onSubmit={handleAddMapel}
               className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm"
             >
-              <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
-                <Plus className="h-4 w-4" />
-                Tambah Kitab / Mata Pelajaran
-              </h3>
+              <div className="mb-4">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
+                  <Plus className="h-4 w-4" />
+                  Tambah Kitab / Mata Pelajaran per Jenjang atau Kelas
+                </h3>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  Daftar mapel per jenjang (seperti Ula &amp; Ulya) atau per kelas otomatis menjadi acuan rekap nilai dan rapor santri.
+                </p>
+              </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 items-end">
-                <div className="sm:col-span-3">
+                <div className="sm:col-span-2">
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    Kode Kitab / Mapel (Opsional)
+                    Kode (Opsional)
                   </label>
                   <input
                     type="text"
                     value={kodeMapel}
                     onChange={(e) => setKodeMapel(e.target.value.toUpperCase())}
-                    placeholder="Contoh: FQH-01"
+                    placeholder="ULA-FQH"
                     className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 font-mono text-xs uppercase text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
-                <div className="sm:col-span-6">
+                <div className="sm:col-span-4">
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Nama Kitab / Pelajaran *
                   </label>
@@ -1895,13 +2230,42 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                     required
                     value={namaPelajaran}
                     onChange={(e) => setNamaPelajaran(e.target.value)}
-                    placeholder="Contoh: Fathul Qorib, Nahwu - Jurumiyah, Tahfidz Al-Qur'an"
+                    placeholder="Contoh: Fiqih / Fathul Qorib"
                     className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
-                <div className="sm:col-span-3">
+                <div className="sm:col-span-2">
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    KKM / Standar Nilai
+                    Bidang
+                  </label>
+                  <select
+                    value={kategoriMapel}
+                    onChange={(e) =>
+                      setKategoriMapel(e.target.value as MataPelajaranRecord['kategori'])
+                    }
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  >
+                    <option value="Diniyah">Diniyah</option>
+                    <option value="Tahfidz">Tahfidz</option>
+                    <option value="Umum">Umum</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Jenjang (Ula / Ulya)
+                  </label>
+                  <input
+                    type="text"
+                    list="mapel-jenjang-datalist"
+                    value={jenjangMapel}
+                    onChange={(e) => setJenjangMapel(e.target.value)}
+                    placeholder="Ula / Ulya"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    KKM
                   </label>
                   <input
                     type="text"
@@ -1914,15 +2278,35 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                   />
                 </div>
               </div>
-              <div className="mt-4 flex justify-end">
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] px-4 py-2 text-xs font-bold text-white hover:bg-[#082c21] disabled:opacity-60 cursor-pointer"
-                >
-                  <Plus className="h-4 w-4 text-[#D4AF37]" />
-                  Simpan Kitab / Pelajaran
-                </button>
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-12 items-end">
+                <div className="sm:col-span-5">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Khusus Kelas Tertentu (Opsional)
+                  </label>
+                  <select
+                    value={kelasIdMapel}
+                    onChange={(e) => setKelasIdMapel(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  >
+                    <option value="">Berlaku untuk seluruh kelas pada jenjang tersebut</option>
+                    {kelasList.map((k) => (
+                      <option key={k.id} value={k.id}>
+                        {k.namaKelas}
+                        {k.program ? ` (${k.program})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-7 flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] px-4 py-2 text-xs font-bold text-white hover:bg-[#082c21] disabled:opacity-60 cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4 text-[#D4AF37]" />
+                    Simpan Kitab / Pelajaran
+                  </button>
+                </div>
               </div>
             </form>
           )}
@@ -1931,13 +2315,26 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-[#19332A] pb-3.5">
               <div>
                 <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Data Kitab / Mata Pelajaran ({mataPelajaranList.length})
+                  Data Kitab / Mata Pelajaran ({filteredMataPelajaran.length} / {mataPelajaranList.length})
                 </h4>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Digunakan sebagai pilihan bebas pada Absensi Kelas Portal Asatidz dan penilaian.
+                  Menjadi acuan kurikulum pada Input Nilai, Rekap Rapor, dan Cetak Rapor per kelas/jenjang.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
+                <select
+                  value={filterJenjangMapel}
+                  onChange={(e) => setFilterJenjangMapel(e.target.value)}
+                  className="rounded-lg border border-slate-200 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  <option value="Semua">Semua Jenjang / Kelas</option>
+                  {jenjangFilterOptions.map((opt) => (
+                    <option key={opt} value={opt}>
+                      Jenjang: {opt}
+                    </option>
+                  ))}
+                  <option value="__UMUM__">Umum (Tanpa Jenjang)</option>
+                </select>
                 <button
                   type="button"
                   onClick={() => void exportMapelSpreadsheet(mataPelajaranList, 'xlsx')}
@@ -1984,113 +2381,184 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
               </div>
             </div>
 
-            {mataPelajaranList.length === 0 ? (
+            {filteredMataPelajaran.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#1E3B31] py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-                Belum ada master Kitab &amp; Mata Pelajaran. Tambahkan melalui formulir di atas atau impor Excel/CSV.
+                Belum ada master Kitab &amp; Mata Pelajaran untuk filter ini. Tambahkan melalui formulir di atas.
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {mataPelajaranList.map((mp) => {
-                  const isEditing = editingMapelId === mp.id;
-                  return (
-                    <div
-                      key={mp.id}
-                      className="flex flex-col justify-between rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-slate-50/60 dark:bg-[#0A1914] p-4"
-                    >
-                      {isEditing ? (
-                        <div className="space-y-2.5">
-                          <div>
-                            <label className="mb-1 block text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                              Kode Kitab / Mapel (Opsional)
-                            </label>
-                            <input
-                              type="text"
-                              value={editMapelData.kode}
-                              onChange={(e) =>
-                                setEditMapelData({
-                                  ...editMapelData,
-                                  kode: e.target.value.toUpperCase(),
-                                })
-                              }
-                              placeholder="FQH-01"
-                              className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 font-mono text-xs uppercase"
-                            />
-                          </div>
-                          <div>
-                            <label className="mb-1 block text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                              Nama Kitab / Pelajaran *
-                            </label>
-                            <input
-                              type="text"
-                              value={editMapelData.namaPelajaran}
-                              onChange={(e) =>
-                                setEditMapelData({
-                                  ...editMapelData,
-                                  namaPelajaran: e.target.value,
-                                })
-                              }
-                              placeholder="Nama Kitab / Pelajaran"
-                              className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs font-semibold"
-                            />
-                          </div>
-                          <div>
-                            <label className="mb-1 block text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                              KKM / Standar Nilai
-                            </label>
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              pattern="[0-9]*"
-                              value={editMapelData.kkm}
-                              onChange={(e) =>
-                                setEditMapelData({
-                                  ...editMapelData,
-                                  kkm: e.target.value.replace(/[^0-9]/g, ''),
-                                })
-                              }
-                              placeholder="75"
-                              className="w-full rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1.5 text-xs"
-                            />
-                          </div>
-                          <div className="flex justify-end gap-1.5 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => setEditingMapelId(null)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
-                            >
-                              <X className="h-3 w-3" /> Batal
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSaveEditMapel(mp.id)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
-                            >
-                              <Check className="h-3 w-3" /> Simpan
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <div>
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                {mp.kode ? (
-                                  <span className="rounded-md bg-[#0B3D2E]/10 dark:bg-emerald-950/60 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0B3D2E] dark:text-emerald-200">
-                                    {mp.kode}
-                                  </span>
-                                ) : (
-                                  <span className="rounded-md bg-slate-200/70 dark:bg-[#1B3D32] px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                                    Kitab / Mapel
-                                  </span>
-                                )}
-                                <span className="rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/60 px-2 py-0.5 font-mono text-[10px] font-bold text-[#9A721A] dark:text-[#E8C55A]">
-                                  KKM {mp.kkm ?? 75}
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-[#1E3B31] bg-slate-50 dark:bg-[#0A1914] text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                      <th className="px-3.5 py-3 whitespace-nowrap">Kode</th>
+                      <th className="px-3.5 py-3 whitespace-nowrap">Nama Kitab / Mata Pelajaran</th>
+                      <th className="px-3.5 py-3 whitespace-nowrap">Bidang</th>
+                      <th className="px-3.5 py-3 whitespace-nowrap">Jenjang / Kelas Acuan</th>
+                      <th className="px-3.5 py-3 text-right whitespace-nowrap">KKM</th>
+                      {canManage && <th className="px-3.5 py-3 text-right whitespace-nowrap">Aksi</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-[#19332A]">
+                    {filteredMataPelajaran.map((mp) => {
+                      const isEditing = editingMapelId === mp.id;
+                      const linkedKelasName =
+                        mp.kelasNama ||
+                        (mp.kelasId ? kelasList.find((k) => k.id === mp.kelasId)?.namaKelas : '');
+                      return (
+                        <tr key={mp.id} className="hover:bg-slate-50/70 dark:hover:bg-[#132B23]">
+                          {isEditing ? (
+                            <>
+                              <td className="px-3.5 py-2.5">
+                                <input
+                                  type="text"
+                                  value={editMapelData.kode}
+                                  onChange={(e) =>
+                                    setEditMapelData({
+                                      ...editMapelData,
+                                      kode: e.target.value.toUpperCase(),
+                                    })
+                                  }
+                                  placeholder="FQH-01"
+                                  className="w-24 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2 py-1 font-mono text-xs uppercase"
+                                />
+                              </td>
+                              <td className="px-3.5 py-2.5">
+                                <input
+                                  type="text"
+                                  value={editMapelData.namaPelajaran}
+                                  onChange={(e) =>
+                                    setEditMapelData({
+                                      ...editMapelData,
+                                      namaPelajaran: e.target.value,
+                                    })
+                                  }
+                                  className="w-48 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1 text-xs font-semibold"
+                                />
+                              </td>
+                              <td className="px-3.5 py-2.5">
+                                <select
+                                  value={editMapelData.kategori}
+                                  onChange={(e) =>
+                                    setEditMapelData({
+                                      ...editMapelData,
+                                      kategori: e.target.value as MataPelajaranRecord['kategori'],
+                                    })
+                                  }
+                                  className="rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2 py-1 text-xs"
+                                >
+                                  <option value="Diniyah">Diniyah</option>
+                                  <option value="Tahfidz">Tahfidz</option>
+                                  <option value="Umum">Umum</option>
+                                </select>
+                              </td>
+                              <td className="px-3.5 py-2.5">
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="text"
+                                    list="mapel-jenjang-datalist"
+                                    value={editMapelData.jenjangNama}
+                                    onChange={(e) =>
+                                      setEditMapelData({
+                                        ...editMapelData,
+                                        jenjangNama: e.target.value,
+                                      })
+                                    }
+                                    placeholder="Ula / Ulya"
+                                    className="w-24 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2 py-1 text-xs"
+                                  />
+                                  <select
+                                    value={editMapelData.kelasId}
+                                    onChange={(e) =>
+                                      setEditMapelData({
+                                        ...editMapelData,
+                                        kelasId: e.target.value,
+                                      })
+                                    }
+                                    className="w-28 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2 py-1 text-xs"
+                                  >
+                                    <option value="">Semua Kelas</option>
+                                    {kelasList.map((k) => (
+                                      <option key={k.id} value={k.id}>
+                                        {k.namaKelas}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right">
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  pattern="[0-9]*"
+                                  value={editMapelData.kkm}
+                                  onChange={(e) =>
+                                    setEditMapelData({
+                                      ...editMapelData,
+                                      kkm: e.target.value.replace(/[^0-9]/g, ''),
+                                    })
+                                  }
+                                  className="w-16 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2 py-1 text-right text-xs"
+                                />
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingMapelId(null)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                                  >
+                                    <X className="h-3 w-3" /> Batal
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveEditMapel(mp.id)}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                                  >
+                                    <Check className="h-3 w-3" /> Simpan
+                                  </button>
+                                </div>
+                              </td>
+                            </>
+                          ) : (
+                            <>
+                              <td className="px-3.5 py-3 whitespace-nowrap">
+                                <span className="rounded-md bg-[#0B3D2E]/10 dark:bg-emerald-950/60 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0B3D2E] dark:text-emerald-200">
+                                  {mp.kode || 'MAPEL'}
                                 </span>
-                              </div>
+                              </td>
+                              <td className="px-3.5 py-3 font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                                {mp.namaPelajaran}
+                              </td>
+                              <td className="px-3.5 py-3 whitespace-nowrap">
+                                <span className="rounded-full bg-slate-100 dark:bg-[#132B23] px-2.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-200">
+                                  {mp.kategori === 'Kitab Kuning' ? 'Diniyah' : mp.kategori}
+                                </span>
+                              </td>
+                              <td className="px-3.5 py-3 whitespace-nowrap">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {mp.jenjangNama ? (
+                                    <span className="rounded-md bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-800/50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-200">
+                                      Jenjang: {mp.jenjangNama}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                      Umum / Semua Jenjang
+                                    </span>
+                                  )}
+                                  {linkedKelasName && (
+                                    <span className="rounded-md bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 text-[10px] font-semibold text-[#9A721A] dark:text-[#E8C55A]">
+                                      Kelas: {linkedKelasName}
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="px-3.5 py-3 text-right font-mono font-bold text-[#9A721A] dark:text-[#E8C55A] whitespace-nowrap">
+                                {mp.kkm ?? 75}
+                              </td>
                               {canManage && (
-                                <div className="flex items-center gap-1">
+                                <td className="px-3.5 py-3 text-right whitespace-nowrap">
                                   {confirmDeleteMapelId === mp.id ? (
-                                    <>
+                                    <div className="inline-flex items-center gap-1">
                                       <button
                                         type="button"
                                         onClick={() => handleRemoveMapel(mp.id)}
@@ -2105,9 +2573,9 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       >
                                         Batal
                                       </button>
-                                    </>
+                                    </div>
                                   ) : (
-                                    <>
+                                    <div className="inline-flex items-center gap-1">
                                       <button
                                         type="button"
                                         onClick={() => {
@@ -2116,9 +2584,13 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                             kode: mp.kode || '',
                                             namaPelajaran: mp.namaPelajaran,
                                             kkm: String(mp.kkm ?? 75),
+                                            kategori:
+                                              mp.kategori === 'Kitab Kuning' ? 'Diniyah' : mp.kategori,
+                                            jenjangNama: mp.jenjangNama || '',
+                                            kelasId: mp.kelasId || '',
                                           });
                                         }}
-                                        className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#132B23] hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer"
+                                        className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#132B23] hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer"
                                         title="Edit Kitab / Mapel"
                                       >
                                         <Edit3 className="h-3.5 w-3.5" />
@@ -2126,33 +2598,150 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => setConfirmDeleteMapelId(mp.id)}
-                                        className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-[#132B23] hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                                        className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#132B23] hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
                                         title="Hapus Kitab / Mapel"
                                       >
                                         <Trash2 className="h-3.5 w-3.5" />
                                       </button>
-                                    </>
+                                    </div>
                                   )}
-                                </div>
+                                </td>
                               )}
-                            </div>
-                            <h4 className="mt-2 text-sm font-bold text-slate-900 dark:text-slate-100">
-                              {mp.namaPelajaran}
-                            </h4>
-                            {mp.kitab && mp.kitab !== mp.namaPelajaran && (
-                              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                                Rujukan: {mp.kitab}
-                              </p>
-                            )}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
+                            </>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>
+
+          {canManage && onUpdateRaporConfig && (
+            <form
+              onSubmit={handleSaveRaporKopConfig}
+              className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm space-y-4"
+            >
+              <div>
+                <h4 className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
+                  Pengaturan Kop Madrasah, Tahun Pelajaran &amp; Kepala Madrasah Rapor
+                </h4>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Identitas ini tampil otomatis pada Review dan Cetak Rapor resmi santri.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                <div className="sm:col-span-6">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Nama Lembaga / Kop Madrasah
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={kopMadrasah}
+                    onChange={(e) => setKopMadrasah(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div className="sm:col-span-6">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Subjudul Kop
+                  </label>
+                  <input
+                    type="text"
+                    value={kopSubjudul}
+                    onChange={(e) => setKopSubjudul(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div className="sm:col-span-6">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Alamat Kop Madrasah
+                  </label>
+                  <input
+                    type="text"
+                    value={kopAlamat}
+                    onChange={(e) => setKopAlamat(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Tahun Pelajaran
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={kopTahunPelajaran}
+                    onChange={(e) => setKopTahunPelajaran(e.target.value)}
+                    placeholder="2026/2027"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Semester / Kuartal
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={kopSemester}
+                    onChange={(e) => setKopSemester(e.target.value)}
+                    placeholder="Ganjil / Kuartal I"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Nama Kepala Madrasah (Tanda Tangan Rapor)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={kopKepalaNama}
+                    onChange={(e) => setKopKepalaNama(e.target.value)}
+                    placeholder="Nama Lengkap Kepala Madrasah"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    NIP / NIY Kepala Madrasah (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={kopKepalaNip}
+                    onChange={(e) => setKopKepalaNip(e.target.value)}
+                    placeholder="Opsional"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Kota Tanda Tangan Rapor
+                  </label>
+                  <input
+                    type="text"
+                    value={kopKotaTtd}
+                    onChange={(e) => setKopKotaTtd(e.target.value)}
+                    placeholder="Bangkalan"
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] px-4 py-2 text-xs font-bold text-white hover:bg-[#082c21] disabled:opacity-60 cursor-pointer"
+                >
+                  <Check className="h-4 w-4 text-[#D4AF37]" />
+                  Simpan Pengaturan Kop &amp; Kepala Madrasah
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       )}
 

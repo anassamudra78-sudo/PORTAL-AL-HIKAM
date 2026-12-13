@@ -40,6 +40,8 @@ import type {
   PemantauanPulangSummary,
   PengumumanRecord,
   PerizinanRecord,
+  RaporConfig,
+  RaporSantriRecord,
   SantriRecord,
   StaffRecord,
   TagihanRecord,
@@ -59,6 +61,7 @@ import { PemantauanSantriPulangModule } from '../components/pemantauan/Pemantaua
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
 import { ManajemenAkunModule } from '../components/admin/ManajemenAkunModule';
 import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
+import { RaporSantriModule } from '../components/reports/RaporSantriModule';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
 import { canUserManageTicker, TickerManagerModal } from '../components/shared/TickerManagerModal';
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
@@ -224,6 +227,8 @@ interface DewanPengasuhCacheSnapshot {
   auditLogs: AuditLogRecord[];
   pengumuman: PengumumanRecord[];
   tickerConfig: TickerConfig | null;
+  raporList: RaporSantriRecord[];
+  raporConfig: RaporConfig | null;
 }
 
 export function DewanPengasuhPortal({
@@ -319,6 +324,13 @@ export function DewanPengasuhPortal({
   const [tickerConfig, setTickerConfig] = useState<TickerConfig | null>(
     () => initialCache?.data.tickerConfig ?? null
   );
+  const [raporList, setRaporList] = useState<RaporSantriRecord[]>(
+    () => initialCache?.data.raporList ?? []
+  );
+  const [raporConfig, setRaporConfig] = useState<RaporConfig | null>(
+    () => initialCache?.data.raporConfig ?? null
+  );
+  const [rekapSubTab, setRekapSubTab] = useState<'rapor' | 'monitoring'>('rapor');
   const [tickerManagerOpen, setTickerManagerOpen] = useState(false);
   const [notifModalOpen, setNotifModalOpen] = useState(false);
 
@@ -369,7 +381,7 @@ export function DewanPengasuhPortal({
     }
     setError(null);
     try {
-      const [ov, snt, stf, kls, jnj, jpl, mpl, abs, izn, nil, hfl, keu, ksn, kbj, lpr, dsp, pem, lib, acc, aud, jhr, pgm, tck] =
+      const [ov, snt, stf, kls, jnj, jpl, mpl, abs, izn, nil, hfl, keu, ksn, kbj, lpr, dsp, pem, lib, acc, aud, jhr, pgm, tck, rpr, rpc] =
         await Promise.all([
           apiRequest<{ metrics: OverviewMetrics }>('/api/overview'),
           apiRequest<{ data: SantriRecord[] }>('/api/santri'),
@@ -410,6 +422,12 @@ export function DewanPengasuhPortal({
           apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({
             data: null as TickerConfig | null,
           })),
+          apiRequest<{ data: RaporSantriRecord[] }>('/api/rapor').catch(() => ({
+            data: [] as RaporSantriRecord[],
+          })),
+          apiRequest<{ data: RaporConfig | null }>('/api/rapor-config').catch(() => ({
+            data: null as RaporConfig | null,
+          })),
         ]);
       setMetrics(ov.metrics);
       const isSuperadminPreview =
@@ -423,6 +441,8 @@ export function DewanPengasuhPortal({
       const nextTagihan = canSeeKasUtama ? keu.tagihan : [];
       const nextKas = canSeeKasUtama ? keu.kas : [];
       const nextPengumuman = pgm.data ?? [];
+      const nextRaporList = rpr.data ?? [];
+      const nextRaporConfig = rpc.data ?? null;
 
       setKasUtamaVisible(canSeeKasUtama);
       setSantri(snt.data);
@@ -450,6 +470,8 @@ export function DewanPengasuhPortal({
       setPengumuman(nextPengumuman);
       const nextTickerConfig = tck.data ?? null;
       setTickerConfig(nextTickerConfig);
+      setRaporList(nextRaporList);
+      setRaporConfig(nextRaporConfig);
       hasLoadedRef.current = true;
 
       swrCache.setSnapshot<DewanPengasuhCacheSnapshot>(cacheKey, {
@@ -479,6 +501,8 @@ export function DewanPengasuhPortal({
         auditLogs: aud.data,
         pengumuman: nextPengumuman,
         tickerConfig: nextTickerConfig,
+        raporList: nextRaporList,
+        raporConfig: nextRaporConfig,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat data Dewan Pengasuh.');
@@ -1901,25 +1925,67 @@ export function DewanPengasuhPortal({
             </div>
           )}
 
-          {/* REKAP LAPORAN TERPADU PER SANTRI */}
+          {/* RAPOR & REKAP LAPORAN TERPADU PER SANTRI */}
           {section === 'rekap_santri' && (
             <div className="space-y-6">
               <PageHeader
-                title="Rekap Laporan Terpadu Per Santri"
-                subtitle="Evaluasi lengkap Harian, Mingguan, dan Bulanan mencakup Kehadiran, Ibadah & Pembiasaan, Nilai & Hafalan, serta Kedisiplinan Santri."
+                title="Rapor & Rekap Laporan Per Santri"
+                subtitle="Rekap nilai otomatis per kelas & mapel, sikap, absensi & perizinan kuartal berjalan, review rapor, serta evaluasi terpadu 4 pilar."
+                action={
+                  <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setRekapSubTab('rapor')}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                        rekapSubTab === 'rapor'
+                          ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                          : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
+                      }`}
+                    >
+                      Rapor &amp; Cetak Rapor
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRekapSubTab('monitoring')}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                        rekapSubTab === 'monitoring'
+                          ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                          : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
+                      }`}
+                    >
+                      Monitoring Terpadu 4 Pilar
+                    </button>
+                  </div>
+                }
               />
-              <SantriComprehensiveReport
-                santriList={scopedSantri}
-                kelasList={kelas}
-                absensi={absensi}
-                nilai={scopedNilai}
-                hafalan={scopedHafalan}
-                perizinan={scopedPerizinan}
-                kedisiplinan={scopedKedisiplinan}
-                liburanData={liburanData}
-                canRecordDisiplin={true}
-                onReload={loadData}
-              />
+              {rekapSubTab === 'rapor' ? (
+                <RaporSantriModule
+                  santriList={scopedSantri}
+                  kelasList={kelas}
+                  mataPelajaranList={mataPelajaranList}
+                  nilai={scopedNilai}
+                  absensi={absensi}
+                  perizinan={scopedPerizinan}
+                  raporList={raporList}
+                  raporConfig={raporConfig}
+                  staffList={staff}
+                  canEdit={true}
+                  onReload={loadData}
+                />
+              ) : (
+                <SantriComprehensiveReport
+                  santriList={scopedSantri}
+                  kelasList={kelas}
+                  absensi={absensi}
+                  nilai={scopedNilai}
+                  hafalan={scopedHafalan}
+                  perizinan={scopedPerizinan}
+                  kedisiplinan={scopedKedisiplinan}
+                  liburanData={liburanData}
+                  canRecordDisiplin={true}
+                  onReload={loadData}
+                />
+              )}
             </div>
           )}
 

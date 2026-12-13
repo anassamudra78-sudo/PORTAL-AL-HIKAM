@@ -600,3 +600,99 @@ html:not(.dark) [role='dialog'] select option {
   background-color: #FAFDFB;
   color: #14241E;
 }
+
+/* ==========================================================================
+   Rapor Cetak (@media print) - Sembunyikan navigasi & tampilkan lembar A4
+   ========================================================================== */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm 10mm;
+  }
+
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #14241E !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.printing-rapor #root {
+    display: none !important;
+  }
+
+  body.printing-rapor .rapor-print-portal {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #FFFFFF !important;
+  }
+
+  body.printing-rapor .rapor-print-portal > div {
+    max-width: 100% !important;
+    margin: 0 !important;
+  }
+
+  body.printing-rapor .rapor-print-sheet {
+    box-shadow: none !important;
+    border-radius: 4px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.printing-rapor .rapor-print-sheet * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.printing-rapor .rapor-overflow-table {
+    overflow: visible !important;
+  }
+
+  body.printing-rapor .rapor-overflow-table table {
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+
+  body.printing-rapor .rapor-print-grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  body.printing-rapor .rapor-print-grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+
+  body.printing-rapor .rapor-print-grid-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+
+  body.printing-rapor .rapor-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  body.printing-rapor .no-print {
+    display: none !important;
+  }
+
+  body.printing-rapor table {
+    page-break-inside: auto;
+  }
+
+  body.printing-rapor tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+}

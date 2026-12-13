@@ -30,8 +30,11 @@ import {
   type PengumumanRecord,
   type PengumumanTargetRole,
   type PerizinanRecord,
+  type RaporConfig,
+  type RaporSantriRecord,
   type SantriKegiatanMonitorRow,
   type SantriRecord,
+  type SikapRapor,
   type StaffRanah,
   type StaffRecord,
   type TagihanRecord,
@@ -44,6 +47,61 @@ import {
   type UserRole,
   type VerificationMethod,
 } from '../shared/types.ts';
+
+function normalizeServerRaporConfig(raw: unknown): RaporConfig {
+  const nowIso = store.getJakartaNowIso();
+  const base: RaporConfig = {
+    namaMadrasah: 'MADRASAH DINIYAH AL-HIKAM',
+    subjudulKop: 'Pondok Pesantren Al-Hikam Kemayoran Bangkalan',
+    alamatKop: 'Jl. Kemayoran, Bangkalan, Madura, Jawa Timur',
+    tahunPelajaran: '2026/2027',
+    semester: 'Ganjil',
+    kotaTanggalTtd: 'Bangkalan',
+    kepalaMadrasahNama: 'Kepala Madrasah Diniyah',
+    kepalaMadrasahNip: '',
+    diperbaruiOleh: 'Pengurus Akademik',
+    diperbaruiPada: nowIso,
+  };
+  if (!raw || typeof raw !== 'object') return base;
+  const r = raw as Partial<RaporConfig>;
+  return {
+    namaMadrasah:
+      typeof r.namaMadrasah === 'string' && r.namaMadrasah.trim()
+        ? r.namaMadrasah.trim()
+        : base.namaMadrasah,
+    subjudulKop:
+      typeof r.subjudulKop === 'string' && r.subjudulKop.trim()
+        ? r.subjudulKop.trim()
+        : base.subjudulKop,
+    alamatKop: typeof r.alamatKop === 'string' ? r.alamatKop.trim() : base.alamatKop,
+    tahunPelajaran:
+      typeof r.tahunPelajaran === 'string' && r.tahunPelajaran.trim()
+        ? r.tahunPelajaran.trim()
+        : base.tahunPelajaran,
+    semester:
+      typeof r.semester === 'string' && r.semester.trim()
+        ? r.semester.trim()
+        : base.semester,
+    kotaTanggalTtd:
+      typeof r.kotaTanggalTtd === 'string' && r.kotaTanggalTtd.trim()
+        ? r.kotaTanggalTtd.trim()
+        : base.kotaTanggalTtd,
+    kepalaMadrasahNama:
+      typeof r.kepalaMadrasahNama === 'string' && r.kepalaMadrasahNama.trim()
+        ? r.kepalaMadrasahNama.trim()
+        : base.kepalaMadrasahNama,
+    kepalaMadrasahNip:
+      typeof r.kepalaMadrasahNip === 'string' ? r.kepalaMadrasahNip.trim() : '',
+    diperbaruiOleh:
+      typeof r.diperbaruiOleh === 'string' && r.diperbaruiOleh.trim()
+        ? r.diperbaruiOleh.trim()
+        : base.diperbaruiOleh,
+    diperbaruiPada:
+      typeof r.diperbaruiPada === 'string' && r.diperbaruiPada.trim()
+        ? r.diperbaruiPada.trim()
+        : base.diperbaruiPada,
+  };
+}
 import {
   type AuthenticatedRequest,
   checkLoginRateLimit,
@@ -3591,6 +3649,132 @@ export function createApiRouter(): Router {
     }
   );
 
+  router.get('/rapor', requireAuth, (req: AuthenticatedRequest, res) => {
+    if (!Array.isArray(store.raporSantri)) {
+      store.raporSantri = [];
+    }
+    const scopedIds = getScopedSantriIds(req.user!);
+    const list = scopedIds
+      ? store.raporSantri.filter((r) => scopedIds.includes(r.santriId))
+      : store.raporSantri;
+    res.json({ data: list });
+  });
+
+  router.post(
+    '/rapor',
+    requireAuth,
+    requireRole(['asatidz', 'pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      if (!Array.isArray(store.raporSantri)) {
+        store.raporSantri = [];
+      }
+      const santriId = cleanStr(req.body?.santriId, 60);
+      const santri = store.santri.find((s) => s.id === santriId);
+      if (!santri) {
+        res.status(404).json({ error: 'Data santri tidak ditemukan.' });
+        return;
+      }
+      const cfg = normalizeServerRaporConfig(store.raporConfig);
+      const tahunPelajaran = cleanStr(req.body?.tahunPelajaran, 40) || cfg.tahunPelajaran;
+      const semester = cleanStr(req.body?.semester, 30) || cfg.semester;
+      const validSikap: SikapRapor[] = ['Sangat Baik (A)', 'Baik (B)', 'Kurang (C)'];
+      const rawSikap = cleanStr(req.body?.sikap, 30);
+      const sikap: SikapRapor = validSikap.includes(rawSikap as SikapRapor)
+        ? (rawSikap as SikapRapor)
+        : 'Baik (B)';
+      const catatanWaliKelas = cleanStr(req.body?.catatanWaliKelas, 800);
+      const waliKelasNama = cleanStr(req.body?.waliKelasNama, 100);
+      const kelasId = cleanStr(req.body?.kelasId, 60) || santri.kelasId;
+
+      const existingIdx = store.raporSantri.findIndex(
+        (r) =>
+          r.santriId === santri.id &&
+          r.tahunPelajaran.trim().toLowerCase() === tahunPelajaran.toLowerCase() &&
+          r.semester.trim().toLowerCase() === semester.toLowerCase()
+      );
+      const record: RaporSantriRecord = {
+        id: existingIdx >= 0 ? store.raporSantri[existingIdx].id : genId('rpr'),
+        santriId: santri.id,
+        kelasId,
+        tahunPelajaran,
+        semester,
+        sikap,
+        catatanWaliKelas,
+        waliKelasNama: waliKelasNama || undefined,
+        diperbaruiOleh: req.user!.nama,
+        diperbaruiPada: store.getJakartaNowIso(),
+      };
+      if (existingIdx >= 0) {
+        store.raporSantri[existingIdx] = record;
+      } else {
+        store.raporSantri.unshift(record);
+      }
+      store.addAuditLog({
+        aksi: 'SIMPAN_RAPOR_SANTRI',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${santri.nama} (${tahunPelajaran} · ${semester})`,
+        detail: `Menyimpan sikap "${sikap}" dan catatan wali kelas untuk rapor santri.`,
+        status: 'berhasil',
+      });
+      res.status(201).json({ data: record });
+    }
+  );
+
+  router.get('/rapor-config', requireAuth, (_req, res) => {
+    const normalized = normalizeServerRaporConfig(store.raporConfig);
+    store.raporConfig = normalized;
+    res.json({ data: normalized });
+  });
+
+  router.put(
+    '/rapor-config',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh', 'asatidz']),
+    (req: AuthenticatedRequest, res) => {
+      const current = normalizeServerRaporConfig(store.raporConfig);
+      const nextCfg: RaporConfig = {
+        namaMadrasah: cleanStr(req.body?.namaMadrasah, 120) || current.namaMadrasah,
+        subjudulKop:
+          req.body?.subjudulKop !== undefined
+            ? cleanStr(req.body.subjudulKop, 160)
+            : current.subjudulKop,
+        alamatKop:
+          req.body?.alamatKop !== undefined
+            ? cleanStr(req.body.alamatKop, 200)
+            : current.alamatKop,
+        tahunPelajaran: cleanStr(req.body?.tahunPelajaran, 40) || current.tahunPelajaran,
+        semester: cleanStr(req.body?.semester, 30) || current.semester,
+        kotaTanggalTtd:
+          req.body?.kotaTanggalTtd !== undefined
+            ? cleanStr(req.body.kotaTanggalTtd, 80)
+            : current.kotaTanggalTtd,
+        kepalaMadrasahNama:
+          cleanStr(req.body?.kepalaMadrasahNama, 120) || current.kepalaMadrasahNama,
+        kepalaMadrasahNip:
+          req.body?.kepalaMadrasahNip !== undefined
+            ? cleanStr(req.body.kepalaMadrasahNip, 60)
+            : current.kepalaMadrasahNip,
+        diperbaruiOleh: req.user!.nama,
+        diperbaruiPada: store.getJakartaNowIso(),
+      };
+      store.raporConfig = nextCfg;
+      store.addAuditLog({
+        aksi: 'UBAH_KONFIGURASI_RAPOR',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${nextCfg.namaMadrasah} (${nextCfg.tahunPelajaran})`,
+        detail: `Memperbarui kop madrasah, tahun pelajaran, dan kepala madrasah rapor (${nextCfg.kepalaMadrasahNama}).`,
+        status: 'berhasil',
+      });
+      res.json({ data: nextCfg });
+    }
+  );
+
   // =========================================================================
   // ABSENSI ROUTES
   // =========================================================================
@@ -4460,6 +4644,12 @@ export function createApiRouter(): Router {
       const namaKelas = cleanStr(req.body?.namaKelas, 100);
       const program = cleanStr(req.body?.program, 80);
       const ustadzNama = cleanStr(req.body?.ustadzNama, 100);
+      const waliKelas = cleanStr(req.body?.waliKelas, 100);
+      const mapelIds = Array.isArray(req.body?.mapelIds)
+        ? (req.body.mapelIds as unknown[]).filter(
+            (id): id is string => typeof id === 'string' && id.trim() !== ''
+          )
+        : undefined;
       const jadwal = cleanStr(req.body?.jadwal, 100);
       const ruang = cleanStr(req.body?.ruang, 80);
       const capNum = Number(req.body?.kapasitas);
@@ -4483,6 +4673,8 @@ export function createApiRouter(): Router {
         program,
         ...(kapasitas !== undefined ? { kapasitas } : {}),
         ...(ustadzNama ? { ustadzId: req.user!.id, ustadzNama } : {}),
+        ...(waliKelas ? { waliKelas } : {}),
+        ...(mapelIds && mapelIds.length > 0 ? { mapelIds } : {}),
         ...(jadwal ? { jadwal } : {}),
         ...(ruang ? { ruang } : {}),
       };
@@ -4605,6 +4797,20 @@ export function createApiRouter(): Router {
       if (req.body?.ustadzNama !== undefined) {
         const u = cleanStr(req.body.ustadzNama, 100);
         target.ustadzNama = u || undefined;
+      }
+      if (req.body?.waliKelas !== undefined) {
+        const w = cleanStr(req.body.waliKelas, 100);
+        target.waliKelas = w || undefined;
+      }
+      if (req.body?.mapelIds !== undefined) {
+        if (Array.isArray(req.body.mapelIds)) {
+          const cleaned = (req.body.mapelIds as unknown[]).filter(
+            (mid): mid is string => typeof mid === 'string' && mid.trim() !== ''
+          );
+          target.mapelIds = cleaned.length > 0 ? cleaned : undefined;
+        } else {
+          target.mapelIds = undefined;
+        }
       }
       if (req.body?.jadwal !== undefined) {
         const j = cleanStr(req.body.jadwal, 100);
@@ -5191,6 +5397,9 @@ export function createApiRouter(): Router {
           : 75;
       const kategoriRaw = cleanStr(req.body?.kategori, 30);
       const jenjangNama = cleanStr(req.body?.jenjangNama, 100);
+      const kelasId = cleanStr(req.body?.kelasId, 60);
+      const matchedKelas = kelasId ? store.kelas.find((k) => k.id === kelasId) : undefined;
+      const kelasNama = cleanStr(req.body?.kelasNama, 100) || matchedKelas?.namaKelas || '';
       const aktif = req.body?.aktif === false ? false : true;
 
       if (!namaPelajaran) {
@@ -5216,6 +5425,8 @@ export function createApiRouter(): Router {
         kkm,
         kategori,
         jenjangNama: jenjangNama || undefined,
+        ...(kelasId ? { kelasId } : {}),
+        ...(kelasNama ? { kelasNama } : {}),
         aktif,
       };
       store.mataPelajaran.push(created);
@@ -5360,6 +5571,15 @@ export function createApiRouter(): Router {
       if (req.body?.jenjangNama !== undefined) {
         const jn = cleanStr(req.body.jenjangNama, 100);
         target.jenjangNama = jn || undefined;
+      }
+      if (req.body?.kelasId !== undefined) {
+        const kid = cleanStr(req.body.kelasId, 60);
+        target.kelasId = kid || undefined;
+        const kMatch = kid ? store.kelas.find((k) => k.id === kid) : undefined;
+        target.kelasNama = cleanStr(req.body?.kelasNama, 100) || kMatch?.namaKelas || undefined;
+      } else if (req.body?.kelasNama !== undefined) {
+        const kn = cleanStr(req.body.kelasNama, 100);
+        target.kelasNama = kn || undefined;
       }
       if (typeof req.body?.aktif === 'boolean') {
         target.aktif = req.body.aktif;

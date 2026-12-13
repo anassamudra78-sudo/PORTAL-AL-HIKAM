@@ -21,6 +21,8 @@ import type {
   NilaiRecord,
   PengumumanRecord,
   PerizinanRecord,
+  RaporConfig,
+  RaporSantriRecord,
   SantriRecord,
   StaffRecord,
   TagihanRecord,
@@ -64,6 +66,8 @@ export const COLLECTION_KEYS = [
   'kegiatanRumahMaster',
   'laporanKegiatanRumah',
   'tickerConfig',
+  'raporSantri',
+  'raporConfig',
   'auditLogs',
 ] as const;
 
@@ -96,6 +100,8 @@ export interface PortalStoreState {
   kegiatanRumahMaster: KegiatanRumahItem[];
   laporanKegiatanRumah: LaporanKegiatanRumahRecord[];
   tickerConfig: TickerConfig;
+  raporSantri: RaporSantriRecord[];
+  raporConfig: RaporConfig;
   auditLogs: AuditLogRecord[];
   claimedPasscodeHash: string | null;
 }
@@ -138,6 +144,21 @@ export function createDefaultTickerConfig(nowIso = getJakartaNowIso()): TickerCo
     speed: 'normal',
     updatedAt: nowIso,
     updatedBy: 'Dewan Pengasuh',
+  };
+}
+
+export function createDefaultRaporConfig(nowIso = getJakartaNowIso()): RaporConfig {
+  return {
+    namaMadrasah: 'MADRASAH DINIYAH AL-HIKAM',
+    subjudulKop: 'Pondok Pesantren Al-Hikam Kemayoran Bangkalan',
+    alamatKop: 'Jl. Kemayoran, Bangkalan, Madura, Jawa Timur',
+    tahunPelajaran: '2026/2027',
+    semester: 'Ganjil',
+    kotaTanggalTtd: 'Bangkalan',
+    kepalaMadrasahNama: 'Kepala Madrasah Diniyah',
+    kepalaMadrasahNip: '',
+    diperbaruiOleh: 'Pengurus Akademik',
+    diperbaruiPada: nowIso,
   };
 }
 
@@ -206,6 +227,8 @@ export function createDefaultSeedData(initialPasscodeHash = ''): PortalStoreStat
     kegiatanRumahMaster: [],
     laporanKegiatanRumah: [],
     tickerConfig: createDefaultTickerConfig(nowIso),
+    raporSantri: [],
+    raporConfig: createDefaultRaporConfig(nowIso),
     auditLogs: [],
   };
 }

@@ -2,6 +2,7 @@ import { hashPasswordBrowser, verifyPasswordBrowser } from './clientCrypto';
 import { fetchMatchedDeviceTokensForRoles } from '../utils/pushNotifications';
 import {
   COLLECTION_KEYS,
+  createDefaultRaporConfig,
   createDefaultSeedData,
   createDefaultTickerConfig,
   getJakartaNowIso,
@@ -67,8 +68,11 @@ import {
   type PengumumanRecord,
   type PengumumanTargetRole,
   type PerizinanRecord,
+  type RaporConfig,
+  type RaporSantriRecord,
   type SantriKegiatanMonitorRow,
   type SantriRecord,
+  type SikapRapor,
   type StaffRanah,
   type StaffRecord,
   type TagihanRecord,
@@ -81,6 +85,50 @@ import {
   type UserRole,
   type VerificationMethod,
 } from '../shared/types';
+
+function normalizeRaporConfig(raw: unknown): RaporConfig {
+  const base = createDefaultRaporConfig();
+  if (!raw || typeof raw !== 'object') return base;
+  const r = raw as Partial<RaporConfig>;
+  return {
+    namaMadrasah:
+      typeof r.namaMadrasah === 'string' && r.namaMadrasah.trim()
+        ? r.namaMadrasah.trim()
+        : base.namaMadrasah,
+    subjudulKop:
+      typeof r.subjudulKop === 'string' && r.subjudulKop.trim()
+        ? r.subjudulKop.trim()
+        : base.subjudulKop,
+    alamatKop:
+      typeof r.alamatKop === 'string' ? r.alamatKop.trim() : base.alamatKop,
+    tahunPelajaran:
+      typeof r.tahunPelajaran === 'string' && r.tahunPelajaran.trim()
+        ? r.tahunPelajaran.trim()
+        : base.tahunPelajaran,
+    semester:
+      typeof r.semester === 'string' && r.semester.trim()
+        ? r.semester.trim()
+        : base.semester,
+    kotaTanggalTtd:
+      typeof r.kotaTanggalTtd === 'string' && r.kotaTanggalTtd.trim()
+        ? r.kotaTanggalTtd.trim()
+        : base.kotaTanggalTtd,
+    kepalaMadrasahNama:
+      typeof r.kepalaMadrasahNama === 'string' && r.kepalaMadrasahNama.trim()
+        ? r.kepalaMadrasahNama.trim()
+        : base.kepalaMadrasahNama,
+    kepalaMadrasahNip:
+      typeof r.kepalaMadrasahNip === 'string' ? r.kepalaMadrasahNip.trim() : '',
+    diperbaruiOleh:
+      typeof r.diperbaruiOleh === 'string' && r.diperbaruiOleh.trim()
+        ? r.diperbaruiOleh.trim()
+        : base.diperbaruiOleh,
+    diperbaruiPada:
+      typeof r.diperbaruiPada === 'string' && r.diperbaruiPada.trim()
+        ? r.diperbaruiPada.trim()
+        : base.diperbaruiPada,
+  };
+}
 
 const VALID_TICKER_COLORS: TickerTextColor[] = [
   '#A7F3D0',
@@ -5168,6 +5216,134 @@ export async function dispatchPortalRequest<T>(
     return { data: savedRecords } as T;
   }
 
+  if (method === 'GET' && route === '/rapor') {
+    if (!Array.isArray(store.raporSantri)) {
+      store.raporSantri = [];
+    }
+    const scopedIds = getScopedSantriIds(user);
+    const list = scopedIds
+      ? store.raporSantri.filter((r) => scopedIds.includes(r.santriId))
+      : store.raporSantri;
+    return { data: list } as T;
+  }
+
+  if (method === 'POST' && route === '/rapor') {
+    requireRole(user, ['asatidz', 'pengurus', 'dewan_pengasuh']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['raporSantri', 'santri', 'kelas', 'raporConfig'], true);
+    }
+    if (!Array.isArray(store.raporSantri)) {
+      store.raporSantri = [];
+    }
+    const santriId = normalizeRefId(cleanStr(body.santriId, 60));
+    const santri = store.santri.find((s) => normalizeRefId(s.id) === santriId);
+    if (!santri) {
+      throw new BackendHttpError('Data santri tidak ditemukan.', 404);
+    }
+    const cfg = normalizeRaporConfig(store.raporConfig);
+    const tahunPelajaran = cleanStr(body.tahunPelajaran, 40) || cfg.tahunPelajaran;
+    const semester = cleanStr(body.semester, 30) || cfg.semester;
+    const validSikap: SikapRapor[] = ['Sangat Baik (A)', 'Baik (B)', 'Kurang (C)'];
+    const rawSikap = cleanStr(body.sikap, 30);
+    const sikap: SikapRapor = validSikap.includes(rawSikap as SikapRapor)
+      ? (rawSikap as SikapRapor)
+      : 'Baik (B)';
+    const catatanWaliKelas = cleanStr(body.catatanWaliKelas, 800);
+    const waliKelasNama = cleanStr(body.waliKelasNama, 100);
+    const kelasId = cleanStr(body.kelasId, 60) || santri.kelasId;
+
+    const snapshotRapor = captureCollectionSnapshot(store, ['raporSantri', 'auditLogs']);
+    const existingIdx = store.raporSantri.findIndex(
+      (r) =>
+        normalizeRefId(r.santriId) === normalizeRefId(santri.id) &&
+        normalizeTextKey(r.tahunPelajaran) === normalizeTextKey(tahunPelajaran) &&
+        normalizeTextKey(r.semester) === normalizeTextKey(semester)
+    );
+    const record: RaporSantriRecord = {
+      id: existingIdx >= 0 ? store.raporSantri[existingIdx].id : genId('rpr'),
+      santriId: santri.id,
+      kelasId,
+      tahunPelajaran,
+      semester,
+      sikap,
+      catatanWaliKelas,
+      waliKelasNama: waliKelasNama || undefined,
+      diperbaruiOleh: user.nama,
+      diperbaruiPada: getJakartaNowIso(),
+    };
+    if (existingIdx >= 0) {
+      store.raporSantri[existingIdx] = record;
+    } else {
+      store.raporSantri.unshift(record);
+    }
+    addAuditLog(store, {
+      aksi: 'SIMPAN_RAPOR_SANTRI',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${santri.nama} (${tahunPelajaran} · ${semester})`,
+      detail: `Menyimpan sikap "${sikap}" dan catatan wali kelas untuk rapor santri.`,
+      status: 'berhasil',
+    });
+    await persistOrThrow(store, ['raporSantri', 'auditLogs'], snapshotRapor, 'Menyimpan data rapor santri');
+    return { data: record } as T;
+  }
+
+  if (method === 'GET' && route === '/rapor-config') {
+    const normalized = normalizeRaporConfig(store.raporConfig);
+    store.raporConfig = normalized;
+    return { data: normalized } as T;
+  }
+
+  if (method === 'PUT' && route === '/rapor-config') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['raporConfig'], true);
+    }
+    const snapshotCfg = captureCollectionSnapshot(store, ['raporConfig', 'auditLogs']);
+    const current = normalizeRaporConfig(store.raporConfig);
+    const nextCfg: RaporConfig = {
+      namaMadrasah: cleanStr(body.namaMadrasah, 120) || current.namaMadrasah,
+      subjudulKop:
+        body.subjudulKop !== undefined ? cleanStr(body.subjudulKop, 160) : current.subjudulKop,
+      alamatKop:
+        body.alamatKop !== undefined ? cleanStr(body.alamatKop, 200) : current.alamatKop,
+      tahunPelajaran: cleanStr(body.tahunPelajaran, 40) || current.tahunPelajaran,
+      semester: cleanStr(body.semester, 30) || current.semester,
+      kotaTanggalTtd:
+        body.kotaTanggalTtd !== undefined
+          ? cleanStr(body.kotaTanggalTtd, 80)
+          : current.kotaTanggalTtd,
+      kepalaMadrasahNama:
+        cleanStr(body.kepalaMadrasahNama, 120) || current.kepalaMadrasahNama,
+      kepalaMadrasahNip:
+        body.kepalaMadrasahNip !== undefined
+          ? cleanStr(body.kepalaMadrasahNip, 60)
+          : current.kepalaMadrasahNip,
+      diperbaruiOleh: user.nama,
+      diperbaruiPada: getJakartaNowIso(),
+    };
+    store.raporConfig = nextCfg;
+    addAuditLog(store, {
+      aksi: 'UBAH_KONFIGURASI_RAPOR',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${nextCfg.namaMadrasah} (${nextCfg.tahunPelajaran})`,
+      detail: `Memperbarui kop madrasah, tahun pelajaran, dan kepala madrasah rapor (${nextCfg.kepalaMadrasahNama}).`,
+      status: 'berhasil',
+    });
+    await persistOrThrow(
+      store,
+      ['raporConfig', 'auditLogs'],
+      snapshotCfg,
+      'Menyimpan pengaturan rapor madrasah'
+    );
+    return { data: nextCfg } as T;
+  }
+
   if (method === 'GET' && route === '/absensi') {
     const scopedIds = getScopedSantriIds(user);
     const list = scopedIds
@@ -6063,6 +6239,10 @@ export async function dispatchPortalRequest<T>(
     const namaKelas = cleanStr(body.namaKelas, 100);
     const program = cleanStr(body.program, 80);
     const ustadzNama = cleanStr(body.ustadzNama, 100);
+    const waliKelas = cleanStr(body.waliKelas, 100);
+    const mapelIds = Array.isArray(body.mapelIds)
+      ? body.mapelIds.filter((id): id is string => typeof id === 'string' && id.trim() !== '')
+      : undefined;
     const jadwal = cleanStr(body.jadwal, 100);
     const ruang = cleanStr(body.ruang, 80);
     const kapasitasNum = Number(body.kapasitas);
@@ -6099,6 +6279,8 @@ export async function dispatchPortalRequest<T>(
       program,
       ...(kapasitas !== undefined ? { kapasitas } : {}),
       ...(ustadzNama ? { ustadzId: user.id, ustadzNama } : {}),
+      ...(waliKelas ? { waliKelas } : {}),
+      ...(mapelIds && mapelIds.length > 0 ? { mapelIds } : {}),
       ...(jadwal ? { jadwal } : {}),
       ...(ruang ? { ruang } : {}),
     };
@@ -6255,6 +6437,20 @@ export async function dispatchPortalRequest<T>(
     if (body.ustadzNama !== undefined) {
       const u = cleanStr(body.ustadzNama, 100);
       target.ustadzNama = u || undefined;
+    }
+    if (body.waliKelas !== undefined) {
+      const w = cleanStr(body.waliKelas, 100);
+      target.waliKelas = w || undefined;
+    }
+    if (body.mapelIds !== undefined) {
+      if (Array.isArray(body.mapelIds)) {
+        const cleaned = body.mapelIds.filter(
+          (mid): mid is string => typeof mid === 'string' && mid.trim() !== ''
+        );
+        target.mapelIds = cleaned.length > 0 ? cleaned : undefined;
+      } else {
+        target.mapelIds = undefined;
+      }
     }
     if (body.jadwal !== undefined) {
       const j = cleanStr(body.jadwal, 100);
@@ -7159,6 +7355,11 @@ export async function dispatchPortalRequest<T>(
         : 75;
     const kategoriRaw = cleanStr(body.kategori, 30);
     const jenjangNama = cleanStr(body.jenjangNama, 100);
+    const kelasId = cleanStr(body.kelasId, 60);
+    const matchedKelas = kelasId
+      ? store.kelas.find((k) => normalizeRefId(k.id) === normalizeRefId(kelasId))
+      : undefined;
+    const kelasNama = cleanStr(body.kelasNama, 100) || matchedKelas?.namaKelas || '';
     const aktif = body.aktif === false ? false : true;
 
     if (!namaPelajaran) {
@@ -7168,11 +7369,13 @@ export async function dispatchPortalRequest<T>(
       store.mataPelajaran.some(
         (m) =>
           (kode && m.kode && normalizeTextKey(m.kode) === normalizeTextKey(kode)) ||
-          normalizeTextKey(m.namaPelajaran) === normalizeTextKey(namaPelajaran)
+          (normalizeTextKey(m.namaPelajaran) === normalizeTextKey(namaPelajaran) &&
+            normalizeTextKey(m.jenjangNama || '') === normalizeTextKey(jenjangNama || '') &&
+            normalizeRefId(m.kelasId || '') === normalizeRefId(kelasId || ''))
       )
     ) {
       throw new BackendHttpError(
-        `Kitab / Mata Pelajaran "${namaPelajaran}"${kode ? ` (Kode ${kode})` : ''} sudah terdaftar.`,
+        `Kitab / Mata Pelajaran "${namaPelajaran}"${kode ? ` (Kode ${kode})` : ''} sudah terdaftar untuk jenjang/kelas ini.`,
         409
       );
     }
@@ -7196,6 +7399,8 @@ export async function dispatchPortalRequest<T>(
       kkm,
       kategori,
       jenjangNama: jenjangNama || undefined,
+      ...(kelasId ? { kelasId } : {}),
+      ...(kelasNama ? { kelasNama } : {}),
       aktif,
     };
     store.mataPelajaran.push(created);
@@ -7324,16 +7529,22 @@ export async function dispatchPortalRequest<T>(
     const nextKode =
       body.kode !== undefined ? cleanStr(body.kode, 30).toUpperCase() || undefined : target.kode;
     const nextNama = cleanStr(body.namaPelajaran, 120) || target.namaPelajaran;
+    const nextJenjang =
+      body.jenjangNama !== undefined ? cleanStr(body.jenjangNama, 100) : target.jenjangNama || '';
+    const nextKelasId =
+      body.kelasId !== undefined ? cleanStr(body.kelasId, 60) : target.kelasId || '';
     if (
       store.mataPelajaran.some(
         (m) =>
           m.id !== target.id &&
           ((nextKode && m.kode && normalizeTextKey(m.kode) === normalizeTextKey(nextKode)) ||
-            normalizeTextKey(m.namaPelajaran) === normalizeTextKey(nextNama))
+            (normalizeTextKey(m.namaPelajaran) === normalizeTextKey(nextNama) &&
+              normalizeTextKey(m.jenjangNama || '') === normalizeTextKey(nextJenjang) &&
+              normalizeRefId(m.kelasId || '') === normalizeRefId(nextKelasId)))
       )
     ) {
       throw new BackendHttpError(
-        `Kitab / Mata Pelajaran "${nextNama}"${nextKode ? ` (${nextKode})` : ''} sudah digunakan.`,
+        `Kitab / Mata Pelajaran "${nextNama}"${nextKode ? ` (${nextKode})` : ''} sudah digunakan untuk jenjang/kelas ini.`,
         409
       );
     }
@@ -7370,6 +7581,18 @@ export async function dispatchPortalRequest<T>(
     if (body.jenjangNama !== undefined) {
       const jn = cleanStr(body.jenjangNama, 100);
       target.jenjangNama = jn || undefined;
+    }
+    if (body.kelasId !== undefined) {
+      const kid = cleanStr(body.kelasId, 60);
+      target.kelasId = kid || undefined;
+      const kMatch = kid
+        ? store.kelas.find((k) => normalizeRefId(k.id) === normalizeRefId(kid))
+        : undefined;
+      target.kelasNama =
+        cleanStr(body.kelasNama, 100) || kMatch?.namaKelas || undefined;
+    } else if (body.kelasNama !== undefined) {
+      const kn = cleanStr(body.kelasNama, 100);
+      target.kelasNama = kn || undefined;
     }
     if (typeof body.aktif === 'boolean') {
       target.aktif = body.aktif;

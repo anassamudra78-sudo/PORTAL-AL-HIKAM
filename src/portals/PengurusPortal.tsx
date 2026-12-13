@@ -52,6 +52,8 @@ import {
   type PengumumanTargetRole,
   type PengurusTask,
   type PerizinanRecord,
+  type RaporConfig,
+  type RaporSantriRecord,
   type SantriRecord,
   type StaffRecord,
   type TagihanRecord,
@@ -99,6 +101,11 @@ const LaporanJadwalTerpaduModule = lazy(() =>
 const SantriComprehensiveReport = lazy(() =>
   import('../components/reports/SantriComprehensiveReport').then((m) => ({
     default: m.SantriComprehensiveReport,
+  }))
+);
+const RaporSantriModule = lazy(() =>
+  import('../components/reports/RaporSantriModule').then((m) => ({
+    default: m.RaporSantriModule,
   }))
 );
 const PsbRegistrationModule = lazy(() =>
@@ -310,6 +317,8 @@ interface PengurusCacheSnapshot {
   selectedLiburanDate: string;
   accounts: AdminAccountView[];
   auditLogs: AuditLogRecord[];
+  raporList: RaporSantriRecord[];
+  raporConfig: RaporConfig | null;
   overviewStats: {
     persentaseHadir: number;
     rataNilai: number;
@@ -450,6 +459,13 @@ export function PengurusPortal({
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>(
     () => initialCache?.data.auditLogs ?? []
   );
+  const [raporList, setRaporList] = useState<RaporSantriRecord[]>(
+    () => initialCache?.data.raporList ?? []
+  );
+  const [raporConfig, setRaporConfig] = useState<RaporConfig | null>(
+    () => initialCache?.data.raporConfig ?? null
+  );
+  const [rekapSubTab, setRekapSubTab] = useState<'rapor' | 'monitoring'>('rapor');
   const [overviewStats, setOverviewStats] = useState<{
     persentaseHadir: number;
     rataNilai: number;
@@ -560,6 +576,8 @@ export function PengurusPortal({
         mpl,
         jpl,
         tck,
+        rpr,
+        rpc,
       ] = await Promise.all([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
         apiRequest<{ data: StaffRecord[] }>('/api/staff'),
@@ -593,6 +611,12 @@ export function PengurusPortal({
         apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({
           data: null as TickerConfig | null,
         })),
+        apiRequest<{ data: RaporSantriRecord[] }>('/api/rapor').catch(() => ({
+          data: [] as RaporSantriRecord[],
+        })),
+        apiRequest<{ data: RaporConfig | null }>('/api/rapor-config').catch(() => ({
+          data: null as RaporConfig | null,
+        })),
       ]);
       const nextOverviewStats = {
         persentaseHadir: ov.metrics.persentaseHadir,
@@ -604,6 +628,8 @@ export function PengurusPortal({
       const nextMapel = mpl.data ?? [];
       const nextJadwalPelajaran = jpl.data ?? [];
       const nextKeuanganConfig = keu.keuanganConfig ?? null;
+      const nextRaporList = rpr.data ?? [];
+      const nextRaporConfig = rpc.data ?? null;
 
       setSantri(snt.data);
       setStaff(stf.data);
@@ -627,6 +653,8 @@ export function PengurusPortal({
       setSelectedLiburanDate(lib.tanggalTerpilih);
       setAccounts(acc.data);
       setAuditLogs(aud.data);
+      setRaporList(nextRaporList);
+      setRaporConfig(nextRaporConfig);
       setOverviewStats(nextOverviewStats);
       setJadwalHarian(jhr.data);
       setAbsensi(abs.data);
@@ -660,6 +688,8 @@ export function PengurusPortal({
         selectedLiburanDate: lib.tanggalTerpilih,
         accounts: acc.data,
         auditLogs: aud.data,
+        raporList: nextRaporList,
+        raporConfig: nextRaporConfig,
         overviewStats: nextOverviewStats,
       });
     } finally {
@@ -906,6 +936,8 @@ export function PengurusPortal({
     namaKelas: string;
     program: string;
     kapasitas?: number;
+    waliKelas?: string;
+    mapelIds?: string[];
   }) => {
     await apiRequest('/api/kelas', { method: 'POST', body: payload });
     await loadData();
@@ -918,6 +950,8 @@ export function PengurusPortal({
       namaKelas: string;
       program: string;
       kapasitas?: number;
+      waliKelas?: string;
+      mapelIds?: string[];
     }
   ) => {
     await apiRequest(`/api/kelas/${id}`, { method: 'PATCH', body: payload });
@@ -1039,6 +1073,10 @@ export function PengurusPortal({
     kode?: string;
     namaPelajaran: string;
     kkm?: number;
+    kategori?: MataPelajaranRecord['kategori'];
+    jenjangNama?: string;
+    kelasId?: string;
+    kelasNama?: string;
   }) => {
     await apiRequest('/api/mata-pelajaran', { method: 'POST', body: payload });
     await loadData();
@@ -1051,11 +1089,21 @@ export function PengurusPortal({
       kode?: string;
       namaPelajaran: string;
       kkm?: number;
+      kategori?: MataPelajaranRecord['kategori'];
+      jenjangNama?: string;
+      kelasId?: string;
+      kelasNama?: string;
     }
   ) => {
     await apiRequest(`/api/mata-pelajaran/${id}`, { method: 'PUT', body: payload });
     await loadData();
     setNotice('Data Kitab / Mata Pelajaran berhasil diperbarui.');
+  };
+
+  const handleUpdateRaporConfig = async (payload: Partial<RaporConfig>) => {
+    await apiRequest('/api/rapor-config', { method: 'PUT', body: payload });
+    await loadData();
+    setNotice('Pengaturan Kop Madrasah, Tahun Pelajaran & Kepala Madrasah Rapor berhasil disimpan.');
   };
 
   const handleDeleteMapel = async (id: string) => {
@@ -2271,9 +2319,11 @@ export function PengurusPortal({
                     daerahList={daerahAsrama}
                     kamarList={kamarAsrama}
                     santriList={santri}
+                    staffList={staff}
                     jenjangList={jenjangList}
                     mataPelajaranList={mataPelajaranList}
                     jadwalPelajaranList={jadwalPelajaranList}
+                    raporConfig={raporConfig}
                     canManage={true}
                     onCreateKelas={handleCreateKelas}
                     onUpdateKelas={handleUpdateKelas}
@@ -2292,6 +2342,7 @@ export function PengurusPortal({
                     onUpdateMapel={handleUpdateMapel}
                     onDeleteMapel={handleDeleteMapel}
                     onImportMapel={handleImportMapel}
+                    onUpdateRaporConfig={handleUpdateRaporConfig}
                     onCreateJadwal={handleCreateJadwal}
                     onUpdateJadwal={handleUpdateJadwal}
                     onDeleteJadwal={handleDeleteJadwal}
@@ -2920,34 +2971,84 @@ export function PengurusPortal({
             </div>
           )}
 
-          {/* REKAP LAPORAN TERPADU PER SANTRI */}
+          {/* REKAP LAPORAN TERPADU & RAPOR SANTRI */}
           {section === 'rekap_santri' && rbac.allowedSections.has('rekap_santri') && (
             <div className="space-y-6">
               <PageHeader
-                title="Rekap Laporan Terpadu Per Santri"
-                subtitle="Evaluasi lengkap Harian, Mingguan, dan Bulanan mencakup Kehadiran, Ibadah & Pembiasaan, Nilai & Hafalan, serta Kedisiplinan Santri."
+                title="Rapor & Rekap Laporan Per Santri"
+                subtitle="Rekap nilai otomatis per kelas/mapel, sikap, absensi & perizinan kuartal berjalan, review rapor, serta evaluasi terpadu 4 pilar."
+                action={
+                  <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setRekapSubTab('rapor')}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                        rekapSubTab === 'rapor'
+                          ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                          : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
+                      }`}
+                    >
+                      Rapor &amp; Cetak Rapor
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRekapSubTab('monitoring')}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                        rekapSubTab === 'monitoring'
+                          ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                          : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
+                      }`}
+                    >
+                      Monitoring Terpadu 4 Pilar
+                    </button>
+                  </div>
+                }
               />
-              <Suspense fallback={<PortalSuspenseFallback label="Memuat rekap santri..." />}>
-                <SantriComprehensiveReport
-                  santriList={scopedSantri}
-                  kelasList={kelas}
-                  absensi={absensi}
-                  nilai={nilai}
-                  hafalan={hafalan}
-                  perizinan={scopedPerizinan}
-                  kedisiplinan={kedisiplinan}
-                  liburanData={liburanData}
-                  canRecordDisiplin={
-                    rbac.canKeamanan || rbac.canKesantrian || rbac.isSuperadminPreview
-                  }
-                  securityRestrictionLabel={
-                    !rbac.canKeamanan && !rbac.isSuperadminPreview
-                      ? 'Akses Khusus Divisi Keamanan'
-                      : undefined
-                  }
-                  onReload={loadData}
-                />
-              </Suspense>
+
+              {rekapSubTab === 'rapor' ? (
+                <Suspense fallback={<PortalSuspenseFallback label="Memuat modul rapor santri..." />}>
+                  <RaporSantriModule
+                    santriList={scopedSantri}
+                    kelasList={kelas}
+                    mataPelajaranList={mataPelajaranList}
+                    nilai={nilai}
+                    absensi={absensi}
+                    perizinan={scopedPerizinan}
+                    raporList={raporList}
+                    raporConfig={raporConfig}
+                    staffList={staff}
+                    canEdit={
+                      rbac.canKesantrian ||
+                      rbac.canPsbAdmin ||
+                      rbac.isSuperadminPreview ||
+                      rbac.isDefaultFullAccess
+                    }
+                    onReload={loadData}
+                  />
+                </Suspense>
+              ) : (
+                <Suspense fallback={<PortalSuspenseFallback label="Memuat rekap santri..." />}>
+                  <SantriComprehensiveReport
+                    santriList={scopedSantri}
+                    kelasList={kelas}
+                    absensi={absensi}
+                    nilai={nilai}
+                    hafalan={hafalan}
+                    perizinan={scopedPerizinan}
+                    kedisiplinan={kedisiplinan}
+                    liburanData={liburanData}
+                    canRecordDisiplin={
+                      rbac.canKeamanan || rbac.canKesantrian || rbac.isSuperadminPreview
+                    }
+                    securityRestrictionLabel={
+                      !rbac.canKeamanan && !rbac.isSuperadminPreview
+                        ? 'Akses Khusus Divisi Keamanan'
+                        : undefined
+                    }
+                    onReload={loadData}
+                  />
+                </Suspense>
+              )}
             </div>
           )}
 

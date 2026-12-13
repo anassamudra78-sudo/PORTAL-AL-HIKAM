@@ -27,6 +27,8 @@ import type {
   PemantauanPulangSummary,
   PengumumanRecord,
   PerizinanRecord,
+  RaporConfig,
+  RaporSantriRecord,
   SantriRecord,
   TickerConfig,
   UserAccount,
@@ -42,6 +44,7 @@ import { AkunModule, type StaffActivityStat } from '../components/account/AkunMo
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
 import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
+import { RaporSantriModule } from '../components/reports/RaporSantriModule';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
 import { canUserManageTicker, TickerManagerModal } from '../components/shared/TickerManagerModal';
@@ -114,6 +117,8 @@ interface AsatidzCacheSnapshot {
   selectedLiburanDate: string;
   pengumuman: PengumumanRecord[];
   tickerConfig: TickerConfig | null;
+  raporList: RaporSantriRecord[];
+  raporConfig: RaporConfig | null;
 }
 
 export function AsatidzPortal({
@@ -180,6 +185,14 @@ export function AsatidzPortal({
   const [tickerConfig, setTickerConfig] = useState<TickerConfig | null>(
     () => initialCache?.data.tickerConfig ?? null
   );
+  const [raporList, setRaporList] = useState<RaporSantriRecord[]>(
+    () => initialCache?.data.raporList ?? []
+  );
+  const [raporConfig, setRaporConfig] = useState<RaporConfig | null>(
+    () => initialCache?.data.raporConfig ?? null
+  );
+  const [rekapSubTab, setRekapSubTab] = useState<'rapor' | 'monitoring'>('rapor');
+  const [raporInitialSantriId, setRaporInitialSantriId] = useState<string | undefined>(undefined);
   const [tickerManagerOpen, setTickerManagerOpen] = useState(false);
   const [notifModalOpen, setNotifModalOpen] = useState(false);
 
@@ -249,7 +262,7 @@ export function AsatidzPortal({
       setLoading(true);
     }
     try {
-      const [kls, jnj, mpl, jpl, snt, abs, nil, hfl, lpr, izn, dsp, pem, lib, pgm, tck] = await Promise.all([
+      const [kls, jnj, mpl, jpl, snt, abs, nil, hfl, lpr, izn, dsp, pem, lib, pgm, tck, rpr, rpc] = await Promise.all([
         apiRequest<{ data: KelasRecord[] }>('/api/kelas'),
         apiRequest<{ data: JenjangRecord[] }>('/api/jenjang').catch(() => ({
           data: [] as JenjangRecord[],
@@ -271,11 +284,19 @@ export function AsatidzPortal({
         apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({
           data: null as TickerConfig | null,
         })),
+        apiRequest<{ data: RaporSantriRecord[] }>('/api/rapor').catch(() => ({
+          data: [] as RaporSantriRecord[],
+        })),
+        apiRequest<{ data: RaporConfig | null }>('/api/rapor-config').catch(() => ({
+          data: null as RaporConfig | null,
+        })),
       ]);
       const nextJenjang = jnj.data ?? [];
       const nextMapel = mpl.data ?? [];
       const nextPengumuman = pgm.data ?? [];
       const nextTickerConfig = tck.data ?? null;
+      const nextRaporList = rpr.data ?? [];
+      const nextRaporConfig = rpc.data ?? null;
 
       setKelas(kls.data);
       setJenjangList(nextJenjang);
@@ -293,6 +314,8 @@ export function AsatidzPortal({
       setSelectedLiburanDate(lib.tanggalTerpilih);
       setPengumuman(nextPengumuman);
       setTickerConfig(nextTickerConfig);
+      setRaporList(nextRaporList);
+      setRaporConfig(nextRaporConfig);
       hasLoadedRef.current = true;
 
       swrCache.setSnapshot<AsatidzCacheSnapshot>(cacheKey, {
@@ -312,6 +335,8 @@ export function AsatidzPortal({
         selectedLiburanDate: lib.tanggalTerpilih,
         pengumuman: nextPengumuman,
         tickerConfig: nextTickerConfig,
+        raporList: nextRaporList,
+        raporConfig: nextRaporConfig,
       });
     } finally {
       setLoading(false);
@@ -2191,6 +2216,7 @@ export function AsatidzPortal({
                         <th className="py-3 px-4 text-right whitespace-nowrap">Rata-Rata Rapor</th>
                         <th className="py-3 px-4 text-right whitespace-nowrap">Capaian Tahfidz</th>
                         <th className="py-3 px-4 whitespace-nowrap">Status Kelulusan Semester</th>
+                        <th className="py-3 px-4 text-right whitespace-nowrap">Rapor</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
@@ -2234,6 +2260,19 @@ export function AsatidzPortal({
                                     avg === null ? 'neutral' : avg >= 75 ? 'success' : 'warning'
                                   }
                                 />
+                              </td>
+                              <td className="py-3 px-4 text-right whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRaporInitialSantriId(s.id);
+                                    setRekapSubTab('rapor');
+                                    setSection('rekap_santri');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[11px] font-semibold text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#E5F3EC] dark:hover:bg-[#132B23] cursor-pointer"
+                                >
+                                  Review Rapor
+                                </button>
                               </td>
                             </tr>
                           );
@@ -2493,25 +2532,67 @@ export function AsatidzPortal({
             </div>
           )}
 
-          {/* 8. REKAP LAPORAN TERPADU PER SANTRI */}
+          {/* 8. RAPOR & REKAP LAPORAN TERPADU PER SANTRI */}
           {section === 'rekap_santri' && (
             <div className="space-y-6">
               <PageHeader
-                title="Rekap Laporan Terpadu Per Santri"
-                subtitle="Pantau kehadiran, ibadah & pembiasaan harian, nilai & tahfidz, serta kedisiplinan santri dalam rentang Harian, Mingguan, atau Bulanan."
+                title="Rapor & Rekap Laporan Per Santri"
+                subtitle="Rekap nilai otomatis per kelas & mapel, pengisian sikap & catatan wali kelas, penarikan absensi/perizinan kuartal berjalan, serta review & cetak rapor."
+                action={
+                  <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setRekapSubTab('rapor')}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                        rekapSubTab === 'rapor'
+                          ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                          : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
+                      }`}
+                    >
+                      Rapor &amp; Cetak Rapor
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRekapSubTab('monitoring')}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                        rekapSubTab === 'monitoring'
+                          ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
+                          : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
+                      }`}
+                    >
+                      Monitoring Terpadu 4 Pilar
+                    </button>
+                  </div>
+                }
               />
-              <SantriComprehensiveReport
-                santriList={scopedSantri}
-                kelasList={kelas}
-                absensi={scopedAbsensi}
-                nilai={scopedNilai}
-                hafalan={scopedHafalan}
-                perizinan={scopedPerizinan}
-                kedisiplinan={scopedKedisiplinan}
-                liburanData={liburanData}
-                canRecordDisiplin={true}
-                onReload={loadData}
-              />
+              {rekapSubTab === 'rapor' ? (
+                <RaporSantriModule
+                  santriList={scopedSantri}
+                  kelasList={kelas}
+                  mataPelajaranList={mataPelajaranList}
+                  nilai={scopedNilai}
+                  absensi={scopedAbsensi}
+                  perizinan={scopedPerizinan}
+                  raporList={raporList}
+                  raporConfig={raporConfig}
+                  canEdit={true}
+                  initialSantriId={raporInitialSantriId}
+                  onReload={loadData}
+                />
+              ) : (
+                <SantriComprehensiveReport
+                  santriList={scopedSantri}
+                  kelasList={kelas}
+                  absensi={scopedAbsensi}
+                  nilai={scopedNilai}
+                  hafalan={scopedHafalan}
+                  perizinan={scopedPerizinan}
+                  kedisiplinan={scopedKedisiplinan}
+                  liburanData={liburanData}
+                  canRecordDisiplin={true}
+                  onReload={loadData}
+                />
+              )}
             </div>
           )}
 

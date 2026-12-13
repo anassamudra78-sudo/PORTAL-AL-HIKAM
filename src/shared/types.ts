@@ -566,6 +566,8 @@ export interface KelasRecord {
   kapasitas?: number;
   ustadzId?: string;
   ustadzNama?: string;
+  waliKelas?: string;
+  mapelIds?: string[];
   jadwal?: string;
   ruang?: string;
 }
@@ -600,7 +602,37 @@ export interface MataPelajaranRecord {
   kkm?: number;
   kategori: 'Diniyah' | 'Tahfidz' | 'Kitab Kuning' | 'Umum';
   jenjangNama?: string;
+  kelasId?: string;
+  kelasNama?: string;
   aktif: boolean;
+}
+
+export type SikapRapor = 'Sangat Baik (A)' | 'Baik (B)' | 'Kurang (C)';
+
+export interface RaporSantriRecord {
+  id: string;
+  santriId: string;
+  kelasId: string;
+  tahunPelajaran: string;
+  semester: string;
+  sikap: SikapRapor;
+  catatanWaliKelas: string;
+  waliKelasNama?: string;
+  diperbaruiOleh: string;
+  diperbaruiPada: string;
+}
+
+export interface RaporConfig {
+  namaMadrasah: string;
+  subjudulKop: string;
+  alamatKop: string;
+  tahunPelajaran: string;
+  semester: string;
+  kotaTanggalTtd: string;
+  kepalaMadrasahNama: string;
+  kepalaMadrasahNip?: string;
+  diperbaruiOleh: string;
+  diperbaruiPada: string;
 }
 export interface LaporanPembelajaranRecord {
   id: string;
