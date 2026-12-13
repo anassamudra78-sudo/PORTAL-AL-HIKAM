@@ -620,7 +620,14 @@ html:not(.dark) [role='dialog'] select option {
     print-color-adjust: exact !important;
   }
 
-  body.printing-rapor #root {
+  body.printing-rapor #root,
+  body.printing-rapor .no-print,
+  body.printing-rapor header,
+  body.printing-rapor nav,
+  body.printing-rapor aside,
+  body.printing-rapor .st-sidebar,
+  body.printing-rapor .st-bottomnav,
+  body.printing-rapor .st-hamburger {
     display: none !important;
   }
 
@@ -639,9 +646,21 @@ html:not(.dark) [role='dialog'] select option {
 
   body.printing-rapor .rapor-print-portal > div {
     max-width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
     margin: 0 !important;
   }
 
+  body.printing-rapor #lembar-rapor,
+  body.printing-rapor .rapor-print-sheet,
+  body.printing-rapor .rapor-print-sheet > div {
+    position: static !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  body.printing-rapor #lembar-rapor,
   body.printing-rapor .rapor-print-sheet {
     box-shadow: none !important;
     border-radius: 4px !important;

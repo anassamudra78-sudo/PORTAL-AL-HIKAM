@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import {
   Award,
   BookOpen,
@@ -561,16 +561,95 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
     }
   };
 
-  const handlePrintRapor = () => {
+  const openPrintWindowFallback = () => {
+    const sheetEl = document.getElementById('lembar-rapor');
+    if (!sheetEl) return;
+    const styleTags = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
+      .map((el) => el.outerHTML)
+      .join('\n');
+    const safeTitle = (selectedSantri?.nama || 'Santri').replace(/[<>]/g, '');
+    const printWin = window.open('', '_blank', 'width=960,height=1100');
+    if (!printWin) return;
+    printWin.document.open();
+    printWin.document.write(`<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <base href="${window.location.origin}/" />
+  <title>Rapor Hasil Belajar Santri — ${safeTitle}</title>
+  ${styleTags}
+  <style>
+    @page { size: A4 portrait; margin: 8mm 10mm; }
+    html, body { background: #ffffff !important; margin: 0; padding: 12px; height: auto !important; overflow: visible !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    #lembar-rapor, .rapor-print-sheet, .rapor-print-sheet > div { position: static !important; height: auto !important; max-height: none !important; overflow: visible !important; box-shadow: none !important; }
+    .rapor-overflow-table { overflow: visible !important; }
+    .rapor-overflow-table table { min-width: 0 !important; width: 100% !important; }
+    .rapor-print-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    .rapor-print-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+    .rapor-print-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+    @media print { body { padding: 0; } }
+  </style>
+</head>
+<body>
+  ${sheetEl.outerHTML}
+  <script>
+    window.addEventListener('load', function () {
+      setTimeout(function () {
+        window.focus();
+        window.print();
+      }, 250);
+    });
+  </script>
+</body>
+</html>`);
+    printWin.document.close();
+  };
+
+  const handleCetakRapor = () => {
+    if (!selectedSantri) return;
+    if (!previewOpen) {
+      flushSync(() => {
+        setPreviewOpen(true);
+      });
+    }
+
     document.body.classList.add('printing-rapor');
     const cleanup = () => {
       document.body.classList.remove('printing-rapor');
       window.removeEventListener('afterprint', cleanup);
     };
     window.addEventListener('afterprint', cleanup);
-    setTimeout(() => {
+
+    let beforePrintFired = false;
+    const onBeforePrint = () => {
+      beforePrintFired = true;
+    };
+    window.addEventListener('beforeprint', onBeforePrint, { once: true });
+
+    const startTs = Date.now();
+    let printFailed = false;
+    try {
       window.print();
-    }, 60);
+    } catch {
+      printFailed = true;
+    }
+    const elapsed = Date.now() - startTs;
+    window.removeEventListener('beforeprint', onBeforePrint);
+
+    const isInsideIframe = (() => {
+      try {
+        return window.self !== window.top;
+      } catch {
+        return true;
+      }
+    })();
+
+    if (printFailed || (isInsideIframe && !beforePrintFired && elapsed < 40)) {
+      cleanup();
+      openPrintWindowFallback();
+      return;
+    }
+
     setTimeout(cleanup, 4000);
   };
 
@@ -599,14 +678,24 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
         subtitle="Nilai tiap mapel ditarik otomatis dari input masing-masing ustadz sesuai mapel jenjang/kelas."
         action={
           selectedSantri && (
-            <button
-              type="button"
-              onClick={() => setPreviewOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] px-4 py-2 text-xs font-bold text-white hover:bg-[#082c21] cursor-pointer whitespace-nowrap shadow-xs"
-            >
-              <Eye className="h-3.5 w-3.5 text-[#E3BA54]" />
-              <span>Review &amp; Cetak Rapor</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPreviewOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#0B3D2E] dark:border-emerald-500/60 bg-white dark:bg-[#0A1914] px-3.5 py-2 text-xs font-bold text-[#0B3D2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer whitespace-nowrap shadow-xs"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>Review Rapor</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCetakRapor()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] px-4 py-2 text-xs font-bold text-white hover:bg-[#082c21] cursor-pointer whitespace-nowrap shadow-xs"
+              >
+                <Printer className="h-3.5 w-3.5 text-[#E3BA54]" />
+                <span>Cetak Rapor</span>
+              </button>
+            </div>
           )
         }
       >
@@ -985,10 +1074,18 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
                           setPreviewOpen(true);
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] px-4 py-2 text-xs font-bold text-white hover:bg-[#082c21] disabled:opacity-60 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#C59B27]/70 bg-[#FDF8E8] dark:bg-[#10261F] px-4 py-2 text-xs font-bold text-[#8F6510] dark:text-[#E8C55A] hover:bg-[#F8EED0] dark:hover:bg-[#16362B] disabled:opacity-60 cursor-pointer"
                     >
-                      <FileText className="h-3.5 w-3.5 text-[#E3BA54]" />
-                      <span>{canEdit ? 'Simpan & Review Rapor' : 'Review & Cetak Rapor'}</span>
+                      <FileText className="h-3.5 w-3.5" />
+                      <span>{canEdit ? 'Simpan & Review Rapor' : 'Review Rapor'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCetakRapor()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] px-4 py-2 text-xs font-bold text-white hover:bg-[#082c21] cursor-pointer"
+                    >
+                      <Printer className="h-3.5 w-3.5 text-[#E3BA54]" />
+                      <span>Cetak Rapor</span>
                     </button>
                   </div>
                 </div>
@@ -1108,7 +1205,7 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={handlePrintRapor}
+                    onClick={() => handleCetakRapor()}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#14452F] px-4 py-2 text-xs font-bold text-white hover:bg-[#0f3624] cursor-pointer shadow-xs"
                   >
                     <Printer className="h-3.5 w-3.5 text-[#E5C158]" />
@@ -1118,7 +1215,10 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
               </div>
 
               {/* Lembar Rapor Resmi (Putih-Krem + Bingkai Ganda Hijau Tua & Emas) */}
-              <div className="rapor-print-sheet relative overflow-hidden rounded-xl border-[3px] border-[#14452F] bg-[#FAF9F4] p-1.5 sm:p-2 text-[#1A2B23] shadow-2xl">
+              <div
+                id="lembar-rapor"
+                className="rapor-print-sheet relative overflow-hidden rounded-xl border-[3px] border-[#14452F] bg-[#FAF9F4] p-1.5 sm:p-2 text-[#1A2B23] shadow-2xl"
+              >
                 <div className="relative overflow-hidden rounded-lg border-[1.5px] border-[#C59B27] bg-gradient-to-b from-[#FFFFFF] via-[#FAF9F4] to-[#F7F4EA] px-4 py-5 sm:px-8 sm:py-7 space-y-5">
                   {/* Ornamen Sudut Geometris Islami Halus */}
                   <svg
