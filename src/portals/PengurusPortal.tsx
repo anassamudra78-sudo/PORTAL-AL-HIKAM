@@ -1846,18 +1846,18 @@ export function PengurusPortal({
               </div>
             )}
 
-          {/* PERIZINAN KELUAR & KEMBALI (3 METODE VERIFIKASI) */}
+          {/* PERIZINAN & GERBANG */}
           {section === 'perizinan' && rbac.allowedSections.has('perizinan') && (
-            <div className="space-y-6">
+            <div className="space-y-4">
               <PageHeader
                 title={
                   rbac.canKeamanan
-                    ? 'Perizinan Keluar & Kembali (3 Metode Verifikasi)'
+                    ? 'Perizinan & Gerbang'
                     : 'Rekomendasi Izin & Pemantauan Santri'
                 }
                 subtitle={
                   rbac.canKeamanan
-                    ? 'Verifikasi gerbang melalui QR Code, Face Recognition kamera pos gerbang, atau Verifikasi Manual Petugas dengan alasan dan pencatatan keterlambatan.'
+                    ? 'Verifikasi gerbang dan catatan izin keluar atau pulang santri.'
                     : 'Ajukan rekomendasi izin santri untuk ditindaklanjuti oleh Dewan Pengasuh atau Pengurus Keamanan & Gerbang.'
                 }
               />
@@ -1869,6 +1869,7 @@ export function PengurusPortal({
                 securityRestrictionLabel={
                   !rbac.canKeamanan ? 'Akses Khusus Divisi Keamanan' : undefined
                 }
+                compactLayout
                 onReload={loadData}
               />
             </div>

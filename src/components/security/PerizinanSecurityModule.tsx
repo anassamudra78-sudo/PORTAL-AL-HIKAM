@@ -137,6 +137,7 @@ export function PerizinanSecurityModule({
   santriList,
   canVerify,
   securityRestrictionLabel,
+  compactLayout = false,
   onReload,
 }: {
   user: UserAccount;
@@ -144,12 +145,16 @@ export function PerizinanSecurityModule({
   santriList: SantriRecord[];
   canVerify: boolean;
   securityRestrictionLabel?: string;
+  compactLayout?: boolean;
   onReload: () => Promise<void>;
 }) {
   const [categoryFilter, setCategoryFilter] = useState<'semua' | 'izin_keluar' | 'izin_pulang'>(
     'semua'
   );
   const [statusFilter, setStatusFilter] = useState<string>('semua');
+  const [compactTab, setCompactTab] = useState<
+    'semua' | 'keluar_sementara' | 'pulang' | 'terlambat'
+  >('semua');
   const [createOpen, setCreateOpen] = useState(false);
   const [posGerbangOpen, setPosGerbangOpen] = useState(false);
   const [verifyModal, setVerifyModal] = useState<{
@@ -218,7 +223,19 @@ export function PerizinanSecurityModule({
     [perizinanList]
   );
 
+  const terlambatList = useMemo(
+    () => perizinanList.filter((i) => i.keterlambatanMenit > 0),
+    [perizinanList]
+  );
+
   const filteredList = useMemo(() => {
+    if (compactLayout) {
+      if (compactTab === 'keluar_sementara') return izinKeluarList;
+      if (compactTab === 'pulang') return izinPulangList;
+      if (compactTab === 'terlambat') return terlambatList;
+      return perizinanList;
+    }
+
     let base = perizinanList;
     if (categoryFilter === 'izin_keluar') {
       base = izinKeluarList;
@@ -231,7 +248,16 @@ export function PerizinanSecurityModule({
       return base.filter((i) => i.keterlambatanMenit > 0);
     }
     return base.filter((i) => i.status === statusFilter);
-  }, [perizinanList, izinKeluarList, izinPulangList, categoryFilter, statusFilter]);
+  }, [
+    compactLayout,
+    compactTab,
+    perizinanList,
+    izinKeluarList,
+    izinPulangList,
+    terlambatList,
+    categoryFilter,
+    statusFilter,
+  ]);
 
   const openCreateModal = (defaultCat: 'izin_keluar' | 'izin_pulang' = 'izin_keluar') => {
     const firstKamar = kamarOptions[0]?.key ?? 'SEMUA';
@@ -398,189 +424,333 @@ export function PerizinanSecurityModule({
   const pulangSedangDiRumah = izinPulangList.filter((i) => i.status === 'sedang_keluar').length;
 
   return (
-    <div className="space-y-6">
-      {/* Header Banner & Action Buttons */}
-      <div className="bg-[#F3FAF6] dark:bg-[#10261F] border border-[#CFE4D8] dark:border-emerald-800/70 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <ShieldAlert className="w-5 h-5 text-[#0C3B2E] dark:text-emerald-200 shrink-0 mt-0.5" />
-          <div className="text-xs sm:text-sm text-[#1F352D] dark:text-slate-100 leading-relaxed">
-            <span className="font-semibold text-[#0C3B2E] dark:text-emerald-200">
-              Sistem Keamanan Gerbang 3 Metode Verifikasi:
-            </span>{' '}
-            Mendukung pemindaian <span className="font-medium">QR Code</span>,{' '}
-            <span className="font-medium">Face Recognition (Kamera Pos Gerbang)</span>, dan{' '}
-            <span className="font-medium">Verifikasi Manual Petugas</span> dengan pemisahan
-            pencatatan <span className="font-semibold text-[#0C3B2E] dark:text-emerald-200">Izin Keluar Sementara</span>{' '}
-            dan <span className="font-semibold text-[#9A721A] dark:text-[#E8C55A]">Izin Pulang</span>.
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {canVerify ? (
+    <div className={compactLayout ? 'space-y-4' : 'space-y-6'}>
+      {compactLayout ? (
+        <>
+          {/* Grid 3 Kartu Aksi Cepat Sejajar */}
+          <div className="grid grid-cols-3 gap-2.5 sm:gap-3" aria-label="Aksi Cepat Perizinan & Gerbang">
+            {canVerify ? (
+              <button
+                type="button"
+                onClick={() => setPosGerbangOpen(true)}
+                className="group rounded-2xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0D201A] hover:border-[#0B3D2E]/40 dark:hover:border-emerald-700/70 text-[#0B3D2E] dark:text-emerald-50 p-3 sm:px-4 sm:py-3.5 flex flex-col sm:flex-row items-center sm:items-center justify-center sm:justify-start gap-2 sm:gap-3 text-center sm:text-left shadow-[0_4px_16px_-4px_rgba(11,61,46,0.08)] active:scale-[0.98] transition-all cursor-pointer"
+              >
+                <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <ScanFace className="w-5 h-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs sm:text-sm font-bold leading-tight text-[#0B3D2E] dark:text-emerald-50">
+                    Pos Gerbang
+                  </span>
+                  <span className="hidden sm:block text-[11px] text-[#597067] dark:text-slate-400 mt-0.5 truncate">
+                    Scan wajah &amp; QR
+                  </span>
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled
+                aria-disabled="true"
+                title={securityRestrictionLabel || 'Akses Khusus Divisi Keamanan'}
+                className="rounded-2xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0D201A] text-[#0B3D2E] dark:text-emerald-50 p-3 sm:px-4 sm:py-3.5 flex flex-col sm:flex-row items-center sm:items-center justify-center sm:justify-start gap-2 sm:gap-3 text-center sm:text-left shadow-[0_4px_16px_-4px_rgba(11,61,46,0.08)] opacity-60 cursor-not-allowed"
+              >
+                <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Lock className="w-5 h-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs sm:text-sm font-bold leading-tight text-[#0B3D2E] dark:text-emerald-50">
+                    Pos Gerbang
+                  </span>
+                  <span className="hidden sm:block text-[11px] text-[#597067] dark:text-slate-400 mt-0.5 truncate">
+                    {securityRestrictionLabel || 'Khusus Keamanan'}
+                  </span>
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setPosGerbangOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D4AF37]/70 bg-[#FDF9EE] dark:bg-[#132B23] hover:bg-[#F7EED3] dark:hover:bg-[#1B3D32] text-[#7A5910] dark:text-[#E8C55A] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              onClick={() => openCreateModal('izin_keluar')}
+              className="group rounded-2xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0D201A] hover:border-[#0B3D2E]/40 dark:hover:border-emerald-700/70 text-[#0B3D2E] dark:text-emerald-50 p-3 sm:px-4 sm:py-3.5 flex flex-col sm:flex-row items-center sm:items-center justify-center sm:justify-start gap-2 sm:gap-3 text-center sm:text-left shadow-[0_4px_16px_-4px_rgba(11,61,46,0.08)] active:scale-[0.98] transition-all cursor-pointer"
             >
-              <ScanFace className="w-3.5 h-3.5" />
-              <span>Pos Gerbang Wajah</span>
-            </button>
-          ) : (
-            securityRestrictionLabel && (
-              <span
-                aria-disabled="true"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-300/80 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-xs font-semibold cursor-not-allowed whitespace-nowrap"
-              >
-                <Lock className="w-3.5 h-3.5 shrink-0" />
-                <span>{securityRestrictionLabel}</span>
+              <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <DoorOpen className="w-5 h-5" />
               </span>
-            )
+              <span className="min-w-0">
+                <span className="block text-xs sm:text-sm font-bold leading-tight text-[#0B3D2E] dark:text-emerald-50">
+                  Izin Keluar
+                </span>
+                <span className="hidden sm:block text-[11px] text-[#597067] dark:text-slate-400 mt-0.5 truncate">
+                  Keluar sementara
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openCreateModal('izin_pulang')}
+              className="group rounded-2xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0D201A] hover:border-[#0B3D2E]/40 dark:hover:border-emerald-700/70 text-[#0B3D2E] dark:text-emerald-50 p-3 sm:px-4 sm:py-3.5 flex flex-col sm:flex-row items-center sm:items-center justify-center sm:justify-start gap-2 sm:gap-3 text-center sm:text-left shadow-[0_4px_16px_-4px_rgba(11,61,46,0.08)] active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                <Home className="w-5 h-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-xs sm:text-sm font-bold leading-tight text-[#0B3D2E] dark:text-emerald-50">
+                  Izin Pulang
+                </span>
+                <span className="hidden sm:block text-[11px] text-[#597067] dark:text-slate-400 mt-0.5 truncate">
+                  Pulang ke rumah
+                </span>
+              </span>
+            </button>
+          </div>
+
+          {feedback && (
+            <div className="p-3 rounded-xl bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200">
+              {feedback}
+            </div>
           )}
-          <button
-            type="button"
-            onClick={() => openCreateModal('izin_keluar')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#0C3B2E] dark:border-[#D4AF37]/70 bg-white dark:bg-[#0D201A] hover:bg-[#E5F3EC] dark:hover:bg-[#1B3D32] text-[#0C3B2E] dark:text-emerald-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <DoorOpen className="w-3.5 h-3.5" />
-            <span>+ Catat Izin Keluar</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openCreateModal('izin_pulang')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Home className="w-3.5 h-3.5 text-[#E3BA54]" />
-            <span>+ Ajukan Izin Pulang</span>
-          </button>
-        </div>
-      </div>
 
-      {feedback && (
-        <div className="p-3.5 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200">
-          {feedback}
-        </div>
-      )}
-
-      {/* Pemisahan Kategori Utama: Izin Keluar Sementara vs. Izin Pulang */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <button
-          type="button"
-          onClick={() => setCategoryFilter('semua')}
-          className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
-            categoryFilter === 'semua'
-              ? 'border-[#0C3B2E] dark:border-[#D4AF37]/70 bg-[#0C3B2E] dark:bg-[#14533E] text-white shadow-xs'
-              : 'border-[#DCE5E0] dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] hover:border-[#0C3B2E]/50 text-[#14241E] dark:text-slate-100'
-          }`}
-        >
-          <div className="text-[11px] font-semibold opacity-80">Semua Log Perizinan</div>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className="font-display text-2xl font-bold tabular-nums">
-              {perizinanList.length}
-            </span>
-            <span className="text-[11px] opacity-85">
-              {keluarSedangDiLuar + pulangSedangDiRumah} aktif di luar
-            </span>
+          {/* Bilah Filter/Tab Status Ringkas dengan Angka Jumlah */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden p-1 rounded-xl bg-[#FAFDFB] dark:bg-[#0D201A] border border-[#D3E2DA] dark:border-[#1E3B31] w-full sm:w-fit">
+            {[
+              { id: 'semua' as const, label: 'Semua', count: perizinanList.length },
+              {
+                id: 'keluar_sementara' as const,
+                label: 'Keluar Sementara',
+                count: izinKeluarList.length,
+              },
+              { id: 'pulang' as const, label: 'Pulang', count: izinPulangList.length },
+              { id: 'terlambat' as const, label: 'Terlambat', count: terlambatList.length },
+            ].map((tab) => {
+              const active = compactTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setCompactTab(tab.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-xs'
+                      : 'text-[#526B61] dark:text-slate-300 hover:bg-[#E7EFEA]/70 dark:hover:bg-[#132B23] hover:text-[#0B3D2E] dark:hover:text-emerald-200'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md font-mono text-[10px] tabular-nums ${
+                      active
+                        ? 'bg-white/15 text-[#FCEBA8]'
+                        : tab.id === 'terlambat' && tab.count > 0
+                        ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                        : 'bg-[#E7EFEA] dark:bg-[#132B23] text-[#0B3D2E] dark:text-emerald-200'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
-        </button>
+        </>
+      ) : (
+        <>
+          {/* Header Banner & Action Buttons */}
+          <div className="bg-[#F3FAF6] dark:bg-[#10261F] border border-[#CFE4D8] dark:border-emerald-800/70 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <ShieldAlert className="w-5 h-5 text-[#0C3B2E] dark:text-emerald-200 shrink-0 mt-0.5" />
+              <div className="text-xs sm:text-sm text-[#1F352D] dark:text-slate-100 leading-relaxed">
+                <span className="font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                  Sistem Keamanan Gerbang 3 Metode Verifikasi:
+                </span>{' '}
+                Mendukung pemindaian <span className="font-medium">QR Code</span>,{' '}
+                <span className="font-medium">Face Recognition (Kamera Pos Gerbang)</span>, dan{' '}
+                <span className="font-medium">Verifikasi Manual Petugas</span> dengan pemisahan
+                pencatatan <span className="font-semibold text-[#0C3B2E] dark:text-emerald-200">Izin Keluar Sementara</span>{' '}
+                dan <span className="font-semibold text-[#9A721A] dark:text-[#E8C55A]">Izin Pulang</span>.
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {canVerify ? (
+                <button
+                  type="button"
+                  onClick={() => setPosGerbangOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D4AF37]/70 bg-[#FDF9EE] dark:bg-[#132B23] hover:bg-[#F7EED3] dark:hover:bg-[#1B3D32] text-[#7A5910] dark:text-[#E8C55A] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <ScanFace className="w-3.5 h-3.5" />
+                  <span>Pos Gerbang Wajah</span>
+                </button>
+              ) : (
+                securityRestrictionLabel && (
+                  <span
+                    aria-disabled="true"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-300/80 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-xs font-semibold cursor-not-allowed whitespace-nowrap"
+                  >
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span>{securityRestrictionLabel}</span>
+                  </span>
+                )
+              )}
+              <button
+                type="button"
+                onClick={() => openCreateModal('izin_keluar')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#0C3B2E] dark:border-[#D4AF37]/70 bg-white dark:bg-[#0D201A] hover:bg-[#E5F3EC] dark:hover:bg-[#1B3D32] text-[#0C3B2E] dark:text-emerald-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <DoorOpen className="w-3.5 h-3.5" />
+                <span>+ Catat Izin Keluar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openCreateModal('izin_pulang')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Home className="w-3.5 h-3.5 text-[#E3BA54]" />
+                <span>+ Ajukan Izin Pulang</span>
+              </button>
+            </div>
+          </div>
 
-        <button
-          type="button"
-          onClick={() => setCategoryFilter('izin_keluar')}
-          className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
-            categoryFilter === 'izin_keluar'
-              ? 'border-[#0C3B2E] dark:border-[#D4AF37]/70 bg-[#0C3B2E] dark:bg-[#14533E] text-white shadow-xs'
-              : 'border-[#DCE5E0] dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] hover:border-[#0C3B2E]/50 text-[#14241E] dark:text-slate-100'
-          }`}
-        >
-          <div className="flex items-center justify-between text-[11px] font-semibold">
-            <span className="inline-flex items-center gap-1.5">
-              <DoorOpen className="w-3.5 h-3.5" />
-              Izin Keluar Sementara
-            </span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[10px] ${
+          {feedback && (
+            <div className="p-3.5 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200">
+              {feedback}
+            </div>
+          )}
+
+          {/* Pemisahan Kategori Utama: Izin Keluar Sementara vs. Izin Pulang */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <button
+              type="button"
+              onClick={() => setCategoryFilter('semua')}
+              className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                categoryFilter === 'semua'
+                  ? 'border-[#0C3B2E] dark:border-[#D4AF37]/70 bg-[#0C3B2E] dark:bg-[#14533E] text-white shadow-xs'
+                  : 'border-[#DCE5E0] dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] hover:border-[#0C3B2E]/50 text-[#14241E] dark:text-slate-100'
+              }`}
+            >
+              <div className="text-[11px] font-semibold opacity-80">Semua Log Perizinan</div>
+              <div className="mt-1 flex items-baseline justify-between">
+                <span className="font-display text-2xl font-bold tabular-nums">
+                  {perizinanList.length}
+                </span>
+                <span className="text-[11px] opacity-85">
+                  {keluarSedangDiLuar + pulangSedangDiRumah} aktif di luar
+                </span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCategoryFilter('izin_keluar')}
+              className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
                 categoryFilter === 'izin_keluar'
-                  ? 'bg-white/15 text-white'
-                  : 'bg-emerald-50 dark:bg-emerald-950/50 text-[#0C3B2E] dark:text-emerald-200'
+                  ? 'border-[#0C3B2E] dark:border-[#D4AF37]/70 bg-[#0C3B2E] dark:bg-[#14533E] text-white shadow-xs'
+                  : 'border-[#DCE5E0] dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] hover:border-[#0C3B2E]/50 text-[#14241E] dark:text-slate-100'
               }`}
             >
-              {keluarSedangDiLuar} di luar
-            </span>
-          </div>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className="font-display text-2xl font-bold tabular-nums">
-              {izinKeluarList.length}
-            </span>
-            <span className="text-[11px] opacity-80">Berobat, beli kitab, urusan singkat</span>
-          </div>
-        </button>
+              <div className="flex items-center justify-between text-[11px] font-semibold">
+                <span className="inline-flex items-center gap-1.5">
+                  <DoorOpen className="w-3.5 h-3.5" />
+                  Izin Keluar Sementara
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] ${
+                    categoryFilter === 'izin_keluar'
+                      ? 'bg-white/15 text-white'
+                      : 'bg-emerald-50 dark:bg-emerald-950/50 text-[#0C3B2E] dark:text-emerald-200'
+                  }`}
+                >
+                  {keluarSedangDiLuar} di luar
+                </span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between">
+                <span className="font-display text-2xl font-bold tabular-nums">
+                  {izinKeluarList.length}
+                </span>
+                <span className="text-[11px] opacity-80">Berobat, beli kitab, urusan singkat</span>
+              </div>
+            </button>
 
-        <button
-          type="button"
-          onClick={() => setCategoryFilter('izin_pulang')}
-          className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
-            categoryFilter === 'izin_pulang'
-              ? 'border-[#0C3B2E] dark:border-[#D4AF37]/70 bg-[#0C3B2E] dark:bg-[#14533E] text-white shadow-xs'
-              : 'border-[#DCE5E0] dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] hover:border-[#0C3B2E]/50 text-[#14241E] dark:text-slate-100'
-          }`}
-        >
-          <div className="flex items-center justify-between text-[11px] font-semibold">
-            <span className="inline-flex items-center gap-1.5">
-              <Home className="w-3.5 h-3.5" />
-              Izin Pulang ke Rumah
-            </span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[10px] ${
+            <button
+              type="button"
+              onClick={() => setCategoryFilter('izin_pulang')}
+              className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
                 categoryFilter === 'izin_pulang'
-                  ? 'bg-[#E3BA54] text-[#06211A]'
-                  : 'bg-amber-50 dark:bg-amber-950/40 text-[#9A721A] dark:text-[#E8C55A]'
+                  ? 'border-[#0C3B2E] dark:border-[#D4AF37]/70 bg-[#0C3B2E] dark:bg-[#14533E] text-white shadow-xs'
+                  : 'border-[#DCE5E0] dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] hover:border-[#0C3B2E]/50 text-[#14241E] dark:text-slate-100'
               }`}
             >
-              {pulangSedangDiRumah} sedang pulang
-            </span>
+              <div className="flex items-center justify-between text-[11px] font-semibold">
+                <span className="inline-flex items-center gap-1.5">
+                  <Home className="w-3.5 h-3.5" />
+                  Izin Pulang ke Rumah
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] ${
+                    categoryFilter === 'izin_pulang'
+                      ? 'bg-[#E3BA54] text-[#06211A]'
+                      : 'bg-amber-50 dark:bg-amber-950/40 text-[#9A721A] dark:text-[#E8C55A]'
+                  }`}
+                >
+                  {pulangSedangDiRumah} sedang pulang
+                </span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between">
+                <span className="font-display text-2xl font-bold tabular-nums">
+                  {izinPulangList.length}
+                </span>
+                <span className="text-[11px] opacity-80">Pulang sambang & keperluan rumah</span>
+              </div>
+            </button>
           </div>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className="font-display text-2xl font-bold tabular-nums">
-              {izinPulangList.length}
-            </span>
-            <span className="text-[11px] opacity-80">Pulang sambang & keperluan rumah</span>
-          </div>
-        </button>
-      </div>
 
-      {/* Filter Status Segmented Bar */}
-      <div className="flex flex-wrap items-center gap-1.5 p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg w-fit">
-        {[
-          { id: 'semua', label: 'Semua Status' },
-          { id: 'menunggu_persetujuan', label: 'Menunggu' },
-          { id: 'disetujui', label: 'Siap Keluar' },
-          { id: 'sedang_keluar', label: 'Sedang Keluar / Pulang' },
-          { id: 'terlambat', label: 'Terlambat' },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setStatusFilter(tab.id)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-              statusFilter === tab.id
-                ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 font-semibold shadow-xs'
-                : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+          {/* Filter Status Segmented Bar */}
+          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg w-fit">
+            {[
+              { id: 'semua', label: 'Semua Status' },
+              { id: 'menunggu_persetujuan', label: 'Menunggu' },
+              { id: 'disetujui', label: 'Siap Keluar' },
+              { id: 'sedang_keluar', label: 'Sedang Keluar / Pulang' },
+              { id: 'terlambat', label: 'Terlambat' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  statusFilter === tab.id
+                    ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 font-semibold shadow-xs'
+                    : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       {/* Main Perizinan Table */}
       <DataPanel
         title={
-          categoryFilter === 'izin_pulang'
+          compactLayout
+            ? compactTab === 'pulang'
+              ? 'Daftar Izin Pulang'
+              : compactTab === 'keluar_sementara'
+              ? 'Daftar Izin Keluar Sementara'
+              : compactTab === 'terlambat'
+              ? 'Daftar Santri Terlambat'
+              : 'Daftar Riwayat Perizinan Santri'
+            : categoryFilter === 'izin_pulang'
             ? 'Daftar & Log Izin Pulang Santri'
             : categoryFilter === 'izin_keluar'
             ? 'Daftar & Log Izin Keluar Sementara'
             : 'Daftar & Log Verifikasi Perizinan Santri'
         }
-        subtitle="Audit lengkap jadwal, metode verifikasi gerbang, identitas petugas, serta perhitungan keterlambatan."
+        subtitle={
+          compactLayout
+            ? undefined
+            : 'Audit lengkap jadwal, metode verifikasi gerbang, identitas petugas, serta perhitungan keterlambatan.'
+        }
         noPadding
       >
         {filteredList.length === 0 ? (
