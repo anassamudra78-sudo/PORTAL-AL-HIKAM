@@ -2537,7 +2537,7 @@ export function AsatidzPortal({
             <div className="space-y-6">
               <PageHeader
                 title="Rapor & Rekap Laporan Per Santri"
-                subtitle="Rekap nilai otomatis per kelas & mapel, pengisian sikap & catatan wali kelas, penarikan absensi/perizinan kuartal berjalan, serta review & cetak rapor."
+                subtitle="Rekap nilai otomatis per kelas & mapel, pengisian sikap & catatan wali kelas, penarikan absensi/perizinan otomatis, serta review & cetak rapor."
                 action={
                   <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
                     <button

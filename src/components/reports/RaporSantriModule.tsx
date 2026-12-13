@@ -420,6 +420,18 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
           ) / 10
         : null;
 
+    const mapelAvgByKey: Record<string, number | null> = {};
+    for (const mp of resolvedMapels) {
+      const key = norm(mp.namaPelajaran);
+      const scores = rows
+        .map((r) => r.mapelScores.find((m) => norm(m.namaPelajaran) === key)?.nilaiAngka ?? null)
+        .filter((val): val is number => val !== null && Number.isFinite(val));
+      mapelAvgByKey[key] =
+        scores.length > 0
+          ? Math.round((scores.reduce((acc, val) => acc + val, 0) / scores.length) * 10) / 10
+          : null;
+    }
+
     return {
       rows: rows.map((r) => ({
         ...r,
@@ -428,6 +440,7 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
       totalClassmates: rows.length,
       rankedCount: rankedEligible.length,
       classAverage: classAvg,
+      mapelAvgByKey,
     };
   }, [classmates, nilai, resolvedMapels, raporList, tahunPelajaran, semester]);
 
@@ -724,68 +737,71 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
               </div>
             ) : (
               <div className="w-full overflow-x-auto">
-                <table className="w-full min-w-[680px] text-left border-collapse text-xs">
+                <table className="w-full min-w-[700px] text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                       <th className="py-3 px-4 w-12 whitespace-nowrap">No</th>
-                      <th className="py-3 px-4 whitespace-nowrap">Mata Pelajaran / Kitab</th>
-                      <th className="py-3 px-4 whitespace-nowrap">Bidang</th>
-                      <th className="py-3 px-4 text-right whitespace-nowrap">KKM</th>
-                      <th className="py-3 px-4 text-right whitespace-nowrap">Nilai</th>
+                      <th className="py-3 px-4 max-w-[220px] whitespace-nowrap">Mata Pelajaran / Kitab</th>
+                      <th className="py-3 px-4 text-center whitespace-nowrap">KKM</th>
+                      <th className="py-3 px-4 text-right whitespace-nowrap">Nilai Angka</th>
+                      <th className="py-3 px-4 text-right whitespace-nowrap">Nilai Rata-rata</th>
                       <th className="py-3 px-4 text-center whitespace-nowrap">Predikat</th>
                       <th className="py-3 px-4 whitespace-nowrap">Pengampu &amp; Catatan</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
-                    {(currentStudentSummary?.mapelScores ?? []).map((row, idx) => (
-                      <tr key={row.id} className="hover:bg-[#F7FBF8] dark:hover:bg-[#10261F]">
-                        <td className="py-3 px-4 font-mono text-[#647D73] dark:text-slate-400">
-                          {idx + 1}
-                        </td>
-                        <td className="py-3 px-4 font-semibold text-[#0B3D2E] dark:text-emerald-200 whitespace-nowrap">
-                          {row.namaPelajaran}
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap text-[#4C635A] dark:text-slate-300">
-                          {row.kategori}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[#647D73] dark:text-slate-400">
-                          {row.kkm}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#0B3D2E] dark:text-emerald-200">
-                          {row.nilaiAngka !== null ? row.nilaiAngka : '—'}
-                        </td>
-                        <td className="py-3 px-4 text-center whitespace-nowrap">
-                          {row.nilaiRecord ? (
-                            <StatusIndicator
-                              label={row.nilaiRecord.predikat}
-                              tone={row.nilaiRecord.nilaiAkhir >= row.kkm ? 'success' : 'warning'}
-                            />
-                          ) : (
-                            <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                              Belum dinilai
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-[11px] text-[#4C635A] dark:text-slate-300">
-                          {row.nilaiRecord ? (
-                            <div>
-                              <span className="font-medium text-[#14241E] dark:text-slate-200">
-                                {row.nilaiRecord.ustadzNama}
+                    {(currentStudentSummary?.mapelScores ?? []).map((row, idx) => {
+                      const mapelAvg = classSummary.mapelAvgByKey[norm(row.namaPelajaran)];
+                      return (
+                        <tr key={row.id} className="hover:bg-[#F7FBF8] dark:hover:bg-[#10261F]">
+                          <td className="py-3 px-4 font-mono text-[#647D73] dark:text-slate-400">
+                            {idx + 1}
+                          </td>
+                          <td className="py-3 px-4 max-w-[220px] font-semibold text-[#0B3D2E] dark:text-emerald-200">
+                            {row.namaPelajaran}
+                          </td>
+                          <td className="py-3 px-4 text-center font-mono tabular-nums text-[#647D73] dark:text-slate-400">
+                            {row.kkm}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#0B3D2E] dark:text-emerald-200">
+                            {row.nilaiAngka !== null ? row.nilaiAngka : '—'}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-[#4C635A] dark:text-slate-300">
+                            {mapelAvg !== null && mapelAvg !== undefined ? mapelAvg : '—'}
+                          </td>
+                          <td className="py-3 px-4 text-center whitespace-nowrap">
+                            {row.nilaiRecord ? (
+                              <StatusIndicator
+                                label={formatPredikatRaporDocument(row.nilaiAngka, row.nilaiRecord.predikat).label}
+                                tone={row.nilaiRecord.nilaiAkhir >= row.kkm ? 'success' : 'warning'}
+                              />
+                            ) : (
+                              <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                                Belum dinilai
                               </span>
-                              {row.nilaiRecord.catatan && ` — ${row.nilaiRecord.catatan}`}
-                            </div>
-                          ) : (
-                            <span className="text-slate-400 dark:text-slate-500 italic">
-                              Menunggu input ustadz pengampu
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-[11px] text-[#4C635A] dark:text-slate-300">
+                            {row.nilaiRecord ? (
+                              <div>
+                                <span className="font-medium text-[#14241E] dark:text-slate-200">
+                                  {row.nilaiRecord.ustadzNama}
+                                </span>
+                                {row.nilaiRecord.catatan && ` — ${row.nilaiRecord.catatan}`}
+                              </div>
+                            ) : (
+                              <span className="text-slate-400 dark:text-slate-500 italic">
+                                Menunggu input ustadz pengampu
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                   <tfoot>
                     <tr className="border-t-2 border-[#D3E2DA] dark:border-[#1E3B31] bg-[#F3F8F5] dark:bg-[#0A1914] font-bold text-[#0B3D2E] dark:text-emerald-200">
-                      <td colSpan={4} className="py-3 px-4 text-right">
+                      <td colSpan={3} className="py-3 px-4 text-right">
                         Jumlah Nilai / Rata-rata Santri / Rata-rata Kelas
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums">
@@ -793,10 +809,10 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
                           ? currentStudentSummary.jumlahNilai
                           : '—'}
                       </td>
-                      <td className="py-3 px-4 text-center font-mono tabular-nums">
+                      <td className="py-3 px-4 text-right font-mono tabular-nums">
                         {currentStudentSummary?.rataRata ?? '—'}
                       </td>
-                      <td className="py-3 px-4 text-[11px]">
+                      <td colSpan={2} className="py-3 px-4 text-[11px]">
                         Rata-rata Kelas: <span className="font-mono">{classSummary.classAverage ?? '—'}</span>
                         {' · '}
                         Peringkat:{' '}
@@ -813,28 +829,20 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
             )}
           </DataPanel>
 
-          {/* SIKAP, CATATAN WALI KELAS & TARIK ABSENSI/PERIZINAN OTOMATIS */}
+          {/* SIKAP, CATATAN WALI KELAS & REKAP KEHADIRAN OTOMATIS */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            {/* Tarik Absensi & Perizinan Otomatis Kuartal Berjalan */}
+            {/* Tarik Absensi & Perizinan Otomatis */}
             <div className="lg:col-span-5">
               <DataPanel
-                title="Perizinan & Absensi Kuartal Berjalan"
-                subtitle={`Ditarik otomatis untuk ${quarterInfo.label}`}
+                title="Rekap Kehadiran & Absensi"
+                subtitle="Ditarik otomatis dari data kehadiran dan perizinan santri."
               >
                 <div className="space-y-3">
-                  <div className="flex items-center gap-2 rounded-xl border border-[#DCE6E0] dark:border-[#1E3B31] bg-[#F6FAF7] dark:bg-[#0A1914] px-3 py-2 text-[11px] text-[#4C635A] dark:text-slate-300">
-                    <Calendar className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-300 shrink-0" />
-                    <span>
-                      Periode: <strong>{quarterInfo.startDate}</strong> s.d.{' '}
-                      <strong>{quarterInfo.endDate}</strong>
-                    </span>
-                  </div>
-
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                          <th className="py-2 px-2">Komponen Kuartal</th>
+                          <th className="py-2 px-2">Komponen</th>
                           <th className="py-2 px-2 text-right">Jumlah</th>
                         </tr>
                       </thead>
@@ -1274,19 +1282,25 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
                       />
                       <div className="overflow-hidden rounded-xl border border-[#14452F]/35 bg-white/95 shadow-2xs">
                         <div className="rapor-overflow-table w-full overflow-x-auto">
-                          <table className="w-full min-w-[540px] border-collapse text-xs">
+                          <table className="w-full min-w-[560px] border-collapse text-xs">
                             <thead>
-                              <tr className="bg-[#1B4D3E] text-white text-[11px] uppercase tracking-wider">
-                                <th className="border-b border-r border-[#C59B27]/40 px-3 py-2.5 text-center w-12">
+                              <tr className="bg-[#1B4D3E] text-white text-[10.5px] uppercase tracking-wider">
+                                <th className="border-b border-r border-[#C59B27]/40 px-2.5 py-2.5 text-center w-10">
                                   No
                                 </th>
-                                <th className="border-b border-r border-[#C59B27]/40 px-3.5 py-2.5 text-left">
+                                <th className="border-b border-r border-[#C59B27]/40 px-3 py-2.5 text-left w-[30%] max-w-[190px]">
                                   Mata Pelajaran / Kitab
                                 </th>
-                                <th className="border-b border-r border-[#C59B27]/40 px-3 py-2.5 text-center w-28">
+                                <th className="border-b border-r border-[#C59B27]/40 px-2.5 py-2.5 text-center w-14">
+                                  KKM
+                                </th>
+                                <th className="border-b border-r border-[#C59B27]/40 px-2.5 py-2.5 text-center w-24">
                                   Nilai Angka
                                 </th>
-                                <th className="border-b border-[#C59B27]/40 px-3.5 py-2.5 text-center w-40">
+                                <th className="border-b border-r border-[#C59B27]/40 px-2.5 py-2.5 text-center w-24">
+                                  Nilai Rata-rata
+                                </th>
+                                <th className="border-b border-[#C59B27]/40 px-3 py-2.5 text-center w-36">
                                   Predikat
                                 </th>
                               </tr>
@@ -1297,31 +1311,35 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
                                   row.nilaiAngka,
                                   row.nilaiRecord?.predikat
                                 );
+                                const mapelAvg = classSummary.mapelAvgByKey[norm(row.namaPelajaran)];
                                 return (
                                   <tr
                                     key={row.id}
                                     className="odd:bg-white even:bg-[#FAF7EE] border-b border-[#E6DFC8]"
                                   >
-                                    <td className="border-r border-[#E6DFC8] px-3 py-2 text-center font-mono text-[#526B61]">
+                                    <td className="border-r border-[#E6DFC8] px-2.5 py-2 text-center font-mono text-[#526B61]">
                                       {idx + 1}
                                     </td>
-                                    <td className="border-r border-[#E6DFC8] px-3.5 py-2 font-semibold text-[#14241E]">
-                                      <div>{row.namaPelajaran}</div>
-                                      <div className="text-[10px] font-normal text-[#597067]">
-                                        Bidang {row.kategori} · KKM {row.kkm}
-                                      </div>
+                                    <td className="border-r border-[#E6DFC8] px-3 py-2 font-semibold text-[#14241E] max-w-[190px]">
+                                      {row.namaPelajaran}
                                     </td>
-                                    <td className="border-r border-[#E6DFC8] px-3 py-2 text-center font-mono text-sm font-bold text-[#14452F] tabular-nums">
+                                    <td className="border-r border-[#E6DFC8] px-2.5 py-2 text-center font-mono text-[#526B61] tabular-nums">
+                                      {row.kkm}
+                                    </td>
+                                    <td className="border-r border-[#E6DFC8] px-2.5 py-2 text-center font-mono text-sm font-bold text-[#14452F] tabular-nums">
                                       {row.nilaiAngka !== null ? row.nilaiAngka : '—'}
                                     </td>
-                                    <td className="px-3.5 py-2 text-center">
+                                    <td className="border-r border-[#E6DFC8] px-2.5 py-2 text-center font-mono font-semibold text-[#33463D] tabular-nums">
+                                      {mapelAvg !== null && mapelAvg !== undefined ? mapelAvg : '—'}
+                                    </td>
+                                    <td className="px-3 py-2 text-center">
                                       {predikatDoc.tone === 'empty' ? (
                                         <span className="text-[11px] italic text-slate-400">
                                           Belum dinilai
                                         </span>
                                       ) : (
                                         <span
-                                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold border ${
+                                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold border whitespace-nowrap ${
                                             predikatDoc.tone === 'a'
                                               ? 'bg-emerald-50 text-[#14452F] border-emerald-300'
                                               : predikatDoc.tone === 'b'
@@ -1339,7 +1357,7 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
                               {(currentStudentSummary?.mapelScores ?? []).length === 0 && (
                                 <tr>
                                   <td
-                                    colSpan={4}
+                                    colSpan={6}
                                     className="px-4 py-5 text-center text-slate-500"
                                   >
                                     Belum ada daftar mata pelajaran atau nilai untuk kelas ini.
@@ -1352,37 +1370,37 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
 
                         {/* Baris Ringkasan 4 Kolom Sejajar (Menyatu dalam Bingkai Kartu Nilai) */}
                         <div className="rapor-print-grid-4 grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#C59B27]/40 border-t-2 border-[#14452F] bg-gradient-to-r from-[#F5F2E6] via-[#FAF7EE] to-[#F5F2E6]">
-                          <div className="px-3 py-2.5 text-center">
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#526B61]">
+                          <div className="flex flex-col items-center justify-center px-3 py-3 text-center">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#526B61] leading-tight">
                               Jumlah Nilai
                             </div>
-                            <div className="mt-0.5 font-mono text-sm sm:text-base font-extrabold text-[#14452F] tabular-nums">
+                            <div className="mt-1 font-mono text-sm sm:text-base font-extrabold text-[#14452F] tabular-nums">
                               {currentStudentSummary && currentStudentSummary.mapelDinilaiCount > 0
                                 ? currentStudentSummary.jumlahNilai
                                 : '—'}
                             </div>
                           </div>
-                          <div className="px-3 py-2.5 text-center">
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#526B61]">
+                          <div className="flex flex-col items-center justify-center px-3 py-3 text-center">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#526B61] leading-tight">
                               Rata-rata Santri
                             </div>
-                            <div className="mt-0.5 font-mono text-sm sm:text-base font-extrabold text-[#14452F] tabular-nums">
+                            <div className="mt-1 font-mono text-sm sm:text-base font-extrabold text-[#14452F] tabular-nums">
                               {currentStudentSummary?.rataRata ?? '—'}
                             </div>
                           </div>
-                          <div className="px-3 py-2.5 text-center">
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#526B61]">
+                          <div className="flex flex-col items-center justify-center px-3 py-3 text-center">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#526B61] leading-tight">
                               Rata-rata Kelas
                             </div>
-                            <div className="mt-0.5 font-mono text-sm sm:text-base font-extrabold text-[#14452F] tabular-nums">
+                            <div className="mt-1 font-mono text-sm sm:text-base font-extrabold text-[#14452F] tabular-nums">
                               {classSummary.classAverage ?? '—'}
                             </div>
                           </div>
-                          <div className="px-3 py-2.5 text-center bg-[#FDF7E2]">
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#9A721A]">
+                          <div className="flex flex-col items-center justify-center px-3 py-3 text-center bg-[#FDF7E2]">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#9A721A] leading-tight">
                               Peringkat (Ranking)
                             </div>
-                            <div className="mt-0.5 font-display text-xs sm:text-sm font-extrabold text-[#14452F]">
+                            <div className="mt-1 font-display text-xs sm:text-sm font-extrabold text-[#14452F]">
                               {currentStudentSummary?.ranking
                                 ? `${currentStudentSummary.ranking} dari ${classSummary.totalClassmates} Santri`
                                 : classSummary.rankedCount < classSummary.totalClassmates
@@ -1394,27 +1412,27 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
                       </div>
                     </section>
 
-                    {/* SEKSI 3 & 4: DUA PANEL BERDAMPINGAN (SIKAP & REKAP KEHADIRAN KUARTAL) */}
+                    {/* SEKSI 3 & 4: DUA PANEL BERDAMPINGAN SIMETRIS (SIKAP & REKAP KEHADIRAN) */}
                     {(() => {
-                      const totalAbsensiQuarter =
+                      const totalAbsensiPeriod =
                         quarterStats.hadir +
                         quarterStats.sakit +
                         quarterStats.izinAbsensi +
                         quarterStats.alpa;
                       const kehadiranPersen =
-                        totalAbsensiQuarter > 0
-                          ? Math.round((quarterStats.hadir / totalAbsensiQuarter) * 1000) / 10
+                        totalAbsensiPeriod > 0
+                          ? Math.round((quarterStats.hadir / totalAbsensiPeriod) * 1000) / 10
                           : null;
 
                       return (
-                        <section className="rapor-avoid-break rapor-print-grid-2 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                        <section className="rapor-avoid-break rapor-print-grid-2 grid grid-cols-1 md:grid-cols-2 items-stretch gap-4 text-xs">
                           {/* Panel Kiri: Perkembangan Karakter & Sikap */}
-                          <div>
+                          <div className="flex flex-col h-full">
                             <RaporRibbonHeader
                               icon={Award}
                               title="Perkembangan Karakter & Sikap"
                             />
-                            <div className="rounded-xl border border-[#14452F]/25 bg-white/90 p-3.5 space-y-2.5 h-[calc(100%-38px)]">
+                            <div className="flex-1 rounded-xl border border-[#14452F]/25 bg-white/90 p-3.5 flex flex-col justify-between gap-2.5">
                               <div className="flex items-center justify-between gap-2 border-b border-dashed border-[#14452F]/20 pb-2">
                                 <span className="font-semibold text-[#526B61]">Sikap &amp; Akhlak</span>
                                 <span
@@ -1429,7 +1447,7 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
                                   {sikap}
                                 </span>
                               </div>
-                              <div>
+                              <div className="flex-1 flex flex-col justify-center">
                                 <div className="text-[11px] font-bold text-[#14452F] mb-1">
                                   Keterangan:
                                 </div>
@@ -1440,14 +1458,13 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
                             </div>
                           </div>
 
-                          {/* Panel Kanan: Rekap Kehadiran & Absensi Kuartal */}
-                          <div>
+                          {/* Panel Kanan: Rekap Kehadiran & Absensi */}
+                          <div className="flex flex-col h-full">
                             <RaporRibbonHeader
                               icon={Calendar}
-                              title="Rekap Kehadiran & Absensi Kuartal"
-                              rightBadge={quarterInfo.label}
+                              title="Rekap Kehadiran & Absensi"
                             />
-                            <div className="overflow-hidden rounded-xl border border-[#14452F]/25 bg-white/90 h-[calc(100%-38px)]">
+                            <div className="flex-1 overflow-hidden rounded-xl border border-[#14452F]/25 bg-white/90 flex flex-col justify-center">
                               <div className="rapor-overflow-table w-full overflow-x-auto">
                                 <table className="w-full min-w-[260px] text-xs border-collapse">
                                   <tbody className="divide-y divide-[#E6DFC8]">
@@ -1457,7 +1474,7 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
                                       </td>
                                       <td className="px-3.5 py-2 text-right font-mono font-extrabold text-[#14452F] tabular-nums">
                                         {kehadiranPersen !== null
-                                          ? `${kehadiranPersen}% (${quarterStats.hadir}/${totalAbsensiQuarter})`
+                                          ? `${kehadiranPersen}% (${quarterStats.hadir}/${totalAbsensiPeriod})`
                                           : '0%'}
                                       </td>
                                     </tr>
@@ -1510,64 +1527,77 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
                     </section>
 
                     {/* BLOK TANDA TANGAN 3 KOLOM SEJAJAR */}
-                    <section className="rapor-avoid-break pt-3">
-                      <div className="rapor-print-grid-3 grid grid-cols-1 sm:grid-cols-3 gap-6 text-xs text-center">
-                        {/* Kolom Kiri: Orang Tua / Wali Santri */}
-                        <div className="flex flex-col items-center justify-between min-h-[112px]">
-                          <div>
-                            <div className="text-[#526B61]">Mengetahui,</div>
-                            <div className="font-bold text-[#14452F]">
-                              Orang Tua / Wali Santri
-                            </div>
-                          </div>
-                          <div className="pt-12">
-                            <div className="font-semibold text-[#1A2B23] tracking-wide">
-                              ( ............................ )
-                            </div>
-                          </div>
-                        </div>
+                    {(() => {
+                      const rawKepalaNama = (cfg.kepalaMadrasahNama || '').trim();
+                      const hasValidKepalaNama =
+                        Boolean(rawKepalaNama) &&
+                        rawKepalaNama.toLowerCase() !== 'kepala madrasah diniyah';
+                      const hasValidWaliNama = effectiveWaliKelas !== '-';
 
-                        {/* Kolom Tengah: Wali Kelas */}
-                        <div className="flex flex-col items-center justify-between min-h-[112px]">
-                          <div>
-                            <div className="text-[#526B61]">&nbsp;</div>
-                            <div className="font-bold text-[#14452F]">Wali Kelas</div>
-                          </div>
-                          <div className="pt-12">
-                            <div className="font-bold text-[#14452F] underline underline-offset-4">
-                              {effectiveWaliKelas !== '-'
-                                ? effectiveWaliKelas
-                                : '( ............................ )'}
-                            </div>
-                            <div className="text-[10.5px] text-[#526B61] mt-0.5">
-                              {selectedSantriKelas?.namaKelas || selectedSantri.namaKelas}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Kolom Kanan: Bangkalan, [Tanggal] + Kepala Madrasah Diniyah */}
-                        <div className="flex flex-col items-center justify-between min-h-[112px]">
-                          <div>
-                            <div className="text-[#526B61]">
-                              {cfg.kotaTanggalTtd || 'Bangkalan'}, {quarterInfo.todayFormatted}
-                            </div>
-                            <div className="font-bold text-[#14452F]">
-                              Kepala Madrasah Diniyah
-                            </div>
-                          </div>
-                          <div className="pt-12">
-                            <div className="font-bold text-[#14452F] underline underline-offset-4">
-                              {cfg.kepalaMadrasahNama || 'Kepala Madrasah Diniyah'}
-                            </div>
-                            {cfg.kepalaMadrasahNip && (
-                              <div className="text-[10.5px] text-[#526B61] mt-0.5">
-                                NIP/NIY. {cfg.kepalaMadrasahNip}
+                      return (
+                        <section className="rapor-avoid-break pt-4">
+                          <div className="rapor-print-grid-3 grid grid-cols-1 md:grid-cols-3 items-end gap-6 text-xs text-center">
+                            {/* Kolom Kiri: Orang Tua / Wali Santri */}
+                            <div className="flex flex-col items-center">
+                              <div className="min-h-[36px] flex flex-col justify-end">
+                                <div className="text-[#526B61]">Mengetahui,</div>
+                                <div className="font-bold text-[#14452F]">
+                                  Orang Tua / Wali Santri
+                                </div>
                               </div>
-                            )}
+                              <div className="h-14" />
+                              <div className="min-h-[22px] flex items-center justify-center font-semibold text-[#1A2B23] tracking-wide">
+                                ( ............................ )
+                              </div>
+                            </div>
+
+                            {/* Kolom Tengah: Wali Kelas */}
+                            <div className="flex flex-col items-center">
+                              <div className="min-h-[36px] flex flex-col justify-end">
+                                <div className="text-transparent select-none">&nbsp;</div>
+                                <div className="font-bold text-[#14452F]">Wali Kelas</div>
+                              </div>
+                              <div className="h-14" />
+                              <div
+                                className={`min-h-[22px] flex items-center justify-center ${
+                                  hasValidWaliNama
+                                    ? 'font-bold text-[#14452F] underline underline-offset-4'
+                                    : 'font-semibold text-[#1A2B23] tracking-wide'
+                                }`}
+                              >
+                                {hasValidWaliNama
+                                  ? effectiveWaliKelas
+                                  : '( ............................ )'}
+                              </div>
+                            </div>
+
+                            {/* Kolom Kanan: Bangkalan, [Tanggal] + Kepala Madrasah Diniyah */}
+                            <div className="flex flex-col items-center">
+                              <div className="min-h-[36px] flex flex-col justify-end">
+                                <div className="text-[#526B61]">
+                                  {cfg.kotaTanggalTtd || 'Bangkalan'}, {quarterInfo.todayFormatted}
+                                </div>
+                                <div className="font-bold text-[#14452F]">
+                                  Kepala Madrasah Diniyah
+                                </div>
+                              </div>
+                              <div className="h-14" />
+                              <div
+                                className={`min-h-[22px] flex items-center justify-center ${
+                                  hasValidKepalaNama
+                                    ? 'font-bold text-[#14452F] underline underline-offset-4'
+                                    : 'font-semibold text-[#1A2B23] tracking-wide'
+                                }`}
+                              >
+                                {hasValidKepalaNama
+                                  ? rawKepalaNama
+                                  : '( ............................ )'}
+                              </div>
+                            </div>
                           </div>
-                        </div>
-                      </div>
-                    </section>
+                        </section>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>

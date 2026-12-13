@@ -2976,7 +2976,7 @@ export function PengurusPortal({
             <div className="space-y-6">
               <PageHeader
                 title="Rapor & Rekap Laporan Per Santri"
-                subtitle="Rekap nilai otomatis per kelas/mapel, sikap, absensi & perizinan kuartal berjalan, review rapor, serta evaluasi terpadu 4 pilar."
+                subtitle="Rekap nilai otomatis per kelas/mapel, sikap, rekap kehadiran & perizinan, review rapor, serta evaluasi terpadu 4 pilar."
                 action={
                   <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
                     <button
