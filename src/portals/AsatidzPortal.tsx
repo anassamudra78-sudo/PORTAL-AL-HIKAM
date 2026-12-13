@@ -60,6 +60,43 @@ import {
   StatusIndicator,
 } from '../components/ui/Primitives';
 
+type NilaiBidang = 'Diniyah' | 'Tahfidz' | 'Umum';
+
+function normalizeNilaiBidang(kategori?: string | null): NilaiBidang {
+  if (kategori === 'Tahfidz') return 'Tahfidz';
+  if (kategori === 'Umum') return 'Umum';
+  return 'Diniyah';
+}
+
+function computePredikatClient(nilaiAkhir: number): NilaiRecord['predikat'] {
+  if (nilaiAkhir >= 88) return 'A';
+  if (nilaiAkhir >= 80) return 'B+';
+  if (nilaiAkhir >= 72) return 'B';
+  if (nilaiAkhir >= 65) return 'C+';
+  return 'C';
+}
+
+const QUICK_CATATAN_BY_BIDANG: Record<NilaiBidang, string[]> = {
+  Tahfidz: [
+    'Lancar & mutqin',
+    "Perlu muroja'ah",
+    'Tajwid / makhraj',
+    'Target tercapai',
+  ],
+  Diniyah: [
+    'Paham kaidah & makna',
+    'Bacaan kitab lancar',
+    'Perlu pendalaman nahwu',
+    'Aktif takrar & diskusi',
+  ],
+  Umum: [
+    'Sangat aktif & tuntas',
+    'Pemahaman materi baik',
+    'Perlu latihan soal',
+    'Tugas lengkap & rapi',
+  ],
+};
+
 interface AsatidzCacheSnapshot {
   kelas: KelasRecord[];
   jenjangList: JenjangRecord[];
@@ -148,9 +185,7 @@ export function AsatidzPortal({
 
   // Sub-page interactive filters & refs
   const [absFilter, setAbsFilter] = useState<'semua' | 'hadir' | 'izin_sakit' | 'alpa'>('semua');
-  const [nilaiFilter, setNilaiFilter] = useState<'semua' | 'Diniyah' | 'Tahfidz' | 'Kitab Kuning'>(
-    'semua'
-  );
+  const [nilaiFilter, setNilaiFilter] = useState<'semua' | NilaiBidang>('semua');
   const [hafalanFilter, setHafalanFilter] = useState<'semua' | 'menunggu' | 'terverifikasi'>(
     'semua'
   );
@@ -169,14 +204,17 @@ export function AsatidzPortal({
   >({});
   const [absError, setAbsError] = useState<string | null>(null);
 
-  // Nilai modal
-  const [nilaiModal, setNilaiModal] = useState(false);
-  const [nilSantriId, setNilSantriId] = useState('');
-  const [nilMapel, setNilMapel] = useState('Fiqih Ibadah (Fathul Qarib)');
-  const [nilKategori, setNilKategori] = useState<NilaiRecord['kategori']>('Diniyah');
-  const [nilTugas, setNilTugas] = useState('88');
-  const [nilUjian, setNilUjian] = useState('90');
-  const [nilCatatan, setNilCatatan] = useState('');
+  // Batch Input Nilai Per Kelas
+  const [nilKelasId, setNilKelasId] = useState('');
+  const [nilMapel, setNilMapel] = useState('');
+  const [nilCustomMapel, setNilCustomMapel] = useState('');
+  const [nilKategori, setNilKategori] = useState<NilaiBidang>('Diniyah');
+  const [nilBatchEntries, setNilBatchEntries] = useState<
+    Record<string, { nilai: string; catatan: string }>
+  >({});
+  const [nilBatchDirty, setNilBatchDirty] = useState(false);
+  const [nilError, setNilError] = useState<string | null>(null);
+  const [nilAvatarErrors, setNilAvatarErrors] = useState<Record<string, boolean>>({});
 
   // Hafalan input modal
   const [hflModal, setHflModal] = useState(false);
@@ -309,7 +347,6 @@ export function AsatidzPortal({
   useEffect(() => {
     const defaultId = scopedSantri[0]?.id || '';
     if (!defaultId) return;
-    setNilSantriId((prev) => (prev && scopedSantriIds.has(prev) ? prev : defaultId));
     setHflSantriId((prev) => (prev && scopedSantriIds.has(prev) ? prev : defaultId));
   }, [scopedSantri, scopedSantriIds]);
 
@@ -370,6 +407,105 @@ export function AsatidzPortal({
     if (userKomplek === 'Semua') return nilai;
     return nilai.filter((n) => scopedSantriIds.has(n.santriId));
   }, [nilai, scopedSantriIds, userKomplek]);
+
+  const nilMapelOptions = useMemo(() => {
+    const map = new Map<
+      string,
+      { value: string; label: string; bidang: NilaiBidang; diampu: boolean }
+    >();
+    for (const m of activeKitabList) {
+      const name = (m.namaPelajaran ?? '').trim();
+      const key = name.toLowerCase();
+      if (!key || map.has(key)) continue;
+      const diampu = diampuKitabSet.has(m.id);
+      map.set(key, {
+        value: name,
+        label: `${diampu ? '★ ' : ''}${m.kode ? `${m.kode} · ` : ''}${name}${
+          diampu ? ' (Diampu)' : ''
+        }`,
+        bidang: normalizeNilaiBidang(m.kategori),
+        diampu,
+      });
+    }
+    for (const n of scopedNilai) {
+      const name = (n.mataPelajaran ?? '').trim();
+      const key = name.toLowerCase();
+      if (!key || map.has(key)) continue;
+      map.set(key, {
+        value: name,
+        label: name,
+        bidang: normalizeNilaiBidang(n.kategori),
+        diampu: false,
+      });
+    }
+    return Array.from(map.values());
+  }, [activeKitabList, diampuKitabSet, scopedNilai]);
+
+  useEffect(() => {
+    if (kelas.length > 0 && (!nilKelasId || !kelas.some((k) => k.id === nilKelasId))) {
+      setNilKelasId(kelas[0].id);
+    }
+  }, [kelas, nilKelasId]);
+
+  useEffect(() => {
+    if (nilMapel === '__custom__') return;
+    if (nilMapelOptions.length > 0 && (!nilMapel || !nilMapelOptions.some((o) => o.value === nilMapel))) {
+      setNilMapel(nilMapelOptions[0].value);
+      setNilKategori(nilMapelOptions[0].bidang);
+    }
+  }, [nilMapelOptions, nilMapel]);
+
+  const resolvedNilMapel =
+    nilMapel === '__custom__' ? (nilCustomMapel ?? '').trim() : (nilMapel ?? '').trim();
+
+  const santriInNilKelas = useMemo(() => {
+    if (!nilKelasId) return [];
+    return scopedSantri.filter((s) => s.kelasId === nilKelasId);
+  }, [scopedSantri, nilKelasId]);
+
+  const activeNilContextKey = `${nilKelasId}||${resolvedNilMapel.toLowerCase()}`;
+  const prevNilContextKeyRef = useRef<string>('');
+
+  useEffect(() => {
+    const contextChanged = prevNilContextKeyRef.current !== activeNilContextKey;
+    if (!contextChanged && nilBatchDirty) {
+      return;
+    }
+    prevNilContextKeyRef.current = activeNilContextKey;
+
+    const mapelKey = resolvedNilMapel.toLowerCase();
+    const next: Record<string, { nilai: string; catatan: string }> = {};
+    for (const s of santriInNilKelas) {
+      const existing = mapelKey
+        ? scopedNilai.find(
+            (n) =>
+              n.santriId === s.id &&
+              (n.mataPelajaran ?? '').trim().toLowerCase() === mapelKey
+          )
+        : undefined;
+      const numericExisting =
+        existing &&
+        existing.nilaiAkhir !== undefined &&
+        existing.nilaiAkhir !== null &&
+        !Number.isNaN(Number(existing.nilaiAkhir))
+          ? String(existing.nilaiAkhir)
+          : '';
+      next[s.id] = {
+        nilai: numericExisting,
+        catatan:
+          existing &&
+          typeof existing.catatan === 'string' &&
+          existing.catatan !== 'Penilaian semester berjalan.'
+            ? existing.catatan
+            : '',
+      };
+    }
+    setNilBatchEntries(next);
+    if (contextChanged) {
+      setNilBatchDirty(false);
+      setNilError(null);
+    }
+  }, [activeNilContextKey, resolvedNilMapel, santriInNilKelas, scopedNilai, nilBatchDirty]);
 
   const scopedHafalan = useMemo(() => {
     if (userKomplek === 'Semua') return hafalan;
@@ -533,32 +669,94 @@ export function AsatidzPortal({
     }
   };
 
-  const handleSaveNilai = async (e: React.FormEvent) => {
+  const handleBatchNilaiValueChange = (santriId: string, rawInput: string) => {
+    const digitsOnly = rawInput.replace(/[^0-9]/g, '');
+    let formatted = '';
+    if (digitsOnly !== '') {
+      const num = Math.min(100, Math.max(0, Number(digitsOnly)));
+      formatted = String(num);
+    }
+    setNilBatchDirty(true);
+    setNilError(null);
+    setNilBatchEntries((prev) => ({
+      ...prev,
+      [santriId]: {
+        nilai: formatted,
+        catatan: prev[santriId]?.catatan ?? '',
+      },
+    }));
+  };
+
+  const handleBatchNilaiCatatanChange = (santriId: string, catatan: string) => {
+    setNilBatchDirty(true);
+    setNilBatchEntries((prev) => ({
+      ...prev,
+      [santriId]: {
+        nilai: prev[santriId]?.nilai ?? '',
+        catatan,
+      },
+    }));
+  };
+
+  const handleSaveBatchNilai = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
+    setNilError(null);
     setNotice(null);
+
+    if (!nilKelasId) {
+      setNilError('Pilih Kelas / Halaqah terlebih dahulu.');
+      return;
+    }
+    if (!resolvedNilMapel) {
+      setNilError('Pilih atau tuliskan nama Mata Pelajaran / Kitab terlebih dahulu.');
+      return;
+    }
+    if (santriInNilKelas.length === 0) {
+      setNilError('Tidak ada santri terdaftar pada kelas yang dipilih.');
+      return;
+    }
+
+    const entries: Array<{ santriId: string; nilai: number; catatan: string }> = [];
+    for (const s of santriInNilKelas) {
+      const row = nilBatchEntries[s.id];
+      const rawStr = row?.nilai?.trim() ?? '';
+      if (rawStr === '') continue;
+      const numeric = Number(rawStr);
+      if (Number.isNaN(numeric) || numeric < 0 || numeric > 100) {
+        setNilError(`Nilai untuk ${s.nama} harus berupa angka 0–100.`);
+        return;
+      }
+      entries.push({
+        santriId: s.id,
+        nilai: Math.round(numeric),
+        catatan: (row?.catatan ?? '').trim(),
+      });
+    }
+
+    if (entries.length === 0) {
+      setNilError('Isi minimal 1 nilai santri (0–100) sebelum menyimpan.');
+      return;
+    }
+
+    setSaving(true);
     try {
-      await apiRequest('/api/nilai', {
+      await apiRequest<{ data: NilaiRecord[] }>('/api/nilai/batch', {
         method: 'POST',
         body: {
-          santriId: nilSantriId || scopedSantri[0]?.id,
-          mataPelajaran: nilMapel,
+          kelasId: nilKelasId,
+          mataPelajaran: resolvedNilMapel,
           kategori: nilKategori,
-          nilaiTugas: Math.max(
-            0,
-            Math.min(100, nilTugas.trim() === '' ? 0 : Number(nilTugas))
-          ),
-          nilaiUjian: Math.max(
-            0,
-            Math.min(100, nilUjian.trim() === '' ? 0 : Number(nilUjian))
-          ),
-          catatan: nilCatatan,
+          entries,
         },
       });
-      setNilaiModal(false);
-      setNilCatatan('');
+      setNilBatchDirty(false);
       await loadData();
-      setNotice('Nilai santri berhasil diinput dan otomatis tampil di Portal Wali & Santri.');
+      const kelasNama = kelas.find((k) => k.id === nilKelasId)?.namaKelas ?? 'Kelas';
+      setNotice(
+        `Nilai ${entries.length} santri kelas ${kelasNama} (${resolvedNilMapel} · ${nilKategori}) berhasil disimpan ke sistem.`
+      );
+    } catch (err) {
+      setNilError(err instanceof Error ? err.message : 'Gagal menyimpan nilai kelas.');
     } finally {
       setSaving(false);
     }
@@ -1515,19 +1713,329 @@ export function AsatidzPortal({
           {section === 'nilai' && (
             <div className="space-y-6">
               <PageHeader
-                title="Penilaian Akademik & Diniyah"
-                subtitle="Input nilai tugas dan ujian santri; sistem menghitung nilai akhir dan predikat secara otomatis."
-                action={
-                  <button
-                    type="button"
-                    onClick={() => setNilaiModal(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
-                    <span>Input Nilai Baru</span>
-                  </button>
-                }
+                title="Input Nilai Santri Per Kelas"
+                subtitle="Pilih kelas, mata pelajaran/kitab, dan bidang; ketik nilai langsung dan simpan sekaligus untuk seluruh santri."
               />
+
+              {/* FORM INPUT NILAI MASSAL PER KELAS */}
+              <DataPanel
+                title="Penilaian Kelas (Input & Simpan Sekaligus)"
+                subtitle="Nilai yang tersimpan otomatis dimuat saat kelas dan mata pelajaran dipilih. Santri yang dikosongkan tidak ikut tersimpan."
+              >
+                <form onSubmit={handleSaveBatchNilai} className="space-y-4">
+                  <div
+                    className={
+                      contentWidth < 640
+                        ? 'grid grid-cols-1 gap-3 min-w-0'
+                        : 'grid grid-cols-3 gap-3 min-w-0'
+                    }
+                  >
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
+                        Pilih Kelas / Halaqah
+                      </label>
+                      <select
+                        value={nilKelasId}
+                        onChange={(e) => {
+                          setNilKelasId(e.target.value);
+                          setNilBatchDirty(false);
+                          setNilError(null);
+                        }}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[#14241E] dark:text-slate-100"
+                      >
+                        <option value="">-- Pilih Kelas / Halaqah --</option>
+                        {kelas.map((k) => (
+                          <option key={k.id} value={k.id}>
+                            {k.namaKelas}
+                            {k.program ? ` (${k.program})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
+                        Mata Pelajaran / Kitab
+                      </label>
+                      <select
+                        value={nilMapel}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setNilMapel(val);
+                          setNilBatchDirty(false);
+                          setNilError(null);
+                          if (val !== '__custom__') {
+                            const matched = nilMapelOptions.find((o) => o.value === val);
+                            if (matched) {
+                              setNilKategori(matched.bidang);
+                            }
+                          }
+                        }}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[#14241E] dark:text-slate-100"
+                      >
+                        {nilMapelOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                        <option value="__custom__">+ Tulis Mata Pelajaran Lain...</option>
+                      </select>
+                      {nilMapel === '__custom__' && (
+                        <input
+                          type="text"
+                          value={nilCustomMapel}
+                          onChange={(e) => {
+                            setNilCustomMapel(e.target.value);
+                            setNilBatchDirty(false);
+                          }}
+                          placeholder="Ketik nama kitab / mata pelajaran..."
+                          required
+                          className="mt-2 w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[#14241E] dark:text-slate-100"
+                        />
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
+                        Bidang
+                      </label>
+                      <select
+                        value={nilKategori}
+                        onChange={(e) => setNilKategori(e.target.value as NilaiBidang)}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[#14241E] dark:text-slate-100"
+                      >
+                        <option value="Diniyah">Diniyah</option>
+                        <option value="Tahfidz">Tahfidz</option>
+                        <option value="Umum">Umum</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {nilError && (
+                    <div className="px-3.5 py-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-200">
+                      {nilError}
+                    </div>
+                  )}
+
+                  {!nilKelasId ? (
+                    <EmptyState
+                      title="Pilih Kelas Terlebih Dahulu"
+                      description="Daftar santri untuk pengisian nilai akan tampil setelah Anda memilih Kelas / Halaqah di atas."
+                    />
+                  ) : santriInNilKelas.length === 0 ? (
+                    <EmptyState
+                      title="Belum Ada Santri di Kelas Ini"
+                      description="Belum ada santri yang terdaftar pada kelas / halaqah yang dipilih."
+                    />
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#F4F8F6] dark:bg-[#0A1914] border border-[#E3ECE8] dark:border-[#1E3B31]">
+                        <div className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                          {santriInNilKelas.length} Santri di Kelas ·{' '}
+                          <span className="font-mono tabular-nums">
+                            {
+                              santriInNilKelas.filter(
+                                (s) => (nilBatchEntries[s.id]?.nilai ?? '').trim() !== ''
+                              ).length
+                            }
+                          </span>{' '}
+                          terisi nilai
+                        </div>
+                        <div className="text-[11px] text-[#597067] dark:text-slate-300">
+                          Geser tabel ke kiri/kanan di HP · Nilai kosong tidak dipaksa 0
+                        </div>
+                      </div>
+
+                      <div className="w-full overflow-x-auto rounded-xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0D201A]">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F4F8F6] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
+                              <th className="py-3 px-3.5 min-w-[215px] whitespace-nowrap">Santri</th>
+                              <th className="py-3 px-3 min-w-[110px] whitespace-nowrap">Nilai (0–100)</th>
+                              <th className="py-3 px-3 min-w-[90px] whitespace-nowrap">Predikat</th>
+                              <th className="py-3 px-3 min-w-[205px] whitespace-nowrap">
+                                Catatan Cepat ({nilKategori})
+                              </th>
+                              <th className="py-3 px-3.5 min-w-[230px] whitespace-nowrap">
+                                Catatan Manual
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#E3EDE7] dark:divide-[#19332A]">
+                            {santriInNilKelas.map((s) => {
+                              const entry = nilBatchEntries[s.id] ?? { nilai: '', catatan: '' };
+                              const entryNilai =
+                                typeof entry.nilai === 'string'
+                                  ? entry.nilai
+                                  : String(entry.nilai ?? '');
+                              const entryCatatan =
+                                typeof entry.catatan === 'string' ? entry.catatan : '';
+                              const hasScore = entryNilai.trim() !== '';
+                              const numericScore = hasScore ? Number(entryNilai) : null;
+                              const predikat =
+                                numericScore !== null && !Number.isNaN(numericScore)
+                                  ? computePredikatClient(numericScore)
+                                  : null;
+                              const quickChips =
+                                QUICK_CATATAN_BY_BIDANG[nilKategori] ??
+                                QUICK_CATATAN_BY_BIDANG.Diniyah;
+                              const selectedQuickCatatan =
+                                quickChips.find(
+                                  (chip) =>
+                                    chip.toLowerCase() === entryCatatan.trim().toLowerCase()
+                                ) ?? '';
+                              const avatarBroken = Boolean(nilAvatarErrors[s.id]);
+                              const studentName = s.nama || 'Santri';
+                              const studentNis = s.nis || '-';
+                              const studentInitials =
+                                studentName
+                                  .trim()
+                                  .split(/\s+/)
+                                  .filter(Boolean)
+                                  .slice(0, 2)
+                                  .map((part) => part[0]?.toUpperCase() ?? '')
+                                  .join('') || 'S';
+
+                              return (
+                                <tr
+                                  key={s.id}
+                                  className="hover:bg-[#F2F7F4]/70 dark:hover:bg-[#132B23]/70 align-middle"
+                                >
+                                  <td className="py-3 px-3.5 whitespace-nowrap">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <div className="w-9 h-9 rounded-full bg-[#E5F3EC] dark:bg-[#132B23] border border-[#CBE0D5] dark:border-[#214237] text-[#0B3D2E] dark:text-[#E8C55A] overflow-hidden flex items-center justify-center font-display text-xs font-bold shrink-0">
+                                        {s.fotoUrl && !avatarBroken ? (
+                                          <img
+                                            src={s.fotoUrl}
+                                            alt={studentName}
+                                            referrerPolicy="no-referrer"
+                                            onError={() =>
+                                              setNilAvatarErrors((prev) => ({
+                                                ...prev,
+                                                [s.id]: true,
+                                              }))
+                                            }
+                                            className="w-full h-full object-cover"
+                                          />
+                                        ) : (
+                                          <span>{studentInitials}</span>
+                                        )}
+                                      </div>
+                                      <div className="min-w-0">
+                                        <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200 leading-snug">
+                                          {studentName}
+                                        </div>
+                                        <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400">
+                                          NIS {studentNis}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </td>
+
+                                  <td className="py-3 px-3 whitespace-nowrap">
+                                    <input
+                                      type="text"
+                                      inputMode="numeric"
+                                      pattern="[0-9]*"
+                                      maxLength={3}
+                                      aria-label={`Nilai ${studentName}`}
+                                      placeholder="—"
+                                      value={entryNilai}
+                                      onChange={(e) =>
+                                        handleBatchNilaiValueChange(s.id, e.target.value)
+                                      }
+                                      className="w-20 px-3 py-2 text-center text-sm font-mono font-bold rounded-lg border border-[#C6D8CE] dark:border-[#214237] bg-[#F2F7F4] dark:bg-[#0A1914] text-[#0C3B2E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/40 focus:outline-none focus:ring-2 focus:ring-[#0B3D2E]/30 dark:focus:ring-[#D4AF37]/40 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37]"
+                                    />
+                                  </td>
+
+                                  <td className="py-3 px-3 whitespace-nowrap">
+                                    {predikat ? (
+                                      <StatusIndicator
+                                        label={predikat}
+                                        tone={
+                                          predikat === 'A' || predikat === 'B+'
+                                            ? 'success'
+                                            : predikat === 'B'
+                                            ? 'info'
+                                            : 'warning'
+                                        }
+                                      />
+                                    ) : (
+                                      <span className="font-mono text-[#647D73] dark:text-slate-400">
+                                        —
+                                      </span>
+                                    )}
+                                  </td>
+
+                                  <td className="py-3 px-3 whitespace-nowrap">
+                                    <select
+                                      aria-label={`Catatan Cepat ${studentName}`}
+                                      value={selectedQuickCatatan}
+                                      onChange={(e) => {
+                                        const picked = e.target.value;
+                                        if (picked) {
+                                          handleBatchNilaiCatatanChange(s.id, picked);
+                                        } else if (selectedQuickCatatan) {
+                                          handleBatchNilaiCatatanChange(s.id, '');
+                                        }
+                                      }}
+                                      className="w-full min-w-[190px] max-w-[230px] px-3 py-1.5 text-xs rounded-lg border border-[#C6D8CE] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-[#14241E] dark:text-slate-100 focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] cursor-pointer"
+                                    >
+                                      <option value="">-- Pilih Catatan Cepat --</option>
+                                      {quickChips.map((chip) => (
+                                        <option key={chip} value={chip}>
+                                          {chip}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </td>
+
+                                  <td className="py-3 px-3.5">
+                                    <input
+                                      type="text"
+                                      maxLength={240}
+                                      aria-label={`Catatan ${studentName}`}
+                                      value={entryCatatan}
+                                      onChange={(e) =>
+                                        handleBatchNilaiCatatanChange(s.id, e.target.value)
+                                      }
+                                      placeholder="Ketik catatan perkembangan..."
+                                      className="w-full min-w-[210px] px-3 py-1.5 text-xs rounded-lg border border-[#C6D8CE] dark:border-[#214237] bg-[#F2F7F4] dark:bg-[#0A1914] text-[#14241E] dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-emerald-200/40 focus:outline-none focus:border-[#0B3D2E] dark:focus:border-[#D4AF37]"
+                                    />
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                        <div className="text-[11px] text-[#597067] dark:text-slate-300">
+                          Penilai: <strong>{user.nama}</strong> · Predikat dihitung otomatis
+                          berdasarkan skor 0–100.
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={saving}
+                          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-60 shadow-xs"
+                        >
+                          <Check className="w-4 h-4 text-[#E3BA54]" />
+                          <span>
+                            {saving
+                              ? 'Menyimpan Nilai...'
+                              : `Simpan Nilai Kelas (${
+                                  santriInNilKelas.filter(
+                                    (s) => (nilBatchEntries[s.id]?.nilai ?? '').trim() !== ''
+                                  ).length
+                                } Santri)`}
+                          </span>
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </form>
+              </DataPanel>
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <MetricTile
@@ -1544,7 +2052,10 @@ export function AsatidzPortal({
                 />
                 <MetricTile
                   label="Bidang Diniyah"
-                  value={scopedNilai.filter((n) => n.kategori === 'Diniyah').length}
+                  value={
+                    scopedNilai.filter((n) => normalizeNilaiBidang(n.kategori) === 'Diniyah')
+                      .length
+                  }
                   detail="Filter nilai Diniyah"
                   accent="blue"
                   sizeVariant="stat4"
@@ -1555,7 +2066,10 @@ export function AsatidzPortal({
                 />
                 <MetricTile
                   label="Bidang Tahfidz"
-                  value={scopedNilai.filter((n) => n.kategori === 'Tahfidz').length}
+                  value={
+                    scopedNilai.filter((n) => normalizeNilaiBidang(n.kategori) === 'Tahfidz')
+                      .length
+                  }
                   detail="Filter nilai Tahfidz"
                   accent="amber"
                   sizeVariant="stat4"
@@ -1565,13 +2079,15 @@ export function AsatidzPortal({
                   }}
                 />
                 <MetricTile
-                  label="Kitab Kuning"
-                  value={scopedNilai.filter((n) => n.kategori === 'Kitab Kuning').length}
-                  detail="Filter Kitab Kuning"
+                  label="Bidang Umum"
+                  value={
+                    scopedNilai.filter((n) => normalizeNilaiBidang(n.kategori) === 'Umum').length
+                  }
+                  detail="Filter nilai Umum"
                   accent="teal"
                   sizeVariant="stat4"
                   onClick={() => {
-                    setNilaiFilter('Kitab Kuning');
+                    setNilaiFilter('Umum');
                     nilaiListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                   }}
                 />
@@ -1587,7 +2103,7 @@ export function AsatidzPortal({
                           { id: 'semua', label: 'Semua' },
                           { id: 'Diniyah', label: 'Diniyah' },
                           { id: 'Tahfidz', label: 'Tahfidz' },
-                          { id: 'Kitab Kuning', label: 'Kitab Kuning' },
+                          { id: 'Umum', label: 'Umum' },
                         ] as const
                       ).map((f) => (
                         <button
@@ -1622,29 +2138,39 @@ export function AsatidzPortal({
                       </thead>
                       <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                         {scopedNilai
-                          .filter((n) => (nilaiFilter === 'semua' ? true : n.kategori === nilaiFilter))
+                          .filter((n) =>
+                            nilaiFilter === 'semua'
+                              ? true
+                              : normalizeNilaiBidang(n.kategori) === nilaiFilter
+                          )
                           .map((n) => (
-                          <tr key={n.id}>
-                            <td className="py-3.5 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
-                              {n.namaSantri}
-                            </td>
-                            <td className="py-3.5 px-4 whitespace-nowrap">
-                              <div>{n.mataPelajaran}</div>
-                              <div className="text-[11px] text-[#597067] dark:text-slate-300">{n.kategori}</div>
-                            </td>
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
-                              {n.nilaiTugas}
-                            </td>
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
-                              {n.nilaiUjian}
-                            </td>
-                            <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
-                              {n.nilaiAkhir}
-                            </td>
-                            <td className="py-3.5 px-4 font-bold text-[#9A721A] dark:text-[#E8C55A] whitespace-nowrap">{n.predikat}</td>
-                            <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300 whitespace-nowrap">{n.catatan}</td>
-                          </tr>
-                        ))}
+                            <tr key={n.id}>
+                              <td className="py-3.5 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
+                                {n.namaSantri}
+                              </td>
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                <div>{n.mataPelajaran}</div>
+                                <div className="text-[11px] text-[#597067] dark:text-slate-300">
+                                  {normalizeNilaiBidang(n.kategori)}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                                {n.nilaiTugas}
+                              </td>
+                              <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                                {n.nilaiUjian}
+                              </td>
+                              <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
+                                {n.nilaiAkhir}
+                              </td>
+                              <td className="py-3.5 px-4 font-bold text-[#9A721A] dark:text-[#E8C55A] whitespace-nowrap">
+                                {n.predikat}
+                              </td>
+                              <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300 whitespace-nowrap">
+                                {n.catatan}
+                              </td>
+                            </tr>
+                          ))}
                       </tbody>
                     </table>
                   </div>
@@ -1653,7 +2179,7 @@ export function AsatidzPortal({
 
               <DataPanel
                 title="Rekap Rapor Pesantren Per Santri"
-                subtitle="Ringkasan rata-rata nilai Diniyah, Kitab Kuning, Tahfidz, dan capaian hafalan santri."
+                subtitle="Ringkasan rata-rata nilai Diniyah, Tahfidz, Umum, dan capaian hafalan santri."
                 noPadding
               >
                 <div className="w-full overflow-x-auto">
@@ -2001,118 +2527,6 @@ export function AsatidzPortal({
           )}
         </div>
       )}
-
-      {/* Modal Input Nilai */}
-      <Modal
-        open={nilaiModal}
-        onClose={() => setNilaiModal(false)}
-        title="Input Nilai Mata Pelajaran Santri"
-      >
-        <form onSubmit={handleSaveNilai} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Santri</label>
-            <select
-              value={nilSantriId}
-              onChange={(e) => setNilSantriId(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
-            >
-              {scopedSantri.map((s) => (
-                <option key={s.id} value={s.id} className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">
-                  {s.nama} — NIS {s.nis}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-                Mata Pelajaran
-              </label>
-              <input
-                type="text"
-                required
-                value={nilMapel}
-                onChange={(e) => setNilMapel(e.target.value)}
-                placeholder="Contoh: Nahwu / Fiqih"
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Bidang</label>
-              <select
-                value={nilKategori}
-                onChange={(e) => setNilKategori(e.target.value as NilaiRecord['kategori'])}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
-              >
-                <option value="Diniyah" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Diniyah</option>
-                <option value="Kitab Kuning" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Kitab Kuning</option>
-                <option value="Tahfidz" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Tahfidz</option>
-                <option value="Umum" className="bg-white text-[#14241E] dark:bg-[#0B2E22] dark:text-white">Umum</option>
-              </select>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-                Nilai Tugas (0–100)
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                required
-                placeholder="0–100"
-                value={nilTugas}
-                onChange={(e) => setNilTugas(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-                Nilai Ujian (0–100)
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                required
-                placeholder="0–100"
-                value={nilUjian}
-                onChange={(e) => setNilUjian(e.target.value.replace(/[^0-9]/g, ''))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-              Catatan Evaluasi Ustadz
-            </label>
-            <textarea
-              rows={2}
-              value={nilCatatan}
-              onChange={(e) => setNilCatatan(e.target.value)}
-              placeholder="Catatan perkembangan belajar santri..."
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
-            />
-          </div>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setNilaiModal(false)}
-              className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer"
-            >
-              Simpan Nilai
-            </button>
-          </div>
-        </form>
-      </Modal>
 
       {/* Modal Catat Hafalan Halaqah */}
       <Modal

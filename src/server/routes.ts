@@ -3463,6 +3463,134 @@ export function createApiRouter(): Router {
     }
   );
 
+  router.post(
+    '/nilai/batch',
+    requireAuth,
+    requireRole(['asatidz']),
+    (req: AuthenticatedRequest, res) => {
+      const kelasId = cleanStr(req.body?.kelasId, 60);
+      const mataPelajaran = cleanStr(req.body?.mataPelajaran, 100);
+      const kategoriRaw = cleanStr(req.body?.kategori, 20);
+      const kelas = store.kelas.find((k) => k.id === kelasId);
+      if (!kelas) {
+        res.status(404).json({ error: 'Kelas / Halaqah tidak ditemukan.' });
+        return;
+      }
+      if (!mataPelajaran) {
+        res.status(400).json({ error: 'Mata pelajaran / kitab wajib dipilih.' });
+        return;
+      }
+      const kategori: NilaiRecord['kategori'] =
+        kategoriRaw === 'Tahfidz' || kategoriRaw === 'Umum'
+          ? kategoriRaw
+          : 'Diniyah';
+
+      const rawEntries = Array.isArray(req.body?.entries)
+        ? (req.body.entries as Record<string, unknown>[])
+        : [];
+      if (rawEntries.length === 0) {
+        res
+          .status(400)
+          .json({ error: 'Minimal 1 nilai santri (0–100) harus diisi sebelum menyimpan.' });
+        return;
+      }
+      if (rawEntries.length > 300) {
+        res.status(400).json({ error: 'Maksimal 300 santri per penyimpanan nilai kelas.' });
+        return;
+      }
+
+      const savedRecords: NilaiRecord[] = [];
+      const mapelKey = mataPelajaran.trim().toLowerCase();
+      for (const entry of rawEntries) {
+        const santriId = cleanStr(entry?.santriId, 60);
+        const santri = store.santri.find((s) => s.id === santriId);
+        if (!santri) continue;
+
+        const rawNilai =
+          entry?.nilai !== undefined && entry?.nilai !== null && String(entry.nilai).trim() !== ''
+            ? Number(entry.nilai)
+            : NaN;
+        const rawTugas =
+          entry?.nilaiTugas !== undefined &&
+          entry?.nilaiTugas !== null &&
+          String(entry.nilaiTugas).trim() !== ''
+            ? Number(entry.nilaiTugas)
+            : rawNilai;
+        const rawUjian =
+          entry?.nilaiUjian !== undefined &&
+          entry?.nilaiUjian !== null &&
+          String(entry.nilaiUjian).trim() !== ''
+            ? Number(entry.nilaiUjian)
+            : rawNilai;
+
+        if (
+          Number.isNaN(rawTugas) ||
+          Number.isNaN(rawUjian) ||
+          rawTugas < 0 ||
+          rawTugas > 100 ||
+          rawUjian < 0 ||
+          rawUjian > 100
+        ) {
+          res.status(400).json({ error: `Nilai untuk ${santri.nama} harus antara 0 hingga 100.` });
+          return;
+        }
+
+        const nilaiTugas = Math.round(rawTugas);
+        const nilaiUjian = Math.round(rawUjian);
+        const nilaiAkhir = !Number.isNaN(rawNilai)
+          ? Math.round(rawNilai)
+          : Math.round(nilaiTugas * 0.4 + nilaiUjian * 0.6);
+        const catatan = cleanStr(entry?.catatan, 240);
+
+        const existingIdx = store.nilai.findIndex(
+          (n) =>
+            n.santriId === santri.id &&
+            n.mataPelajaran.trim().toLowerCase() === mapelKey
+        );
+
+        const record: NilaiRecord = {
+          id: existingIdx >= 0 ? store.nilai[existingIdx].id : genId('nil'),
+          santriId: santri.id,
+          namaSantri: santri.nama,
+          kelasId: kelas.id || santri.kelasId,
+          mataPelajaran,
+          kategori,
+          nilaiTugas,
+          nilaiUjian,
+          nilaiAkhir,
+          predikat: computePredikatNilai(nilaiAkhir),
+          semester: existingIdx >= 0 ? store.nilai[existingIdx].semester : 'Ganjil 2026/2027',
+          ustadzNama: req.user!.nama,
+          catatan: catatan || 'Penilaian semester berjalan.',
+        };
+
+        if (existingIdx >= 0) {
+          store.nilai.splice(existingIdx, 1);
+        }
+        store.nilai.unshift(record);
+        savedRecords.push(record);
+      }
+
+      if (savedRecords.length === 0) {
+        res.status(400).json({ error: 'Tidak ada santri valid untuk disimpan.' });
+        return;
+      }
+
+      store.addAuditLog({
+        aksi: 'SIMPAN_NILAI_KELAS',
+        kategori: 'Administrasi',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${kelas.namaKelas} · ${mataPelajaran} (${kategori})`,
+        detail: `Menyimpan nilai ${savedRecords.length} santri kelas ${kelas.namaKelas} oleh ${req.user!.nama}.`,
+        status: 'berhasil',
+      });
+
+      res.status(201).json({ data: savedRecords });
+    }
+  );
+
   // =========================================================================
   // ABSENSI ROUTES
   // =========================================================================

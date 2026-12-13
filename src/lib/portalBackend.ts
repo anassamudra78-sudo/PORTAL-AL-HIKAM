@@ -5041,6 +5041,133 @@ export async function dispatchPortalRequest<T>(
     return { data: record } as T;
   }
 
+  if (method === 'POST' && route === '/nilai/batch') {
+    requireRole(user, ['asatidz']);
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(
+        store,
+        ['nilai', 'kelas', 'santri', 'mataPelajaran'],
+        true
+      );
+    }
+    const kelasId = normalizeRefId(cleanStr(body.kelasId, 60));
+    const mataPelajaran = cleanStr(body.mataPelajaran, 100);
+    const kategoriRaw = cleanStr(body.kategori, 20);
+    const kelas = store.kelas.find((k) => normalizeRefId(k.id) === kelasId);
+    if (!kelas) {
+      throw new BackendHttpError('Kelas / Halaqah tidak ditemukan.', 404);
+    }
+    if (!mataPelajaran) {
+      throw new BackendHttpError('Mata pelajaran / kitab wajib dipilih.', 400);
+    }
+    const kategori: NilaiRecord['kategori'] =
+      kategoriRaw === 'Tahfidz' || kategoriRaw === 'Umum'
+        ? kategoriRaw
+        : 'Diniyah';
+
+    const rawEntries = Array.isArray(body.entries)
+      ? (body.entries as Record<string, unknown>[])
+      : [];
+    if (rawEntries.length === 0) {
+      throw new BackendHttpError(
+        'Minimal 1 nilai santri (0–100) harus diisi sebelum menyimpan.',
+        400
+      );
+    }
+    if (rawEntries.length > 300) {
+      throw new BackendHttpError('Maksimal 300 santri per penyimpanan nilai kelas.', 400);
+    }
+
+    const snapshotBatchNilai = captureCollectionSnapshot(store, ['nilai', 'auditLogs']);
+    const savedRecords: NilaiRecord[] = [];
+    for (const entry of rawEntries) {
+      const santriId = normalizeRefId(cleanStr(entry?.santriId, 60));
+      const santri = store.santri.find((s) => normalizeRefId(s.id) === santriId);
+      if (!santri) continue;
+
+      const rawNilai =
+        entry?.nilai !== undefined && entry?.nilai !== null && String(entry.nilai).trim() !== ''
+          ? Number(entry.nilai)
+          : NaN;
+      const rawTugas =
+        entry?.nilaiTugas !== undefined &&
+        entry?.nilaiTugas !== null &&
+        String(entry.nilaiTugas).trim() !== ''
+          ? Number(entry.nilaiTugas)
+          : rawNilai;
+      const rawUjian =
+        entry?.nilaiUjian !== undefined &&
+        entry?.nilaiUjian !== null &&
+        String(entry.nilaiUjian).trim() !== ''
+          ? Number(entry.nilaiUjian)
+          : rawNilai;
+
+      if (
+        Number.isNaN(rawTugas) ||
+        Number.isNaN(rawUjian) ||
+        rawTugas < 0 ||
+        rawTugas > 100 ||
+        rawUjian < 0 ||
+        rawUjian > 100
+      ) {
+        throw new BackendHttpError(`Nilai untuk ${santri.nama} harus antara 0 hingga 100.`, 400);
+      }
+
+      const nilaiTugas = Math.round(rawTugas);
+      const nilaiUjian = Math.round(rawUjian);
+      const nilaiAkhir = !Number.isNaN(rawNilai)
+        ? Math.round(rawNilai)
+        : Math.round(nilaiTugas * 0.4 + nilaiUjian * 0.6);
+      const catatan = cleanStr(entry?.catatan, 240);
+
+      const existingIdx = store.nilai.findIndex(
+        (n) =>
+          normalizeRefId(n.santriId) === normalizeRefId(santri.id) &&
+          normalizeTextKey(n.mataPelajaran) === normalizeTextKey(mataPelajaran)
+      );
+
+      const record: NilaiRecord = {
+        id: existingIdx >= 0 ? store.nilai[existingIdx].id : genId('nil'),
+        santriId: santri.id,
+        namaSantri: santri.nama,
+        kelasId: kelas.id || santri.kelasId,
+        mataPelajaran,
+        kategori,
+        nilaiTugas,
+        nilaiUjian,
+        nilaiAkhir,
+        predikat: computePredikatNilai(nilaiAkhir),
+        semester: existingIdx >= 0 ? store.nilai[existingIdx].semester : 'Ganjil 2026/2027',
+        ustadzNama: user.nama,
+        catatan: catatan || 'Penilaian semester berjalan.',
+      };
+
+      if (existingIdx >= 0) {
+        store.nilai.splice(existingIdx, 1);
+      }
+      store.nilai.unshift(record);
+      savedRecords.push(record);
+    }
+
+    if (savedRecords.length === 0) {
+      throw new BackendHttpError('Tidak ada santri valid untuk disimpan.', 400);
+    }
+
+    addAuditLog(store, {
+      aksi: 'SIMPAN_NILAI_KELAS',
+      kategori: 'Administrasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${kelas.namaKelas} · ${mataPelajaran} (${kategori})`,
+      detail: `Menyimpan nilai ${savedRecords.length} santri kelas ${kelas.namaKelas} oleh ${user.nama}.`,
+      status: 'berhasil',
+    });
+
+    await persistOrThrow(store, ['nilai', 'auditLogs'], snapshotBatchNilai, 'Menyimpan nilai kelas');
+    return { data: savedRecords } as T;
+  }
+
   if (method === 'GET' && route === '/absensi') {
     const scopedIds = getScopedSantriIds(user);
     const list = scopedIds
