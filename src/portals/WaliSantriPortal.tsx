@@ -29,6 +29,7 @@ import type {
   TickerConfig,
   UserAccount,
 } from '../shared/types';
+import { extractUserLinkedSantriIds } from '../shared/types';
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatDateTimeId, formatRupiah } from '../lib/format';
 import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
@@ -385,10 +386,14 @@ export function WaliSantriPortal({
 
   // Kunci ketat daftar anak milik wali yang bersangkutan
   const allowedAnakList = useMemo(() => {
-    if (user.role === 'wali_santri' && user.anakIds && user.anakIds.length > 0) {
-      const allowedSet = new Set(user.anakIds);
-      const matched = anakList.filter((a) => allowedSet.has(a.id));
-      if (matched.length > 0) return matched;
+    if (user.role === 'wali_santri') {
+      const allowedSet = new Set(extractUserLinkedSantriIds(user));
+      if (allowedSet.size > 0) {
+        const matched = anakList.filter(
+          (a) => allowedSet.has(a.id) || allowedSet.has(a.nis)
+        );
+        if (matched.length > 0) return matched;
+      }
     }
     return anakList;
   }, [anakList, user]);
@@ -1561,6 +1566,7 @@ export function WaliSantriPortal({
                 perizinanList={childPerizinan}
                 santriList={allowedAnakList}
                 canVerify={false}
+                flowMode="wali_santri"
                 onReload={loadData}
               />
             </div>

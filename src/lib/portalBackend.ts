@@ -249,6 +249,7 @@ function fireAndForgetPushNotification(payload: {
 }
 
 const LOCAL_STORAGE_STORE_KEY = 'alhikam_portal_store_v1';
+export const PORTAL_LOCAL_STORAGE_KEY = LOCAL_STORAGE_STORE_KEY;
 
 // =========================================================================
 // VOLATILE IN-MEMORY SESSION & RATE-LIMIT STATE (NEVER PERSISTED IN STORAGE)
@@ -1003,6 +1004,32 @@ export function applyRealtimeCollectionRow(key: string, rawData: unknown): boole
     void syncKeysToSupabase(storeState, ['users']);
   }
   return true;
+}
+
+export function syncStoreFromLocalStorage(rawValue?: string | null): boolean {
+  if (!storeState) return false;
+  try {
+    const raw =
+      typeof rawValue === 'string'
+        ? rawValue
+        : typeof window !== 'undefined' && window.localStorage
+        ? window.localStorage.getItem(LOCAL_STORAGE_STORE_KEY)
+        : null;
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as Partial<PortalStoreState>;
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.users)) {
+      return false;
+    }
+    for (const key of COLLECTION_KEYS) {
+      if (parsed[key] !== undefined && parsed[key] !== null) {
+        (storeState as unknown as Record<string, unknown>)[key] = parsed[key];
+      }
+    }
+    normalizeLegacyUsers(storeState);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function cloneCollectionValue<V>(val: V): V {
@@ -4456,6 +4483,11 @@ export async function dispatchPortalRequest<T>(
   // -------------------------------------------------------------------------
 
   if (method === 'GET' && route === '/perizinan') {
+    if (isSupabaseConfigured()) {
+      await refreshAllFromSupabaseIfStale(store, query.get('refresh') === '1', false);
+    } else {
+      syncStoreFromLocalStorage();
+    }
     const scopedIds = getScopedSantriIds(user);
     const list = scopedIds
       ? store.perizinan.filter((p) => scopedIds.includes(p.santriId))
@@ -4465,7 +4497,18 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'POST' && route === '/perizinan') {
     requireRole(user, ['wali_santri', 'pengurus', 'dewan_pengasuh']);
+    const requestedSumber = cleanStr(body.sumberPengajuan, 30);
+    const isStaffActor =
+      userHasRole(user, 'superadmin') ||
+      userHasRole(user, 'dewan_pengasuh') ||
+      userHasRole(user, 'pengurus');
+    const isWaliSubmission =
+      !isStaffActor ||
+      user.authenticatedRole === 'wali_santri' ||
+      requestedSumber === 'wali_santri';
+
     if (
+      !isWaliSubmission &&
       userHasRole(user, 'pengurus') &&
       !userHasRole(user, 'dewan_pengasuh') &&
       !userHasRole(user, 'superadmin') &&
@@ -4501,8 +4544,11 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Santri tidak ditemukan.', 404);
     }
 
-    if (user.role === 'wali_santri' && !(user.anakIds ?? []).includes(santri.id)) {
-      throw new BackendHttpError('Anda hanya dapat mengajukan izin untuk ananda sendiri.', 403);
+    if (user.role === 'wali_santri') {
+      const scopedChildIds = getScopedSantriIds(user) ?? [];
+      if (!scopedChildIds.includes(santri.id) && !scopedChildIds.includes(santri.nis)) {
+        throw new BackendHttpError('Anda hanya dapat mengajukan izin untuk ananda sendiri.', 403);
+      }
     }
 
     if (!alasan || !penjemput || !waktuKeluarRencana || !batasKembali) {
@@ -4527,10 +4573,23 @@ export async function dispatchPortalRequest<T>(
       845,
       4
     );
-    const autoApproved = canApproveOrVerifyIzin(user);
+    const autoApproved = isWaliSubmission ? false : canApproveOrVerifyIzin(user);
+    const sumberPengajuan: NonNullable<PerizinanRecord['sumberPengajuan']> = isWaliSubmission
+      ? 'wali_santri'
+      : userHasRole(user, 'dewan_pengasuh') && !userHasRole(user, 'pengurus')
+      ? 'dewan_pengasuh'
+      : 'pengurus';
     const approverIdentity = formatApproverIdentity(user);
-    const izinDirty = autoApproved ? ['perizinan', 'auditLogs'] : ['perizinan'];
+    const izinDirty = ['perizinan', 'auditLogs'];
     const izinSnapshot = captureCollectionSnapshot(store, izinDirty);
+
+    const diajukanOlehLabel = isWaliSubmission
+      ? user.hubunganWali
+        ? `${user.nama} (${user.hubunganWali})`
+        : `${user.nama} (Wali Santri)`
+      : user.jabatan
+      ? `${user.nama} (${user.jabatan})`
+      : user.nama;
 
     const record: PerizinanRecord = {
       id: genId('izn'),
@@ -4543,7 +4602,8 @@ export async function dispatchPortalRequest<T>(
       tujuan,
       alasan,
       penjemput,
-      diajukanOleh: user.jabatan ? `${user.nama} (${user.jabatan})` : user.nama,
+      diajukanOleh: diajukanOlehLabel,
+      sumberPengajuan,
       disetujuiOleh: autoApproved ? approverIdentity : null,
       tanggalPengajuan: getJakartaNowIso(),
       waktuKeluarRencana,
@@ -4573,18 +4633,30 @@ export async function dispatchPortalRequest<T>(
         detail: `Izin dibuat dan langsung disetujui oleh ${user.nama} (Jabatan: ${user.jabatan || '-'} · ID ${user.kodeIdentitas}).`,
         status: 'berhasil',
       });
+    } else if (isWaliSubmission) {
+      addAuditLog(store, {
+        aksi: 'PENGAJUAN_IZIN_WALI',
+        kategori: 'Perizinan',
+        aktorId: user.id,
+        aktorNama: diajukanOlehLabel,
+        aktorRole: 'wali_santri',
+        target: `${record.kodeIzin} · ${record.namaSantri}`,
+        detail: `Wali santri mengajukan ${record.jenisIzin} ke ${record.tujuan} (penjemput: ${record.penjemput}) dan menunggu persetujuan pengurus.`,
+        status: 'berhasil',
+      });
     }
     await persistOrThrow(store, izinDirty, izinSnapshot, 'Menyimpan pengajuan izin');
     fireAndForgetPushNotification({
       title: autoApproved
         ? `Izin Santri Dicatat: ${record.namaSantri}`
-        : `Permohonan Izin Baru: ${record.namaSantri}`,
+        : `Pengajuan Izin Wali Santri: ${record.namaSantri}`,
       body: autoApproved
         ? `${record.jenisIzin} (${record.kodeIzin}) ke ${record.tujuan} telah dicatat dengan status disetujui.`
-        : `${record.jenisIzin} (${record.kodeIzin}) ke ${record.tujuan} menunggu persetujuan pengurus/pengasuh.`,
+        : `${record.jenisIzin} (${record.kodeIzin}) ke ${record.tujuan} · Penjemput: ${record.penjemput} menunggu persetujuan pengurus.`,
       targetRoles: autoApproved
         ? ['wali_santri', 'santri', 'dewan_pengasuh']
-        : ['dewan_pengasuh', 'pengurus'],
+        : ['pengurus', 'dewan_pengasuh'],
+      targetSantriId: autoApproved ? record.santriId : undefined,
     });
     return { data: record } as T;
   }
@@ -4613,6 +4685,13 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError(
         'Akses Khusus Divisi Keamanan: Persetujuan atau penolakan izin hanya dapat dilakukan oleh Dewan Pengasuh atau Pengurus Keamanan & Gerbang.',
         403
+      );
+    }
+
+    if (izin.status !== 'menunggu_persetujuan') {
+      throw new BackendHttpError(
+        'Hanya pengajuan berstatus menunggu persetujuan yang dapat diputuskan.',
+        400
       );
     }
 
@@ -4650,8 +4729,12 @@ export async function dispatchPortalRequest<T>(
         decision === 'disetujui'
           ? `Izin Disetujui: ${izin.namaSantri}`
           : `Izin Ditolak: ${izin.namaSantri}`,
-      body: `${izin.jenisIzin} (${izin.kodeIzin}) telah ${decision} oleh ${approverIdentity}.`,
+      body:
+        decision === 'disetujui'
+          ? `${izin.jenisIzin} (${izin.kodeIzin}) telah disetujui oleh ${approverIdentity}. Ananda siap dijemput.`
+          : `${izin.jenisIzin} (${izin.kodeIzin}) ditolak oleh ${approverIdentity}.${catatan ? ` Catatan: ${catatan}` : ''}`,
       targetRoles: ['wali_santri', 'santri', 'pengurus'],
+      targetSantriId: izin.santriId,
     });
     return { data: izin } as T;
   }

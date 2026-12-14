@@ -2165,6 +2165,29 @@ export function PengurusPortal({
                   </button>
                 </div>
               )}
+              {rbac.canKeamanan &&
+                scopedPerizinan.some((p) => p.status === 'menunggu_persetujuan') && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300/80 dark:border-amber-700/60 bg-amber-50/90 dark:bg-amber-950/45 px-4 py-3">
+                    <div className="text-xs font-medium text-amber-950 dark:text-amber-100">
+                      Terdapat{' '}
+                      <strong>
+                        {
+                          scopedPerizinan.filter((p) => p.status === 'menunggu_persetujuan')
+                            .length
+                        }{' '}
+                        pengajuan izin
+                      </strong>{' '}
+                      menunggu persetujuan pengurus di antrean perizinan.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSection('perizinan')}
+                      className="text-xs font-bold text-[#0B3D2E] dark:text-emerald-200 hover:text-[#9A721A] dark:hover:text-[#E8C55A] cursor-pointer whitespace-nowrap"
+                    >
+                      Tinjau &amp; Setujui →
+                    </button>
+                  </div>
+                )}
             </div>
           )}
 
@@ -2249,6 +2272,7 @@ export function PengurusPortal({
                   !rbac.canKeamanan ? 'Akses Khusus Divisi Keamanan' : undefined
                 }
                 compactLayout
+                flowMode="pengurus"
                 onReload={loadData}
               />
             </div>

@@ -1,10 +1,12 @@
 import type { PengumumanRecord, PerizinanRecord } from '../shared/types';
 import { getSupabaseClient } from './supabaseClient';
 import {
+  PORTAL_LOCAL_STORAGE_KEY,
   REALTIME_SYNC_EVENT,
   applyRealtimeCollectionRow,
   getRealtimeCollectionSnapshot,
   syncPortalCollectionsFromSupabase,
+  syncStoreFromLocalStorage,
 } from './portalBackend';
 import { notifyPortalDataMutated } from './portalSwrCache';
 
@@ -169,9 +171,31 @@ export function startPortalRealtimeSubscription(
   const onOnline = () => {
     void runResync();
   };
+  const onStorageSync = (event: StorageEvent) => {
+    if (disposed || event.key !== PORTAL_LOCAL_STORAGE_KEY) return;
+    if (!syncStoreFromLocalStorage(event.newValue)) return;
+    void getRealtimeCollectionSnapshot()
+      .then((snap) => {
+        if (disposed) return;
+        if (!snapshotReady) {
+          seedSnapshot(snap.pengumuman, snap.perizinan);
+        } else {
+          evaluatePengumumanDiff(snap.pengumuman, true);
+          evaluatePerizinanDiff(snap.perizinan, true);
+        }
+        notifyPortalDataMutated();
+        window.dispatchEvent(
+          new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key: 'all' } })
+        );
+      })
+      .catch(() => {
+        notifyPortalDataMutated();
+      });
+  };
 
   document.addEventListener('visibilitychange', onVisibilityOrFocus);
   window.addEventListener('online', onOnline);
+  window.addEventListener('storage', onStorageSync);
 
   const fallbackPollId = window.setInterval(() => {
     if (!realtimeSubscribed && document.visibilityState === 'visible') {
@@ -184,6 +208,7 @@ export function startPortalRealtimeSubscription(
     window.clearInterval(fallbackPollId);
     document.removeEventListener('visibilitychange', onVisibilityOrFocus);
     window.removeEventListener('online', onOnline);
+    window.removeEventListener('storage', onStorageSync);
     if (supabase && channel) {
       void supabase.removeChannel(channel).catch(() => {});
     }

@@ -420,6 +420,7 @@ export interface PerizinanRecord {
   alasan: string;
   penjemput: string;
   diajukanOleh: string;
+  sumberPengajuan?: 'wali_santri' | 'pengurus' | 'dewan_pengasuh';
   disetujuiOleh: string | null;
   tanggalPengajuan: string;
   waktuKeluarRencana: string;

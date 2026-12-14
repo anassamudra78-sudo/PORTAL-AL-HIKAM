@@ -134,7 +134,9 @@ function getScopedSantriIds(user: UserAccount): string[] | null {
     return user.santriId ? [user.santriId] : [];
   }
   if (user.role === 'wali_santri') {
-    return user.anakIds ?? [];
+    const ids = new Set<string>(user.anakIds ?? []);
+    if (user.santriId) ids.add(user.santriId);
+    return Array.from(ids);
   }
   return null;
 }
@@ -2920,7 +2922,18 @@ export function createApiRouter(): Router {
     requireRole(['wali_santri', 'pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
       const user = req.user!;
+      const requestedSumber = cleanStr(req.body?.sumberPengajuan, 30);
+      const isStaffActor =
+        userHasRole(user, 'superadmin') ||
+        userHasRole(user, 'dewan_pengasuh') ||
+        userHasRole(user, 'pengurus');
+      const isWaliSubmission =
+        !isStaffActor ||
+        user.authenticatedRole === 'wali_santri' ||
+        requestedSumber === 'wali_santri';
+
       if (
+        !isWaliSubmission &&
         userHasRole(user, 'pengurus') &&
         !userHasRole(user, 'dewan_pengasuh') &&
         !userHasRole(user, 'superadmin') &&
@@ -2957,9 +2970,12 @@ export function createApiRouter(): Router {
         return;
       }
 
-      if (user.role === 'wali_santri' && !(user.anakIds ?? []).includes(santri.id)) {
-        res.status(403).json({ error: 'Anda hanya dapat mengajukan izin untuk ananda sendiri.' });
-        return;
+      if (user.role === 'wali_santri') {
+        const scopedChildIds = getScopedSantriIds(user) ?? [];
+        if (!scopedChildIds.includes(santri.id) && !scopedChildIds.includes(santri.nis)) {
+          res.status(403).json({ error: 'Anda hanya dapat mengajukan izin untuk ananda sendiri.' });
+          return;
+        }
       }
 
       if (!alasan || !penjemput || !waktuKeluarRencana || !batasKembali) {
@@ -2975,8 +2991,21 @@ export function createApiRouter(): Router {
       }
 
       const kodeIzin = `IZN-2026-${String(845 + store.perizinan.length).padStart(4, '0')}`;
-      const autoApproved = canApproveOrVerifyIzin(user);
+      const autoApproved = isWaliSubmission ? false : canApproveOrVerifyIzin(user);
+      const sumberPengajuan: NonNullable<PerizinanRecord['sumberPengajuan']> = isWaliSubmission
+        ? 'wali_santri'
+        : userHasRole(user, 'dewan_pengasuh') && !userHasRole(user, 'pengurus')
+        ? 'dewan_pengasuh'
+        : 'pengurus';
       const approverIdentity = formatApproverIdentity(user);
+      const diajukanOlehLabel = isWaliSubmission
+        ? user.hubunganWali
+          ? `${user.nama} (${user.hubunganWali})`
+          : `${user.nama} (Wali Santri)`
+        : user.jabatan
+        ? `${user.nama} (${user.jabatan})`
+        : user.nama;
+
       const record: PerizinanRecord = {
         id: genId('izn'),
         kodeIzin,
@@ -2988,7 +3017,8 @@ export function createApiRouter(): Router {
         tujuan,
         alasan,
         penjemput,
-        diajukanOleh: user.jabatan ? `${user.nama} (${user.jabatan})` : user.nama,
+        diajukanOleh: diajukanOlehLabel,
+        sumberPengajuan,
         disetujuiOleh: autoApproved ? approverIdentity : null,
         tanggalPengajuan: store.getJakartaNowIso(),
         waktuKeluarRencana,
@@ -3016,6 +3046,17 @@ export function createApiRouter(): Router {
           aktorRole: user.role,
           target: `${record.kodeIzin} · ${record.namaSantri}`,
           detail: `Izin dibuat dan langsung disetujui oleh ${user.nama} (Jabatan: ${user.jabatan || '-'} · ID ${user.kodeIdentitas}).`,
+          status: 'berhasil',
+        });
+      } else if (isWaliSubmission) {
+        store.addAuditLog({
+          aksi: 'PENGAJUAN_IZIN_WALI',
+          kategori: 'Perizinan',
+          aktorId: user.id,
+          aktorNama: diajukanOlehLabel,
+          aktorRole: 'wali_santri',
+          target: `${record.kodeIzin} · ${record.namaSantri}`,
+          detail: `Wali santri mengajukan ${record.jenisIzin} ke ${record.tujuan} (penjemput: ${record.penjemput}) dan menunggu persetujuan pengurus.`,
           status: 'berhasil',
         });
       }
@@ -3048,6 +3089,13 @@ export function createApiRouter(): Router {
         res.status(403).json({
           error:
             'Akses Khusus Divisi Keamanan: Persetujuan atau penolakan izin hanya dapat dilakukan oleh Dewan Pengasuh atau Pengurus Keamanan & Gerbang.',
+        });
+        return;
+      }
+
+      if (izin.status !== 'menunggu_persetujuan') {
+        res.status(400).json({
+          error: 'Hanya pengajuan berstatus menunggu persetujuan yang dapat diputuskan.',
         });
         return;
       }

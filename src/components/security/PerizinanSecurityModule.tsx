@@ -3,14 +3,19 @@ import {
   Building2,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   DoorOpen,
   Home,
   Lock,
   QrCode,
   ScanFace,
+  Send,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   UserCheck,
+  Users,
+  XCircle,
 } from 'lucide-react';
 import {
   ModalSuspenseFallback,
@@ -131,6 +136,15 @@ function getDefaultDateTimeInputs(isPulang: boolean): { keluar: string; kembali:
   };
 }
 
+function isFromWaliSubmission(izin: PerizinanRecord): boolean {
+  if (izin.sumberPengajuan === 'wali_santri') return true;
+  if (izin.sumberPengajuan === 'pengurus' || izin.sumberPengajuan === 'dewan_pengasuh') {
+    return false;
+  }
+  const pengaju = (izin.diajukanOleh || '').toLowerCase();
+  return pengaju.includes('wali');
+}
+
 export function PerizinanSecurityModule({
   user,
   perizinanList,
@@ -138,6 +152,7 @@ export function PerizinanSecurityModule({
   canVerify,
   securityRestrictionLabel,
   compactLayout = false,
+  flowMode,
   onReload,
 }: {
   user: UserAccount;
@@ -146,14 +161,18 @@ export function PerizinanSecurityModule({
   canVerify: boolean;
   securityRestrictionLabel?: string;
   compactLayout?: boolean;
+  flowMode?: 'wali_santri' | 'pengurus';
   onReload: () => Promise<void>;
 }) {
+  const effectiveFlowMode = flowMode ?? (user.role === 'wali_santri' ? 'wali_santri' : 'pengurus');
+  const isWaliFlow = effectiveFlowMode === 'wali_santri';
+
   const [categoryFilter, setCategoryFilter] = useState<'semua' | 'izin_keluar' | 'izin_pulang'>(
     'semua'
   );
   const [statusFilter, setStatusFilter] = useState<string>('semua');
   const [compactTab, setCompactTab] = useState<
-    'semua' | 'keluar_sementara' | 'pulang' | 'terlambat'
+    'semua' | 'antrean' | 'disetujui' | 'keluar_sementara' | 'pulang' | 'terlambat'
   >('semua');
   const [createOpen, setCreateOpen] = useState(false);
   const [posGerbangOpen, setPosGerbangOpen] = useState(false);
@@ -161,8 +180,11 @@ export function PerizinanSecurityModule({
     izin: PerizinanRecord;
     phase: 'checkout' | 'checkin';
   } | null>(null);
+  const [decisionBusyId, setDecisionBusyId] = useState<string | null>(null);
+  const [rejectModalIzin, setRejectModalIzin] = useState<PerizinanRecord | null>(null);
+  const [rejectNote, setRejectNote] = useState('');
 
-  // Create form state (Step 1: Kamar -> Step 2: Santri -> Step 3: Alasan -> Step 4: Jam)
+  // Create form state (Pengurus: Kamar -> Santri -> Alasan -> Jam; Wali: Anak tersinkron -> Alasan -> Jam)
   const [selectedKamarKey, setSelectedKamarKey] = useState<string>('SEMUA');
   const [selectedSantriId, setSelectedSantriId] = useState(santriList[0]?.id ?? '');
   const [kategoriForm, setKategoriForm] = useState<'izin_keluar' | 'izin_pulang'>('izin_keluar');
@@ -228,8 +250,26 @@ export function PerizinanSecurityModule({
     [perizinanList]
   );
 
+  const pendingApprovalList = useMemo(() => {
+    return perizinanList
+      .filter((i) => i.status === 'menunggu_persetujuan')
+      .sort((a, b) => {
+        const aWali = isFromWaliSubmission(a) ? 0 : 1;
+        const bWali = isFromWaliSubmission(b) ? 0 : 1;
+        if (aWali !== bWali) return aWali - bWali;
+        return b.tanggalPengajuan.localeCompare(a.tanggalPengajuan);
+      });
+  }, [perizinanList]);
+
+  const approvedReadyList = useMemo(
+    () => perizinanList.filter((i) => i.status === 'disetujui'),
+    [perizinanList]
+  );
+
   const filteredList = useMemo(() => {
-    if (compactLayout) {
+    if (!isWaliFlow && compactLayout) {
+      if (compactTab === 'antrean') return pendingApprovalList;
+      if (compactTab === 'disetujui') return approvedReadyList;
       if (compactTab === 'keluar_sementara') return izinKeluarList;
       if (compactTab === 'pulang') return izinPulangList;
       if (compactTab === 'terlambat') return terlambatList;
@@ -247,11 +287,19 @@ export function PerizinanSecurityModule({
     if (statusFilter === 'terlambat') {
       return base.filter((i) => i.keterlambatanMenit > 0);
     }
+    if (statusFilter === 'selesai') {
+      return base.filter(
+        (i) => i.status === 'kembali_tepat_waktu' || i.status === 'kembali_terlambat'
+      );
+    }
     return base.filter((i) => i.status === statusFilter);
   }, [
+    isWaliFlow,
     compactLayout,
     compactTab,
     perizinanList,
+    pendingApprovalList,
+    approvedReadyList,
     izinKeluarList,
     izinPulangList,
     terlambatList,
@@ -260,20 +308,25 @@ export function PerizinanSecurityModule({
   ]);
 
   const openCreateModal = (defaultCat: 'izin_keluar' | 'izin_pulang' = 'izin_keluar') => {
-    const firstKamar = kamarOptions[0]?.key ?? 'SEMUA';
-    setSelectedKamarKey(firstKamar);
-    const firstSantri =
-      firstKamar === 'SEMUA'
-        ? santriList[0]
-        : santriList.find((s) => `${s.asrama}||${s.kamar}` === firstKamar) ?? santriList[0];
-    setSelectedSantriId(firstSantri?.id ?? '');
+    if (isWaliFlow) {
+      setSelectedKamarKey('SEMUA');
+      setSelectedSantriId(santriList[0]?.id ?? '');
+    } else {
+      const firstKamar = kamarOptions[0]?.key ?? 'SEMUA';
+      setSelectedKamarKey(firstKamar);
+      const firstSantri =
+        firstKamar === 'SEMUA'
+          ? santriList[0]
+          : santriList.find((s) => `${s.asrama}||${s.kamar}` === firstKamar) ?? santriList[0];
+      setSelectedSantriId(firstSantri?.id ?? '');
+    }
 
     const isPulang = defaultCat === 'izin_pulang';
     setKategoriForm(defaultCat);
     setJenisIzin(isPulang ? 'Izin Pulang' : 'Izin Berobat');
     setTujuan('');
     setAlasan('');
-    setPenjemput(user.role === 'wali_santri' ? `${user.nama} (${user.hubunganWali ?? 'Wali'})` : '');
+    setPenjemput(isWaliFlow ? `${user.nama} (${user.hubunganWali ?? 'Wali'})` : '');
     const times = getDefaultDateTimeInputs(isPulang);
     setWaktuKeluarRencana(times.keluar);
     setBatasKembali(times.kembali);
@@ -295,21 +348,30 @@ export function PerizinanSecurityModule({
     setVerifyModal({ izin, phase });
   };
 
-  const handleDecision = async (izinId: string, decision: 'disetujui' | 'ditolak') => {
+  const handleDecision = async (
+    izinId: string,
+    decision: 'disetujui' | 'ditolak',
+    catatan?: string
+  ) => {
     setFeedback(null);
+    setDecisionBusyId(izinId);
     try {
       await apiRequest(`/api/perizinan/${izinId}/decision`, {
         method: 'PATCH',
-        body: { decision },
+        body: { decision, catatan },
       });
       await onReload();
+      setRejectModalIzin(null);
+      setRejectNote('');
       setFeedback(
         decision === 'disetujui'
-          ? 'Permohonan izin telah disetujui dan siap diverifikasi di gerbang.'
-          : 'Permohonan izin ditolak.'
+          ? 'Pengajuan izin telah dikonfirmasi dan disetujui. Status di portal Wali Santri otomatis berubah menjadi Disetujui.'
+          : 'Pengajuan izin ditolak dan status diperbarui ke Wali Santri.'
       );
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : 'Gagal memperbarui keputusan izin.');
+    } finally {
+      setDecisionBusyId(null);
     }
   };
 
@@ -318,14 +380,19 @@ export function PerizinanSecurityModule({
     setSubmitting(true);
     setFeedback(null);
     try {
+      const targetSantriId = isWaliFlow
+        ? selectedSantriId || santriList[0]?.id
+        : selectedSantriId || santriInSelectedKamar[0]?.id || santriList[0]?.id;
+
       await apiRequest('/api/perizinan', {
         method: 'POST',
         body: {
-          santriId: selectedSantriId || santriInSelectedKamar[0]?.id || santriList[0]?.id,
+          santriId: targetSantriId,
           jenisIzin,
           tujuan,
           alasan,
           penjemput,
+          sumberPengajuan: isWaliFlow ? 'wali_santri' : 'pengurus',
           waktuKeluarRencana: `${waktuKeluarRencana}:00`,
           batasKembali: `${batasKembali}:00`,
         },
@@ -336,7 +403,9 @@ export function PerizinanSecurityModule({
       setPenjemput('');
       await onReload();
       setFeedback(
-        jenisIzin === 'Izin Pulang'
+        isWaliFlow
+          ? 'Pengajuan izin berhasil dikirim ke antrean Pengurus dan saat ini berstatus Menunggu Persetujuan.'
+          : jenisIzin === 'Izin Pulang'
           ? 'Data Izin Pulang santri berhasil dicatat dalam sistem.'
           : 'Data Izin Keluar Sementara santri berhasil dicatat dalam sistem.'
       );
@@ -425,9 +494,208 @@ export function PerizinanSecurityModule({
 
   return (
     <div className={compactLayout ? 'space-y-4' : 'space-y-6'}>
-      {compactLayout ? (
+      {isWaliFlow ? (
         <>
-          {/* Grid 3 Kartu Aksi Cepat Sejajar */}
+          {/* Header Banner & Action Buttons Khusus Pengajuan Wali Santri */}
+          <div className="bg-[#F3FAF6] dark:bg-[#10261F] border border-[#CFE4D8] dark:border-emerald-800/70 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <Send className="w-5 h-5 text-[#0C3B2E] dark:text-emerald-200 shrink-0 mt-0.5" />
+              <div className="text-xs sm:text-sm text-[#1F352D] dark:text-slate-100 leading-relaxed">
+                <span className="font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                  Alur Pengajuan Izin Wali Santri:
+                </span>{' '}
+                Data ananda sudah tersinkron dengan akun Anda tanpa perlu memilih kamar. Pengajuan
+                dikirim ke antrean <span className="font-semibold">Pengurus Pondok</span> untuk
+                ditinjau; setelah berstatus{' '}
+                <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                  Disetujui
+                </span>
+                , Anda dapat menjemput ananda di Pos Gerbang.
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => openCreateModal('izin_keluar')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#0C3B2E] dark:border-[#D4AF37]/70 bg-white dark:bg-[#0D201A] hover:bg-[#E5F3EC] dark:hover:bg-[#1B3D32] text-[#0C3B2E] dark:text-emerald-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <DoorOpen className="w-3.5 h-3.5" />
+                <span>Ajukan Izin Keluar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openCreateModal('izin_pulang')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Home className="w-3.5 h-3.5 text-[#E3BA54]" />
+                <span>Ajukan Izin Pulang</span>
+              </button>
+            </div>
+          </div>
+
+          {feedback && (
+            <div className="p-3.5 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200">
+              {feedback}
+            </div>
+          )}
+
+          {approvedReadyList.length > 0 && (
+            <div className="rounded-xl border border-emerald-300 dark:border-emerald-700/70 bg-emerald-50/90 dark:bg-emerald-950/50 p-4 space-y-2">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-900 dark:text-emerald-200">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>Izin Disetujui Pengurus · Ananda Siap Dijemput</span>
+              </div>
+              <div className="space-y-1.5">
+                {approvedReadyList.map((item) => (
+                  <div
+                    key={item.id}
+                    className="text-xs text-emerald-900/90 dark:text-emerald-100/90 flex flex-wrap items-center justify-between gap-2 bg-white/75 dark:bg-[#0D201A]/80 px-3 py-2 rounded-lg border border-emerald-200/80 dark:border-emerald-800/60"
+                  >
+                    <span>
+                      <strong className="font-semibold">{item.namaSantri}</strong> ({item.kodeIzin} ·{' '}
+                      {item.jenisIzin}) telah <strong className="text-emerald-700 dark:text-emerald-300">DISETUJUI</strong>{' '}
+                      oleh {item.disetujuiOleh || 'Pengurus Pondok'}. Anda dapat menjemput ananda sesuai jadwal ({formatDateTimeId(item.waktuKeluarRencana)}).
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {pendingApprovalList.length > 0 && (
+            <div className="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/80 dark:bg-amber-950/35 px-4 py-3 flex items-center gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+              <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>
+                Terdapat <strong>{pendingApprovalList.length} pengajuan izin</strong> yang sedang
+                menunggu peninjauan dan konfirmasi dari Pengurus Pondok.
+              </span>
+            </div>
+          )}
+
+          {/* Ringkasan Status Pengajuan Wali Santri */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setCategoryFilter('semua');
+                setStatusFilter('semua');
+              }}
+              className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                statusFilter === 'semua'
+                  ? 'border-[#0C3B2E] dark:border-[#D4AF37]/70 bg-[#0C3B2E] dark:bg-[#14533E] text-white shadow-xs'
+                  : 'border-[#DCE5E0] dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] hover:border-[#0C3B2E]/50 text-[#14241E] dark:text-slate-100'
+              }`}
+            >
+              <div className="text-[11px] font-semibold opacity-80">Semua Pengajuan Saya</div>
+              <div className="mt-1 flex items-baseline justify-between">
+                <span className="font-display text-2xl font-bold tabular-nums">
+                  {perizinanList.length}
+                </span>
+                <span className="text-[11px] opacity-85">
+                  {keluarSedangDiLuar + pulangSedangDiRumah} sedang di luar
+                </span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCategoryFilter('semua');
+                setStatusFilter('menunggu_persetujuan');
+              }}
+              className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                statusFilter === 'menunggu_persetujuan'
+                  ? 'border-[#0C3B2E] dark:border-[#D4AF37]/70 bg-[#0C3B2E] dark:bg-[#14533E] text-white shadow-xs'
+                  : 'border-[#DCE5E0] dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] hover:border-[#0C3B2E]/50 text-[#14241E] dark:text-slate-100'
+              }`}
+            >
+              <div className="flex items-center justify-between text-[11px] font-semibold">
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5" />
+                  Menunggu Persetujuan
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] ${
+                    statusFilter === 'menunggu_persetujuan'
+                      ? 'bg-white/15 text-white'
+                      : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
+                  }`}
+                >
+                  Antrean Pengurus
+                </span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between">
+                <span className="font-display text-2xl font-bold tabular-nums">
+                  {pendingApprovalList.length}
+                </span>
+                <span className="text-[11px] opacity-80">Belum dikonfirmasi</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCategoryFilter('semua');
+                setStatusFilter('disetujui');
+              }}
+              className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                statusFilter === 'disetujui'
+                  ? 'border-[#0C3B2E] dark:border-[#D4AF37]/70 bg-[#0C3B2E] dark:bg-[#14533E] text-white shadow-xs'
+                  : 'border-[#DCE5E0] dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] hover:border-[#0C3B2E]/50 text-[#14241E] dark:text-slate-100'
+              }`}
+            >
+              <div className="flex items-center justify-between text-[11px] font-semibold">
+                <span className="inline-flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Disetujui · Siap Dijemput
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] ${
+                    statusFilter === 'disetujui'
+                      ? 'bg-[#E3BA54] text-[#06211A]'
+                      : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                  }`}
+                >
+                  Siap Penjemputan
+                </span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between">
+                <span className="font-display text-2xl font-bold tabular-nums">
+                  {approvedReadyList.length}
+                </span>
+                <span className="text-[11px] opacity-80">Disetujui pengurus</span>
+              </div>
+            </button>
+          </div>
+
+          {/* Filter Status Wali Santri */}
+          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg w-fit">
+            {[
+              { id: 'semua', label: 'Semua' },
+              { id: 'menunggu_persetujuan', label: 'Menunggu Persetujuan' },
+              { id: 'disetujui', label: 'Disetujui' },
+              { id: 'sedang_keluar', label: 'Sedang Keluar / Pulang' },
+              { id: 'selesai', label: 'Selesai' },
+              { id: 'ditolak', label: 'Ditolak' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  statusFilter === tab.id
+                    ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 font-semibold shadow-xs'
+                    : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : compactLayout ? (
+        <>
+          {/* Grid 3 Kartu Aksi Cepat Sejajar (Pencatatan Langsung Pengurus) */}
           <div className="grid grid-cols-3 gap-2.5 sm:gap-3" aria-label="Aksi Cepat Perizinan & Gerbang">
             {canVerify ? (
               <button
@@ -479,10 +747,10 @@ export function PerizinanSecurityModule({
               </span>
               <span className="min-w-0">
                 <span className="block text-xs sm:text-sm font-bold leading-tight text-[#0B3D2E] dark:text-emerald-50">
-                  Izin Keluar
+                  Catat Izin Keluar
                 </span>
                 <span className="hidden sm:block text-[11px] text-[#597067] dark:text-slate-400 mt-0.5 truncate">
-                  Keluar sementara
+                  {canVerify ? 'Pencatatan langsung' : 'Rekomendasi keluar'}
                 </span>
               </span>
             </button>
@@ -497,10 +765,10 @@ export function PerizinanSecurityModule({
               </span>
               <span className="min-w-0">
                 <span className="block text-xs sm:text-sm font-bold leading-tight text-[#0B3D2E] dark:text-emerald-50">
-                  Izin Pulang
+                  Catat Izin Pulang
                 </span>
                 <span className="hidden sm:block text-[11px] text-[#597067] dark:text-slate-400 mt-0.5 truncate">
-                  Pulang ke rumah
+                  {canVerify ? 'Pencatatan langsung' : 'Rekomendasi pulang'}
                 </span>
               </span>
             </button>
@@ -516,6 +784,16 @@ export function PerizinanSecurityModule({
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden p-1 rounded-xl bg-[#FAFDFB] dark:bg-[#0D201A] border border-[#D3E2DA] dark:border-[#1E3B31] w-full sm:w-fit">
             {[
               { id: 'semua' as const, label: 'Semua', count: perizinanList.length },
+              {
+                id: 'antrean' as const,
+                label: 'Antrean Pengajuan',
+                count: pendingApprovalList.length,
+              },
+              {
+                id: 'disetujui' as const,
+                label: 'Disetujui',
+                count: approvedReadyList.length,
+              },
               {
                 id: 'keluar_sementara' as const,
                 label: 'Keluar Sementara',
@@ -541,6 +819,8 @@ export function PerizinanSecurityModule({
                     className={`px-1.5 py-0.5 rounded-md font-mono text-[10px] tabular-nums ${
                       active
                         ? 'bg-white/15 text-[#FCEBA8]'
+                        : tab.id === 'antrean' && tab.count > 0
+                        ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
                         : tab.id === 'terlambat' && tab.count > 0
                         ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
                         : 'bg-[#E7EFEA] dark:bg-[#132B23] text-[#0B3D2E] dark:text-emerald-200'
@@ -555,7 +835,7 @@ export function PerizinanSecurityModule({
         </>
       ) : (
         <>
-          {/* Header Banner & Action Buttons */}
+          {/* Header Banner & Action Buttons (Pengurus Non-Compact) */}
           <div className="bg-[#F3FAF6] dark:bg-[#10261F] border border-[#CFE4D8] dark:border-emerald-800/70 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
             <div className="flex items-start gap-3">
               <ShieldAlert className="w-5 h-5 text-[#0C3B2E] dark:text-emerald-200 shrink-0 mt-0.5" />
@@ -605,7 +885,7 @@ export function PerizinanSecurityModule({
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Home className="w-3.5 h-3.5 text-[#E3BA54]" />
-                <span>+ Ajukan Izin Pulang</span>
+                <span>+ Catat Izin Pulang</span>
               </button>
             </div>
           </div>
@@ -707,7 +987,7 @@ export function PerizinanSecurityModule({
           <div className="flex flex-wrap items-center gap-1.5 p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg w-fit">
             {[
               { id: 'semua', label: 'Semua Status' },
-              { id: 'menunggu_persetujuan', label: 'Menunggu' },
+              { id: 'menunggu_persetujuan', label: `Antrean (${pendingApprovalList.length})` },
               { id: 'disetujui', label: 'Siap Keluar' },
               { id: 'sedang_keluar', label: 'Sedang Keluar / Pulang' },
               { id: 'terlambat', label: 'Terlambat' },
@@ -729,11 +1009,154 @@ export function PerizinanSecurityModule({
         </>
       )}
 
+      {/* Antrean Pengajuan Izin Menunggu Persetujuan (Khusus Sisi Pengurus) */}
+      {!isWaliFlow &&
+        (pendingApprovalList.length > 0 ||
+          (compactLayout && compactTab === 'antrean') ||
+          (!compactLayout && statusFilter === 'menunggu_persetujuan')) && (
+          <DataPanel
+            title={`Antrean Pengajuan Izin · Menunggu Persetujuan (${pendingApprovalList.length})`}
+            subtitle="Tinjau rincian alasan, tujuan, penjemput, dan jadwal dari pengajuan Wali Santri atau rekomendasi staf sebelum menyetujui."
+          >
+            {pendingApprovalList.length === 0 ? (
+              <EmptyState
+                title="Tidak ada pengajuan izin yang menunggu persetujuan"
+                description="Semua pengajuan izin dari Wali Santri maupun rekomendasi staf telah dikonfirmasi."
+              />
+            ) : (
+              <div className="space-y-3">
+                {pendingApprovalList.map((izin) => {
+                  const isWaliReq = isFromWaliSubmission(izin);
+                  const isPulang = izin.jenisIzin === 'Izin Pulang';
+                  const isBusy = decisionBusyId === izin.id;
+                  return (
+                    <div
+                      key={izin.id}
+                      className="rounded-xl border border-amber-200/90 dark:border-amber-800/60 bg-[#FFFCF5] dark:bg-[#10241D] p-4 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-sm text-[#0C3B2E] dark:text-emerald-100">
+                              {izin.namaSantri}
+                            </span>
+                            <span className="text-[11px] font-mono text-[#597067] dark:text-slate-300">
+                              {izin.kodeIzin} · NIS {izin.nisSantri}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                isWaliReq
+                                  ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-300 border border-amber-300/70 dark:border-amber-700/60'
+                                  : 'bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800/60'
+                              }`}
+                            >
+                              {isWaliReq ? 'Pengajuan Wali Santri' : 'Rekomendasi Staf'}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                isPulang
+                                  ? 'bg-amber-50 dark:bg-amber-950/50 text-[#9A721A] dark:text-[#E8C55A]'
+                                  : 'bg-emerald-50 dark:bg-emerald-950/50 text-[#0C3B2E] dark:text-emerald-200'
+                              }`}
+                            >
+                              {izin.jenisIzin}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[#597067] dark:text-slate-400 mt-0.5">
+                            {izin.asrama} · Diajukan oleh <strong className="text-[#14241E] dark:text-slate-200">{izin.diajukanOleh}</strong>
+                          </div>
+                        </div>
+
+                        {canVerify ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleDecision(izin.id, 'disetujui')}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5 text-[#E3BA54]" />
+                              <span>{isBusy ? 'Memproses...' : 'Konfirmasi & Setujui'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => {
+                                setRejectModalIzin(izin);
+                                setRejectNote('');
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E5C5C5] dark:border-rose-800/60 bg-white dark:bg-[#0D201A] hover:bg-[#FEF2F2] dark:hover:bg-rose-950/50 text-[#B91C1C] dark:text-rose-300 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              <span>Tolak</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <span
+                            aria-disabled="true"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 text-[11px] font-semibold cursor-not-allowed"
+                          >
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                            <span>{securityRestrictionLabel || 'Akses Khusus Divisi Keamanan'}</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs bg-white dark:bg-[#0D201A] border border-[#E3EAE6] dark:border-[#1E3B31] rounded-lg p-3">
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#647D73] dark:text-slate-400">
+                            Tujuan Kepergian
+                          </div>
+                          <div className="font-medium text-[#14241E] dark:text-slate-100 mt-0.5">
+                            {izin.tujuan || '-'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#647D73] dark:text-slate-400">
+                            Penjemput / Pendamping
+                          </div>
+                          <div className="font-medium text-[#14241E] dark:text-slate-100 mt-0.5">
+                            {izin.penjemput || '-'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#647D73] dark:text-slate-400">
+                            Jadwal Keluar → Batas Kembali
+                          </div>
+                          <div className="font-mono text-[11px] text-[#0C3B2E] dark:text-emerald-200 mt-0.5">
+                            {formatDateTimeId(izin.waktuKeluarRencana)} →{' '}
+                            <span className="font-bold text-[#9A721A] dark:text-[#E8C55A]">
+                              {formatDateTimeId(izin.batasKembali)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-xs text-[#384E45] dark:text-slate-200 bg-[#F7FAF8] dark:bg-[#0B1C16] border border-[#E3EAE6] dark:border-[#1E3B31] rounded-lg px-3 py-2">
+                        <span className="font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                          Alasan Permohonan:{' '}
+                        </span>
+                        {izin.alasan}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </DataPanel>
+        )}
+
       {/* Main Perizinan Table */}
       <DataPanel
         title={
-          compactLayout
-            ? compactTab === 'pulang'
+          isWaliFlow
+            ? 'Riwayat & Status Pengajuan Izin Ananda'
+            : compactLayout
+            ? compactTab === 'antrean'
+              ? 'Daftar Pengajuan Menunggu Persetujuan'
+              : compactTab === 'disetujui'
+              ? 'Daftar Izin Disetujui (Siap Verifikasi Keluar)'
+              : compactTab === 'pulang'
               ? 'Daftar Izin Pulang'
               : compactTab === 'keluar_sementara'
               ? 'Daftar Izin Keluar Sementara'
@@ -747,7 +1170,9 @@ export function PerizinanSecurityModule({
             : 'Daftar & Log Verifikasi Perizinan Santri'
         }
         subtitle={
-          compactLayout
+          isWaliFlow
+            ? 'Pantau perkembangan persetujuan pengurus hingga verifikasi keluar dan kembali ananda di gerbang.'
+            : compactLayout
             ? undefined
             : 'Audit lengkap jadwal, metode verifikasi gerbang, identitas petugas, serta perhitungan keterlambatan.'
         }
@@ -755,20 +1180,28 @@ export function PerizinanSecurityModule({
       >
         {filteredList.length === 0 ? (
           <EmptyState
-            title="Belum ada catatan perizinan pada filter ini"
-            description="Ubah filter kategori/status atau buat pencatatan perizinan baru."
+            title={
+              isWaliFlow
+                ? 'Belum ada pengajuan izin pada filter ini'
+                : 'Belum ada catatan perizinan pada filter ini'
+            }
+            description={
+              isWaliFlow
+                ? 'Klik Ajukan Izin Keluar atau Ajukan Izin Pulang untuk mengirim permohonan ke pengurus.'
+                : 'Ubah filter kategori/status atau buat pencatatan perizinan baru.'
+            }
           />
         ) : (
           <div className="w-full overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
-                  <th className="py-3 px-4 whitespace-nowrap">Santri & Kode Izin</th>
-                  <th className="py-3 px-4 whitespace-nowrap">Kategori & Alasan</th>
+                  <th className="py-3 px-4 whitespace-nowrap">Santri &amp; Kode Izin</th>
+                  <th className="py-3 px-4 whitespace-nowrap">Kategori &amp; Alasan</th>
                   <th className="py-3 px-4 whitespace-nowrap">Keluar / Batas / Kembali</th>
-                  <th className="py-3 px-4 whitespace-nowrap">Verifikasi & Petugas</th>
-                  <th className="py-3 px-4 whitespace-nowrap">Status & Keterlambatan</th>
-                  {(canVerify || Boolean(securityRestrictionLabel)) && (
+                  <th className="py-3 px-4 whitespace-nowrap">Verifikasi &amp; Petugas</th>
+                  <th className="py-3 px-4 whitespace-nowrap">Status &amp; Keterlambatan</th>
+                  {!isWaliFlow && (canVerify || Boolean(securityRestrictionLabel)) && (
                     <th className="py-3 px-4 text-right whitespace-nowrap">Aksi Gerbang</th>
                   )}
                 </tr>
@@ -776,10 +1209,22 @@ export function PerizinanSecurityModule({
               <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                 {filteredList.map((izin) => {
                   const isPulang = izin.jenisIzin === 'Izin Pulang';
-                  const st = getPerizinanStatusLabel(
-                    izin.status,
-                    isPulang ? 'izin_pulang' : 'izin_keluar'
-                  );
+                  const isWaliReq = isFromWaliSubmission(izin);
+                  const st = isWaliFlow
+                    ? izin.status === 'menunggu_persetujuan'
+                      ? { label: 'Menunggu Persetujuan Pengurus', tone: 'warning' as const }
+                      : izin.status === 'disetujui'
+                      ? { label: 'Disetujui · Siap Dijemput', tone: 'success' as const }
+                      : izin.status === 'ditolak'
+                      ? { label: 'Ditolak Pengurus', tone: 'danger' as const }
+                      : getPerizinanStatusLabel(
+                          izin.status,
+                          isPulang ? 'izin_pulang' : 'izin_keluar'
+                        )
+                    : getPerizinanStatusLabel(
+                        izin.status,
+                        isPulang ? 'izin_pulang' : 'izin_keluar'
+                      );
                   return (
                     <tr key={izin.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23] align-top">
                       <td className="py-3.5 px-4 whitespace-nowrap">
@@ -809,6 +1254,17 @@ export function PerizinanSecurityModule({
                             {!isPulang && (
                               <span className="text-[11px] font-medium text-[#526B61] dark:text-slate-300">
                                 ({izin.jenisIzin})
+                              </span>
+                            )}
+                            {!isWaliFlow && (
+                              <span
+                                className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                  isWaliReq
+                                    ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/50'
+                                    : 'bg-slate-100 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300'
+                                }`}
+                              >
+                                {isWaliReq ? 'Pengajuan Wali' : 'Catat Pengurus'}
                               </span>
                             )}
                           </div>
@@ -889,6 +1345,21 @@ export function PerizinanSecurityModule({
 
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           <StatusIndicator label={st.label} tone={st.tone} />
+                          {isWaliFlow && izin.status === 'menunggu_persetujuan' && (
+                            <div className="mt-1 text-[11px] text-amber-700 dark:text-amber-300 whitespace-normal max-w-[200px]">
+                              Menunggu konfirmasi pengurus pondok.
+                            </div>
+                          )}
+                          {isWaliFlow && izin.status === 'disetujui' && (
+                            <div className="mt-1 text-[11px] text-emerald-700 dark:text-emerald-300 whitespace-normal max-w-[210px]">
+                              Siap dijemput di pos gerbang ({izin.disetujuiOleh || 'Pengurus'}).
+                            </div>
+                          )}
+                          {izin.status === 'ditolak' && izin.catatanPetugas && (
+                            <div className="mt-1 text-[11px] text-[#B91C1C] dark:text-rose-300 whitespace-normal max-w-[210px]">
+                              Catatan: {izin.catatanPetugas}
+                            </div>
+                          )}
                           {izin.waktuKembaliAktual && (
                             <div
                               className={`mt-1 text-[11px] font-medium tabular-nums ${
@@ -902,68 +1373,74 @@ export function PerizinanSecurityModule({
                           )}
                         </td>
 
-                        {canVerify ? (
-                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                            <div className="inline-flex flex-col sm:flex-row items-end sm:items-center gap-1.5">
-                              {izin.status === 'menunggu_persetujuan' && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDecision(izin.id, 'disetujui')}
-                                    className="px-2.5 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] text-white text-[11px] font-semibold hover:bg-[#134E3D] cursor-pointer"
-                                  >
-                                    Setujui
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDecision(izin.id, 'ditolak')}
-                                    className="px-2.5 py-1.5 rounded-md border border-[#E5C5C5] dark:border-rose-800/60 text-[#B91C1C] dark:text-rose-300 text-[11px] font-medium hover:bg-[#FEF2F2] dark:hover:bg-rose-950/60 cursor-pointer"
-                                  >
-                                    Tolak
-                                  </button>
-                                </>
-                              )}
-                              {izin.status === 'disetujui' && (
-                                <button
-                                  type="button"
-                                  onClick={() => openVerification(izin, 'checkout')}
-                                  className="px-3 py-1.5 rounded-md bg-[#C99A2E] hover:bg-[#B08320] text-[#06211A] text-[11px] font-bold cursor-pointer"
-                                >
-                                  Verifikasi Keluar
-                                </button>
-                              )}
-                              {izin.status === 'sedang_keluar' && (
-                                <button
-                                  type="button"
-                                  onClick={() => openVerification(izin, 'checkin')}
-                                  className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer"
-                                >
-                                  Verifikasi Kembali
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        ) : (
-                          securityRestrictionLabel && (
+                        {!isWaliFlow &&
+                          (canVerify ? (
                             <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                              {izin.status === 'menunggu_persetujuan' ||
-                              izin.status === 'disetujui' ||
-                              izin.status === 'sedang_keluar' ? (
-                                <span
-                                  aria-disabled="true"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 text-[11px] font-semibold cursor-not-allowed"
-                                >
-                                  <Lock className="w-3 h-3 shrink-0" />
-                                  <span>{securityRestrictionLabel}</span>
-                                </span>
-                              ) : (
-                                <span className="text-[11px] text-[#647D73] dark:text-slate-400">
-                                  Selesai
-                                </span>
-                              )}
+                              <div className="inline-flex flex-col sm:flex-row items-end sm:items-center gap-1.5">
+                                {izin.status === 'menunggu_persetujuan' && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={decisionBusyId === izin.id}
+                                      onClick={() => handleDecision(izin.id, 'disetujui')}
+                                      className="px-2.5 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] text-white text-[11px] font-semibold hover:bg-[#134E3D] cursor-pointer disabled:opacity-60"
+                                    >
+                                      {decisionBusyId === izin.id ? 'Memproses...' : 'Setujui'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={decisionBusyId === izin.id}
+                                      onClick={() => {
+                                        setRejectModalIzin(izin);
+                                        setRejectNote('');
+                                      }}
+                                      className="px-2.5 py-1.5 rounded-md border border-[#E5C5C5] dark:border-rose-800/60 text-[#B91C1C] dark:text-rose-300 text-[11px] font-medium hover:bg-[#FEF2F2] dark:hover:bg-rose-950/60 cursor-pointer disabled:opacity-60"
+                                    >
+                                      Tolak
+                                    </button>
+                                  </>
+                                )}
+                                {izin.status === 'disetujui' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openVerification(izin, 'checkout')}
+                                    className="px-3 py-1.5 rounded-md bg-[#C99A2E] hover:bg-[#B08320] text-[#06211A] text-[11px] font-bold cursor-pointer"
+                                  >
+                                    Verifikasi Keluar
+                                  </button>
+                                )}
+                                {izin.status === 'sedang_keluar' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openVerification(izin, 'checkin')}
+                                    className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    Verifikasi Kembali
+                                  </button>
+                                )}
+                              </div>
                             </td>
-                          )
-                        )}
+                          ) : (
+                            securityRestrictionLabel && (
+                              <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                {izin.status === 'menunggu_persetujuan' ||
+                                izin.status === 'disetujui' ||
+                                izin.status === 'sedang_keluar' ? (
+                                  <span
+                                    aria-disabled="true"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 text-[11px] font-semibold cursor-not-allowed"
+                                  >
+                                    <Lock className="w-3 h-3 shrink-0" />
+                                    <span>{securityRestrictionLabel}</span>
+                                  </span>
+                                ) : (
+                                  <span className="text-[11px] text-[#647D73] dark:text-slate-400">
+                                    Selesai
+                                  </span>
+                                )}
+                              </td>
+                            )
+                          ))}
                       </tr>
                     );
                   })}
@@ -973,69 +1450,127 @@ export function PerizinanSecurityModule({
         )}
       </DataPanel>
 
-      {/* Modal Ajukan / Catat Izin Baru (Alur: Kamar -> Santri -> Alasan Cepat/Manual -> Jam) */}
+      {/* Modal Ajukan Izin (Wali Santri) vs Catat Izin Langsung (Pengurus) */}
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="Pencatatan Izin Keluar / Pulang Santri"
-        subtitle="Pilih kamar terlebih dahulu untuk menyaring daftar santri, lalu tentukan alasan dan jadwal keluar/kembali."
+        title={
+          isWaliFlow
+            ? 'Ajukan Permohonan Izin Ananda'
+            : canVerify
+            ? 'Pencatatan Langsung Izin Santri (Pengurus)'
+            : 'Rekomendasi Perizinan Santri'
+        }
+        subtitle={
+          isWaliFlow
+            ? 'Permohonan izin akan dikirim ke antrean Pengurus untuk ditinjau dan disetujui terlebih dahulu.'
+            : 'Pilih kamar terlebih dahulu untuk menyaring daftar santri, lalu tentukan alasan dan jadwal keluar/kembali.'
+        }
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleCreateIzin} className="space-y-4">
-          {/* Langkah 1 & 2: Pilih Kamar -> Pilih Santri */}
-          <div className="p-3.5 rounded-xl bg-[#F6FAF8] dark:bg-[#0A1914] border border-[#DCE5E0] dark:border-[#1E3B31] grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200 mb-1">
-                <Building2 className="w-3.5 h-3.5" />
-                1. Pilih Asrama &amp; Kamar
-              </label>
-              <select
-                value={selectedKamarKey}
-                onChange={(e) => {
-                  const nextKey = e.target.value;
-                  setSelectedKamarKey(nextKey);
-                  const matching =
-                    nextKey === 'SEMUA'
-                      ? santriList
-                      : santriList.filter((s) => `${s.asrama}||${s.kamar}` === nextKey);
-                  setSelectedSantriId(matching[0]?.id ?? '');
-                }}
-                className="w-full px-3 py-2 text-xs font-medium rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[#14241E] dark:text-slate-100"
-              >
-                {kamarOptions.length > 1 && (
-                  <option value="SEMUA">Semua Kamar ({santriList.length} santri)</option>
-                )}
-                {kamarOptions.map((kmr) => (
-                  <option key={kmr.key} value={kmr.key}>
-                    {kmr.label} ({kmr.count} santri)
-                  </option>
-                ))}
-              </select>
-            </div>
+          {isWaliFlow ? (
+            /* Wali Santri: Tersinkron otomatis, TANPA pilih kamar; pemilih anak muncul HANYA jika > 1 anak */
+            santriList.length === 0 ? (
+              <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200">
+                Belum ada data santri yang tertaut dengan akun Wali Santri ini. Silakan hubungi pengurus pondok untuk sinkronisasi NIS ananda.
+              </div>
+            ) : santriList.length === 1 ? (
+              <div className="p-3.5 rounded-xl bg-[#F6FAF8] dark:bg-[#0A1914] border border-[#DCE5E0] dark:border-[#1E3B31] flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[11px] font-semibold text-[#597067] dark:text-slate-400 flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-[#0C3B2E] dark:text-emerald-300" />
+                    <span>Ananda Tersinkron Otomatis</span>
+                  </div>
+                  <div className="mt-1 text-sm font-bold text-[#0C3B2E] dark:text-emerald-100">
+                    {santriList[0].nama}
+                  </div>
+                  <div className="text-[11px] text-[#526B61] dark:text-slate-300 mt-0.5">
+                    NIS {santriList[0].nis} · {santriList[0].asrama} · Kamar {santriList[0].kamar} · {santriList[0].namaKelas}
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">
+                  Tersinkron Akun Wali
+                </span>
+              </div>
+            ) : (
+              <div className="p-3.5 rounded-xl bg-[#F6FAF8] dark:bg-[#0A1914] border border-[#DCE5E0] dark:border-[#1E3B31]">
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200 mb-1">
+                  <Users className="w-3.5 h-3.5" />
+                  1. Pilih Ananda ({santriList.length} anak terdaftar)
+                </label>
+                <select
+                  value={selectedSantriId}
+                  onChange={(e) => setSelectedSantriId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-medium rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[#14241E] dark:text-slate-100"
+                  required
+                >
+                  {santriList.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.nama} — NIS {s.nis} ({s.asrama} · Kamar {s.kamar})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )
+          ) : (
+            /* Pengurus: Langkah 1 & 2: Pilih Kamar -> Pilih Santri */
+            <div className="p-3.5 rounded-xl bg-[#F6FAF8] dark:bg-[#0A1914] border border-[#DCE5E0] dark:border-[#1E3B31] grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200 mb-1">
+                  <Building2 className="w-3.5 h-3.5" />
+                  1. Pilih Asrama &amp; Kamar
+                </label>
+                <select
+                  value={selectedKamarKey}
+                  onChange={(e) => {
+                    const nextKey = e.target.value;
+                    setSelectedKamarKey(nextKey);
+                    const matching =
+                      nextKey === 'SEMUA'
+                        ? santriList
+                        : santriList.filter((s) => `${s.asrama}||${s.kamar}` === nextKey);
+                    setSelectedSantriId(matching[0]?.id ?? '');
+                  }}
+                  className="w-full px-3 py-2 text-xs font-medium rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[#14241E] dark:text-slate-100"
+                >
+                  {kamarOptions.length > 1 && (
+                    <option value="SEMUA">Semua Kamar ({santriList.length} santri)</option>
+                  )}
+                  {kamarOptions.map((kmr) => (
+                    <option key={kmr.key} value={kmr.key}>
+                      {kmr.label} ({kmr.count} santri)
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200 mb-1">
-                2. Pilih Nama Santri
-              </label>
-              <select
-                value={selectedSantriId}
-                onChange={(e) => setSelectedSantriId(e.target.value)}
-                className="w-full px-3 py-2 text-xs font-medium rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[#14241E] dark:text-slate-100"
-                required
-              >
-                {santriInSelectedKamar.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.nama} — NIS {s.nis} ({s.namaKelas})
-                  </option>
-                ))}
-              </select>
+              <div>
+                <label className="block text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200 mb-1">
+                  2. Pilih Nama Santri
+                </label>
+                <select
+                  value={selectedSantriId}
+                  onChange={(e) => setSelectedSantriId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-medium rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[#14241E] dark:text-slate-100"
+                  required
+                >
+                  {santriInSelectedKamar.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.nama} — NIS {s.nis} ({s.namaKelas})
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* Langkah 3: Kategori Izin & Alasan Cepat / Manual */}
+          {/* Kategori Izin & Alasan Cepat / Manual */}
           <div>
             <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1.5">
-              3. Kategori Perizinan
+              {isWaliFlow
+                ? `${santriList.length > 1 ? '2' : '1'}. Kategori Permohonan Izin`
+                : '3. Kategori Perizinan'}
             </label>
             <div className="grid grid-cols-2 gap-2.5">
               <button
@@ -1189,11 +1724,13 @@ export function PerizinanSecurityModule({
             />
           </div>
 
-          {/* Langkah 4: Jam Keluar & Rencana Kembali */}
+          {/* Jam Keluar & Rencana Kembali */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-                4. Waktu Keluar Pondok
+                {isWaliFlow
+                  ? `${santriList.length > 1 ? '3' : '2'}. Jadwal Keluar / Penjemputan`
+                  : '4. Waktu Keluar Pondok'}
               </label>
               <input
                 type="datetime-local"
@@ -1217,6 +1754,12 @@ export function PerizinanSecurityModule({
             </div>
           </div>
 
+          {isWaliFlow && (
+            <div className="rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50/80 dark:bg-amber-950/35 px-3.5 py-2.5 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
+              Setelah dikirim, pengajuan berstatus <strong>Menunggu Persetujuan Pengurus</strong>. Setelah dikonfirmasi pengurus, status otomatis berubah menjadi <strong>Disetujui</strong> sehingga ananda siap dijemput.
+            </div>
+          )}
+
           <div className="flex justify-end gap-2 pt-2 border-t border-[#E7EEEA] dark:border-[#1E3B31]">
             <button
               type="button"
@@ -1227,13 +1770,85 @@ export function PerizinanSecurityModule({
             </button>
             <button
               type="submit"
-              disabled={submitting}
-              className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold hover:bg-[#134E3D] cursor-pointer disabled:opacity-60"
+              disabled={submitting || (isWaliFlow && santriList.length === 0)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold hover:bg-[#134E3D] cursor-pointer disabled:opacity-60"
             >
-              {submitting ? 'Menyimpan...' : 'Simpan & Catat Perizinan'}
+              {isWaliFlow && <Send className="w-3.5 h-3.5 text-[#E3BA54]" />}
+              <span>
+                {isWaliFlow
+                  ? submitting
+                    ? 'Mengirim Pengajuan...'
+                    : 'Ajukan Izin & Minta Persetujuan'
+                  : submitting
+                  ? 'Menyimpan...'
+                  : canVerify
+                  ? 'Simpan & Catat Perizinan'
+                  : 'Kirim Rekomendasi Izin'}
+              </span>
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Modal Catatan Penolakan Pengajuan Izin (Pengurus) */}
+      <Modal
+        open={rejectModalIzin !== null}
+        onClose={() => {
+          setRejectModalIzin(null);
+          setRejectNote('');
+        }}
+        title="Tolak Pengajuan Izin"
+        subtitle={
+          rejectModalIzin
+            ? `${rejectModalIzin.namaSantri} (${rejectModalIzin.kodeIzin}) · ${rejectModalIzin.jenisIzin}`
+            : undefined
+        }
+        maxWidth="max-w-md"
+      >
+        {rejectModalIzin && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleDecision(rejectModalIzin.id, 'ditolak', rejectNote.trim() || undefined);
+            }}
+            className="space-y-4"
+          >
+            <div className="text-xs text-[#4C635A] dark:text-slate-300 leading-relaxed">
+              Anda dapat menuliskan alasan penolakan agar Wali Santri mengetahui pertimbangan pengurus.
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
+                Alasan / Catatan Penolakan (Opsional)
+              </label>
+              <textarea
+                rows={3}
+                value={rejectNote}
+                onChange={(e) => setRejectNote(e.target.value)}
+                placeholder="Contoh: Jadwal berbenturan dengan ujian kitab / mohon dijadwalkan ulang."
+                className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#E7EEEA] dark:border-[#1E3B31]">
+              <button
+                type="button"
+                onClick={() => {
+                  setRejectModalIzin(null);
+                  setRejectNote('');
+                }}
+                className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold text-[#4C635A] dark:text-slate-300 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={decisionBusyId === rejectModalIzin.id}
+                className="px-4 py-2 rounded-lg bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {decisionBusyId === rejectModalIzin.id ? 'Memproses...' : 'Konfirmasi Tolak'}
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       {/* Modal Verifikasi Keamanan 3 Metode (Check-Out & Check-In) */}
