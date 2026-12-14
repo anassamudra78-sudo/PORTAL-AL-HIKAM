@@ -449,7 +449,7 @@ export function ManajemenAkunModule({
                     </span>
                   </div>
                   <p className="text-[11px] text-[#526B61] dark:text-slate-300 leading-relaxed">
-                    Pilih salah satu akun Pengurus terdaftar untuk dijadikan Admin Pembantu. Pengurus terpilih tetap login dengan akunnya yang sudah terdaftar dan otomatis mendapat akses form tambah/kelola data Ustadzah &amp; Ustadz (prioritas Golongan Putri). Data Putra serta pengaturan inti Superadmin tetap di luar kendali Admin Pembantu, seluruh aktivitas tercatat di Audit Log, dan statusnya dapat dicabut kapan saja.
+                    Pilih salah satu akun Pengurus terdaftar untuk dijadikan Admin Pembantu. Pengurus terpilih tetap login dengan akunnya yang sudah terdaftar dan otomatis mendapat form Master SDM khusus Putri (Pengurus Putri &amp; Ustadzah) dengan rincian bidang &amp; wewenang tugas setara Superadmin. Data SDM Putra, ranah Dewan Pengasuh, serta pengaturan inti Superadmin tetap di luar kendali Admin Pembantu, seluruh aktivitas tercatat di Audit Log, dan statusnya dapat dicabut kapan saja.
                   </p>
                 </div>
 

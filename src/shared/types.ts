@@ -390,6 +390,7 @@ export interface StaffRecord {
   statusKehadiran: 'hadir' | 'tugas_luar' | 'izin';
   kelasDiampu?: string;
   komplek?: KomplekSantri | 'Semua';
+  komplekBinaan?: string;
   jenisKelamin?: 'Putra' | 'Putri';
   linkedUserId?: string | null;
   isActivated?: boolean;

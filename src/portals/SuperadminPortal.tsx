@@ -950,6 +950,11 @@ export function SuperadminPortal({
                               {st.komplek || 'Semua'}
                             </span>
                           )}
+                          {st.komplekBinaan && (
+                            <div className="text-[11px] text-rose-700 dark:text-rose-300 font-medium mt-0.5">
+                              {st.komplekBinaan}
+                            </div>
+                          )}
                         </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           {st.isActivated ? (
@@ -1004,7 +1009,7 @@ export function SuperadminPortal({
                 Daftar Akun Terdaftar, Penunjukan Admin Pembantu & Pembersihan Akun
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-300">
-                Tunjuk pengurus terdaftar menjadi Admin Pembantu (kelola Ustadzah &amp; Ustadz), pantau kode aktivasi, dan bersihkan akun uji coba.
+                Tunjuk pengurus terdaftar menjadi Admin Pembantu (kelola SDM Putri: Pengurus Putri &amp; Ustadzah), pantau kode aktivasi, dan bersihkan akun uji coba.
               </p>
             </div>
           </div>
@@ -1017,7 +1022,7 @@ export function SuperadminPortal({
                   <span>Pilih Pengurus Terdaftar Menjadi Admin Pembantu</span>
                 </div>
                 <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                  Pengurus terpilih login memakai akunnya yang sudah terdaftar dan otomatis mendapat akses form tambah/kelola data Ustadzah &amp; Ustadz (prioritas Golongan Putri). Data Putra dan pengaturan inti Superadmin tetap di luar kendali Admin Pembantu, seluruh aktivitas tercatat di Audit Log, serta statusnya dapat dicabut kapan saja.
+                  Pengurus terpilih login memakai akunnya yang sudah terdaftar dan otomatis mendapat form Master SDM khusus Putri (Pengurus Putri &amp; Ustadzah, termasuk pembagian Bidang Kepengurusan &amp; Wewenang Tugas). Penambahan SDM Putra, ranah Dewan Pengasuh, dan pengaturan inti Superadmin tetap di luar kendali Admin Pembantu, seluruh aktivitas tercatat di Audit Log, serta statusnya dapat dicabut kapan saja.
                 </p>
               </div>
               {registeredPengurusAccounts.length > 0 ? (

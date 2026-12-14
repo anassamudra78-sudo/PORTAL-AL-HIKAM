@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Bell,
   CalendarRange,
+  Check,
   CheckCircle2,
   ClipboardCheck,
   ClipboardList,
@@ -27,8 +28,12 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
+  PENGURUS_BIDANG_OPTIONS,
+  PENGURUS_TASK_DESCRIPTIONS,
   PENGURUS_TASK_LABELS,
   PENGURUS_TASK_OPTIONS,
+  STAFF_RANAH_LABELS,
+  STAFF_RANAH_OPTIONS,
   extractValidPengurusTasks,
   getStaffRanahList,
   isAdminPembantuActor,
@@ -59,6 +64,7 @@ import {
   type RaporConfig,
   type RaporSantriRecord,
   type SantriRecord,
+  type StaffRanah,
   type StaffRecord,
   type TagihanRecord,
   type TickerConfig,
@@ -228,7 +234,7 @@ function resolvePengurusRbac(user: UserAccount) {
         (isSuperadminPreview
           ? 'Akses Penuh Superadmin'
           : isAdminPembantu
-          ? 'Pengurus · Admin Pembantu (Asatidz)'
+          ? 'Pengurus · Admin Pembantu (SDM Putri)'
           : 'Pengurus Umum (Akses Penuh Default)'),
       canKeamanan: true,
       canKesantrian: true,
@@ -526,21 +532,33 @@ export function PengurusPortal({
   const [adminTab, setAdminTab] = useState<'santri' | 'staf' | 'wali' | 'kelas_kamar'>(() =>
     !canViewGeneralAdminTabs && rbac.canManageAsatidz ? 'staf' : 'santri'
   );
+  const isPembantuRestricted = rbac.isAdminPembantu && !rbac.isSuperadminPreview;
+  const putriDaerahOptions = useMemo(
+    () => daerahAsrama.filter((d) => d.komplek === 'Putri'),
+    [daerahAsrama]
+  );
   const [stafGolonganFilter, setStafGolonganFilter] = useState<
-    'semua' | 'Putri' | 'Putra' | 'pengurus_pengasuh'
+    'semua' | 'Putri' | 'Putra' | 'pengurus_putri' | 'pengurus_pengasuh'
   >('semua');
   const [stafSearch, setStafSearch] = useState('');
-  const [asatidzModalOpen, setAsatidzModalOpen] = useState(false);
-  const [editingAsatidz, setEditingAsatidz] = useState<StaffRecord | null>(null);
-  const [asatidzGolongan, setAsatidzGolongan] = useState<'Putri' | 'Putra'>('Putri');
-  const [asatidzNama, setAsatidzNama] = useState('');
-  const [asatidzNip, setAsatidzNip] = useState('');
-  const [asatidzJabatan, setAsatidzJabatan] = useState('');
-  const [asatidzBidang, setAsatidzBidang] = useState('');
-  const [asatidzKelas, setAsatidzKelas] = useState('');
-  const [savingAsatidz, setSavingAsatidz] = useState(false);
-  const [confirmDeleteAsatidz, setConfirmDeleteAsatidz] = useState<StaffRecord | null>(null);
-  const [deletingAsatidz, setDeletingAsatidz] = useState(false);
+  const [sdmModalOpen, setSdmModalOpen] = useState(false);
+  const [editingSdm, setEditingSdm] = useState<StaffRecord | null>(null);
+  const [sdmRanahList, setSdmRanahList] = useState<StaffRanah[]>(['asatidz']);
+  const [sdmRanahError, setSdmRanahError] = useState<string | null>(null);
+  const [sdmNama, setSdmNama] = useState('');
+  const [sdmNip, setSdmNip] = useState('');
+  const [sdmJabatan, setSdmJabatan] = useState('');
+  const [sdmBidang, setSdmBidang] = useState('');
+  const [sdmBidangPengurus, setSdmBidangPengurus] = useState('');
+  const [sdmBidangPengurusManual, setSdmBidangPengurusManual] = useState('');
+  const [sdmPengurusTasks, setSdmPengurusTasks] = useState<PengurusTask[]>([]);
+  const [sdmKomplek, setSdmKomplek] = useState<'Semua' | 'Putra' | 'Putri'>('Putri');
+  const [sdmKomplekBinaan, setSdmKomplekBinaan] = useState('');
+  const [sdmKelasDiampu, setSdmKelasDiampu] = useState('');
+  const [sdmFormError, setSdmFormError] = useState<string | null>(null);
+  const [savingSdm, setSavingSdm] = useState(false);
+  const [confirmDeleteSdm, setConfirmDeleteSdm] = useState<StaffRecord | null>(null);
+  const [deletingSdm, setDeletingSdm] = useState(false);
   const [activeMasterSubTab, setActiveMasterSubTab] = useState<MasterManagerTab>('kelas');
   const [selectedAsramaId, setSelectedAsramaId] = useState<string>('');
   const [keuanganTab, setKeuanganTab] = useState<'kas_utama' | 'kas_santri'>(() =>
@@ -1012,100 +1030,194 @@ export function PengurusPortal({
     setNotice('Status administrasi santri berhasil diperbarui.');
   };
 
-  const openCreateAsatidzModal = (defaultGolongan: 'Putri' | 'Putra' = 'Putri') => {
-    setEditingAsatidz(null);
-    setAsatidzGolongan(defaultGolongan);
-    setAsatidzNama('');
-    setAsatidzNip('');
-    setAsatidzJabatan(
-      defaultGolongan === 'Putri' ? 'Ustadzah / Pengajar Putri' : 'Ustadz / Pengajar Putra'
-    );
-    setAsatidzBidang("Pendidikan & Tahfidz");
-    setAsatidzKelas('');
-    setAsatidzModalOpen(true);
+  const openCreateSdmModal = () => {
+    setEditingSdm(null);
+    setSdmNama('');
+    setSdmNip('');
+    setSdmRanahList(isPembantuRestricted ? ['asatidz'] : ['pengurus']);
+    setSdmRanahError(null);
+    setSdmFormError(null);
+    setSdmJabatan('');
+    setSdmBidang('');
+    setSdmBidangPengurus('');
+    setSdmBidangPengurusManual('');
+    setSdmPengurusTasks([]);
+    setSdmKomplek(isPembantuRestricted ? 'Putri' : 'Semua');
+    setSdmKomplekBinaan('');
+    setSdmKelasDiampu('');
+    setSdmModalOpen(true);
   };
 
-  const openEditAsatidzModal = (st: StaffRecord) => {
-    const resolvedGolongan = resolveStaffGolongan(st) === 'Putra' ? 'Putra' : 'Putri';
-    setEditingAsatidz(st);
-    setAsatidzGolongan(resolvedGolongan);
-    setAsatidzNama(st.nama);
-    setAsatidzNip(st.nip);
-    setAsatidzJabatan(st.jabatan);
-    setAsatidzBidang(st.bidang);
-    setAsatidzKelas(st.kelasDiampu ?? '');
-    setAsatidzModalOpen(true);
+  const openEditSdmModal = (st: StaffRecord) => {
+    const bp = st.bidangPengurus ?? '';
+    const isPreset = (PENGURUS_BIDANG_OPTIONS as readonly string[]).includes(bp);
+    const rawRanah = getStaffRanahList(st);
+    const allowedRanah = isPembantuRestricted
+      ? rawRanah.filter((r): r is StaffRanah => r !== 'dewan_pengasuh')
+      : rawRanah;
+    setEditingSdm(st);
+    setSdmNama(st.nama);
+    setSdmNip(st.nip);
+    setSdmRanahList(allowedRanah.length > 0 ? allowedRanah : ['asatidz']);
+    setSdmRanahError(null);
+    setSdmFormError(null);
+    setSdmJabatan(st.jabatan);
+    setSdmBidang(st.bidang);
+    setSdmBidangPengurus(!bp ? '' : isPreset ? bp : 'LAINNYA');
+    setSdmBidangPengurusManual(!bp || isPreset ? '' : bp);
+    setSdmPengurusTasks(extractValidPengurusTasks(st.pengurusTasks));
+    setSdmKomplek(isPembantuRestricted ? 'Putri' : st.komplek ?? 'Semua');
+    setSdmKomplekBinaan(st.komplekBinaan ?? '');
+    setSdmKelasDiampu(st.kelasDiampu ?? '');
+    setSdmModalOpen(true);
   };
 
-  const handleSaveAsatidz = async (e: React.FormEvent) => {
+  const toggleSdmPengurusTask = (task: PengurusTask) => {
+    setSdmPengurusTasks((prev) => {
+      if (prev.includes(task)) {
+        return prev.filter((t) => t !== task);
+      }
+      const combined = [...prev, task];
+      return PENGURUS_TASK_OPTIONS.filter((t) => combined.includes(t));
+    });
+  };
+
+  const toggleSdmRanah = (target: StaffRanah) => {
+    if (isPembantuRestricted && target === 'dewan_pengasuh') {
+      return;
+    }
+    setSdmRanahError(null);
+    const allowedOrder = isPembantuRestricted
+      ? STAFF_RANAH_OPTIONS.filter((r) => r !== 'dewan_pengasuh')
+      : STAFF_RANAH_OPTIONS;
+    setSdmRanahList((prev) => {
+      if (prev.includes(target)) {
+        if (prev.length <= 1) {
+          setSdmRanahError('Minimal 1 ranah portal wajib dipilih.');
+          return prev;
+        }
+        return prev.filter((r) => r !== target);
+      }
+      const combined = [...prev, target];
+      return allowedOrder.filter((r) => combined.includes(r));
+    });
+  };
+
+  const handleSaveSdm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!asatidzNama.trim()) return;
-    setSavingAsatidz(true);
     setErrorNotice(null);
     setNotice(null);
+    setSdmRanahError(null);
+    setSdmFormError(null);
+
+    const effectiveRanahList = isPembantuRestricted
+      ? sdmRanahList.filter((r) => r !== 'dewan_pengasuh')
+      : sdmRanahList;
+
+    if (effectiveRanahList.length === 0) {
+      setSdmRanahError('Minimal 1 ranah portal wajib dipilih.');
+      return;
+    }
+
+    if (!sdmNama.trim()) {
+      setSdmFormError('Nama lengkap & gelar wajib diisi.');
+      return;
+    }
+
+    const hasPengurus = effectiveRanahList.includes('pengurus');
+    const hasAsatidz = effectiveRanahList.includes('asatidz');
+
+    const resolvedBidangPengurus = hasPengurus
+      ? sdmBidangPengurus === 'LAINNYA'
+        ? sdmBidangPengurusManual.trim()
+        : sdmBidangPengurus.trim()
+      : '';
+
+    if (hasPengurus && sdmBidangPengurus === 'LAINNYA' && !resolvedBidangPengurus) {
+      setSdmFormError('Isi nama bidang kepengurusan manual terlebih dahulu.');
+      return;
+    }
+
+    const editingOwnRestrictedSdm = Boolean(
+      isPembantuRestricted &&
+        editingSdm &&
+        (editingSdm.linkedUserId === user.id ||
+          editingSdm.nip.trim().toLowerCase() === user.kodeIdentitas.trim().toLowerCase())
+    );
+
+    setSavingSdm(true);
     try {
-      const payload = {
-        nama: asatidzNama.trim(),
-        nip: asatidzNip.trim(),
-        ranah: 'asatidz',
-        ranahList: ['asatidz'],
-        komplek: asatidzGolongan,
-        jenisKelamin: asatidzGolongan,
-        jabatan:
-          asatidzJabatan.trim() ||
-          (asatidzGolongan === 'Putri'
-            ? 'Ustadzah / Pengajar Putri'
-            : 'Ustadz / Pengajar Putra'),
-        bidang: asatidzBidang.trim() || "Pendidikan & Tahfidz",
-        kelasDiampu: asatidzKelas.trim(),
+      const targetKomplek = isPembantuRestricted ? 'Putri' : sdmKomplek;
+      const payload: Record<string, unknown> = {
+        nama: sdmNama.trim(),
+        nip: sdmNip.trim(),
+        ...(editingOwnRestrictedSdm
+          ? {}
+          : {
+              ranah: effectiveRanahList[0],
+              ranahList: effectiveRanahList,
+              pengurusTasks: hasPengurus ? sdmPengurusTasks : [],
+            }),
+        jabatan: sdmJabatan.trim(),
+        bidang: sdmBidang.trim(),
+        bidangPengurus: resolvedBidangPengurus,
+        komplek: targetKomplek,
+        komplekBinaan: sdmKomplekBinaan.trim(),
+        jenisKelamin: isPembantuRestricted
+          ? 'Putri'
+          : targetKomplek === 'Putri'
+          ? 'Putri'
+          : targetKomplek === 'Putra'
+          ? 'Putra'
+          : undefined,
+        kelasDiampu: hasAsatidz ? sdmKelasDiampu.trim() : '',
       };
-      if (editingAsatidz) {
-        await apiRequest(`/api/admin/sdm/${encodeURIComponent(editingAsatidz.id)}`, {
+
+      if (editingSdm) {
+        await apiRequest(`/api/admin/sdm/${encodeURIComponent(editingSdm.id)}`, {
           method: 'PATCH',
           body: payload,
         });
-        setNotice(
-          `Data ${asatidzGolongan === 'Putri' ? 'Ustadzah' : 'Ustadz'} "${asatidzNama.trim()}" berhasil diperbarui.`
-        );
+        setNotice(`Data SDM Putri "${sdmNama.trim()}" berhasil diperbarui.`);
       } else {
         await apiRequest('/api/admin/sdm', {
           method: 'POST',
           body: payload,
         });
         setNotice(
-          `Data ${asatidzGolongan === 'Putri' ? 'Ustadzah' : 'Ustadz'} "${asatidzNama.trim()}" (Golongan ${asatidzGolongan}) berhasil ditambahkan dan siap aktivasi mandiri.`
+          `Data SDM "${sdmNama.trim()}" berhasil ditambahkan ke Master SDM dan siap diaktivasi mandiri di halaman login.`
         );
       }
-      setAsatidzModalOpen(false);
+      setSdmModalOpen(false);
       await loadData();
     } catch (err) {
-      setErrorNotice(
-        err instanceof Error ? err.message : 'Gagal menyimpan data Ustadzah / Ustadz.'
-      );
+      const msg = err instanceof Error ? err.message : 'Gagal menyimpan data Master SDM.';
+      setSdmFormError(msg);
+      setErrorNotice(msg);
     } finally {
-      setSavingAsatidz(false);
+      setSavingSdm(false);
     }
   };
 
-  const handleConfirmDeleteAsatidz = async () => {
-    if (!confirmDeleteAsatidz) return;
-    setDeletingAsatidz(true);
+  const handleConfirmDeleteSdm = async () => {
+    if (!confirmDeleteSdm) return;
+    setDeletingSdm(true);
     setErrorNotice(null);
     setNotice(null);
     try {
-      await apiRequest(`/api/admin/sdm/${encodeURIComponent(confirmDeleteAsatidz.id)}`, {
+      await apiRequest(`/api/admin/sdm/${encodeURIComponent(confirmDeleteSdm.id)}`, {
         method: 'DELETE',
       });
-      const deletedName = confirmDeleteAsatidz.nama;
-      setConfirmDeleteAsatidz(null);
+      const deletedName = confirmDeleteSdm.nama;
+      setConfirmDeleteSdm(null);
       await loadData();
-      setNotice(`Data Ustadz/Ustadzah "${deletedName}" berhasil dihapus.`);
+      setNotice(`Data SDM "${deletedName}" berhasil dihapus dari Master SDM Pesantren.`);
     } catch (err) {
       setErrorNotice(
-        err instanceof Error ? err.message : 'Gagal menghapus data Ustadz / Ustadzah.'
+        err instanceof Error ? err.message : 'Gagal menghapus data SDM.'
       );
     } finally {
-      setDeletingAsatidz(false);
+      setDeletingSdm(false);
     }
   };
 
@@ -1804,7 +1916,15 @@ export function PengurusPortal({
                           : rbac.canKasSantri
                           ? `${kasSantriData?.summary.lunasCount ?? 0}/${kasSantriData?.summary.totalSantriAktif ?? 0} Lunas`
                           : rbac.isAdminPembantu
-                          ? `${staff.filter((st) => getStaffRanahList(st).includes('asatidz')).length} Ustadz & Ustadzah`
+                          ? `${
+                              staff.filter(
+                                (st) =>
+                                  !getStaffRanahList(st).includes('dewan_pengasuh') &&
+                                  (resolveStaffGolongan(st) === 'Putri' ||
+                                    st.komplek === 'Putri' ||
+                                    st.jenisKelamin === 'Putri')
+                              ).length
+                            } SDM Putri`
                           : rbac.bidangLabel}
                       </div>
                     </div>
@@ -1839,7 +1959,7 @@ export function PengurusPortal({
                         : rbac.canPsbAdmin
                         ? 'Pendaftaran PSB'
                         : rbac.canManageAsatidz
-                        ? 'Kelola Ustadzah & Ustadz'
+                        ? 'Kelola SDM Putri'
                         : 'Rekap Per Santri'}
                     </span>
                   </button>
@@ -1889,7 +2009,7 @@ export function PengurusPortal({
                   {
                     label:
                       !canViewGeneralAdminTabs && rbac.canManageAsatidz
-                        ? 'Ustadzah & Ustadz'
+                        ? 'SDM Putri'
                         : 'Data Santri',
                     icon: Users,
                     tint: 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 ring-1 ring-indigo-200/70',
@@ -2140,12 +2260,12 @@ export function PengurusPortal({
               <PageHeader
                 title={
                   !canViewGeneralAdminTabs && rbac.canManageAsatidz
-                    ? 'Manajemen Data Ustadzah & Ustadz (Admin Pembantu)'
+                    ? 'Manajemen Master SDM Putri (Admin Pembantu)'
                     : 'Administrasi Data Pesantren'
                 }
                 subtitle={
                   !canViewGeneralAdminTabs && rbac.canManageAsatidz
-                    ? 'Kelola penambahan dan pembaruan data Ustadzah (prioritas Golongan Putri) serta Ustadz.'
+                    ? 'Kelola Pengurus Putri & Ustadzah Putri dengan rincian form setara Superadmin (khusus Putri).'
                     : 'Data induk santri, asatidz & pengurus, wali santri, serta kelas & kamar terhubung dalam satu sumber data.'
                 }
                 action={
@@ -2161,11 +2281,13 @@ export function PengurusPortal({
                   ) : rbac.canManageAsatidz ? (
                     <button
                       type="button"
-                      onClick={() => openCreateAsatidzModal('Putri')}
+                      onClick={openCreateSdmModal}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#0C3B2E] to-[#134E3D] dark:from-[#14533E] dark:to-[#1B684E] border border-[#D4AF37]/30 hover:brightness-110 text-white text-xs font-semibold shadow-xs cursor-pointer whitespace-nowrap transition-all"
                     >
                       <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
-                      <span>Tambah Ustadzah / Ustadz</span>
+                      <span>
+                        {isPembantuRestricted ? 'Tambah SDM Putri' : 'Tambah SDM Pesantren'}
+                      </span>
                     </button>
                   ) : undefined
                 }
@@ -2183,11 +2305,17 @@ export function PengurusPortal({
                           id: 'staf' as const,
                           label: canViewGeneralAdminTabs
                             ? 'Asatidz & Pengurus'
-                            : 'Data Ustadzah & Ustadz',
+                            : 'Master SDM Putri',
                           count: `${
                             canViewGeneralAdminTabs
                               ? staff.length
-                              : staff.filter((st) => getStaffRanahList(st).includes('asatidz')).length
+                              : staff.filter(
+                                  (st) =>
+                                    !getStaffRanahList(st).includes('dewan_pengasuh') &&
+                                    (resolveStaffGolongan(st) === 'Putri' ||
+                                      st.komplek === 'Putri' ||
+                                      st.jenisKelamin === 'Putri')
+                                ).length
                           }`,
                         },
                         ...(canViewGeneralAdminTabs
@@ -2469,20 +2597,20 @@ export function PengurusPortal({
 
               {adminTab === 'staf' && (
                 <div className="space-y-4">
-                  {rbac.isAdminPembantu && !rbac.isSuperadminPreview && (
+                  {isPembantuRestricted && (
                     <div className="rounded-2xl border border-[#D4AF37]/45 bg-gradient-to-r from-[#F9FBF9] via-white to-[#FFFBEB] dark:from-[#0D201A] dark:via-[#0F261F] dark:to-[#1C2115] p-3.5 shadow-xs">
                       <div className="flex items-start gap-2.5">
                         <ShieldCheck className="w-4 h-4 text-[#9A721A] dark:text-[#E8C55A] shrink-0 mt-0.5" />
                         <div className="space-y-1 text-xs">
                           <div className="font-bold text-[#0C3B2E] dark:text-emerald-200">
-                            Alur Aktif Admin Pembantu · Login Akun Pengurus Terdaftar
+                            Alur Aktif Admin Pembantu · Master SDM Khusus Putri
                           </div>
                           <p className="text-[11px] text-[#526B61] dark:text-slate-300 leading-relaxed">
-                            Anda masuk menggunakan akun Pengurus terdaftar dan otomatis memperoleh akses form tambah serta kelola data{' '}
+                            Anda masuk menggunakan akun Pengurus terdaftar dan memperoleh form lengkap setara Superadmin untuk mengelola{' '}
                             <strong className="text-[#0C3B2E] dark:text-emerald-200">
-                              Ustadzah &amp; Ustadz
+                              Pengurus Putri &amp; Ustadzah (Asatidz Putri)
                             </strong>{' '}
-                            (prioritas <strong className="text-rose-700 dark:text-rose-300">Golongan Putri</strong>). Data Putra serta pengaturan inti Superadmin tetap di luar akses/kendali Anda, seluruh aktivitas tercatat di Audit Log, dan status Admin Pembantu dapat dicabut atau diubah Superadmin kapan saja.
+                            dengan <strong className="text-rose-700 dark:text-rose-300">kategori &amp; gender terkunci Putri</strong>. Ranah Dewan Pengasuh, seluruh data SDM Putra, dan pengaturan inti Superadmin tetap di luar akses/kendali Anda serta tercatat di Audit Log.
                           </p>
                         </div>
                       </div>
@@ -2492,15 +2620,20 @@ export function PengurusPortal({
                   <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 rounded-2xl border border-[#DCE6E0]/90 dark:border-[#1E3B31] bg-white/85 dark:bg-[#0D201A]/85 backdrop-blur-md p-3 shadow-xs">
                     <div className="flex flex-wrap items-center gap-2">
                       <div className="inline-flex flex-wrap gap-1 p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-xl">
-                        {(
-                          [
-                            { id: 'semua' as const, label: 'Semua (Prioritas Putri)' },
-                            { id: 'Putri' as const, label: 'Golongan Putri (Ustadzah)' },
-                            { id: 'Putra' as const, label: 'Golongan Putra (Ustadz)' },
-                            ...(canViewGeneralAdminTabs
-                              ? [{ id: 'pengurus_pengasuh' as const, label: 'Pengurus & Pengasuh' }]
-                              : []),
-                          ]
+                        {(isPembantuRestricted
+                          ? [
+                              { id: 'semua' as const, label: 'Semua SDM Putri' },
+                              { id: 'Putri' as const, label: 'Ustadzah (Asatidz Putri)' },
+                              { id: 'pengurus_putri' as const, label: 'Pengurus Putri' },
+                            ]
+                          : [
+                              { id: 'semua' as const, label: 'Semua (Prioritas Putri)' },
+                              { id: 'Putri' as const, label: 'Golongan Putri (Ustadzah)' },
+                              { id: 'Putra' as const, label: 'Golongan Putra (Ustadz)' },
+                              ...(canViewGeneralAdminTabs
+                                ? [{ id: 'pengurus_pengasuh' as const, label: 'Pengurus & Pengasuh' }]
+                                : []),
+                            ]
                         ).map((f) => (
                           <button
                             key={f.id}
@@ -2508,7 +2641,7 @@ export function PengurusPortal({
                             onClick={() => setStafGolonganFilter(f.id)}
                             className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg transition cursor-pointer ${
                               stafGolonganFilter === f.id
-                                ? f.id === 'Putri'
+                                ? f.id === 'Putri' || f.id === 'pengurus_putri'
                                   ? 'bg-rose-700 dark:bg-rose-800 text-white shadow-xs'
                                   : 'bg-[#0C3B2E] dark:bg-[#14533E] text-white shadow-xs'
                                 : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
@@ -2527,18 +2660,20 @@ export function PengurusPortal({
                           type="search"
                           value={stafSearch}
                           onChange={(e) => setStafSearch(e.target.value)}
-                          placeholder="Cari nama, NIP, jabatan, kelas..."
+                          placeholder="Cari nama, NIP, jabatan, bidang..."
                           className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                         />
                       </div>
                       {rbac.canManageAsatidz && (
                         <button
                           type="button"
-                          onClick={() => openCreateAsatidzModal('Putri')}
+                          onClick={openCreateSdmModal}
                           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                         >
                           <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
-                          <span>Tambah Ustadzah / Ustadz</span>
+                          <span>
+                            {isPembantuRestricted ? 'Tambah SDM Putri' : 'Tambah SDM Pesantren'}
+                          </span>
                         </button>
                       )}
                     </div>
@@ -2546,13 +2681,15 @@ export function PengurusPortal({
 
                   <DataPanel
                     title={
-                      rbac.canManageAsatidz
+                      isPembantuRestricted
+                        ? 'Data Master SDM Putri (Pengurus Putri & Ustadzah)'
+                        : rbac.canManageAsatidz
                         ? 'Data Ustadzah, Ustadz & SDM Pesantren'
                         : 'Data Asatidz, Pengurus & Dewan Pengasuh'
                     }
                     subtitle={
-                      rbac.isAdminPembantu
-                        ? 'Admin Pembantu berwenang menambah, mengubah, dan menghapus data Ustadzah (prioritas Golongan Putri) dan Ustadz. Akun Pengurus & Dewan Pengasuh terkunci oleh Superadmin.'
+                      isPembantuRestricted
+                        ? 'Menampilkan Pengurus Putri & Ustadzah Putri. Penambahan SDM Putra & Dewan Pengasuh dikunci oleh sistem.'
                         : 'Urutan Golongan Putri (Ustadzah) diprioritaskan agar mudah terfilter dan rapi.'
                     }
                     noPadding
@@ -2562,8 +2699,8 @@ export function PengurusPortal({
                         <thead>
                           <tr className="border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914] text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
                             <th className="py-3 px-4 whitespace-nowrap">Nama &amp; NIP</th>
-                            <th className="py-3 px-4 whitespace-nowrap">Golongan &amp; Jabatan</th>
-                            <th className="py-3 px-4 whitespace-nowrap">Bidang / Kelas Diampu</th>
+                            <th className="py-3 px-4 whitespace-nowrap">Ranah &amp; Jabatan</th>
+                            <th className="py-3 px-4 whitespace-nowrap">Bidang, Divisi RBAC &amp; Komplek</th>
                             <th className="py-3 px-4 whitespace-nowrap">Aktivasi &amp; Kehadiran</th>
                             {rbac.canManageAsatidz && (
                               <th className="py-3 px-4 text-right whitespace-nowrap">Aksi</th>
@@ -2577,19 +2714,30 @@ export function PengurusPortal({
                               .filter((st) => {
                                 const ranahList = getStaffRanahList(st);
                                 const isAsatidz = ranahList.includes('asatidz');
+                                const isPengurus = ranahList.includes('pengurus');
+                                const isDewanPengasuh = ranahList.includes('dewan_pengasuh');
                                 const golongan = resolveStaffGolongan(st);
-                                if (!canViewGeneralAdminTabs && rbac.canManageAsatidz && !isAsatidz) {
-                                  return false;
+                                const isPutri =
+                                  golongan === 'Putri' ||
+                                  st.komplek === 'Putri' ||
+                                  st.jenisKelamin === 'Putri';
+
+                                if (isPembantuRestricted) {
+                                  if (isDewanPengasuh || !isPutri) {
+                                    return false;
+                                  }
                                 }
+
                                 if (stafGolonganFilter === 'Putri') {
-                                  if (!isAsatidz || golongan !== 'Putri') return false;
+                                  if (!isAsatidz || !isPutri) return false;
+                                } else if (stafGolonganFilter === 'pengurus_putri') {
+                                  if (!isPengurus || !isPutri) return false;
                                 } else if (stafGolonganFilter === 'Putra') {
-                                  if (!isAsatidz || golongan !== 'Putra') return false;
+                                  if (isPembantuRestricted || !isAsatidz || golongan !== 'Putra') {
+                                    return false;
+                                  }
                                 } else if (stafGolonganFilter === 'pengurus_pengasuh') {
-                                  if (
-                                    !ranahList.includes('pengurus') &&
-                                    !ranahList.includes('dewan_pengasuh')
-                                  ) {
+                                  if (!isPengurus && !isDewanPengasuh) {
                                     return false;
                                   }
                                 }
@@ -2599,20 +2747,20 @@ export function PengurusPortal({
                                   st.nip.toLowerCase().includes(q) ||
                                   st.jabatan.toLowerCase().includes(q) ||
                                   st.bidang.toLowerCase().includes(q) ||
+                                  (st.bidangPengurus ?? '').toLowerCase().includes(q) ||
+                                  (st.komplekBinaan ?? '').toLowerCase().includes(q) ||
                                   (st.kelasDiampu ?? '').toLowerCase().includes(q)
                                 );
                               })
                               .slice()
                               .sort((a, b) => {
                                 const aPutri =
-                                  getStaffRanahList(a).includes('asatidz') &&
                                   resolveStaffGolongan(a) === 'Putri'
                                     ? 0
                                     : getStaffRanahList(a).includes('asatidz')
                                     ? 1
                                     : 2;
                                 const bPutri =
-                                  getStaffRanahList(b).includes('asatidz') &&
                                   resolveStaffGolongan(b) === 'Putri'
                                     ? 0
                                     : getStaffRanahList(b).includes('asatidz')
@@ -2626,8 +2774,12 @@ export function PengurusPortal({
                                 <tr>
                                   <td colSpan={rbac.canManageAsatidz ? 5 : 4} className="p-6">
                                     <EmptyState
-                                      title="Data Ustadz / Ustadzah Tidak Ditemukan"
-                                      description="Ubah filter golongan atau kata kunci pencarian, atau tambahkan data baru."
+                                      title={
+                                        isPembantuRestricted
+                                          ? 'Data SDM Putri Tidak Ditemukan'
+                                          : 'Data SDM Tidak Ditemukan'
+                                      }
+                                      description="Ubah filter atau kata kunci pencarian, atau tambahkan data baru melalui tombol di atas."
                                     />
                                   </td>
                                 </tr>
@@ -2637,12 +2789,20 @@ export function PengurusPortal({
                             return filteredStaff.map((st) => {
                               const ranahList = getStaffRanahList(st);
                               const golongan = resolveStaffGolongan(st);
-                              const isPureAsatidz =
-                                ranahList.includes('asatidz') &&
-                                !ranahList.includes('pengurus') &&
-                                !ranahList.includes('dewan_pengasuh');
+                              const isPutri =
+                                golongan === 'Putri' ||
+                                st.komplek === 'Putri' ||
+                                st.jenisKelamin === 'Putri';
+                              const isOwnRecord =
+                                st.linkedUserId === user.id ||
+                                st.nip.trim().toLowerCase() ===
+                                  user.kodeIdentitas.trim().toLowerCase();
                               const canMutateRow =
-                                rbac.isSuperadminPreview || (rbac.canManageAsatidz && isPureAsatidz);
+                                rbac.isSuperadminPreview ||
+                                (isPembantuRestricted &&
+                                  isPutri &&
+                                  !ranahList.includes('dewan_pengasuh'));
+                              const validTasks = extractValidPengurusTasks(st.pengurusTasks);
 
                               return (
                                 <tr key={st.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
@@ -2662,38 +2822,65 @@ export function PengurusPortal({
                                     </div>
                                   </td>
                                   <td className="py-3.5 px-4 whitespace-nowrap">
-                                    <div className="flex flex-wrap items-center gap-1 mb-0.5">
-                                      {ranahList.includes('asatidz') && (
+                                    <div className="flex flex-wrap items-center gap-1 mb-1">
+                                      {ranahList.map((r) => (
                                         <span
-                                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border ${
-                                            golongan === 'Putri'
-                                              ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
-                                              : golongan === 'Putra'
-                                              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
-                                              : 'bg-slate-100 dark:bg-[#132B23] border-slate-200 dark:border-[#214237] text-slate-700 dark:text-slate-200'
-                                          }`}
+                                          key={r}
+                                          className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/70 text-[#0B3D2E] dark:text-emerald-300 font-semibold text-[10px]"
                                         >
-                                          {golongan === 'Putri'
-                                            ? 'Golongan Putri · Ustadzah'
+                                          {STAFF_RANAH_LABELS[r]}
+                                        </span>
+                                      ))}
+                                      <span
+                                        className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                          isPutri
+                                            ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
                                             : golongan === 'Putra'
-                                            ? 'Golongan Putra · Ustadz'
-                                            : 'Asatidz'}
-                                        </span>
-                                      )}
-                                      {!ranahList.includes('asatidz') && (
-                                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#132B23] text-[10px] font-semibold uppercase text-[#526B61] dark:text-slate-300">
-                                          {st.kategori}
-                                        </span>
-                                      )}
+                                            ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
+                                            : 'bg-slate-100 dark:bg-[#132B23] border-slate-200 dark:border-[#214237] text-slate-700 dark:text-slate-200'
+                                        }`}
+                                      >
+                                        {isPutri ? 'Putri' : golongan}
+                                      </span>
                                     </div>
                                     <div className="font-medium text-[#14241E] dark:text-slate-100">
                                       {st.jabatan}
                                     </div>
                                   </td>
                                   <td className="py-3.5 px-4 text-[#4C635A] dark:text-slate-300 whitespace-nowrap">
-                                    <div>{st.bidang}</div>
+                                    <div className="font-medium text-[#14241E] dark:text-slate-100">
+                                      {st.bidang}
+                                    </div>
+                                    {st.komplekBinaan && (
+                                      <div className="text-[11px] text-rose-700 dark:text-rose-300 font-medium mt-0.5">
+                                        Komplek: {st.komplekBinaan} (Putri)
+                                      </div>
+                                    )}
+                                    {ranahList.includes('pengurus') && (
+                                      <div className="mt-1 space-y-1">
+                                        <div className="text-[11px] font-semibold text-[#9A721A] dark:text-[#E8C55A]">
+                                          Divisi: {st.bidangPengurus || 'Pilih saat aktivasi'}
+                                        </div>
+                                        <div className="flex flex-wrap gap-1">
+                                          {validTasks.length > 0 ? (
+                                            validTasks.map((task) => (
+                                              <span
+                                                key={task}
+                                                className="inline-block px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-[10px] font-semibold"
+                                              >
+                                                {PENGURUS_TASK_LABELS[task]}
+                                              </span>
+                                            ))
+                                          ) : (
+                                            <span className="inline-block px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-[#132B23] text-slate-600 dark:text-slate-300 text-[10px] font-medium">
+                                              Akses Penuh Default
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    )}
                                     {st.kelasDiampu && (
-                                      <div className="text-[11px] text-[#647D73] dark:text-slate-400">
+                                      <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
                                         {st.kelasDiampu}
                                       </div>
                                     )}
@@ -2723,7 +2910,7 @@ export function PengurusPortal({
                                         <div className="inline-flex items-center justify-end gap-1.5">
                                           <button
                                             type="button"
-                                            onClick={() => openEditAsatidzModal(st)}
+                                            onClick={() => openEditSdmModal(st)}
                                             title={`Edit ${st.nama}`}
                                             aria-label={`Edit ${st.nama}`}
                                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[#0B3D2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] text-[11px] font-semibold cursor-pointer"
@@ -2731,16 +2918,18 @@ export function PengurusPortal({
                                             <Pencil className="w-3 h-3" />
                                             <span>Edit</span>
                                           </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => setConfirmDeleteAsatidz(st)}
-                                            title={`Hapus ${st.nama}`}
-                                            aria-label={`Hapus ${st.nama}`}
-                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-[11px] font-semibold cursor-pointer"
-                                          >
-                                            <Trash2 className="w-3 h-3" />
-                                            <span>Hapus</span>
-                                          </button>
+                                          {(!isOwnRecord || rbac.isSuperadminPreview) && (
+                                            <button
+                                              type="button"
+                                              onClick={() => setConfirmDeleteSdm(st)}
+                                              title={`Hapus ${st.nama}`}
+                                              aria-label={`Hapus ${st.nama}`}
+                                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-[11px] font-semibold cursor-pointer"
+                                            >
+                                              <Trash2 className="w-3 h-3" />
+                                              <span>Hapus</span>
+                                            </button>
+                                          )}
                                         </div>
                                       ) : (
                                         <span className="inline-flex items-center gap-1 text-[11px] text-[#647D73] dark:text-slate-400">
@@ -4286,204 +4475,375 @@ export function PengurusPortal({
       </Modal>
 
       <Modal
-        open={asatidzModalOpen}
+        open={sdmModalOpen}
         onClose={() => {
-          if (!savingAsatidz) setAsatidzModalOpen(false);
+          if (!savingSdm) setSdmModalOpen(false);
         }}
         title={
-          editingAsatidz
-            ? `Edit Data ${asatidzGolongan === 'Putri' ? 'Ustadzah' : 'Ustadz'}`
-            : 'Tambah Data Ustadzah / Ustadz'
+          editingSdm
+            ? isPembantuRestricted
+              ? 'Edit Master Data SDM Putri'
+              : 'Edit Master Data SDM Pesantren'
+            : isPembantuRestricted
+            ? 'Tambah Master Data SDM Putri'
+            : 'Tambah Master Data SDM Pesantren'
         }
-        subtitle="Nama yang didaftarkan siap melakukan Aktivasi Akun Mandiri di halaman login. Golongan Putri (Ustadzah) diprioritaskan."
+        subtitle="Nama yang terdaftar otomatis muncul pada alur Aktivasi Akun Mandiri di layar login dan tercatat di Audit Log Superadmin."
         maxWidth="max-w-lg"
       >
-        <form onSubmit={handleSaveAsatidz} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1.5">
-              Golongan Pengajar (Prioritas Putri)
-            </label>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setAsatidzGolongan('Putri');
-                  if (!editingAsatidz && (!asatidzJabatan || asatidzJabatan.includes('Ustadz /'))) {
-                    setAsatidzJabatan('Ustadzah / Pengajar Putri');
-                  }
-                }}
-                className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition cursor-pointer text-left ${
-                  asatidzGolongan === 'Putri'
-                    ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-500 dark:border-rose-500 text-rose-900 dark:text-rose-200 shadow-xs'
-                    : 'bg-white dark:bg-[#0B2E22] border-[#CBD7D1] dark:border-[#214237] text-[#526B61] dark:text-slate-300'
-                }`}
-              >
-                <div>Golongan Putri · Ustadzah</div>
-                <div className="text-[10px] font-medium opacity-80 mt-0.5">
-                  Prioritas Putri (Otomatis Teratas)
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAsatidzGolongan('Putra');
-                  if (!editingAsatidz && (!asatidzJabatan || asatidzJabatan.includes('Ustadzah /'))) {
-                    setAsatidzJabatan('Ustadz / Pengajar Putra');
-                  }
-                }}
-                className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition cursor-pointer text-left ${
-                  asatidzGolongan === 'Putra'
-                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-[#0C3B2E] dark:border-emerald-500 text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
-                    : 'bg-white dark:bg-[#0B2E22] border-[#CBD7D1] dark:border-[#214237] text-[#526B61] dark:text-slate-300'
-                }`}
-              >
-                <div>Golongan Putra · Ustadz</div>
-                <div className="text-[10px] font-medium opacity-80 mt-0.5">
-                  Pengajar Komplek Putra
-                </div>
-              </button>
+        <form onSubmit={handleSaveSdm} className="space-y-4">
+          {isPembantuRestricted && (
+            <div className="rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50/80 dark:bg-rose-950/40 px-3 py-2 text-[11px] font-semibold text-rose-800 dark:text-rose-200 flex items-center gap-2">
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                Kategori &amp; Gender Terkunci: Putri / Perempuan (Khusus Pengurus Putri &amp; Ustadzah).
+              </span>
             </div>
-          </div>
+          )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {sdmFormError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/50 px-3 py-2 text-xs text-rose-800 dark:text-rose-200"
+            >
+              {sdmFormError}
+            </div>
+          )}
+
+          <div className="space-y-3">
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-                Nama Lengkap &amp; Gelar
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
+                Ranah Portal (Multi-Pilih · Minimal 1)
               </label>
-              <input
-                type="text"
-                required
-                value={asatidzNama}
-                onChange={(e) => setAsatidzNama(e.target.value)}
-                placeholder={
-                  asatidzGolongan === 'Putri'
-                    ? 'Contoh: Ustdz. Hj. Siti Fatimah'
-                    : 'Contoh: Ust. Ahmad Fauzi'
-                }
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white"
-              />
+              {(() => {
+                const isOwnLocked = Boolean(
+                  isPembantuRestricted &&
+                    editingSdm &&
+                    (editingSdm.linkedUserId === user.id ||
+                      editingSdm.nip.trim().toLowerCase() ===
+                        user.kodeIdentitas.trim().toLowerCase())
+                );
+                return (
+                  <div className="flex flex-wrap gap-2">
+                    {(isPembantuRestricted
+                      ? STAFF_RANAH_OPTIONS.filter((option) => option !== 'dewan_pengasuh')
+                      : STAFF_RANAH_OPTIONS
+                    ).map((option) => {
+                      const selected = sdmRanahList.includes(option);
+                      return (
+                        <button
+                          key={option}
+                          type="button"
+                          role="checkbox"
+                          aria-checked={selected}
+                          disabled={isOwnLocked}
+                          onClick={() => toggleSdmRanah(option)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
+                            isOwnLocked ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'
+                          } ${
+                            selected
+                              ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white border-[#0B3D2E] dark:border-[#24785B] shadow-xs'
+                              : 'bg-white dark:bg-[#0A1914] text-slate-700 dark:text-slate-300 border-slate-300 dark:border-[#214237] hover:border-[#0B3D2E]/60 dark:hover:border-emerald-700'
+                          }`}
+                        >
+                          <span
+                            className={`w-4 h-4 rounded-full flex items-center justify-center border ${
+                              selected
+                                ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0B3D2E]'
+                                : 'border-slate-300 dark:border-slate-600'
+                            }`}
+                          >
+                            {selected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          </span>
+                          <span>{STAFF_RANAH_LABELS[option]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+              {sdmRanahError && (
+                <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400 mt-1">
+                  {sdmRanahError}
+                </p>
+              )}
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-                NIP / Kode Staf (Opsional)
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                NIP / Kode Staf (Opsional saat tambah)
               </label>
               <input
                 type="text"
-                value={asatidzNip}
-                onChange={(e) => setAsatidzNip(e.target.value.toUpperCase())}
+                value={sdmNip}
+                onChange={(e) => setSdmNip(e.target.value)}
                 placeholder="Otomatis jika dikosongkan"
-                className="w-full px-3 py-2 text-sm font-mono uppercase rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 text-sm font-mono"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+              Nama Lengkap &amp; Gelar
+            </label>
+            <input
+              type="text"
+              required
+              value={sdmNama}
+              onChange={(e) => setSdmNama(e.target.value)}
+              placeholder={
+                isPembantuRestricted
+                  ? "Contoh: Ustdz. Hj. Siti Fatimah, S.Pd.I"
+                  : "Contoh: Ust. Muhammad Syafi'i, S.Pd.I"
+              }
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 text-sm"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                 Jabatan
               </label>
               <input
                 type="text"
-                value={asatidzJabatan}
-                onChange={(e) => setAsatidzJabatan(e.target.value)}
+                value={sdmJabatan}
+                onChange={(e) => setSdmJabatan(e.target.value)}
                 placeholder={
-                  asatidzGolongan === 'Putri'
-                    ? 'Ustadzah / Pengajar Putri'
-                    : 'Ustadz / Pengajar Putra'
+                  isPembantuRestricted
+                    ? 'Contoh: Bendahara Putri / Ustadzah'
+                    : 'Contoh: Bendahara Utama'
                 }
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 text-sm"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-                Bidang Pengajaran
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                Komplek Binaan
               </label>
-              <input
-                type="text"
-                value={asatidzBidang}
-                onChange={(e) => setAsatidzBidang(e.target.value)}
-                placeholder="Contoh: Pendidikan & Tahfidz"
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white"
-              />
+              {isPembantuRestricted ? (
+                <select
+                  value={sdmKomplekBinaan}
+                  onChange={(e) => setSdmKomplekBinaan(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] text-sm bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100"
+                >
+                  <option value="">Putri (Semua Asrama Putri)</option>
+                  {putriDaerahOptions.map((d) => (
+                    <option key={d.id} value={d.namaDaerah}>
+                      {d.namaDaerah} (Putri)
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <select
+                  value={sdmKomplek}
+                  onChange={(e) =>
+                    setSdmKomplek(e.target.value as 'Semua' | 'Putra' | 'Putri')
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] text-sm bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100"
+                >
+                  <option value="Semua">Semua Komplek</option>
+                  <option value="Putra">Putra</option>
+                  <option value="Putri">Putri</option>
+                </select>
+              )}
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-              Kelas / Halaqah Diampu (Opsional)
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+              Bidang Tugas
             </label>
             <input
               type="text"
-              value={asatidzKelas}
-              onChange={(e) => setAsatidzKelas(e.target.value)}
-              placeholder="Contoh: Halaqah Tahfidz Putri / Kelas 1 Ula"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white"
+              value={sdmBidang}
+              onChange={(e) => setSdmBidang(e.target.value)}
+              placeholder={
+                isPembantuRestricted
+                  ? "Contoh: Keuangan Pondok Putri / Tahfidz Al-Qur'an"
+                  : "Contoh: Keuangan Pondok / Tahfidz Al-Qur'an"
+              }
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 text-sm"
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-[#E7EEEA] dark:border-[#1E3B31]">
+          {sdmRanahList.includes('pengurus') && (
+            <div className="space-y-3 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60">
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-slate-800 dark:text-amber-200">
+                  Bidang Kepengurusan (Label Divisi)
+                </label>
+                <select
+                  value={sdmBidangPengurus}
+                  onChange={(e) => setSdmBidangPengurus(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-700/60 text-sm bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100"
+                >
+                  <option value="">Biarkan Staf Memilih Saat Aktivasi Mandiri</option>
+                  {PENGURUS_BIDANG_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                  <option value="LAINNYA">Lainnya (Tulis Bidang Manual)</option>
+                </select>
+                {sdmBidangPengurus === 'LAINNYA' && (
+                  <input
+                    type="text"
+                    required
+                    value={sdmBidangPengurusManual}
+                    onChange={(e) => setSdmBidangPengurusManual(e.target.value)}
+                    placeholder="Tulis nama bidang kepengurusan..."
+                    className="w-full px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-700/60 text-sm bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100"
+                  />
+                )}
+              </div>
+
+              {(() => {
+                const isOwnLocked = Boolean(
+                  isPembantuRestricted &&
+                    editingSdm &&
+                    (editingSdm.linkedUserId === user.id ||
+                      editingSdm.nip.trim().toLowerCase() ===
+                        user.kodeIdentitas.trim().toLowerCase())
+                );
+                return (
+                  <div className="pt-2 border-t border-amber-200/80 dark:border-amber-800/50 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-xs font-semibold text-slate-800 dark:text-amber-200">
+                        Wewenang Tugas Pengurus (Pilih Satu atau Lebih)
+                      </label>
+                      {sdmPengurusTasks.length > 0 && !isOwnLocked && (
+                        <button
+                          type="button"
+                          onClick={() => setSdmPengurusTasks([])}
+                          className="text-[11px] font-medium text-amber-800 dark:text-amber-300 hover:underline cursor-pointer"
+                        >
+                          Reset ke Default Penuh
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {PENGURUS_TASK_OPTIONS.map((task) => {
+                        const checked = sdmPengurusTasks.includes(task);
+                        return (
+                          <label
+                            key={task}
+                            className={`flex items-start gap-2.5 p-2.5 rounded-xl border text-left transition ${
+                              isOwnLocked ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'
+                            } ${
+                              checked
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 border-[#0B3D2E] dark:border-emerald-600'
+                                : 'bg-white dark:bg-[#0A1914] border-amber-200/90 dark:border-[#214237] hover:border-amber-400'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={isOwnLocked}
+                              onChange={() => toggleSdmPengurusTask(task)}
+                              className="mt-0.5 w-4 h-4 rounded accent-[#0B3D2E] shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                            />
+                            <span className="min-w-0">
+                              <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                {PENGURUS_TASK_LABELS[task]}
+                              </span>
+                              <span className="block text-[11px] text-slate-600 dark:text-slate-300 leading-snug mt-0.5">
+                                {PENGURUS_TASK_DESCRIPTIONS[task]}
+                              </span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-amber-200/80 leading-snug">
+                      {isOwnLocked
+                        ? 'Ranah & wewenang tugas pada akun Anda sendiri dikunci oleh Superadmin untuk menjaga integritas hak akses.'
+                        : 'Jika belum ada tugas yang dicentang, akun Pengurus tetap mendapat akses penuh default (kompatibilitas mundur). Centang satu atau lebih tugas untuk membatasi menu & aksi sesuai divisi.'}
+                    </p>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {sdmRanahList.includes('asatidz') && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                Kelas / Halaqah Diampu (Opsional)
+              </label>
+              <input
+                type="text"
+                value={sdmKelasDiampu}
+                onChange={(e) => setSdmKelasDiampu(e.target.value)}
+                placeholder="Contoh: Halaqah Tahfidz Putri Juz 1–10"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 text-sm"
+              />
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              disabled={savingAsatidz}
-              onClick={() => setAsatidzModalOpen(false)}
-              className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer disabled:opacity-60"
+              disabled={savingSdm}
+              onClick={() => setSdmModalOpen(false)}
+              className="px-4 py-2 rounded-xl border border-slate-300 dark:border-[#214237] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#132B23] cursor-pointer disabled:opacity-60"
             >
               Batal
             </button>
             <button
               type="submit"
-              disabled={savingAsatidz}
-              className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              disabled={savingSdm}
+              className="px-4 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
             >
-              {savingAsatidz
+              {savingSdm
                 ? 'Menyimpan...'
-                : editingAsatidz
+                : editingSdm
                 ? 'Simpan Perubahan'
-                : `Simpan ${asatidzGolongan === 'Putri' ? 'Ustadzah' : 'Ustadz'}`}
+                : 'Tambah ke Master SDM'}
             </button>
           </div>
         </form>
       </Modal>
 
       <Modal
-        open={Boolean(confirmDeleteAsatidz)}
+        open={Boolean(confirmDeleteSdm)}
         onClose={() => {
-          if (!deletingAsatidz) setConfirmDeleteAsatidz(null);
+          if (!deletingSdm) setConfirmDeleteSdm(null);
         }}
-        title="Hapus Data Ustadzah / Ustadz"
+        title={isPembantuRestricted ? 'Hapus Data SDM Putri' : 'Hapus Data SDM Pesantren'}
         subtitle="Data yang dihapus akan dicatat dalam Audit Log sistem."
         maxWidth="max-w-md"
       >
-        {confirmDeleteAsatidz && (
+        {confirmDeleteSdm && (
           <div className="space-y-4">
             <div className="flex items-start gap-3 rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/50 p-3.5 text-xs text-rose-800 dark:text-rose-200">
               <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
               <div>
                 <p className="font-bold">
-                  Yakin ingin menghapus data &ldquo;{confirmDeleteAsatidz.nama}&rdquo;?
+                  Yakin ingin menghapus data &ldquo;{confirmDeleteSdm.nama}&rdquo;?
                 </p>
                 <p className="mt-1 font-mono text-[11px]">
-                  {confirmDeleteAsatidz.nip} · {confirmDeleteAsatidz.jabatan}
+                  {confirmDeleteSdm.nip} · {confirmDeleteSdm.jabatan}
                 </p>
               </div>
             </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                disabled={deletingAsatidz}
-                onClick={() => setConfirmDeleteAsatidz(null)}
+                disabled={deletingSdm}
+                onClick={() => setConfirmDeleteSdm(null)}
                 className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer disabled:opacity-60"
               >
                 Batal
               </button>
               <button
                 type="button"
-                disabled={deletingAsatidz}
-                onClick={() => void handleConfirmDeleteAsatidz()}
+                disabled={deletingSdm}
+                onClick={() => void handleConfirmDeleteSdm()}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>{deletingAsatidz ? 'Menghapus...' : 'Ya, Hapus Data'}</span>
+                <span>{deletingSdm ? 'Menghapus...' : 'Ya, Hapus Data'}</span>
               </button>
             </div>
           </div>

@@ -10,6 +10,7 @@ import {
   isAdminPembantuActor,
   isStaffRanah,
   isTrueSuperadminAccount,
+  resolveStaffGolongan,
   userHasRole,
   type AbsensiRecord,
   type HafalanRecord,
@@ -7175,7 +7176,7 @@ export function createApiRouter(): Router {
         });
         res.status(403).json({
           error:
-            'Akses ditolak: Hanya Superadmin atau Admin Pembantu yang ditunjuk yang berhak menambahkan data Ustadz/Ustadzah.',
+            'Akses ditolak: Hanya Superadmin atau Admin Pembantu yang ditunjuk yang berhak menambahkan data SDM.',
         });
         return;
       }
@@ -7192,11 +7193,12 @@ export function createApiRouter(): Router {
         ? extractValidPengurusTasks(req.body?.pengurusTasks)
         : [];
       const kelasDiampu = cleanStr(req.body?.kelasDiampu, 140);
-      const komplekRaw = cleanStr(req.body?.komplek, 20);
+      const komplekRaw = cleanStr(req.body?.komplek, 60);
+      const komplekBinaanRaw = cleanStr(req.body?.komplekBinaan, 100);
       const jkRaw = cleanStr(req.body?.jenisKelamin, 20);
 
       if (isPembantu) {
-        if (ranahList.length !== 1 || ranahList[0] !== 'asatidz') {
+        if (ranahList.includes('dewan_pengasuh')) {
           store.addAuditLog({
             aksi: 'AKSES_DITOLAK_TAMBAH_SDM',
             kategori: 'Administrasi',
@@ -7205,34 +7207,99 @@ export function createApiRouter(): Router {
             aktorRole: req.user!.role,
             target: `${nama || '-'} (${ranahList.join(', ')})`,
             detail:
-              'Penolakan RBAC: Admin Pembantu hanya berwenang menambahkan data Ustadzah dan Ustadz (ranah asatidz).',
+              'Penolakan RBAC: Admin Pembantu tidak berwenang menambahkan Dewan Pengasuh (hanya Pengurus Putri & Asatidz Putri).',
             status: 'ditolak',
           });
           res.status(403).json({
             error:
-              'Akses ditolak: Admin Pembantu hanya berwenang menambahkan dan mengelola data Ustadzah dan Ustadz.',
+              'Akses ditolak: Admin Pembantu tidak berwenang menambahkan ranah Dewan Pengasuh.',
+          });
+          return;
+        }
+
+        const putriDaerahList = store.daerahAsrama.filter((d) => d.komplek === 'Putri');
+        const matchedPutriDaerah = komplekBinaanRaw
+          ? putriDaerahList.find(
+              (d) =>
+                d.namaDaerah.toLowerCase() === komplekBinaanRaw.toLowerCase() ||
+                d.id === komplekBinaanRaw
+            )
+          : undefined;
+        const matchedNonPutriDaerah = komplekBinaanRaw
+          ? store.daerahAsrama.find(
+              (d) =>
+                d.komplek !== 'Putri' &&
+                (d.namaDaerah.toLowerCase() === komplekBinaanRaw.toLowerCase() ||
+                  d.id === komplekBinaanRaw)
+            )
+          : undefined;
+
+        const isPutriKomplekInput =
+          !komplekRaw ||
+          komplekRaw.toLowerCase() === 'putri' ||
+          putriDaerahList.some(
+            (d) => d.namaDaerah.toLowerCase() === komplekRaw.toLowerCase() || d.id === komplekRaw
+          );
+        const isPutriGenderInput = !jkRaw || jkRaw.toLowerCase() === 'putri';
+        const isInvalidKomplekBinaan =
+          Boolean(komplekBinaanRaw) &&
+          komplekBinaanRaw.toLowerCase() !== 'putri' &&
+          (Boolean(matchedNonPutriDaerah) ||
+            komplekBinaanRaw.toLowerCase().includes('putra') ||
+            (putriDaerahList.length > 0 && !matchedPutriDaerah));
+
+        if (!isPutriKomplekInput || !isPutriGenderInput || isInvalidKomplekBinaan) {
+          store.addAuditLog({
+            aksi: 'AKSES_DITOLAK_TAMBAH_SDM',
+            kategori: 'Administrasi',
+            aktorId: req.user!.id,
+            aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+            aktorRole: req.user!.role,
+            target: `${nama || '-'} (${komplekBinaanRaw || komplekRaw || jkRaw || 'Putra'})`,
+            detail:
+              'Penolakan RBAC: Admin Pembantu hanya berwenang menambahkan SDM Putri (dilarang menambahkan Pengurus Putra maupun Ustadz Putra).',
+            status: 'ditolak',
+          });
+          res.status(403).json({
+            error:
+              'Akses ditolak: Admin Pembantu hanya berwenang menambahkan SDM Putri (Pengurus Putri & Ustadzah). Penambahan SDM Putra dilarang.',
           });
           return;
         }
       }
 
       const komplek: StaffRecord['komplek'] = isPembantu
-        ? komplekRaw === 'Putra' || jkRaw === 'Putra'
-          ? 'Putra'
-          : 'Putri'
+        ? 'Putri'
         : komplekRaw === 'Putra' || komplekRaw === 'Putri'
         ? komplekRaw
         : 'Semua';
       const jenisKelamin: StaffRecord['jenisKelamin'] = isPembantu
-        ? komplek === 'Putra'
-          ? 'Putra'
-          : 'Putri'
+        ? 'Putri'
         : jkRaw === 'Putra' || jkRaw === 'Putri'
         ? jkRaw
         : komplek === 'Putri'
         ? 'Putri'
         : komplek === 'Putra'
         ? 'Putra'
+        : undefined;
+      const komplekBinaan: string | undefined = isPembantu
+        ? (() => {
+            if (!komplekBinaanRaw || komplekBinaanRaw.toLowerCase() === 'putri') {
+              return undefined;
+            }
+            const matched = store.daerahAsrama.find(
+              (d) =>
+                d.komplek === 'Putri' &&
+                (d.namaDaerah.toLowerCase() === komplekBinaanRaw.toLowerCase() ||
+                  d.id === komplekBinaanRaw)
+            );
+            return matched ? matched.namaDaerah : komplekBinaanRaw;
+          })()
+        : komplekBinaanRaw &&
+          komplekBinaanRaw.toLowerCase() !== 'semua' &&
+          komplekBinaanRaw.toLowerCase() !== 'putri' &&
+          komplekBinaanRaw.toLowerCase() !== 'putra'
+        ? komplekBinaanRaw
         : undefined;
 
       if (!nama || ranahList.length === 0) {
@@ -7293,6 +7360,7 @@ export function createApiRouter(): Router {
         statusKehadiran: 'hadir',
         kelasDiampu: ranahList.includes('asatidz') ? kelasDiampu || undefined : undefined,
         komplek,
+        ...(komplekBinaan ? { komplekBinaan } : {}),
         ...(jenisKelamin ? { jenisKelamin } : {}),
         linkedUserId: null,
         isActivated: false,
@@ -7308,7 +7376,9 @@ export function createApiRouter(): Router {
         aktorNama: req.user!.nama,
         aktorRole: req.user!.role,
         target: `${created.nama} (${created.nip} · ${ranahList.join(', ')})`,
-        detail: `${actorLabel} mendaftarkan data induk SDM baru pada ranah ${ranahList.join(', ')} (${komplek}).`,
+        detail: `${actorLabel} mendaftarkan data induk SDM baru pada ranah ${ranahList.join(', ')} (${
+          komplekBinaan ? `${komplek} · ${komplekBinaan}` : komplek
+        }).`,
         status: 'berhasil',
       });
 
@@ -7328,7 +7398,7 @@ export function createApiRouter(): Router {
       if (!isSuperadmin && !isPembantu) {
         res.status(403).json({
           error:
-            'Akses ditolak: Hanya Superadmin atau Admin Pembantu yang ditunjuk yang berhak mengubah data Ustadz/Ustadzah.',
+            'Akses ditolak: Hanya Superadmin atau Admin Pembantu yang ditunjuk yang berhak mengubah data SDM.',
         });
         return;
       }
@@ -7338,12 +7408,12 @@ export function createApiRouter(): Router {
         return;
       }
       const targetRanahList = getStaffRanahList(target);
-      if (
-        isPembantu &&
-        (!targetRanahList.includes('asatidz') ||
-          targetRanahList.includes('dewan_pengasuh') ||
-          targetRanahList.includes('pengurus'))
-      ) {
+      const targetGolongan = resolveStaffGolongan(target);
+      const targetIsPutri =
+        targetGolongan === 'Putri' ||
+        target.komplek === 'Putri' ||
+        target.jenisKelamin === 'Putri';
+      if (isPembantu && (targetRanahList.includes('dewan_pengasuh') || !targetIsPutri)) {
         store.addAuditLog({
           aksi: 'AKSES_DITOLAK_UBAH_SDM',
           kategori: 'Administrasi',
@@ -7352,13 +7422,150 @@ export function createApiRouter(): Router {
           aktorRole: req.user!.role,
           target: `${target.nama} (${target.nip})`,
           detail:
-            'Penolakan RBAC: Admin Pembantu hanya berwenang mengelola data Ustadz dan Ustadzah.',
+            'Penolakan RBAC: Admin Pembantu hanya berwenang mengelola data SDM Putri (Pengurus Putri & Ustadzah) dan tidak dapat mengakses data Putra maupun Dewan Pengasuh.',
           status: 'ditolak',
         });
         res.status(403).json({
-          error: 'Akses ditolak: Admin Pembantu hanya berwenang mengelola data Ustadz dan Ustadzah.',
+          error:
+            'Akses ditolak: Admin Pembantu hanya berwenang mengelola data SDM Putri (Pengurus Putri & Ustadzah).',
         });
         return;
+      }
+
+      const komplekRaw = cleanStr(req.body?.komplek, 60);
+      const komplekBinaanRaw = cleanStr(req.body?.komplekBinaan, 100);
+      const jkRaw = cleanStr(req.body?.jenisKelamin, 20);
+
+      if (isPembantu) {
+        const targetIsOwnAccount =
+          target.linkedUserId === req.user!.id ||
+          target.nip.trim().toLowerCase() === req.user!.kodeIdentitas.trim().toLowerCase();
+
+        if (
+          req.body?.ranahList !== undefined ||
+          req.body?.roles !== undefined ||
+          req.body?.ranah !== undefined ||
+          req.body?.role !== undefined
+        ) {
+          const checkRanahList = extractValidStaffRanahList(
+            req.body?.ranahList ?? req.body?.roles ?? req.body?.ranah ?? req.body?.role
+          );
+          if (checkRanahList.includes('dewan_pengasuh')) {
+            store.addAuditLog({
+              aksi: 'AKSES_DITOLAK_UBAH_SDM',
+              kategori: 'Administrasi',
+              aktorId: req.user!.id,
+              aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+              aktorRole: req.user!.role,
+              target: `${target.nama} (${target.nip})`,
+              detail:
+                'Penolakan RBAC: Admin Pembantu tidak berwenang mengubah ranah SDM menjadi Dewan Pengasuh.',
+              status: 'ditolak',
+            });
+            res.status(403).json({
+              error:
+                'Akses ditolak: Admin Pembantu tidak berwenang mengubah ranah menjadi Dewan Pengasuh.',
+            });
+            return;
+          }
+          if (
+            targetIsOwnAccount &&
+            (checkRanahList.length !== targetRanahList.length ||
+              checkRanahList.some((r, idx) => r !== targetRanahList[idx]))
+          ) {
+            store.addAuditLog({
+              aksi: 'AKSES_DITOLAK_UBAH_SDM',
+              kategori: 'Administrasi',
+              aktorId: req.user!.id,
+              aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+              aktorRole: req.user!.role,
+              target: `${target.nama} (${target.nip})`,
+              detail:
+                'Penolakan RBAC: Admin Pembantu tidak berwenang mengubah ranah portal akunnya sendiri.',
+              status: 'ditolak',
+            });
+            res.status(403).json({
+              error:
+                'Akses ditolak: Admin Pembantu tidak dapat mengubah ranah portal akunnya sendiri.',
+            });
+            return;
+          }
+        }
+
+        if (targetIsOwnAccount && req.body?.pengurusTasks !== undefined) {
+          const existingTasks = extractValidPengurusTasks(target.pengurusTasks);
+          const requestedTasks = extractValidPengurusTasks(req.body.pengurusTasks);
+          if (
+            requestedTasks.length !== existingTasks.length ||
+            requestedTasks.some((t, idx) => t !== existingTasks[idx])
+          ) {
+            store.addAuditLog({
+              aksi: 'AKSES_DITOLAK_UBAH_SDM',
+              kategori: 'Administrasi',
+              aktorId: req.user!.id,
+              aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+              aktorRole: req.user!.role,
+              target: `${target.nama} (${target.nip})`,
+              detail:
+                'Penolakan RBAC: Admin Pembantu tidak berwenang mengubah wewenang tugas Pengurus pada akunnya sendiri.',
+              status: 'ditolak',
+            });
+            res.status(403).json({
+              error:
+                'Akses ditolak: Admin Pembantu tidak dapat mengubah wewenang tugas pada akunnya sendiri.',
+            });
+            return;
+          }
+        }
+
+        const putriDaerahList = store.daerahAsrama.filter((d) => d.komplek === 'Putri');
+        const matchedPutriDaerah = komplekBinaanRaw
+          ? putriDaerahList.find(
+              (d) =>
+                d.namaDaerah.toLowerCase() === komplekBinaanRaw.toLowerCase() ||
+                d.id === komplekBinaanRaw
+            )
+          : undefined;
+        const matchedNonPutriDaerah = komplekBinaanRaw
+          ? store.daerahAsrama.find(
+              (d) =>
+                d.komplek !== 'Putri' &&
+                (d.namaDaerah.toLowerCase() === komplekBinaanRaw.toLowerCase() ||
+                  d.id === komplekBinaanRaw)
+            )
+          : undefined;
+        const isPutriKomplekInput =
+          !komplekRaw ||
+          komplekRaw.toLowerCase() === 'putri' ||
+          putriDaerahList.some(
+            (d) => d.namaDaerah.toLowerCase() === komplekRaw.toLowerCase() || d.id === komplekRaw
+          );
+        const isPutriGenderInput = !jkRaw || jkRaw.toLowerCase() === 'putri';
+        const isInvalidKomplekBinaan =
+          Boolean(komplekBinaanRaw) &&
+          komplekBinaanRaw.toLowerCase() !== 'putri' &&
+          (Boolean(matchedNonPutriDaerah) ||
+            komplekBinaanRaw.toLowerCase().includes('putra') ||
+            (putriDaerahList.length > 0 && !matchedPutriDaerah));
+
+        if (!isPutriKomplekInput || !isPutriGenderInput || isInvalidKomplekBinaan) {
+          store.addAuditLog({
+            aksi: 'AKSES_DITOLAK_UBAH_SDM',
+            kategori: 'Administrasi',
+            aktorId: req.user!.id,
+            aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+            aktorRole: req.user!.role,
+            target: `${target.nama} (${komplekBinaanRaw || komplekRaw || jkRaw || 'Putra'})`,
+            detail:
+              'Penolakan RBAC: Admin Pembantu dilarang mengubah golongan atau komplek SDM menjadi Putra / non-Putri.',
+            status: 'ditolak',
+          });
+          res.status(403).json({
+            error:
+              'Akses ditolak: Admin Pembantu hanya berwenang mengelola SDM Putri (Komplek Putra dilarang).',
+          });
+          return;
+        }
       }
 
       if (typeof req.body?.nama === 'string' && req.body.nama.trim()) {
@@ -7389,10 +7596,10 @@ export function createApiRouter(): Router {
           res.status(400).json({ error: 'Minimal 1 ranah portal wajib dipilih.' });
           return;
         }
-        if (isPembantu && (nextRanahList.length !== 1 || nextRanahList[0] !== 'asatidz')) {
+        if (isPembantu && nextRanahList.includes('dewan_pengasuh')) {
           res.status(403).json({
             error:
-              'Akses ditolak: Admin Pembantu tidak berwenang mengubah ranah menjadi Pengurus atau Dewan Pengasuh.',
+              'Akses ditolak: Admin Pembantu tidak berwenang mengubah ranah menjadi Dewan Pengasuh.',
           });
           return;
         }
@@ -7441,15 +7648,21 @@ export function createApiRouter(): Router {
       if (statusHad === 'hadir' || statusHad === 'tugas_luar' || statusHad === 'izin') {
         target.statusKehadiran = statusHad;
       }
-      const komplekRaw = cleanStr(req.body?.komplek, 20);
-      const jkRaw = cleanStr(req.body?.jenisKelamin, 20);
       if (isPembantu) {
-        if (komplekRaw === 'Putra' || jkRaw === 'Putra') {
-          target.komplek = 'Putra';
-          target.jenisKelamin = 'Putra';
-        } else if (komplekRaw === 'Putri' || jkRaw === 'Putri') {
-          target.komplek = 'Putri';
-          target.jenisKelamin = 'Putri';
+        target.komplek = 'Putri';
+        target.jenisKelamin = 'Putri';
+        if (req.body?.komplekBinaan !== undefined) {
+          if (!komplekBinaanRaw || komplekBinaanRaw.toLowerCase() === 'putri') {
+            target.komplekBinaan = undefined;
+          } else {
+            const matched = store.daerahAsrama.find(
+              (d) =>
+                d.komplek === 'Putri' &&
+                (d.namaDaerah.toLowerCase() === komplekBinaanRaw.toLowerCase() ||
+                  d.id === komplekBinaanRaw)
+            );
+            target.komplekBinaan = matched ? matched.namaDaerah : komplekBinaanRaw;
+          }
         }
       } else {
         if (komplekRaw === 'Putra' || komplekRaw === 'Putri' || komplekRaw === 'Semua') {
@@ -7461,6 +7674,15 @@ export function createApiRouter(): Router {
           target.jenisKelamin = 'Putri';
         } else if (komplekRaw === 'Putra') {
           target.jenisKelamin = 'Putra';
+        }
+        if (req.body?.komplekBinaan !== undefined) {
+          target.komplekBinaan =
+            komplekBinaanRaw &&
+            komplekBinaanRaw.toLowerCase() !== 'semua' &&
+            komplekBinaanRaw.toLowerCase() !== 'putri' &&
+            komplekBinaanRaw.toLowerCase() !== 'putra'
+              ? komplekBinaanRaw
+              : undefined;
         }
       }
 
@@ -7476,9 +7698,7 @@ export function createApiRouter(): Router {
       if (
         linked &&
         (!isPembantu ||
-          (!userHasRole(linked, 'superadmin') &&
-            !userHasRole(linked, 'dewan_pengasuh') &&
-            !userHasRole(linked, 'pengurus')))
+          (!userHasRole(linked, 'superadmin') && !userHasRole(linked, 'dewan_pengasuh')))
       ) {
         const finalRanahList = getStaffRanahList(target);
         linked.nama = target.nama;
@@ -7506,7 +7726,9 @@ export function createApiRouter(): Router {
         target: `${target.nama} (${target.nip})`,
         detail: `${
           isPembantu ? `Admin Pembantu (${req.user!.nama})` : 'Superadmin'
-        } memperbarui data Master SDM Pesantren (ranah: ${getStaffRanahList(target).join(', ')} · komplek: ${target.komplek || 'Semua'}).`,
+        } memperbarui data Master SDM Pesantren (ranah: ${getStaffRanahList(target).join(', ')} · komplek: ${
+          target.komplekBinaan ? `${target.komplek || 'Putri'} · ${target.komplekBinaan}` : target.komplek || 'Semua'
+        }).`,
         status: 'berhasil',
       });
 
@@ -7526,7 +7748,7 @@ export function createApiRouter(): Router {
       if (!isSuperadmin && !isPembantu) {
         res.status(403).json({
           error:
-            'Akses ditolak: Hanya Superadmin atau Admin Pembantu yang ditunjuk yang berhak menghapus data Ustadz/Ustadzah.',
+            'Akses ditolak: Hanya Superadmin atau Admin Pembantu yang ditunjuk yang berhak menghapus data SDM.',
         });
         return;
       }
@@ -7535,12 +7757,18 @@ export function createApiRouter(): Router {
         res.status(404).json({ error: 'Data SDM tidak ditemukan.' });
         return;
       }
-      const targetRanahList = getStaffRanahList(store.staff[idx]);
+      const targetItem = store.staff[idx];
+      const targetRanahList = getStaffRanahList(targetItem);
+      const targetIsPutri =
+        resolveStaffGolongan(targetItem) === 'Putri' ||
+        targetItem.komplek === 'Putri' ||
+        targetItem.jenisKelamin === 'Putri';
+      const targetIsOwnAccount =
+        targetItem.linkedUserId === req.user!.id ||
+        targetItem.nip.trim().toLowerCase() === req.user!.kodeIdentitas.trim().toLowerCase();
       if (
         isPembantu &&
-        (!targetRanahList.includes('asatidz') ||
-          targetRanahList.includes('dewan_pengasuh') ||
-          targetRanahList.includes('pengurus'))
+        (targetRanahList.includes('dewan_pengasuh') || !targetIsPutri || targetIsOwnAccount)
       ) {
         store.addAuditLog({
           aksi: 'AKSES_DITOLAK_HAPUS_SDM',
@@ -7548,13 +7776,16 @@ export function createApiRouter(): Router {
           aktorId: req.user!.id,
           aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
           aktorRole: req.user!.role,
-          target: `${store.staff[idx].nama} (${store.staff[idx].nip})`,
-          detail:
-            'Penolakan RBAC: Admin Pembantu hanya berwenang menghapus data Ustadz dan Ustadzah.',
+          target: `${targetItem.nama} (${targetItem.nip})`,
+          detail: targetIsOwnAccount
+            ? 'Penolakan RBAC: Admin Pembantu tidak dapat menghapus data SDM miliknya sendiri.'
+            : 'Penolakan RBAC: Admin Pembantu hanya berwenang menghapus data SDM Putri (Pengurus Putri & Ustadzah) dan dilarang menghapus data Putra atau Dewan Pengasuh.',
           status: 'ditolak',
         });
         res.status(403).json({
-          error: 'Akses ditolak: Admin Pembantu hanya berwenang menghapus data Ustadz dan Ustadzah.',
+          error: targetIsOwnAccount
+            ? 'Akses ditolak: Anda tidak dapat menghapus data SDM akun aktif Anda sendiri.'
+            : 'Akses ditolak: Admin Pembantu hanya berwenang menghapus data SDM Putri (Pengurus Putri & Ustadzah).',
         });
         return;
       }
