@@ -7,7 +7,7 @@ import {
   getStaffRanahList,
   getUserRoles,
   hasProtectedLeadershipRole,
-  isAdminPutriActor,
+  isAdminPembantuActor,
   isStaffRanah,
   isTrueSuperadminAccount,
   userHasRole,
@@ -1841,44 +1841,29 @@ export function createApiRouter(): Router {
 
   router.get('/overview', requireAuth, (req: AuthenticatedRequest, res) => {
     const user = req.user!;
-    const putriOnly = isAdminPutriActor(user);
     const scopedIds = getScopedSantriIds(user);
 
-    const visibleSantri = putriOnly
-      ? store.santri.filter((s) => s.jenisKelamin === 'Putri')
-      : scopedIds
+    const visibleSantri = scopedIds
       ? store.santri.filter((s) => scopedIds.includes(s.id))
       : store.santri;
 
-    const visibleSantriIdSet = putriOnly ? new Set(visibleSantri.map((s) => s.id)) : null;
-
-    const visibleIzin = visibleSantriIdSet
-      ? store.perizinan.filter((p) => visibleSantriIdSet.has(p.santriId))
-      : scopedIds
+    const visibleIzin = scopedIds
       ? store.perizinan.filter((p) => scopedIds.includes(p.santriId))
       : store.perizinan;
 
-    const visibleTagihan = visibleSantriIdSet
-      ? store.tagihan.filter((t) => visibleSantriIdSet.has(t.santriId))
-      : scopedIds
+    const visibleTagihan = scopedIds
       ? store.tagihan.filter((t) => scopedIds.includes(t.santriId))
       : store.tagihan;
 
-    const visibleHafalan = visibleSantriIdSet
-      ? store.hafalan.filter((h) => visibleSantriIdSet.has(h.santriId))
-      : scopedIds
+    const visibleHafalan = scopedIds
       ? store.hafalan.filter((h) => scopedIds.includes(h.santriId))
       : store.hafalan;
 
-    const visibleNilai = visibleSantriIdSet
-      ? store.nilai.filter((n) => visibleSantriIdSet.has(n.santriId))
-      : scopedIds
+    const visibleNilai = scopedIds
       ? store.nilai.filter((n) => scopedIds.includes(n.santriId))
       : store.nilai;
 
-    const visibleAbsensi = visibleSantriIdSet
-      ? store.absensi.filter((a) => visibleSantriIdSet.has(a.santriId))
-      : scopedIds
+    const visibleAbsensi = scopedIds
       ? store.absensi.filter((a) => scopedIds.includes(a.santriId))
       : store.absensi;
 
@@ -1901,16 +1886,14 @@ export function createApiRouter(): Router {
       visibleAbsensi.length > 0 ? Math.round((hadirCount / visibleAbsensi.length) * 100) : 100;
 
     const canSeeKasUtama =
-      !putriOnly &&
-      (userHasRole(user, 'superadmin') ||
-        (userHasRole(user, 'dewan_pengasuh') && store.keuanganConfig.tampilkanKasUtamaKePengasuh) ||
-        (userHasRole(user, 'pengurus') && hasPengurusCapability(user, 'kas_utama')));
+      userHasRole(user, 'superadmin') ||
+      (userHasRole(user, 'dewan_pengasuh') && store.keuanganConfig.tampilkanKasUtamaKePengasuh) ||
+      (userHasRole(user, 'pengurus') && hasPengurusCapability(user, 'kas_utama'));
 
     const canSeeKasSantri =
-      !putriOnly &&
-      (userHasRole(user, 'superadmin') ||
-        userHasRole(user, 'dewan_pengasuh') ||
-        userHasRole(user, 'pengurus'));
+      userHasRole(user, 'superadmin') ||
+      userHasRole(user, 'dewan_pengasuh') ||
+      userHasRole(user, 'pengurus');
 
     const currentPeriode = store.getJakartaTodayDate().slice(0, 7);
     const activeSantriList = store.santri.filter((s) => s.status === 'aktif');
@@ -1922,13 +1905,7 @@ export function createApiRouter(): Router {
       .filter((k) => k.status === 'lunas')
       .reduce((acc, k) => acc + k.nominal, 0);
 
-    const visibleStaff = putriOnly
-      ? store.staff.filter(
-          (s) =>
-            !getStaffRanahList(s).includes('dewan_pengasuh') &&
-            (s.komplek === 'Putri' || s.jenisKelamin === 'Putri')
-        )
-      : store.staff;
+    const visibleStaff = store.staff;
 
     res.json({
       role: user.role,
@@ -2000,19 +1977,16 @@ export function createApiRouter(): Router {
   router.get('/santri', requireAuth, (req: AuthenticatedRequest, res) => {
     const user = req.user!;
     const scopedIds = getScopedSantriIds(user);
-    const baseList = scopedIds
+    const list = scopedIds
       ? store.santri.filter((s) => scopedIds.includes(s.id))
       : store.santri;
-    const list = isAdminPutriActor(user)
-      ? baseList.filter((s) => s.jenisKelamin === 'Putri')
-      : baseList;
     res.json({ data: list });
   });
 
   router.get(
     '/santri/next-nis',
     requireAuth,
-    requireRole(['pengurus', 'dewan_pengasuh', 'admin_putri']),
+    requireRole(['pengurus', 'dewan_pengasuh']),
     (_req: AuthenticatedRequest, res) => {
       res.json({ nextNis: computeNextSequentialNis(store.santri) });
     }
@@ -2021,13 +1995,11 @@ export function createApiRouter(): Router {
   router.post(
     '/santri',
     requireAuth,
-    requireRole(['pengurus', 'dewan_pengasuh', 'admin_putri']),
+    requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
-      const isPutriScoped = isAdminPutriActor(req.user!);
       if (
         !userHasRole(req.user!, 'superadmin') &&
         !userHasRole(req.user!, 'dewan_pengasuh') &&
-        !isPutriScoped &&
         userHasRole(req.user!, 'pengurus') &&
         !hasPengurusCapability(req.user!, 'psb_admin')
       ) {
@@ -2037,17 +2009,8 @@ export function createApiRouter(): Router {
         return;
       }
       const nama = cleanStr(req.body?.nama, 120);
-      if (isPutriScoped && req.body?.jenisKelamin === 'Putra') {
-        res.status(403).json({
-          error: 'Akses ditolak: Admin Putri hanya diperbolehkan mendaftarkan Santri Putri.',
-        });
-        return;
-      }
-      const jenisKelamin: 'Putra' | 'Putri' = isPutriScoped
-        ? 'Putri'
-        : req.body?.jenisKelamin === 'Putri'
-        ? 'Putri'
-        : 'Putra';
+      const jenisKelamin: 'Putra' | 'Putri' =
+        req.body?.jenisKelamin === 'Putri' ? 'Putri' : 'Putra';
       const daerahId = cleanStr(req.body?.daerahId, 60);
       const kamarId = cleanStr(req.body?.kamarId, 60);
 
@@ -2059,14 +2022,6 @@ export function createApiRouter(): Router {
               (d) => d.id === kamarObj.daerahId || d.namaDaerah === kamarObj.namaDaerah
             )
           : undefined);
-
-      if (isPutriScoped && daerahObj && daerahObj.komplek !== 'Putri') {
-        res.status(403).json({
-          error:
-            'Akses ditolak: Admin Putri hanya dapat menempatkan santri pada Daerah / Asrama Komplek Putri.',
-        });
-        return;
-      }
 
       const asrama =
         daerahObj?.namaDaerah ||
@@ -2215,13 +2170,11 @@ export function createApiRouter(): Router {
   router.post(
     '/santri/bulk-import',
     requireAuth,
-    requireRole(['pengurus', 'dewan_pengasuh', 'admin_putri']),
+    requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
-      const isPutriScoped = isAdminPutriActor(req.user!);
       if (
         !userHasRole(req.user!, 'superadmin') &&
         !userHasRole(req.user!, 'dewan_pengasuh') &&
-        !isPutriScoped &&
         userHasRole(req.user!, 'pengurus') &&
         !hasPengurusCapability(req.user!, 'psb_admin')
       ) {
@@ -2259,16 +2212,8 @@ export function createApiRouter(): Router {
         }
 
         const jkRaw = cleanStr(row.jenisKelamin, 20).toLowerCase();
-        if (isPutriScoped && (jkRaw === 'putra' || jkRaw === 'l' || jkRaw === 'laki-laki')) {
-          skipped += 1;
-          errors.push(`Baris ${rowNum}: Admin Putri hanya diperbolehkan mengimpor santri Putri.`);
-          continue;
-        }
-        const jenisKelamin: 'Putra' | 'Putri' = isPutriScoped
-          ? 'Putri'
-          : jkRaw === 'putri' || jkRaw === 'p' || jkRaw === 'perempuan'
-          ? 'Putri'
-          : 'Putra';
+        const jenisKelamin: 'Putra' | 'Putri' =
+          jkRaw === 'putri' || jkRaw === 'p' || jkRaw === 'perempuan' ? 'Putri' : 'Putra';
 
         const requestedNis = cleanStr(row.nis, 30);
         let nis = requestedNis;
@@ -2306,14 +2251,13 @@ export function createApiRouter(): Router {
         const daerahObj = asramaInput
           ? store.daerahAsrama.find(
               (d) =>
-                (!isPutriScoped || d.komplek === 'Putri') &&
-                (d.id === asramaInput ||
-                  d.namaDaerah.toLowerCase() === asramaInput.toLowerCase())
+                d.id === asramaInput ||
+                d.namaDaerah.toLowerCase() === asramaInput.toLowerCase()
             )
           : undefined;
         const asrama =
           daerahObj?.namaDaerah ||
-          (!isPutriScoped ? asramaInput : '') ||
+          asramaInput ||
           (jenisKelamin === 'Putri' ? 'Asrama Khadijah' : 'Asrama Al-Farabi');
         const kamar = cleanStr(row.kamar, 40) || '101';
         const jenjang = cleanStr(row.jenjang, 60) || 'Tsanawiyah / VII';
@@ -2604,14 +2548,12 @@ export function createApiRouter(): Router {
   router.patch(
     '/santri/:id',
     requireAuth,
-    requireRole(['pengurus', 'dewan_pengasuh', 'admin_putri']),
+    requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
       const user = req.user!;
-      const isPutriScoped = isAdminPutriActor(user);
       if (
         !userHasRole(user, 'superadmin') &&
         !userHasRole(user, 'dewan_pengasuh') &&
-        !isPutriScoped &&
         userHasRole(user, 'pengurus') &&
         !hasPengurusCapability(user, 'psb_admin')
       ) {
@@ -2625,12 +2567,6 @@ export function createApiRouter(): Router {
       const target = store.santri.find((s) => s.id === req.params.id);
       if (!target) {
         res.status(404).json({ error: 'Data santri tidak ditemukan.' });
-        return;
-      }
-      if (isPutriScoped && target.jenisKelamin !== 'Putri') {
-        res.status(403).json({
-          error: 'Akses ditolak: Admin Putri hanya berwenang mengelola data santri Putri.',
-        });
         return;
       }
 
@@ -2667,15 +2603,7 @@ export function createApiRouter(): Router {
         target.nama = cleanStr(body.nama, 120);
       }
       if (body.jenisKelamin === 'Putra' || body.jenisKelamin === 'Putri') {
-        if (isPutriScoped && body.jenisKelamin !== 'Putri') {
-          res.status(403).json({
-            error: 'Akses ditolak: Jenis kelamin santri dikunci ke Putri untuk Admin Putri.',
-          });
-          return;
-        }
-        target.jenisKelamin = isPutriScoped ? 'Putri' : body.jenisKelamin;
-      } else if (isPutriScoped) {
-        target.jenisKelamin = 'Putri';
+        target.jenisKelamin = body.jenisKelamin;
       }
       if (
         body.status &&
@@ -2784,13 +2712,6 @@ export function createApiRouter(): Router {
         const daerahObj = store.daerahAsrama.find(
           (d) => d.id === kamarObj.daerahId || d.namaDaerah === kamarObj.namaDaerah
         );
-        if (isPutriScoped && (!daerahObj || daerahObj.komplek !== 'Putri')) {
-          res.status(403).json({
-            error:
-              'Akses ditolak: Admin Putri hanya dapat memilih kamar pada asrama Komplek Putri.',
-          });
-          return;
-        }
         target.kamarId = kamarObj.id;
         target.kamar = kamarObj.namaKamar;
         target.daerahId = daerahObj?.id ?? kamarObj.daerahId;
@@ -2799,13 +2720,6 @@ export function createApiRouter(): Router {
         const daerahObj = store.daerahAsrama.find((d) => d.id === cleanStr(body.daerahId, 60));
         if (!daerahObj) {
           res.status(404).json({ error: 'Daerah / Asrama tujuan tidak ditemukan.' });
-          return;
-        }
-        if (isPutriScoped && daerahObj.komplek !== 'Putri') {
-          res.status(403).json({
-            error:
-              'Akses ditolak: Admin Putri hanya dapat memilih Daerah / Asrama Komplek Putri.',
-          });
           return;
         }
         target.daerahId = daerahObj.id;
@@ -2860,11 +2774,9 @@ export function createApiRouter(): Router {
     mode: 'single' | 'bulk'
   ) => {
     const user = req.user!;
-    const isPutriScoped = isAdminPutriActor(user);
     if (
       !userHasRole(user, 'superadmin') &&
       !userHasRole(user, 'dewan_pengasuh') &&
-      !isPutriScoped &&
       userHasRole(user, 'pengurus') &&
       !hasPengurusCapability(user, 'psb_admin')
     ) {
@@ -2893,12 +2805,6 @@ export function createApiRouter(): Router {
     const matchedSantri = store.santri.filter((s) => idSet.has(s.id));
     if (matchedSantri.length === 0) {
       res.status(404).json({ error: 'Data santri yang dipilih tidak ditemukan.' });
-      return;
-    }
-    if (isPutriScoped && matchedSantri.some((s) => s.jenisKelamin !== 'Putri')) {
-      res.status(403).json({
-        error: 'Akses ditolak: Admin Putri hanya berwenang menghapus data santri Putri.',
-      });
       return;
     }
 
@@ -2965,7 +2871,7 @@ export function createApiRouter(): Router {
   router.post(
     '/santri/bulk-delete',
     requireAuth,
-    requireRole(['pengurus', 'dewan_pengasuh', 'admin_putri']),
+    requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
       const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
       handleServerDeleteSantriIds(req, res, rawIds, 'bulk');
@@ -2975,7 +2881,7 @@ export function createApiRouter(): Router {
   router.delete(
     '/santri/:id',
     requireAuth,
-    requireRole(['pengurus', 'dewan_pengasuh', 'admin_putri']),
+    requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
       handleServerDeleteSantriIds(req, res, [req.params.id], 'single');
     }
@@ -2988,17 +2894,10 @@ export function createApiRouter(): Router {
   router.get(
     '/staff',
     requireAuth,
-    requireRole(['dewan_pengasuh', 'pengurus', 'superadmin', 'admin_putri']),
-    (req: AuthenticatedRequest, res) => {
+    requireRole(['dewan_pengasuh', 'pengurus', 'superadmin']),
+    (_req: AuthenticatedRequest, res) => {
       const enriched = store.getEnrichedStaffList();
-      const filtered = isAdminPutriActor(req.user!)
-        ? enriched.filter(
-            (st) =>
-              !getStaffRanahList(st).includes('dewan_pengasuh') &&
-              (st.komplek === 'Putri' || st.jenisKelamin === 'Putri')
-          )
-        : enriched;
-      res.json({ data: filtered });
+      res.json({ data: enriched });
     }
   );
 
@@ -4511,7 +4410,6 @@ export function createApiRouter(): Router {
 
       const validRoles: UserRole[] = [
         'dewan_pengasuh',
-        'admin_putri',
         'wali_santri',
         'santri',
         'pengurus',
@@ -4997,21 +4895,7 @@ export function createApiRouter(): Router {
   // MASTER DAERAH / ASRAMA & NAMA KAMAR
   // =========================================================================
 
-  router.get('/asrama-kamar', requireAuth, (req: AuthenticatedRequest, res) => {
-    if (isAdminPutriActor(req.user!)) {
-      const putriDaerah = store.daerahAsrama.filter((d) => d.komplek === 'Putri');
-      const putriKamar = store.kamarAsrama.filter((k) => {
-        const parent = store.daerahAsrama.find(
-          (d) => d.id === k.daerahId || d.namaDaerah === k.namaDaerah
-        );
-        return parent?.komplek === 'Putri';
-      });
-      res.json({
-        daerah: putriDaerah,
-        kamar: putriKamar,
-      });
-      return;
-    }
+  router.get('/asrama-kamar', requireAuth, (_req: AuthenticatedRequest, res) => {
     res.json({
       daerah: store.daerahAsrama,
       kamar: store.kamarAsrama,
@@ -5021,21 +4905,11 @@ export function createApiRouter(): Router {
   router.post(
     '/daerah-asrama',
     requireAuth,
-    requireRole(['pengurus', 'dewan_pengasuh', 'admin_putri']),
+    requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
-      const isPutriScoped = isAdminPutriActor(req.user!);
       const namaDaerah = cleanStr(req.body?.namaDaerah, 80);
-      if (isPutriScoped && req.body?.komplek === 'Putra') {
-        res.status(403).json({
-          error: 'Akses ditolak: Admin Putri hanya dapat menambah Daerah / Asrama Komplek Putri.',
-        });
-        return;
-      }
-      const komplek: 'Putra' | 'Putri' = isPutriScoped
-        ? 'Putri'
-        : req.body?.komplek === 'Putri'
-        ? 'Putri'
-        : 'Putra';
+      const komplek: 'Putra' | 'Putri' =
+        req.body?.komplek === 'Putri' ? 'Putri' : 'Putra';
       const pembinaDaerah = cleanStr(req.body?.pembinaDaerah, 100) || req.user!.nama;
 
       if (!namaDaerah) {
@@ -5067,33 +4941,18 @@ export function createApiRouter(): Router {
   router.patch(
     '/daerah-asrama/:id',
     requireAuth,
-    requireRole(['pengurus', 'dewan_pengasuh', 'admin_putri']),
+    requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
-      const isPutriScoped = isAdminPutriActor(req.user!);
       const target = store.daerahAsrama.find((d) => d.id === req.params.id);
       if (!target) {
         res.status(404).json({ error: 'Daerah / Asrama tidak ditemukan.' });
-        return;
-      }
-      if (isPutriScoped && target.komplek !== 'Putri') {
-        res.status(403).json({
-          error: 'Akses ditolak: Admin Putri hanya berwenang mengubah Asrama Komplek Putri.',
-        });
-        return;
-      }
-      if (isPutriScoped && req.body?.komplek === 'Putra') {
-        res.status(403).json({
-          error: 'Akses ditolak: Komplek Asrama dikunci ke Putri untuk Admin Putri.',
-        });
         return;
       }
       const oldName = target.namaDaerah;
       if (typeof req.body?.namaDaerah === 'string' && req.body.namaDaerah.trim()) {
         target.namaDaerah = cleanStr(req.body.namaDaerah, 80);
       }
-      if (isPutriScoped) {
-        target.komplek = 'Putri';
-      } else if (req.body?.komplek === 'Putra' || req.body?.komplek === 'Putri') {
+      if (req.body?.komplek === 'Putra' || req.body?.komplek === 'Putri') {
         target.komplek = req.body.komplek;
       }
       if (typeof req.body?.pembinaDaerah === 'string' && req.body.pembinaDaerah.trim()) {
@@ -5124,17 +4983,11 @@ export function createApiRouter(): Router {
   router.delete(
     '/daerah-asrama/:id',
     requireAuth,
-    requireRole(['pengurus', 'dewan_pengasuh', 'admin_putri']),
+    requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
       const idx = store.daerahAsrama.findIndex((d) => d.id === req.params.id);
       if (idx === -1) {
         res.status(404).json({ error: 'Daerah / Asrama tidak ditemukan.' });
-        return;
-      }
-      if (isAdminPutriActor(req.user!) && store.daerahAsrama[idx].komplek !== 'Putri') {
-        res.status(403).json({
-          error: 'Akses ditolak: Admin Putri hanya berwenang menghapus Asrama Komplek Putri.',
-        });
         return;
       }
       const [removed] = store.daerahAsrama.splice(idx, 1);
@@ -5156,7 +5009,7 @@ export function createApiRouter(): Router {
   router.post(
     '/kamar-asrama',
     requireAuth,
-    requireRole(['pengurus', 'dewan_pengasuh', 'admin_putri']),
+    requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
       const daerahId = cleanStr(req.body?.daerahId, 60);
       const namaKamar = cleanStr(req.body?.namaKamar, 80);
@@ -5165,12 +5018,6 @@ export function createApiRouter(): Router {
       const daerah = store.daerahAsrama.find((d) => d.id === daerahId);
       if (!daerah || !namaKamar) {
         res.status(400).json({ error: 'Daerah / Asrama dan Nama Kamar wajib diisi.' });
-        return;
-      }
-      if (isAdminPutriActor(req.user!) && daerah.komplek !== 'Putri') {
-        res.status(403).json({
-          error: 'Akses ditolak: Admin Putri hanya dapat menambah kamar pada Asrama Komplek Putri.',
-        });
         return;
       }
 
@@ -5199,21 +5046,11 @@ export function createApiRouter(): Router {
   router.patch(
     '/kamar-asrama/:id',
     requireAuth,
-    requireRole(['pengurus', 'dewan_pengasuh', 'admin_putri']),
+    requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
       const target = store.kamarAsrama.find((k) => k.id === req.params.id);
       if (!target) {
         res.status(404).json({ error: 'Nama kamar tidak ditemukan.' });
-        return;
-      }
-      const parentDaerah = store.daerahAsrama.find(
-        (d) => d.id === target.daerahId || d.namaDaerah === target.namaDaerah
-      );
-      if (isAdminPutriActor(req.user!) && (!parentDaerah || parentDaerah.komplek !== 'Putri')) {
-        res.status(403).json({
-          error:
-            'Akses ditolak: Admin Putri hanya berwenang mengubah kamar pada Asrama Komplek Putri.',
-        });
         return;
       }
       const oldKamarName = target.namaKamar;
@@ -5249,25 +5086,12 @@ export function createApiRouter(): Router {
   router.delete(
     '/kamar-asrama/:id',
     requireAuth,
-    requireRole(['pengurus', 'dewan_pengasuh', 'admin_putri']),
+    requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
       const idx = store.kamarAsrama.findIndex((k) => k.id === req.params.id);
       if (idx === -1) {
         res.status(404).json({ error: 'Nama kamar tidak ditemukan.' });
         return;
-      }
-      if (isAdminPutriActor(req.user!)) {
-        const kItem = store.kamarAsrama[idx];
-        const parentDaerah = store.daerahAsrama.find(
-          (d) => d.id === kItem.daerahId || d.namaDaerah === kItem.namaDaerah
-        );
-        if (!parentDaerah || parentDaerah.komplek !== 'Putri') {
-          res.status(403).json({
-            error:
-              'Akses ditolak: Admin Putri hanya berwenang menghapus kamar pada Asrama Komplek Putri.',
-          });
-          return;
-        }
       }
       const [removed] = store.kamarAsrama.splice(idx, 1);
       store.addAuditLog({
@@ -6601,7 +6425,6 @@ export function createApiRouter(): Router {
       const validRoles: UserRole[] = [
         'superadmin',
         'dewan_pengasuh',
-        'admin_putri',
         'pengurus',
         'asatidz',
         'santri',
@@ -6613,10 +6436,7 @@ export function createApiRouter(): Router {
       }
       if (
         !isTrueSuperadminAccount(req.user!) &&
-        (role === 'superadmin' ||
-          role === 'dewan_pengasuh' ||
-          role === 'pengurus' ||
-          role === 'admin_putri')
+        (role === 'superadmin' || role === 'dewan_pengasuh' || role === 'pengurus')
       ) {
         store.addAuditLog({
           aksi: 'AKSES_DITOLAK_BUAT_AKUN',
@@ -6626,12 +6446,12 @@ export function createApiRouter(): Router {
           aktorRole: req.user!.role,
           target: `${cleanStr(req.body?.nama, 120) || '-'} (${role})`,
           detail:
-            'Penolakan RBAC: Hanya Superadmin (ID SA-001) yang berhak membuat akun Admin Putri, Pengurus, Dewan Pengasuh, atau Superadmin.',
+            'Penolakan RBAC: Hanya Superadmin (ID SA-001) yang berhak membuat akun Pengurus, Dewan Pengasuh, atau Superadmin.',
           status: 'ditolak',
         });
         res.status(403).json({
           error:
-            'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak membuat akun Admin Putri, Pengurus, Dewan Pengasuh, atau Superadmin.',
+            'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak membuat akun Pengurus, Dewan Pengasuh, atau Superadmin.',
         });
         return;
       }
@@ -6773,9 +6593,7 @@ export function createApiRouter(): Router {
 
       const komplekRaw = cleanStr(req.body?.komplek, 20);
       const komplek: UserAccount['komplek'] =
-        role === 'admin_putri'
-          ? 'Putri'
-          : komplekRaw === 'Putra' || komplekRaw === 'Putri' || komplekRaw === 'Semua'
+        komplekRaw === 'Putra' || komplekRaw === 'Putri' || komplekRaw === 'Semua'
           ? komplekRaw
           : undefined;
 
@@ -6788,8 +6606,6 @@ export function createApiRouter(): Router {
           jabatan ||
           (role === 'dewan_pengasuh'
             ? 'Anggota Dewan Pengasuh'
-            : role === 'admin_putri'
-            ? 'Admin Wilayah Putri'
             : role === 'pengurus'
             ? 'Staf Pengurus Pesantren'
             : 'Tenaga Pengajar / Asatidz'),
@@ -6797,8 +6613,6 @@ export function createApiRouter(): Router {
           unit ||
           (role === 'dewan_pengasuh'
             ? 'Dewan Pengasuh'
-            : role === 'admin_putri'
-            ? 'Administrasi Komplek Putri'
             : role === 'pengurus'
             ? 'Kesekretariatan & Pengurus'
             : 'Bidang Pendidikan & Diniyah'),
@@ -7038,6 +6852,82 @@ export function createApiRouter(): Router {
     }
   );
 
+  router.patch(
+    '/admin/accounts/:id/admin-pembantu',
+    requireAuth,
+    requireRole(['superadmin']),
+    async (req: AuthenticatedRequest, res) => {
+      if (!isTrueSuperadminAccount(req.user!)) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_ADMIN_PEMBANTU',
+          kategori: 'Manajemen Akun',
+          aktorId: req.user!.id,
+          aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+          aktorRole: req.user!.role,
+          target: cleanStr(req.params.id, 60),
+          detail:
+            'Penolakan RBAC: Hanya Superadmin (ID SA-001) yang berhak menunjuk atau mencabut Admin Pembantu.',
+          status: 'ditolak',
+        });
+        res.status(403).json({
+          error:
+            'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak menunjuk atau mencabut Admin Pembantu.',
+        });
+        return;
+      }
+
+      const target = store.users.find((u) => u.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Akun pengurus tidak ditemukan.' });
+        return;
+      }
+      if (
+        userHasRole(target, 'superadmin') ||
+        target.kodeIdentitas.trim().toUpperCase() === 'SA-001'
+      ) {
+        res.status(400).json({ error: 'Akun induk Superadmin tidak dapat dijadikan Admin Pembantu.' });
+        return;
+      }
+      if (!userHasRole(target, 'pengurus')) {
+        res.status(400).json({
+          error: 'Hanya akun Pengurus yang sudah terdaftar yang dapat ditunjuk sebagai Admin Pembantu.',
+        });
+        return;
+      }
+      if (typeof req.body?.isAdminPembantu !== 'boolean') {
+        res.status(400).json({ error: 'Status isAdminPembantu (boolean) wajib disertakan.' });
+        return;
+      }
+
+      const nextStatus = req.body.isAdminPembantu;
+      target.isAdminPembantu = nextStatus;
+      if (nextStatus) {
+        target.adminPembantuAssignedAt = store.getJakartaNowIso();
+        target.adminPembantuAssignedBy = req.user!.nama;
+      } else {
+        delete target.adminPembantuAssignedAt;
+        delete target.adminPembantuAssignedBy;
+        revokeAllUserSessions(target.id);
+      }
+
+      store.addAuditLog({
+        aksi: nextStatus ? 'ANGKAT_ADMIN_PEMBANTU' : 'CABUT_ADMIN_PEMBANTU',
+        kategori: 'Manajemen Akun',
+        aktorId: req.user!.id,
+        aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+        aktorRole: req.user!.role,
+        target: `${target.nama} (${target.kodeIdentitas})`,
+        detail: nextStatus
+          ? `Superadmin menunjuk pengurus ${target.nama} sebagai Admin Pembantu (wewenang kelola data Ustadz & Ustadzah).`
+          : `Superadmin mencabut wewenang Admin Pembantu dari ${target.nama} dan memperbarui sesi aktif.`,
+        status: nextStatus ? 'berhasil' : 'peringatan',
+      });
+
+      await store.flushNow();
+      res.json({ data: store.toAdminAccountView(target) });
+    }
+  );
+
   router.get(
     '/admin/audit-logs',
     requireAuth,
@@ -7109,9 +6999,7 @@ export function createApiRouter(): Router {
         target.unit = cleanStr(req.body.unit, 100) || target.unit;
       }
       const komplekRaw = cleanStr(req.body?.komplek, 20);
-      if (target.role === 'admin_putri') {
-        target.komplek = 'Putri';
-      } else if (komplekRaw === 'Putra' || komplekRaw === 'Putri' || komplekRaw === 'Semua') {
+      if (komplekRaw === 'Putra' || komplekRaw === 'Putri' || komplekRaw === 'Semua') {
         target.komplek = komplekRaw;
       }
       if (
@@ -7254,33 +7142,44 @@ export function createApiRouter(): Router {
   });
 
   // =========================================================================
-  // MASTER SDM PESANTREN (SUPERADMIN CRUD + READ UNTUK PENGASUH/PENGURUS)
+  // MASTER SDM PESANTREN (SUPERADMIN CRUD + ADMIN PEMBANTU ASATIDZ + READ)
   // =========================================================================
-
-  const isServerStaffVisibleForAdminPutri = (st: StaffRecord): boolean => {
-    const ranahList = getStaffRanahList(st);
-    if (ranahList.includes('dewan_pengasuh')) return false;
-    return st.komplek === 'Putri' || st.jenisKelamin === 'Putri';
-  };
 
   router.get(
     '/admin/sdm',
     requireAuth,
-    requireRole(['superadmin', 'dewan_pengasuh', 'pengurus', 'admin_putri']),
-    (req: AuthenticatedRequest, res) => {
+    requireRole(['superadmin', 'dewan_pengasuh', 'pengurus']),
+    (_req: AuthenticatedRequest, res) => {
       const list = store.getEnrichedStaffList();
-      res.json({
-        data: isAdminPutriActor(req.user!) ? list.filter(isServerStaffVisibleForAdminPutri) : list,
-      });
+      res.json({ data: list });
     }
   );
 
   router.post(
     '/admin/sdm',
     requireAuth,
-    requireRole(['superadmin', 'admin_putri']),
+    requireRole(['superadmin', 'pengurus']),
     async (req: AuthenticatedRequest, res) => {
-      const isPutriScoped = isAdminPutriActor(req.user!);
+      const isSuperadmin = isTrueSuperadminAccount(req.user!);
+      const isPembantu = !isSuperadmin && isAdminPembantuActor(req.user!);
+      if (!isSuperadmin && !isPembantu) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_TAMBAH_SDM',
+          kategori: 'Administrasi',
+          aktorId: req.user!.id,
+          aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+          aktorRole: req.user!.role,
+          target: cleanStr(req.body?.nama, 120) || '-',
+          detail: 'Penolakan RBAC: Hanya Superadmin atau Admin Pembantu yang berwenang menambah data SDM.',
+          status: 'ditolak',
+        });
+        res.status(403).json({
+          error:
+            'Akses ditolak: Hanya Superadmin atau Admin Pembantu yang ditunjuk yang berhak menambahkan data Ustadz/Ustadzah.',
+        });
+        return;
+      }
+
       const nama = cleanStr(req.body?.nama, 120);
       const nipRaw = cleanStr(req.body?.nip, 40).toUpperCase();
       const ranahList = extractValidStaffRanahList(
@@ -7296,30 +7195,38 @@ export function createApiRouter(): Router {
       const komplekRaw = cleanStr(req.body?.komplek, 20);
       const jkRaw = cleanStr(req.body?.jenisKelamin, 20);
 
-      if (isPutriScoped) {
-        if (ranahList.includes('dewan_pengasuh')) {
-          res.status(403).json({
-            error:
-              'Akses ditolak: Admin Putri hanya diperbolehkan menambah Pengurus Putri atau Ustadzah.',
+      if (isPembantu) {
+        if (ranahList.length !== 1 || ranahList[0] !== 'asatidz') {
+          store.addAuditLog({
+            aksi: 'AKSES_DITOLAK_TAMBAH_SDM',
+            kategori: 'Administrasi',
+            aktorId: req.user!.id,
+            aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+            aktorRole: req.user!.role,
+            target: `${nama || '-'} (${ranahList.join(', ')})`,
+            detail:
+              'Penolakan RBAC: Admin Pembantu hanya berwenang menambahkan data Ustadzah dan Ustadz (ranah asatidz).',
+            status: 'ditolak',
           });
-          return;
-        }
-        if (komplekRaw === 'Putra' || komplekRaw === 'Semua' || jkRaw === 'Putra') {
           res.status(403).json({
             error:
-              'Akses ditolak: Jenis kelamin / komplek SDM dikunci ke Putri untuk Admin Putri.',
+              'Akses ditolak: Admin Pembantu hanya berwenang menambahkan dan mengelola data Ustadzah dan Ustadz.',
           });
           return;
         }
       }
 
-      const komplek: StaffRecord['komplek'] = isPutriScoped
-        ? 'Putri'
+      const komplek: StaffRecord['komplek'] = isPembantu
+        ? komplekRaw === 'Putra' || jkRaw === 'Putra'
+          ? 'Putra'
+          : 'Putri'
         : komplekRaw === 'Putra' || komplekRaw === 'Putri'
         ? komplekRaw
         : 'Semua';
-      const jenisKelamin: StaffRecord['jenisKelamin'] = isPutriScoped
-        ? 'Putri'
+      const jenisKelamin: StaffRecord['jenisKelamin'] = isPembantu
+        ? komplek === 'Putra'
+          ? 'Putra'
+          : 'Putri'
         : jkRaw === 'Putra' || jkRaw === 'Putri'
         ? jkRaw
         : komplek === 'Putri'
@@ -7367,6 +7274,8 @@ export function createApiRouter(): Router {
             : primaryRanah === 'asatidz'
             ? komplek === 'Putri'
               ? 'Ustadzah / Pengajar Putri'
+              : komplek === 'Putra'
+              ? 'Ustadz / Pengajar Putra'
               : 'Asatidz / Pengajar'
             : komplek === 'Putri'
             ? 'Pengurus Putri'
@@ -7391,6 +7300,7 @@ export function createApiRouter(): Router {
       };
 
       store.staff.unshift(created);
+      const actorLabel = isPembantu ? `Admin Pembantu (${req.user!.nama})` : 'Superadmin';
       store.addAuditLog({
         aksi: 'TAMBAH_MASTER_SDM',
         kategori: 'Administrasi',
@@ -7398,7 +7308,7 @@ export function createApiRouter(): Router {
         aktorNama: req.user!.nama,
         aktorRole: req.user!.role,
         target: `${created.nama} (${created.nip} · ${ranahList.join(', ')})`,
-        detail: `${isPutriScoped ? 'Admin Putri' : 'Superadmin'} mendaftarkan data induk SDM baru pada ranah ${ranahList.join(', ')} (${komplek}).`,
+        detail: `${actorLabel} mendaftarkan data induk SDM baru pada ranah ${ranahList.join(', ')} (${komplek}).`,
         status: 'berhasil',
       });
 
@@ -7411,18 +7321,42 @@ export function createApiRouter(): Router {
   router.patch(
     '/admin/sdm/:id',
     requireAuth,
-    requireRole(['superadmin', 'admin_putri']),
+    requireRole(['superadmin', 'pengurus']),
     async (req: AuthenticatedRequest, res) => {
-      const isPutriScoped = isAdminPutriActor(req.user!);
+      const isSuperadmin = isTrueSuperadminAccount(req.user!);
+      const isPembantu = !isSuperadmin && isAdminPembantuActor(req.user!);
+      if (!isSuperadmin && !isPembantu) {
+        res.status(403).json({
+          error:
+            'Akses ditolak: Hanya Superadmin atau Admin Pembantu yang ditunjuk yang berhak mengubah data Ustadz/Ustadzah.',
+        });
+        return;
+      }
       const target = store.staff.find((s) => s.id === req.params.id);
       if (!target) {
         res.status(404).json({ error: 'Data SDM tidak ditemukan.' });
         return;
       }
-      if (isPutriScoped && !isServerStaffVisibleForAdminPutri(target)) {
+      const targetRanahList = getStaffRanahList(target);
+      if (
+        isPembantu &&
+        (!targetRanahList.includes('asatidz') ||
+          targetRanahList.includes('dewan_pengasuh') ||
+          targetRanahList.includes('pengurus'))
+      ) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_UBAH_SDM',
+          kategori: 'Administrasi',
+          aktorId: req.user!.id,
+          aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+          aktorRole: req.user!.role,
+          target: `${target.nama} (${target.nip})`,
+          detail:
+            'Penolakan RBAC: Admin Pembantu hanya berwenang mengelola data Ustadz dan Ustadzah.',
+          status: 'ditolak',
+        });
         res.status(403).json({
-          error:
-            'Akses ditolak: Admin Putri hanya berwenang mengelola data Pengurus Putri dan Ustadzah.',
+          error: 'Akses ditolak: Admin Pembantu hanya berwenang mengelola data Ustadz dan Ustadzah.',
         });
         return;
       }
@@ -7455,10 +7389,10 @@ export function createApiRouter(): Router {
           res.status(400).json({ error: 'Minimal 1 ranah portal wajib dipilih.' });
           return;
         }
-        if (isPutriScoped && nextRanahList.includes('dewan_pengasuh')) {
+        if (isPembantu && (nextRanahList.length !== 1 || nextRanahList[0] !== 'asatidz')) {
           res.status(403).json({
             error:
-              'Akses ditolak: Admin Putri tidak berwenang menetapkan ranah Dewan Pengasuh.',
+              'Akses ditolak: Admin Pembantu tidak berwenang mengubah ranah menjadi Pengurus atau Dewan Pengasuh.',
           });
           return;
         }
@@ -7509,16 +7443,14 @@ export function createApiRouter(): Router {
       }
       const komplekRaw = cleanStr(req.body?.komplek, 20);
       const jkRaw = cleanStr(req.body?.jenisKelamin, 20);
-      if (isPutriScoped) {
-        if (komplekRaw === 'Putra' || komplekRaw === 'Semua' || jkRaw === 'Putra') {
-          res.status(403).json({
-            error:
-              'Akses ditolak: Komplek dan jenis kelamin SDM dikunci ke Putri untuk Admin Putri.',
-          });
-          return;
+      if (isPembantu) {
+        if (komplekRaw === 'Putra' || jkRaw === 'Putra') {
+          target.komplek = 'Putra';
+          target.jenisKelamin = 'Putra';
+        } else if (komplekRaw === 'Putri' || jkRaw === 'Putri') {
+          target.komplek = 'Putri';
+          target.jenisKelamin = 'Putri';
         }
-        target.komplek = 'Putri';
-        target.jenisKelamin = 'Putri';
       } else {
         if (komplekRaw === 'Putra' || komplekRaw === 'Putri' || komplekRaw === 'Semua') {
           target.komplek = komplekRaw;
@@ -7543,7 +7475,10 @@ export function createApiRouter(): Router {
         );
       if (
         linked &&
-        (!isPutriScoped || (!userHasRole(linked, 'superadmin') && !userHasRole(linked, 'dewan_pengasuh')))
+        (!isPembantu ||
+          (!userHasRole(linked, 'superadmin') &&
+            !userHasRole(linked, 'dewan_pengasuh') &&
+            !userHasRole(linked, 'pengurus')))
       ) {
         const finalRanahList = getStaffRanahList(target);
         linked.nama = target.nama;
@@ -7569,7 +7504,9 @@ export function createApiRouter(): Router {
         aktorNama: req.user!.nama,
         aktorRole: req.user!.role,
         target: `${target.nama} (${target.nip})`,
-        detail: `Memperbarui data Master SDM Pesantren (ranah: ${getStaffRanahList(target).join(', ')} · komplek: ${target.komplek || 'Semua'}).`,
+        detail: `${
+          isPembantu ? `Admin Pembantu (${req.user!.nama})` : 'Superadmin'
+        } memperbarui data Master SDM Pesantren (ranah: ${getStaffRanahList(target).join(', ')} · komplek: ${target.komplek || 'Semua'}).`,
         status: 'berhasil',
       });
 
@@ -7582,18 +7519,42 @@ export function createApiRouter(): Router {
   router.delete(
     '/admin/sdm/:id',
     requireAuth,
-    requireRole(['superadmin', 'admin_putri']),
+    requireRole(['superadmin', 'pengurus']),
     async (req: AuthenticatedRequest, res) => {
-      const isPutriScoped = isAdminPutriActor(req.user!);
+      const isSuperadmin = isTrueSuperadminAccount(req.user!);
+      const isPembantu = !isSuperadmin && isAdminPembantuActor(req.user!);
+      if (!isSuperadmin && !isPembantu) {
+        res.status(403).json({
+          error:
+            'Akses ditolak: Hanya Superadmin atau Admin Pembantu yang ditunjuk yang berhak menghapus data Ustadz/Ustadzah.',
+        });
+        return;
+      }
       const idx = store.staff.findIndex((s) => s.id === req.params.id);
       if (idx === -1) {
         res.status(404).json({ error: 'Data SDM tidak ditemukan.' });
         return;
       }
-      if (isPutriScoped && !isServerStaffVisibleForAdminPutri(store.staff[idx])) {
+      const targetRanahList = getStaffRanahList(store.staff[idx]);
+      if (
+        isPembantu &&
+        (!targetRanahList.includes('asatidz') ||
+          targetRanahList.includes('dewan_pengasuh') ||
+          targetRanahList.includes('pengurus'))
+      ) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_HAPUS_SDM',
+          kategori: 'Administrasi',
+          aktorId: req.user!.id,
+          aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+          aktorRole: req.user!.role,
+          target: `${store.staff[idx].nama} (${store.staff[idx].nip})`,
+          detail:
+            'Penolakan RBAC: Admin Pembantu hanya berwenang menghapus data Ustadz dan Ustadzah.',
+          status: 'ditolak',
+        });
         res.status(403).json({
-          error:
-            'Akses ditolak: Admin Putri hanya berwenang menghapus data Pengurus Putri atau Ustadzah.',
+          error: 'Akses ditolak: Admin Pembantu hanya berwenang menghapus data Ustadz dan Ustadzah.',
         });
         return;
       }
@@ -7605,7 +7566,9 @@ export function createApiRouter(): Router {
         aktorNama: req.user!.nama,
         aktorRole: req.user!.role,
         target: `${removed.nama} (${removed.nip})`,
-        detail: 'Menghapus entri dari Master SDM Pesantren.',
+        detail: `${
+          isPembantu ? `Admin Pembantu (${req.user!.nama})` : 'Superadmin'
+        } menghapus entri dari Master SDM Pesantren.`,
         status: 'peringatan',
       });
       await store.flushNow();

@@ -50,6 +50,8 @@ export function ManajemenAkunModule({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [selectedPengurusId, setSelectedPengurusId] = useState('');
+  const [savingPembantuId, setSavingPembantuId] = useState<string | null>(null);
 
   // Create Account Modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -105,6 +107,61 @@ export function ManajemenAkunModule({
     isSuperadminActor || !hasProtectedLeadershipRole(acc);
   const canToggleTargetStatus = (acc: Pick<UserAccount, 'id' | 'role' | 'roles'>) =>
     acc.id !== currentUser.id && !userHasRole(acc, 'superadmin') && canManageTargetAccount(acc);
+
+  const registeredPengurusAccounts = useMemo(
+    () =>
+      accounts.filter(
+        (acc) => userHasRole(acc, 'pengurus') && !userHasRole(acc, 'superadmin')
+      ),
+    [accounts]
+  );
+
+  const activeAdminPembantuAccounts = useMemo(
+    () => registeredPengurusAccounts.filter((acc) => Boolean(acc.isAdminPembantu)),
+    [registeredPengurusAccounts]
+  );
+
+  const effectivePengurusId = useMemo(() => {
+    if (registeredPengurusAccounts.some((acc) => acc.id === selectedPengurusId)) {
+      return selectedPengurusId;
+    }
+    return registeredPengurusAccounts[0]?.id ?? '';
+  }, [registeredPengurusAccounts, selectedPengurusId]);
+
+  const selectedPengurusAccount = useMemo(
+    () => registeredPengurusAccounts.find((acc) => acc.id === effectivePengurusId) ?? null,
+    [registeredPengurusAccounts, effectivePengurusId]
+  );
+
+  const handleToggleAdminPembantu = async (acc: AdminAccountView, nextValue: boolean) => {
+    if (!isSuperadminActor) {
+      setErrorMsg(
+        'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak menunjuk atau mencabut Admin Pembantu.'
+      );
+      return;
+    }
+    setSavingPembantuId(acc.id);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/admin/accounts/${encodeURIComponent(acc.id)}/admin-pembantu`, {
+        method: 'PATCH',
+        body: { isAdminPembantu: nextValue },
+      });
+      await onReload();
+      setFeedback(
+        nextValue
+          ? `${acc.nama} resmi ditunjuk sebagai Admin Pembantu (berwenang menambahkan & mengelola data Ustadzah dan Ustadz).`
+          : `Wewenang Admin Pembantu atas nama ${acc.nama} berhasil dicabut dan sesi aktif diperbarui.`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal memperbarui status Admin Pembantu.'
+      );
+    } finally {
+      setSavingPembantuId(null);
+    }
+  };
 
   const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -381,6 +438,98 @@ export function ManajemenAkunModule({
 
       {tab === 'akun' && (
         <div className="space-y-4">
+          {isSuperadminActor && (
+            <div className="rounded-xl border border-[#D4AF37]/45 bg-gradient-to-r from-[#F9FBF9] via-white to-[#FFFBEB] dark:from-[#0D201A] dark:via-[#0F261F] dark:to-[#1C2115] p-4 space-y-3 shadow-xs">
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-[#9A721A] dark:text-[#E8C55A] shrink-0" />
+                    <span className="text-xs font-bold text-[#0C3B2E] dark:text-emerald-200">
+                      Penunjukan Admin Pembantu (Khusus Superadmin)
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#526B61] dark:text-slate-300 leading-relaxed">
+                    Pilih salah satu akun Pengurus terdaftar untuk dijadikan Admin Pembantu. Pengurus terpilih tetap login dengan akunnya yang sudah terdaftar dan otomatis mendapat akses form tambah/kelola data Ustadzah &amp; Ustadz (prioritas Golongan Putri). Data Putra serta pengaturan inti Superadmin tetap di luar kendali Admin Pembantu, seluruh aktivitas tercatat di Audit Log, dan statusnya dapat dicabut kapan saja.
+                  </p>
+                </div>
+
+                {registeredPengurusAccounts.length > 0 ? (
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                    <select
+                      aria-label="Pilih Pengurus Terdaftar untuk Admin Pembantu"
+                      value={effectivePengurusId}
+                      onChange={(e) => setSelectedPengurusId(e.target.value)}
+                      className="px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-[#14241E] dark:text-slate-100 font-medium min-w-[230px]"
+                    >
+                      {registeredPengurusAccounts.map((pg) => (
+                        <option key={pg.id} value={pg.id}>
+                          {pg.nama} ({pg.kodeIdentitas})
+                          {pg.isAdminPembantu ? ' — Admin Pembantu Aktif' : ''}
+                        </option>
+                      ))}
+                    </select>
+                    {selectedPengurusAccount && (
+                      <button
+                        type="button"
+                        disabled={savingPembantuId === selectedPengurusAccount.id}
+                        onClick={() =>
+                          void handleToggleAdminPembantu(
+                            selectedPengurusAccount,
+                            !selectedPengurusAccount.isAdminPembantu
+                          )
+                        }
+                        className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+                          selectedPengurusAccount.isAdminPembantu
+                            ? 'border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60'
+                            : 'bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white'
+                        }`}
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-[#E3BA54]" />
+                        <span>
+                          {savingPembantuId === selectedPengurusAccount.id
+                            ? 'Memproses...'
+                            : selectedPengurusAccount.isAdminPembantu
+                            ? 'Cabut Admin Pembantu'
+                            : 'Jadikan Admin Pembantu'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <span className="text-[11px] text-[#597067] dark:text-slate-400">
+                    Belum ada akun Pengurus terdaftar.
+                  </span>
+                )}
+              </div>
+
+              {activeAdminPembantuAccounts.length > 0 && (
+                <div className="pt-2 border-t border-[#E3EAE6] dark:border-[#1E3B31] flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-semibold text-[#526B61] dark:text-slate-300">
+                    Admin Pembantu Aktif:
+                  </span>
+                  {activeAdminPembantuAccounts.map((ap) => (
+                    <span
+                      key={ap.id}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-700/60 text-[11px] font-semibold text-[#0C3B2E] dark:text-emerald-200"
+                    >
+                      <span>
+                        {ap.nama} ({ap.kodeIdentitas})
+                      </span>
+                      <button
+                        type="button"
+                        disabled={savingPembantuId === ap.id}
+                        onClick={() => void handleToggleAdminPembantu(ap, false)}
+                        className="text-[10px] font-bold text-rose-700 dark:text-rose-300 hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        Cabut
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Role Filter + Search */}
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
             <div className="flex flex-wrap gap-1 p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg w-fit">
@@ -466,8 +615,15 @@ export function ManajemenAkunModule({
                           </div>
                         </td>
                         <td className="py-3.5 px-4">
-                          <div className="font-medium text-[#14241E] dark:text-slate-100">
-                            {getRoleDisplayLabel(acc.role)}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium text-[#14241E] dark:text-slate-100">
+                              {getRoleDisplayLabel(acc.role)}
+                            </span>
+                            {acc.isAdminPembantu && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 border border-amber-300/70 dark:border-amber-700/60 text-[10px] font-bold text-[#855200] dark:text-amber-200 whitespace-nowrap">
+                                Admin Pembantu
+                              </span>
+                            )}
                           </div>
                           <div className="text-[11px] font-mono text-[#597067] dark:text-slate-300 mt-0.5">
                             {acc.username}
@@ -520,6 +676,31 @@ export function ManajemenAkunModule({
                         </td>
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">
                           <div className="inline-flex flex-wrap justify-end gap-1.5">
+                            {isSuperadminActor &&
+                              userHasRole(acc, 'pengurus') &&
+                              !userHasRole(acc, 'superadmin') && (
+                                <button
+                                  type="button"
+                                  disabled={savingPembantuId === acc.id}
+                                  onClick={() =>
+                                    void handleToggleAdminPembantu(acc, !acc.isAdminPembantu)
+                                  }
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${
+                                    acc.isAdminPembantu
+                                      ? 'border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60'
+                                      : 'border-[#BBDCC9] dark:border-emerald-800/70 text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#E5F3EC] dark:hover:bg-[#132B23]'
+                                  }`}
+                                >
+                                  <ShieldCheck className="w-3 h-3 text-[#9A721A] dark:text-[#E8C55A]" />
+                                  <span>
+                                    {savingPembantuId === acc.id
+                                      ? 'Proses...'
+                                      : acc.isAdminPembantu
+                                      ? 'Cabut Pembantu'
+                                      : 'Jadikan Pembantu'}
+                                  </span>
+                                </button>
+                              )}
                             {acc.role === 'wali_santri' && (
                               <button
                                 type="button"
@@ -596,6 +777,7 @@ export function ManajemenAkunModule({
               'semua',
               'Autentikasi',
               'Manajemen Akun',
+              'Administrasi',
               'Perizinan',
               'Keuangan',
               'Mode Liburan',

@@ -1,7 +1,6 @@
 export type UserRole =
   | 'superadmin'
   | 'dewan_pengasuh'
-  | 'admin_putri'
   | 'wali_santri'
   | 'santri'
   | 'pengurus'
@@ -176,7 +175,6 @@ export function getUserRoles(
   const validAll: UserRole[] = [
     'superadmin',
     'dewan_pengasuh',
-    'admin_putri',
     'pengurus',
     'asatidz',
     'santri',
@@ -227,16 +225,28 @@ export function hasProtectedLeadershipRole(
   return (
     roles.includes('superadmin') ||
     roles.includes('dewan_pengasuh') ||
-    roles.includes('pengurus') ||
-    roles.includes('admin_putri')
+    roles.includes('pengurus')
   );
 }
 
-export function isAdminPutriActor(
-  user?: Partial<Pick<UserAccount, 'role' | 'roles' | 'kodeIdentitas' | 'authenticatedRole'>> | null
+export function isAdminPembantuActor(
+  user?: Partial<
+    Pick<UserAccount, 'role' | 'roles' | 'kodeIdentitas' | 'authenticatedRole' | 'isAdminPembantu'>
+  > | null
 ): boolean {
-  if (!user) return false;
-  return !isTrueSuperadminAccount(user) && userHasRole(user, 'admin_putri');
+  if (!user || isTrueSuperadminAccount(user)) return false;
+  return Boolean(user.isAdminPembantu) && userHasRole(user, 'pengurus');
+}
+
+export function resolveStaffGolongan(
+  staff: Partial<Pick<StaffRecord, 'komplek' | 'jenisKelamin' | 'jabatan' | 'nama'>>
+): 'Putri' | 'Putra' | 'Semua' {
+  if (staff.jenisKelamin === 'Putri' || staff.komplek === 'Putri') return 'Putri';
+  if (staff.jenisKelamin === 'Putra' || staff.komplek === 'Putra') return 'Putra';
+  const hint = `${staff.jabatan ?? ''} ${staff.nama ?? ''}`.toLowerCase();
+  if (hint.includes('ustadzah') || hint.includes('putri')) return 'Putri';
+  if (hint.includes('ustadz ') || hint.includes('ust.') || hint.includes('putra')) return 'Putra';
+  return 'Semua';
 }
 
 export interface UserAccount {
@@ -262,6 +272,9 @@ export interface UserAccount {
   kitabDiampuIds?: string[];
   isActivated?: boolean;
   isActive?: boolean;
+  isAdminPembantu?: boolean;
+  adminPembantuAssignedAt?: string;
+  adminPembantuAssignedBy?: string;
 }
 
 export function extractUserLinkedSantriIds(
@@ -381,6 +394,7 @@ export interface StaffRecord {
   linkedUserId?: string | null;
   isActivated?: boolean;
   username?: string | null;
+  isAdminPembantu?: boolean;
 }
 
 export type VerificationMethod = 'qr_code' | 'face_recognition' | 'face_recognition_sim' | 'manual';

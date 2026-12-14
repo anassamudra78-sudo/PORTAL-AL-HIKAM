@@ -6,7 +6,7 @@ import {
   Building2,
   GraduationCap,
 } from 'lucide-react';
-import type { KomplekSantri, SantriRecord, UserAccount } from '../../shared/types';
+import { isAdminPembantuActor, type KomplekSantri, type SantriRecord, type UserAccount } from '../../shared/types';
 import { useBodyScrollLock } from '../ui/Primitives';
 import { useBackLayer } from '../../lib/backNavigation';
 
@@ -24,6 +24,9 @@ export function resolveUserKomplek(user?: Partial<UserAccount> | null): KomplekS
   }
   if (user.komplek === 'Putra' || user.komplek === 'Putri') {
     return user.komplek;
+  }
+  if (isAdminPembantuActor(user)) {
+    return 'Putri';
   }
   const combined = `${user.unit ?? ''} ${user.jabatan ?? ''}`.toLowerCase();
   if (combined.includes('putri')) return 'Putri';

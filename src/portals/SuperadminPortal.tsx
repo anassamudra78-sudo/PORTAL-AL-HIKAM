@@ -30,6 +30,7 @@ import {
   extractValidPengurusTasks,
   getStaffRanahList,
   getUserRoles,
+  resolveStaffGolongan,
   type AdminAccountView,
   type PengurusTask,
   type SantriRecord,
@@ -142,6 +143,9 @@ export function SuperadminPortal({
   const [sdmFilterRanah, setSdmFilterRanah] = useState<
     'semua' | 'dewan_pengasuh' | 'pengurus' | 'asatidz'
   >('semua');
+  const [sdmFilterGolongan, setSdmFilterGolongan] = useState<'semua' | 'Putri' | 'Putra'>('semua');
+  const [selectedPengurusId, setSelectedPengurusId] = useState('');
+  const [savingPembantuId, setSavingPembantuId] = useState<string | null>(null);
   const [sdmModalOpen, setSdmModalOpen] = useState(false);
   const [editingSdm, setEditingSdm] = useState<StaffRecord | null>(null);
   const [sdmNama, setSdmNama] = useState('');
@@ -444,6 +448,41 @@ export function SuperadminPortal({
     }
   };
 
+  const registeredPengurusAccounts = accounts.filter(
+    (acc) => getUserRoles(acc).includes('pengurus') && !getUserRoles(acc).includes('superadmin')
+  );
+  const activeAdminPembantuAccounts = registeredPengurusAccounts.filter((acc) =>
+    Boolean(acc.isAdminPembantu)
+  );
+  const effectivePengurusId = registeredPengurusAccounts.some((acc) => acc.id === selectedPengurusId)
+    ? selectedPengurusId
+    : registeredPengurusAccounts[0]?.id ?? '';
+  const selectedPengurusAccount =
+    registeredPengurusAccounts.find((acc) => acc.id === effectivePengurusId) ?? null;
+
+  const handleToggleAdminPembantu = async (acc: AdminAccountView, nextValue: boolean) => {
+    setSavingPembantuId(acc.id);
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/admin/accounts/${encodeURIComponent(acc.id)}/admin-pembantu`, {
+        method: 'PATCH',
+        body: { isAdminPembantu: nextValue },
+      });
+      const msg = nextValue
+        ? `${acc.nama} resmi ditunjuk sebagai Admin Pembantu (dapat menambah & mengelola data Ustadzah/Ustadz).`
+        : `Wewenang Admin Pembantu dari ${acc.nama} berhasil dicabut.`;
+      setFeedback({ type: 'ok', text: msg });
+      setToast({ type: 'ok', text: msg });
+      await loadAuditOverview();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal memperbarui status Admin Pembantu.';
+      setFeedback({ type: 'err', text: msg });
+      setToast({ type: 'err', text: msg });
+    } finally {
+      setSavingPembantuId(null);
+    }
+  };
+
   const handleChangeOwnPassword = async (e: FormEvent) => {
     e.preventDefault();
     setFeedback(null);
@@ -721,43 +760,70 @@ export function SuperadminPortal({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex flex-wrap p-1 bg-[#E5EFE9] dark:bg-[#081611] rounded-xl gap-1">
-              {(
-                [
-                  { id: 'semua', label: `Semua (${sdmList.length})` },
-                  {
-                    id: 'dewan_pengasuh',
-                    label: `Dewan Pengasuh (${
-                      sdmList.filter((s) => getStaffRanahList(s).includes('dewan_pengasuh')).length
-                    })`,
-                  },
-                  {
-                    id: 'pengurus',
-                    label: `Pengurus (${
-                      sdmList.filter((s) => getStaffRanahList(s).includes('pengurus')).length
-                    })`,
-                  },
-                  {
-                    id: 'asatidz',
-                    label: `Asatidz (${
-                      sdmList.filter((s) => getStaffRanahList(s).includes('asatidz')).length
-                    })`,
-                  },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setSdmFilterRanah(tab.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    sdmFilterRanah === tab.id
-                      ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex flex-wrap p-1 bg-[#E5EFE9] dark:bg-[#081611] rounded-xl gap-1">
+                {(
+                  [
+                    { id: 'semua', label: `Semua (${sdmList.length})` },
+                    {
+                      id: 'dewan_pengasuh',
+                      label: `Dewan Pengasuh (${
+                        sdmList.filter((s) => getStaffRanahList(s).includes('dewan_pengasuh')).length
+                      })`,
+                    },
+                    {
+                      id: 'pengurus',
+                      label: `Pengurus (${
+                        sdmList.filter((s) => getStaffRanahList(s).includes('pengurus')).length
+                      })`,
+                    },
+                    {
+                      id: 'asatidz',
+                      label: `Asatidz (${
+                        sdmList.filter((s) => getStaffRanahList(s).includes('asatidz')).length
+                      })`,
+                    },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setSdmFilterRanah(tab.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      sdmFilterRanah === tab.id
+                        ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] dark:bg-[#081611] rounded-xl gap-1">
+                {(
+                  [
+                    { id: 'semua', label: 'Semua Golongan' },
+                    { id: 'Putri', label: 'Prioritas Putri (Ustadzah)' },
+                    { id: 'Putra', label: 'Putra (Ustadz)' },
+                  ] as const
+                ).map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => setSdmFilterGolongan(g.id)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      sdmFilterGolongan === g.id
+                        ? g.id === 'Putri'
+                          ? 'bg-rose-700 dark:bg-rose-800 text-white shadow-xs'
+                          : 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
@@ -777,7 +843,7 @@ export function SuperadminPortal({
                   <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Nama & NIP</th>
                   <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Ranah & Jabatan</th>
                   <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Bidang / Hak Akses</th>
-                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Komplek</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Komplek / Golongan</th>
                   <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Status Aktivasi</th>
                   <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Aksi</th>
                 </tr>
@@ -785,16 +851,36 @@ export function SuperadminPortal({
               <tbody className="divide-y divide-slate-100 dark:divide-[#19332A]">
                 {sdmList
                   .filter((st) => {
-                    if (sdmFilterRanah === 'semua') return true;
-                    return getStaffRanahList(st).includes(sdmFilterRanah);
+                    if (sdmFilterRanah !== 'semua' && !getStaffRanahList(st).includes(sdmFilterRanah)) {
+                      return false;
+                    }
+                    if (sdmFilterGolongan !== 'semua') {
+                      const gol = resolveStaffGolongan(st);
+                      if (gol !== sdmFilterGolongan) return false;
+                    }
+                    return true;
+                  })
+                  .slice()
+                  .sort((a, b) => {
+                    const aPutri = resolveStaffGolongan(a) === 'Putri' ? 0 : 1;
+                    const bPutri = resolveStaffGolongan(b) === 'Putri' ? 0 : 1;
+                    return aPutri - bPutri;
                   })
                   .map((st) => {
                     const ranahList = getStaffRanahList(st);
+                    const golongan = resolveStaffGolongan(st);
                     return (
                       <tr key={st.id} className="hover:bg-slate-50/80 dark:hover:bg-[#122921]">
                         <td className="py-2.5 px-3 whitespace-nowrap">
-                          <div className="font-semibold text-slate-900 dark:text-slate-100">
-                            {st.nama}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-slate-900 dark:text-slate-100">
+                              {st.nama}
+                            </span>
+                            {st.isAdminPembantu && (
+                              <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 border border-amber-300/70 dark:border-amber-700/60 text-[10px] font-bold text-[#855200] dark:text-amber-200">
+                                Admin Pembantu
+                              </span>
+                            )}
                           </div>
                           <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                             {st.nip}
@@ -844,8 +930,26 @@ export function SuperadminPortal({
                             </div>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                          {st.komplek || 'Semua'}
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          {ranahList.includes('asatidz') ? (
+                            golongan === 'Putri' ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/60 text-[11px] font-semibold text-rose-800 dark:text-rose-200">
+                                Putri · Ustadzah
+                              </span>
+                            ) : golongan === 'Putra' ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 text-[11px] font-semibold text-emerald-800 dark:text-emerald-200">
+                                Putra · Ustadz
+                              </span>
+                            ) : (
+                              <span className="text-slate-700 dark:text-slate-300">
+                                {st.komplek || 'Semua'}
+                              </span>
+                            )
+                          ) : (
+                            <span className="text-slate-700 dark:text-slate-300">
+                              {st.komplek || 'Semua'}
+                            </span>
+                          )}
                         </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           {st.isActivated ? (
@@ -897,79 +1001,201 @@ export function SuperadminPortal({
             <Users className="w-5 h-5 text-[#0B3D2E] dark:text-[#E8C55A]" />
             <div>
               <h2 className="font-bold text-slate-900 dark:text-emerald-100">
-                Daftar Akun Terdaftar & Pembersihan Akun Uji Coba
+                Daftar Akun Terdaftar, Penunjukan Admin Pembantu & Pembersihan Akun
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-300">
-                Pantau kode aktivasi akun baru hasil pengujian dan hapus akun uji coba yang tidak diperlukan.
+                Tunjuk pengurus terdaftar menjadi Admin Pembantu (kelola Ustadzah &amp; Ustadz), pantau kode aktivasi, dan bersihkan akun uji coba.
               </p>
             </div>
+          </div>
+
+          <div className="rounded-xl border border-[#D4AF37]/45 bg-gradient-to-r from-[#F4FAF6] via-white to-[#FFFBEB] dark:from-[#0A1914] dark:via-[#0F261F] dark:to-[#1C2115] p-3.5 space-y-2.5">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#0B3D2E] dark:text-emerald-200">
+                  <ShieldCheck className="w-4 h-4 text-[#9A721A] dark:text-[#E8C55A]" />
+                  <span>Pilih Pengurus Terdaftar Menjadi Admin Pembantu</span>
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                  Pengurus terpilih login memakai akunnya yang sudah terdaftar dan otomatis mendapat akses form tambah/kelola data Ustadzah &amp; Ustadz (prioritas Golongan Putri). Data Putra dan pengaturan inti Superadmin tetap di luar kendali Admin Pembantu, seluruh aktivitas tercatat di Audit Log, serta statusnya dapat dicabut kapan saja.
+                </p>
+              </div>
+              {registeredPengurusAccounts.length > 0 ? (
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                  <select
+                    aria-label="Pilih Pengurus Terdaftar Menjadi Admin Pembantu"
+                    value={effectivePengurusId}
+                    onChange={(e) => setSelectedPengurusId(e.target.value)}
+                    className="px-3 py-2 text-xs rounded-xl border border-[#D3E2DA] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 font-medium min-w-[230px]"
+                  >
+                    {registeredPengurusAccounts.map((pg) => (
+                      <option key={pg.id} value={pg.id}>
+                        {pg.nama} ({pg.kodeIdentitas})
+                        {pg.isAdminPembantu ? ' — Admin Pembantu' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  {selectedPengurusAccount && (
+                    <button
+                      type="button"
+                      disabled={savingPembantuId === selectedPengurusAccount.id}
+                      onClick={() =>
+                        void handleToggleAdminPembantu(
+                          selectedPengurusAccount,
+                          !selectedPengurusAccount.isAdminPembantu
+                        )
+                      }
+                      className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                        selectedPengurusAccount.isAdminPembantu
+                          ? 'bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700/60 text-amber-900 dark:text-amber-200 hover:bg-amber-100'
+                          : 'bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white'
+                      }`}
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
+                      <span>
+                        {savingPembantuId === selectedPengurusAccount.id
+                          ? 'Memproses...'
+                          : selectedPengurusAccount.isAdminPembantu
+                          ? 'Cabut Admin Pembantu'
+                          : 'Jadikan Admin Pembantu'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Belum ada akun Pengurus terdaftar.
+                </span>
+              )}
+            </div>
+
+            {activeAdminPembantuAccounts.length > 0 && (
+              <div className="pt-2 border-t border-[#D3E2DA] dark:border-[#1E3B31] flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  Admin Pembantu Aktif:
+                </span>
+                {activeAdminPembantuAccounts.map((ap) => (
+                  <span
+                    key={ap.id}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-50 dark:bg-[#132B23] border border-emerald-200 dark:border-emerald-700/60 text-[11px] font-semibold text-[#0B3D2E] dark:text-emerald-200"
+                  >
+                    <span>
+                      {ap.nama} ({ap.kodeIdentitas})
+                    </span>
+                    <button
+                      type="button"
+                      disabled={savingPembantuId === ap.id}
+                      onClick={() => void handleToggleAdminPembantu(ap, false)}
+                      className="text-[10px] font-bold text-rose-700 dark:text-rose-300 hover:underline cursor-pointer disabled:opacity-50"
+                    >
+                      Cabut
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-[#D3E2DA] dark:border-[#1E3B31] text-slate-500 dark:text-slate-300 bg-[#F2F7F4] dark:bg-[#0A1914]">
-                  <th className="py-2.5 px-3 font-semibold">Nama Pengguna</th>
-                  <th className="py-2.5 px-3 font-semibold">Role</th>
-                  <th className="py-2.5 px-3 font-semibold">ID / NIS</th>
-                  <th className="py-2.5 px-3 font-semibold">Username</th>
-                  <th className="py-2.5 px-3 font-semibold">Status & Kode Aktivasi</th>
-                  <th className="py-2.5 px-3 font-semibold text-right">Aksi</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Nama Pengguna</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Role</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">ID / NIS</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Username</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Status & Kode Aktivasi</th>
+                  <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-[#19332A]">
-                {accounts.map((acc) => (
-                  <tr key={acc.id} className="hover:bg-slate-50/80 dark:hover:bg-[#122921]">
-                    <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-slate-100">
-                      {acc.nama}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <div className="flex flex-wrap gap-1">
-                        {getUserRoles(acc).map((r) => (
-                          <span
-                            key={r}
-                            className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#132B23] font-medium text-slate-700 dark:text-slate-200"
-                          >
-                            {r}
+                {accounts.map((acc) => {
+                  const isPengurusAccount =
+                    getUserRoles(acc).includes('pengurus') &&
+                    !getUserRoles(acc).includes('superadmin');
+                  return (
+                    <tr key={acc.id} className="hover:bg-slate-50/80 dark:hover:bg-[#122921]">
+                      <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                        {acc.nama}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {getUserRoles(acc).map((r) => (
+                            <span
+                              key={r}
+                              className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#132B23] font-medium text-slate-700 dark:text-slate-200"
+                            >
+                              {r}
+                            </span>
+                          ))}
+                          {acc.isAdminPembantu && (
+                            <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 border border-amber-300/70 dark:border-amber-700/60 font-bold text-[#855200] dark:text-amber-200">
+                              Admin Pembantu
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                        {acc.kodeIdentitas}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        {acc.username}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {acc.isActivated ? (
+                          <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                            Aktif
                           </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-slate-700 dark:text-slate-300">
-                      {acc.kodeIdentitas}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-slate-600 dark:text-slate-300">
-                      {acc.username}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      {acc.isActivated ? (
-                        <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
-                          Aktif
-                        </span>
-                      ) : (
-                        <span className="text-amber-700 dark:text-amber-400 font-mono font-semibold">
-                          Belum Aktivasi ({acc.activationCode})
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 text-right">
-                      {acc.role !== 'superadmin' ? (
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteAccount(acc)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 font-medium transition cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Hapus
-                        </button>
-                      ) : (
-                        <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                          Akun Induk
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                        ) : (
+                          <span className="text-amber-700 dark:text-amber-400 font-mono font-semibold">
+                            Belum Aktivasi ({acc.activationCode})
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        {acc.role !== 'superadmin' ? (
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {isPengurusAccount && (
+                              <button
+                                type="button"
+                                disabled={savingPembantuId === acc.id}
+                                onClick={() =>
+                                  void handleToggleAdminPembantu(acc, !acc.isAdminPembantu)
+                                }
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition cursor-pointer disabled:opacity-50 ${
+                                  acc.isAdminPembantu
+                                    ? 'bg-amber-50 dark:bg-amber-950/60 border border-amber-300/80 dark:border-amber-700/60 text-amber-900 dark:text-amber-200 hover:bg-amber-100'
+                                    : 'bg-emerald-50 dark:bg-[#132B23] border border-emerald-200 dark:border-emerald-800/70 text-[#0B3D2E] dark:text-emerald-200 hover:bg-emerald-100'
+                                }`}
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
+                                <span>
+                                  {savingPembantuId === acc.id
+                                    ? 'Proses...'
+                                    : acc.isAdminPembantu
+                                    ? 'Cabut Pembantu'
+                                    : 'Jadikan Pembantu'}
+                                </span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteAccount(acc)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 font-medium transition cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              Hapus
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                            Akun Induk
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -42,7 +42,7 @@ import {
   getStaffRanahList,
   getUserRoles,
   hasProtectedLeadershipRole,
-  isAdminPutriActor,
+  isAdminPembantuActor,
   isStaffRanah,
   isTrueSuperadminAccount,
   userHasRole,
@@ -510,6 +510,7 @@ function readStateFromLocalStorage(): PortalStoreState | null {
         (merged as unknown as Record<string, unknown>)[key] = parsed[key];
       }
     }
+    normalizeLegacyUsers(merged);
     return merged;
   } catch {
     return null;
@@ -799,6 +800,29 @@ function parseRowDataValue(raw: unknown): unknown {
   }
 }
 
+function normalizeLegacyUsers(state: PortalStoreState): boolean {
+  const legacyRoleKey = ['admin', 'putri'].join('_');
+  let migratedAny = false;
+  for (const u of state.users as Array<StoredUserRecord & { role: string; roles?: string[] }>) {
+    let migrated = false;
+    if (u.role === legacyRoleKey) {
+      u.role = 'pengurus';
+      migrated = true;
+    }
+    if (Array.isArray(u.roles) && u.roles.includes(legacyRoleKey)) {
+      u.roles = Array.from(
+        new Set(u.roles.map((r) => (r === legacyRoleKey ? 'pengurus' : r)))
+      );
+      migrated = true;
+    }
+    if (migrated) {
+      if (!u.komplek) u.komplek = 'Putri';
+      migratedAny = true;
+    }
+  }
+  return migratedAny;
+}
+
 function applyRowsToStoreState(
   state: PortalStoreState,
   rows: Array<{ key?: unknown; data?: unknown }>,
@@ -823,7 +847,7 @@ function applyRowsToStoreState(
     }
   }
 
-  let modifiedSa = false;
+  let modifiedSa = normalizeLegacyUsers(state);
   if (ensureSuperadmin) {
     modifiedSa = ensureSuperadminExists(state);
     const saRecord = state.users.find(
@@ -1258,7 +1282,6 @@ function findStoredStaffUser(
   const staffRoles: UserAccount['role'][] = [
     'superadmin',
     'dewan_pengasuh',
-    'admin_putri',
     'pengurus',
     'asatidz',
   ];
@@ -1281,7 +1304,6 @@ function findStoredStaffByIdentifier(
   const staffRoles: UserAccount['role'][] = [
     'superadmin',
     'dewan_pengasuh',
-    'admin_putri',
     'pengurus',
     'asatidz',
   ];
@@ -1406,6 +1428,7 @@ function getEnrichedStaffList(state: PortalStoreState): StaffRecord[] {
       linkedUserId: matchedUser?.id ?? st.linkedUserId ?? null,
       isActivated,
       username: matchedUser?.username ?? st.username ?? null,
+      isAdminPembantu: Boolean(matchedUser?.isAdminPembantu),
     };
   });
 }
@@ -3264,44 +3287,29 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'GET' && route === '/overview') {
     await refreshAllFromSupabaseIfStale(store, query.get('refresh') === '1', false);
-    const putriOnly = isAdminPutriActor(user);
     const scopedIds = getScopedSantriIds(user);
 
-    const visibleSantri = putriOnly
-      ? store.santri.filter((s) => s.jenisKelamin === 'Putri')
-      : scopedIds
+    const visibleSantri = scopedIds
       ? store.santri.filter((s) => scopedIds.includes(s.id))
       : store.santri;
 
-    const visibleSantriIdSet = putriOnly ? new Set(visibleSantri.map((s) => s.id)) : null;
-
-    const visibleIzin = visibleSantriIdSet
-      ? store.perizinan.filter((p) => visibleSantriIdSet.has(p.santriId))
-      : scopedIds
+    const visibleIzin = scopedIds
       ? store.perizinan.filter((p) => scopedIds.includes(p.santriId))
       : store.perizinan;
 
-    const visibleTagihan = visibleSantriIdSet
-      ? store.tagihan.filter((t) => visibleSantriIdSet.has(t.santriId))
-      : scopedIds
+    const visibleTagihan = scopedIds
       ? store.tagihan.filter((t) => scopedIds.includes(t.santriId))
       : store.tagihan;
 
-    const visibleHafalan = visibleSantriIdSet
-      ? store.hafalan.filter((h) => visibleSantriIdSet.has(h.santriId))
-      : scopedIds
+    const visibleHafalan = scopedIds
       ? store.hafalan.filter((h) => scopedIds.includes(h.santriId))
       : store.hafalan;
 
-    const visibleNilai = visibleSantriIdSet
-      ? store.nilai.filter((n) => visibleSantriIdSet.has(n.santriId))
-      : scopedIds
+    const visibleNilai = scopedIds
       ? store.nilai.filter((n) => scopedIds.includes(n.santriId))
       : store.nilai;
 
-    const visibleAbsensi = visibleSantriIdSet
-      ? store.absensi.filter((a) => visibleSantriIdSet.has(a.santriId))
-      : scopedIds
+    const visibleAbsensi = scopedIds
       ? store.absensi.filter((a) => scopedIds.includes(a.santriId))
       : store.absensi;
 
@@ -3324,16 +3332,14 @@ export async function dispatchPortalRequest<T>(
       visibleAbsensi.length > 0 ? Math.round((hadirCount / visibleAbsensi.length) * 100) : 100;
 
     const canSeeKasUtama =
-      !putriOnly &&
-      (userHasRole(user, 'superadmin') ||
-        (userHasRole(user, 'dewan_pengasuh') && store.keuanganConfig.tampilkanKasUtamaKePengasuh) ||
-        (userHasRole(user, 'pengurus') && hasPengurusCapability(user, 'kas_utama')));
+      userHasRole(user, 'superadmin') ||
+      (userHasRole(user, 'dewan_pengasuh') && store.keuanganConfig.tampilkanKasUtamaKePengasuh) ||
+      (userHasRole(user, 'pengurus') && hasPengurusCapability(user, 'kas_utama'));
 
     const canSeeKasSantri =
-      !putriOnly &&
-      (userHasRole(user, 'superadmin') ||
-        userHasRole(user, 'dewan_pengasuh') ||
-        userHasRole(user, 'pengurus'));
+      userHasRole(user, 'superadmin') ||
+      userHasRole(user, 'dewan_pengasuh') ||
+      userHasRole(user, 'pengurus');
 
     const currentPeriode = getJakartaTodayDate().slice(0, 7);
     const activeSantriList = store.santri.filter((s) => s.status === 'aktif');
@@ -3345,13 +3351,7 @@ export async function dispatchPortalRequest<T>(
       .filter((k) => k.status === 'lunas')
       .reduce((acc, k) => acc + k.nominal, 0);
 
-    const visibleStaff = putriOnly
-      ? store.staff.filter(
-          (s) =>
-            !getStaffRanahList(s).includes('dewan_pengasuh') &&
-            (s.komplek === 'Putri' || s.jenisKelamin === 'Putri')
-        )
-      : store.staff;
+    const visibleStaff = store.staff;
 
     return {
       role: user.role,
@@ -3440,17 +3440,14 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'GET' && route === '/santri') {
     const scopedIds = getScopedSantriIds(user);
-    const baseList = scopedIds
+    const list = scopedIds
       ? store.santri.filter((s) => scopedIds.includes(s.id))
       : store.santri;
-    const list = isAdminPutriActor(user)
-      ? baseList.filter((s) => s.jenisKelamin === 'Putri')
-      : baseList;
     return { data: list } as T;
   }
 
   if (method === 'GET' && route === '/santri/next-nis') {
-    requireRole(user, ['pengurus', 'dewan_pengasuh', 'admin_putri']);
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
     if (isSupabaseConfigured()) {
       await refreshCollectionsFromSupabase(store, ['santri'], true);
     }
@@ -3458,12 +3455,10 @@ export async function dispatchPortalRequest<T>(
   }
 
   if (method === 'POST' && route === '/santri') {
-    requireRole(user, ['pengurus', 'dewan_pengasuh', 'admin_putri']);
-    const isPutriScoped = isAdminPutriActor(user);
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
     if (
       !userHasRole(user, 'superadmin') &&
       !userHasRole(user, 'dewan_pengasuh') &&
-      !isPutriScoped &&
       userHasRole(user, 'pengurus') &&
       !hasPengurusCapability(user, 'psb_admin')
     ) {
@@ -3482,17 +3477,7 @@ export async function dispatchPortalRequest<T>(
     }
 
     const nama = cleanStr(body.nama, 120);
-    if (isPutriScoped && body.jenisKelamin === 'Putra') {
-      throw new BackendHttpError(
-        'Akses ditolak: Admin Putri hanya diperbolehkan mendaftarkan Santri Putri.',
-        403
-      );
-    }
-    const jenisKelamin: 'Putra' | 'Putri' = isPutriScoped
-      ? 'Putri'
-      : body.jenisKelamin === 'Putri'
-      ? 'Putri'
-      : 'Putra';
+    const jenisKelamin: 'Putra' | 'Putri' = body.jenisKelamin === 'Putri' ? 'Putri' : 'Putra';
     const daerahId = normalizeRefId(cleanStr(body.daerahId, 60));
     const kamarId = normalizeRefId(cleanStr(body.kamarId, 60));
 
@@ -3508,13 +3493,6 @@ export async function dispatchPortalRequest<T>(
             kamarBelongsToDaerah(kamarObj, d, store.daerahAsrama)
           )
         : undefined);
-
-    if (isPutriScoped && daerahObj && daerahObj.komplek !== 'Putri') {
-      throw new BackendHttpError(
-        'Akses ditolak: Admin Putri hanya dapat menempatkan santri pada Daerah / Asrama Komplek Putri.',
-        403
-      );
-    }
 
     if (daerahObj && kamarObj && !kamarBelongsToDaerah(kamarObj, daerahObj, store.daerahAsrama)) {
       throw new BackendHttpError(
@@ -3668,12 +3646,10 @@ export async function dispatchPortalRequest<T>(
   }
 
   if (method === 'POST' && route === '/santri/bulk-import') {
-    requireRole(user, ['pengurus', 'dewan_pengasuh', 'admin_putri']);
-    const isPutriScoped = isAdminPutriActor(user);
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
     if (
       !userHasRole(user, 'superadmin') &&
       !userHasRole(user, 'dewan_pengasuh') &&
-      !isPutriScoped &&
       userHasRole(user, 'pengurus') &&
       !hasPengurusCapability(user, 'psb_admin')
     ) {
@@ -3716,16 +3692,10 @@ export async function dispatchPortalRequest<T>(
       }
 
       const jkRaw = cleanStr(row.jenisKelamin, 20).toLowerCase();
-      if (isPutriScoped && (jkRaw === 'putra' || jkRaw === 'l' || jkRaw === 'laki-laki')) {
-        skipped += 1;
-        errors.push(`Baris ${rowNum}: Admin Putri hanya diperbolehkan mengimpor santri Putri.`);
-        continue;
-      }
-      const jenisKelamin: 'Putra' | 'Putri' = isPutriScoped
-        ? 'Putri'
-        : jkRaw === 'putri' || jkRaw === 'p' || jkRaw === 'perempuan'
-        ? 'Putri'
-        : 'Putra';
+      const jenisKelamin: 'Putra' | 'Putri' =
+        jkRaw === 'putri' || jkRaw === 'p' || jkRaw === 'perempuan'
+          ? 'Putri'
+          : 'Putra';
 
       const requestedNis = cleanStr(row.nis, 30);
       let nis = requestedNis;
@@ -3761,9 +3731,8 @@ export async function dispatchPortalRequest<T>(
       const daerahObj = asramaInput
         ? store.daerahAsrama.find(
             (d) =>
-              (!isPutriScoped || d.komplek === 'Putri') &&
-              (normalizeRefId(d.id) === normalizeRefId(asramaInput) ||
-                normalizeTextKey(d.namaDaerah) === normalizeTextKey(asramaInput))
+              normalizeRefId(d.id) === normalizeRefId(asramaInput) ||
+              normalizeTextKey(d.namaDaerah) === normalizeTextKey(asramaInput)
           )
         : undefined;
       const kamarInput = cleanStr(row.kamar, 40) || '101';
@@ -3774,7 +3743,8 @@ export async function dispatchPortalRequest<T>(
       );
       const asrama =
         daerahObj?.namaDaerah ||
-        (!isPutriScoped ? kamarObj?.namaDaerah || asramaInput : '') ||
+        kamarObj?.namaDaerah ||
+        asramaInput ||
         (jenisKelamin === 'Putri' ? 'Asrama Khadijah' : 'Asrama Al-Farabi');
       const kamar = kamarObj?.namaKamar || kamarInput;
       const jenjang = cleanStr(row.jenjang, 60) || 'Tsanawiyah / VII';
@@ -4110,12 +4080,10 @@ export async function dispatchPortalRequest<T>(
 
   const santriPatchMatch = route.match(/^\/santri\/([^/]+)$/);
   if (method === 'PATCH' && santriPatchMatch) {
-    requireRole(user, ['pengurus', 'dewan_pengasuh', 'admin_putri']);
-    const isPutriScoped = isAdminPutriActor(user);
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
     if (
       !userHasRole(user, 'superadmin') &&
       !userHasRole(user, 'dewan_pengasuh') &&
-      !isPutriScoped &&
       userHasRole(user, 'pengurus') &&
       !hasPengurusCapability(user, 'psb_admin')
     ) {
@@ -4135,12 +4103,6 @@ export async function dispatchPortalRequest<T>(
     const target = store.santri.find((s) => s.id === targetId);
     if (!target) {
       throw new BackendHttpError('Data santri tidak ditemukan.', 404);
-    }
-    if (isPutriScoped && target.jenisKelamin !== 'Putri') {
-      throw new BackendHttpError(
-        'Akses ditolak: Admin Putri hanya berwenang mengelola data santri Putri.',
-        403
-      );
     }
 
     const snapshotPatch = captureCollectionSnapshot(store, ['santri', 'users', 'auditLogs']);
@@ -4175,15 +4137,7 @@ export async function dispatchPortalRequest<T>(
       target.nama = cleanStr(body.nama, 120);
     }
     if (body.jenisKelamin === 'Putra' || body.jenisKelamin === 'Putri') {
-      if (isPutriScoped && body.jenisKelamin !== 'Putri') {
-        throw new BackendHttpError(
-          'Akses ditolak: Jenis kelamin santri dikunci ke Putri untuk Admin Putri.',
-          403
-        );
-      }
-      target.jenisKelamin = isPutriScoped ? 'Putri' : body.jenisKelamin;
-    } else if (isPutriScoped) {
-      target.jenisKelamin = 'Putri';
+      target.jenisKelamin = body.jenisKelamin;
     }
     if (
       body.status &&
@@ -4295,12 +4249,6 @@ export async function dispatchPortalRequest<T>(
       const daerahObj = store.daerahAsrama.find((d) =>
         kamarBelongsToDaerah(kamarObj, d, store.daerahAsrama)
       );
-      if (isPutriScoped && (!daerahObj || daerahObj.komplek !== 'Putri')) {
-        throw new BackendHttpError(
-          'Akses ditolak: Admin Putri hanya dapat memilih kamar pada asrama Komplek Putri.',
-          403
-        );
-      }
       target.kamarId = kamarObj.id;
       target.kamar = kamarObj.namaKamar;
       target.daerahId = daerahObj?.id ?? normalizeRefId(kamarObj.daerahId);
@@ -4311,12 +4259,6 @@ export async function dispatchPortalRequest<T>(
       );
       if (!daerahObj) {
         throw new BackendHttpError('Daerah / Asrama tujuan tidak ditemukan.', 404);
-      }
-      if (isPutriScoped && daerahObj.komplek !== 'Putri') {
-        throw new BackendHttpError(
-          'Akses ditolak: Admin Putri hanya dapat memilih Daerah / Asrama Komplek Putri.',
-          403
-        );
       }
       target.daerahId = daerahObj.id;
       target.asrama = daerahObj.namaDaerah;
@@ -4370,12 +4312,10 @@ export async function dispatchPortalRequest<T>(
     rawIds: string[],
     mode: 'single' | 'bulk'
   ): Promise<{ ok: true; deletedCount: number; deletedIds: string[] }> => {
-    requireRole(user, ['pengurus', 'dewan_pengasuh', 'admin_putri']);
-    const isPutriScoped = isAdminPutriActor(user);
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
     if (
       !userHasRole(user, 'superadmin') &&
       !userHasRole(user, 'dewan_pengasuh') &&
-      !isPutriScoped &&
       userHasRole(user, 'pengurus') &&
       !hasPengurusCapability(user, 'psb_admin')
     ) {
@@ -4406,12 +4346,6 @@ export async function dispatchPortalRequest<T>(
     const matchedSantri = store.santri.filter((s) => idSet.has(s.id));
     if (matchedSantri.length === 0) {
       throw new BackendHttpError('Data santri yang dipilih tidak ditemukan.', 404);
-    }
-    if (isPutriScoped && matchedSantri.some((s) => s.jenisKelamin !== 'Putri')) {
-      throw new BackendHttpError(
-        'Akses ditolak: Admin Putri hanya berwenang menghapus data santri Putri.',
-        403
-      );
     }
 
     const matchedIds = new Set(matchedSantri.map((s) => s.id));
@@ -4511,16 +4445,9 @@ export async function dispatchPortalRequest<T>(
   // -------------------------------------------------------------------------
 
   if (method === 'GET' && route === '/staff') {
-    requireRole(user, ['dewan_pengasuh', 'pengurus', 'superadmin', 'admin_putri']);
+    requireRole(user, ['dewan_pengasuh', 'pengurus', 'superadmin']);
     const enriched = getEnrichedStaffList(store);
-    const filtered = isAdminPutriActor(user)
-      ? enriched.filter(
-          (st) =>
-            !getStaffRanahList(st).includes('dewan_pengasuh') &&
-            (st.komplek === 'Putri' || st.jenisKelamin === 'Putri')
-        )
-      : enriched;
-    return { data: filtered } as T;
+    return { data: enriched } as T;
   }
 
   // -------------------------------------------------------------------------
@@ -6065,7 +5992,6 @@ export async function dispatchPortalRequest<T>(
 
     const validRoles: UserRole[] = [
       'dewan_pengasuh',
-      'admin_putri',
       'wali_santri',
       'santri',
       'pengurus',
@@ -6669,19 +6595,6 @@ export async function dispatchPortalRequest<T>(
   }
 
   if (method === 'GET' && route === '/asrama-kamar') {
-    if (isAdminPutriActor(user)) {
-      const putriDaerah = store.daerahAsrama.filter((d) => d.komplek === 'Putri');
-      const putriKamar = store.kamarAsrama.filter((k) => {
-        const parent = store.daerahAsrama.find((d) =>
-          kamarBelongsToDaerah(k, d, store.daerahAsrama)
-        );
-        return parent?.komplek === 'Putri';
-      });
-      return {
-        daerah: putriDaerah,
-        kamar: putriKamar,
-      } as T;
-    }
     return {
       daerah: store.daerahAsrama,
       kamar: store.kamarAsrama,
@@ -6689,23 +6602,12 @@ export async function dispatchPortalRequest<T>(
   }
 
   if (method === 'POST' && route === '/daerah-asrama') {
-    requireRole(user, ['pengurus', 'dewan_pengasuh', 'admin_putri']);
-    const isPutriScoped = isAdminPutriActor(user);
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
     if (isSupabaseConfigured()) {
       await refreshCollectionsFromSupabase(store, ['daerahAsrama'], true);
     }
     const namaDaerah = cleanStr(body.namaDaerah, 80);
-    if (isPutriScoped && body.komplek === 'Putra') {
-      throw new BackendHttpError(
-        'Akses ditolak: Admin Putri hanya dapat menambah Daerah / Asrama Komplek Putri.',
-        403
-      );
-    }
-    const komplek: 'Putra' | 'Putri' = isPutriScoped
-      ? 'Putri'
-      : body.komplek === 'Putri'
-      ? 'Putri'
-      : 'Putra';
+    const komplek: 'Putra' | 'Putri' = body.komplek === 'Putri' ? 'Putri' : 'Putra';
     const pembinaDaerah = cleanStr(body.pembinaDaerah, 100) || user.nama;
 
     if (!namaDaerah) {
@@ -6751,8 +6653,7 @@ export async function dispatchPortalRequest<T>(
 
   const daerahIdMatch = route.match(/^\/daerah-asrama\/([^/]+)$/);
   if (method === 'PATCH' && daerahIdMatch) {
-    requireRole(user, ['pengurus', 'dewan_pengasuh', 'admin_putri']);
-    const isPutriScoped = isAdminPutriActor(user);
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
     if (isSupabaseConfigured()) {
       await refreshCollectionsFromSupabase(
         store,
@@ -6764,18 +6665,6 @@ export async function dispatchPortalRequest<T>(
     const target = store.daerahAsrama.find((d) => normalizeRefId(d.id) === normalizeRefId(id));
     if (!target) {
       throw new BackendHttpError('Daerah / Asrama tidak ditemukan.', 404);
-    }
-    if (isPutriScoped && target.komplek !== 'Putri') {
-      throw new BackendHttpError(
-        'Akses ditolak: Admin Putri hanya berwenang mengubah Asrama Komplek Putri.',
-        403
-      );
-    }
-    if (isPutriScoped && body.komplek === 'Putra') {
-      throw new BackendHttpError(
-        'Akses ditolak: Komplek Asrama dikunci ke Putri untuk Admin Putri.',
-        403
-      );
     }
     const nextName =
       typeof body.namaDaerah === 'string' && body.namaDaerah.trim()
@@ -6803,9 +6692,7 @@ export async function dispatchPortalRequest<T>(
     const prevDaerahSnapshot = { id: target.id, namaDaerah: target.namaDaerah };
 
     target.namaDaerah = nextName;
-    if (isPutriScoped) {
-      target.komplek = 'Putri';
-    } else if (body.komplek === 'Putra' || body.komplek === 'Putri') {
+    if (body.komplek === 'Putra' || body.komplek === 'Putri') {
       target.komplek = body.komplek;
     }
     if (typeof body.pembinaDaerah === 'string' && body.pembinaDaerah.trim()) {
@@ -6843,7 +6730,7 @@ export async function dispatchPortalRequest<T>(
   }
 
   if (method === 'DELETE' && daerahIdMatch) {
-    requireRole(user, ['pengurus', 'dewan_pengasuh', 'admin_putri']);
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
     if (isSupabaseConfigured()) {
       await refreshCollectionsFromSupabase(
         store,
@@ -6855,12 +6742,6 @@ export async function dispatchPortalRequest<T>(
     const idx = store.daerahAsrama.findIndex((d) => normalizeRefId(d.id) === normalizeRefId(id));
     if (idx === -1) {
       throw new BackendHttpError('Daerah / Asrama tidak ditemukan.', 404);
-    }
-    if (isAdminPutriActor(user) && store.daerahAsrama[idx].komplek !== 'Putri') {
-      throw new BackendHttpError(
-        'Akses ditolak: Admin Putri hanya berwenang menghapus Asrama Komplek Putri.',
-        403
-      );
     }
     const snapshotDaerahDel = captureCollectionSnapshot(store, [
       'daerahAsrama',
@@ -6909,7 +6790,7 @@ export async function dispatchPortalRequest<T>(
   }
 
   if (method === 'POST' && route === '/kamar-asrama') {
-    requireRole(user, ['pengurus', 'dewan_pengasuh', 'admin_putri']);
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
     if (isSupabaseConfigured()) {
       await refreshCollectionsFromSupabase(store, ['daerahAsrama', 'kamarAsrama'], true);
     }
@@ -6920,12 +6801,6 @@ export async function dispatchPortalRequest<T>(
     const daerah = store.daerahAsrama.find((d) => normalizeRefId(d.id) === daerahId);
     if (!daerah || !namaKamar) {
       throw new BackendHttpError('Daerah / Asrama dan Nama Kamar wajib diisi.', 400);
-    }
-    if (isAdminPutriActor(user) && daerah.komplek !== 'Putri') {
-      throw new BackendHttpError(
-        'Akses ditolak: Admin Putri hanya dapat menambah kamar pada Asrama Komplek Putri.',
-        403
-      );
     }
     if (
       store.kamarAsrama.some(
@@ -6970,7 +6845,7 @@ export async function dispatchPortalRequest<T>(
 
   const kamarIdMatch = route.match(/^\/kamar-asrama\/([^/]+)$/);
   if (method === 'PATCH' && kamarIdMatch) {
-    requireRole(user, ['pengurus', 'dewan_pengasuh', 'admin_putri']);
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
     if (isSupabaseConfigured()) {
       await refreshCollectionsFromSupabase(
         store,
@@ -6991,12 +6866,6 @@ export async function dispatchPortalRequest<T>(
     const parentDaerah = store.daerahAsrama.find((d) =>
       kamarBelongsToDaerah(target, d, store.daerahAsrama)
     );
-    if (isAdminPutriActor(user) && (!parentDaerah || parentDaerah.komplek !== 'Putri')) {
-      throw new BackendHttpError(
-        'Akses ditolak: Admin Putri hanya berwenang mengubah kamar pada Asrama Komplek Putri.',
-        403
-      );
-    }
     if (
       store.kamarAsrama.some(
         (k) =>
@@ -7062,7 +6931,7 @@ export async function dispatchPortalRequest<T>(
   }
 
   if (method === 'DELETE' && kamarIdMatch) {
-    requireRole(user, ['pengurus', 'dewan_pengasuh', 'admin_putri']);
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
     if (isSupabaseConfigured()) {
       await refreshCollectionsFromSupabase(store, ['kamarAsrama', 'daerahAsrama', 'santri'], true);
     }
@@ -7070,17 +6939,6 @@ export async function dispatchPortalRequest<T>(
     const idx = store.kamarAsrama.findIndex((k) => normalizeRefId(k.id) === normalizeRefId(id));
     if (idx === -1) {
       throw new BackendHttpError('Nama kamar tidak ditemukan.', 404);
-    }
-    if (isAdminPutriActor(user)) {
-      const parentDaerah = store.daerahAsrama.find((d) =>
-        kamarBelongsToDaerah(store.kamarAsrama[idx], d, store.daerahAsrama)
-      );
-      if (!parentDaerah || parentDaerah.komplek !== 'Putri') {
-        throw new BackendHttpError(
-          'Akses ditolak: Admin Putri hanya berwenang menghapus kamar pada Asrama Komplek Putri.',
-          403
-        );
-      }
     }
     const snapshotKamarDel = captureCollectionSnapshot(store, [
       'kamarAsrama',
@@ -8682,7 +8540,6 @@ export async function dispatchPortalRequest<T>(
     const validRoles: UserRole[] = [
       'superadmin',
       'dewan_pengasuh',
-      'admin_putri',
       'pengurus',
       'asatidz',
       'santri',
@@ -8693,10 +8550,7 @@ export async function dispatchPortalRequest<T>(
     }
     if (
       !isTrueSuperadminAccount(user) &&
-      (role === 'superadmin' ||
-        role === 'dewan_pengasuh' ||
-        role === 'pengurus' ||
-        role === 'admin_putri')
+      (role === 'superadmin' || role === 'dewan_pengasuh' || role === 'pengurus')
     ) {
       addAuditLog(store, {
         aksi: 'AKSES_DITOLAK_BUAT_AKUN',
@@ -8706,12 +8560,12 @@ export async function dispatchPortalRequest<T>(
         aktorRole: user.role,
         target: `${cleanStr(body.nama, 120) || '-'} (${role})`,
         detail:
-          'Penolakan RBAC: Hanya Superadmin (ID SA-001) yang berhak membuat akun Admin Putri, Pengurus, Dewan Pengasuh, atau Superadmin.',
+          'Penolakan RBAC: Hanya Superadmin (ID SA-001) yang berhak membuat akun Pengurus, Dewan Pengasuh, atau Superadmin.',
         status: 'ditolak',
       });
       await persistChanges(store, ['auditLogs']).catch(() => undefined);
       throw new BackendHttpError(
-        'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak membuat akun Admin Putri, Pengurus, Dewan Pengasuh, atau Superadmin.',
+        'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak membuat akun Pengurus, Dewan Pengasuh, atau Superadmin.',
         403
       );
     }
@@ -8856,9 +8710,7 @@ export async function dispatchPortalRequest<T>(
 
     const komplekRaw = cleanStr(body.komplek, 20);
     const komplek: UserAccount['komplek'] =
-      role === 'admin_putri'
-        ? 'Putri'
-        : komplekRaw === 'Putra' || komplekRaw === 'Putri' || komplekRaw === 'Semua'
+      komplekRaw === 'Putra' || komplekRaw === 'Putri' || komplekRaw === 'Semua'
         ? komplekRaw
         : undefined;
 
@@ -8871,8 +8723,6 @@ export async function dispatchPortalRequest<T>(
         jabatan ||
         (role === 'dewan_pengasuh'
           ? 'Anggota Dewan Pengasuh'
-          : role === 'admin_putri'
-          ? 'Admin Wilayah Putri'
           : role === 'pengurus'
           ? 'Staf Pengurus Pesantren'
           : 'Tenaga Pengajar / Asatidz'),
@@ -8880,8 +8730,6 @@ export async function dispatchPortalRequest<T>(
         unit ||
         (role === 'dewan_pengasuh'
           ? 'Dewan Pengasuh'
-          : role === 'admin_putri'
-          ? 'Administrasi Komplek Putri'
           : role === 'pengurus'
           ? 'Kesekretariatan & Pengurus'
           : 'Bidang Pendidikan & Diniyah'),
@@ -9115,6 +8963,84 @@ export async function dispatchPortalRequest<T>(
     return { data: toAdminAccountView(store, target) } as T;
   }
 
+  const adminPembantuMatch = route.match(/^\/admin\/accounts\/([^/]+)\/admin-pembantu$/);
+  if (method === 'PATCH' && adminPembantuMatch) {
+    requireRole(user, ['superadmin']);
+    if (!isTrueSuperadminAccount(user)) {
+      addAuditLog(store, {
+        aksi: 'AKSES_DITOLAK_ADMIN_PEMBANTU',
+        kategori: 'Manajemen Akun',
+        aktorId: user.id,
+        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+        aktorRole: user.role,
+        target: decodeURIComponent(adminPembantuMatch[1]),
+        detail:
+          'Penolakan RBAC: Hanya Superadmin (ID SA-001) yang berhak menunjuk atau mencabut Admin Pembantu.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']).catch(() => undefined);
+      throw new BackendHttpError(
+        'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak menunjuk atau mencabut Admin Pembantu.',
+        403
+      );
+    }
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['users'], true);
+    }
+    const id = decodeURIComponent(adminPembantuMatch[1]);
+    const target = store.users.find((u) => u.id === id);
+    if (!target) {
+      throw new BackendHttpError('Akun pengurus tidak ditemukan.', 404);
+    }
+    if (userHasRole(target, 'superadmin') || target.kodeIdentitas.trim().toUpperCase() === 'SA-001') {
+      throw new BackendHttpError('Akun induk Superadmin tidak dapat dijadikan Admin Pembantu.', 400);
+    }
+    if (!userHasRole(target, 'pengurus')) {
+      throw new BackendHttpError(
+        'Hanya akun Pengurus yang sudah terdaftar yang dapat ditunjuk sebagai Admin Pembantu.',
+        400
+      );
+    }
+    if (typeof body.isAdminPembantu !== 'boolean') {
+      throw new BackendHttpError('Status isAdminPembantu (boolean) wajib disertakan.', 400);
+    }
+
+    const snapshotPembantu = captureCollectionSnapshot(store, ['users', 'auditLogs']);
+    const nextStatus = body.isAdminPembantu;
+    target.isAdminPembantu = nextStatus;
+    if (nextStatus) {
+      target.adminPembantuAssignedAt = getJakartaNowIso();
+      target.adminPembantuAssignedBy = user.nama;
+    } else {
+      delete target.adminPembantuAssignedAt;
+      delete target.adminPembantuAssignedBy;
+    }
+
+    addAuditLog(store, {
+      aksi: nextStatus ? 'ANGKAT_ADMIN_PEMBANTU' : 'CABUT_ADMIN_PEMBANTU',
+      kategori: 'Manajemen Akun',
+      aktorId: user.id,
+      aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+      aktorRole: user.role,
+      target: `${target.nama} (${target.kodeIdentitas})`,
+      detail: nextStatus
+        ? `Superadmin menunjuk pengurus ${target.nama} sebagai Admin Pembantu (wewenang kelola data Ustadz & Ustadzah).`
+        : `Superadmin mencabut wewenang Admin Pembantu dari ${target.nama} dan memperbarui sesi aktif.`,
+      status: nextStatus ? 'berhasil' : 'peringatan',
+    });
+
+    await persistOrThrow(
+      store,
+      ['users', 'auditLogs'],
+      snapshotPembantu,
+      nextStatus ? 'Menunjuk Admin Pembantu' : 'Mencabut Admin Pembantu'
+    );
+    if (!nextStatus) {
+      revokeAllUserSessions(target.id);
+    }
+    return { data: toAdminAccountView(store, target) } as T;
+  }
+
   if (method === 'GET' && route === '/admin/audit-logs') {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
     return { data: store.auditLogs } as T;
@@ -9179,9 +9105,7 @@ export async function dispatchPortalRequest<T>(
       target.unit = cleanStr(body.unit, 100) || target.unit;
     }
     const komplekRaw = cleanStr(body.komplek, 20);
-    if (target.role === 'admin_putri') {
-      target.komplek = 'Putri';
-    } else if (komplekRaw === 'Putra' || komplekRaw === 'Putri' || komplekRaw === 'Semua') {
+    if (komplekRaw === 'Putra' || komplekRaw === 'Putri' || komplekRaw === 'Semua') {
       target.komplek = komplekRaw;
     }
     if (typeof body.isActive === 'boolean' && target.id !== user.id && !userHasRole(target, 'superadmin')) {
@@ -9325,26 +9249,37 @@ export async function dispatchPortalRequest<T>(
   // MASTER SDM PESANTREN
   // -------------------------------------------------------------------------
 
-  const isStaffVisibleForAdminPutri = (st: StaffRecord): boolean => {
-    const ranahList = getStaffRanahList(st);
-    if (ranahList.includes('dewan_pengasuh')) return false;
-    return st.komplek === 'Putri' || st.jenisKelamin === 'Putri';
-  };
-
   if (method === 'GET' && route === '/admin/sdm') {
-    requireRole(user, ['superadmin', 'dewan_pengasuh', 'pengurus', 'admin_putri']);
+    requireRole(user, ['superadmin', 'dewan_pengasuh', 'pengurus']);
     if (isSupabaseConfigured()) {
       await refreshCollectionsFromSupabase(store, ['staff', 'users'], false);
     }
     const list = getEnrichedStaffList(store);
-    return {
-      data: isAdminPutriActor(user) ? list.filter(isStaffVisibleForAdminPutri) : list,
-    } as T;
+    return { data: list } as T;
   }
 
   if (method === 'POST' && route === '/admin/sdm') {
-    requireRole(user, ['superadmin', 'admin_putri']);
-    const isPutriScoped = isAdminPutriActor(user);
+    requireRole(user, ['superadmin', 'pengurus']);
+    const isSuperadmin = isTrueSuperadminAccount(user);
+    const isPembantu = !isSuperadmin && isAdminPembantuActor(user);
+    if (!isSuperadmin && !isPembantu) {
+      addAuditLog(store, {
+        aksi: 'AKSES_DITOLAK_TAMBAH_SDM',
+        kategori: 'Administrasi',
+        aktorId: user.id,
+        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+        aktorRole: user.role,
+        target: cleanStr(body.nama, 120) || '-',
+        detail:
+          'Penolakan RBAC: Hanya Superadmin atau Admin Pembantu yang berwenang menambah data SDM.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']).catch(() => undefined);
+      throw new BackendHttpError(
+        'Akses ditolak: Hanya Superadmin atau Admin Pembantu yang ditunjuk yang berhak menambahkan data Ustadz/Ustadzah.',
+        403
+      );
+    }
     if (isSupabaseConfigured()) {
       await refreshCollectionsFromSupabase(store, ['staff', 'users'], true);
     }
@@ -9361,28 +9296,36 @@ export async function dispatchPortalRequest<T>(
     const komplekRaw = cleanStr(body.komplek, 20);
     const jkRaw = cleanStr(body.jenisKelamin, 20);
 
-    if (isPutriScoped) {
-      if (ranahList.includes('dewan_pengasuh')) {
-        throw new BackendHttpError(
-          'Akses ditolak: Admin Putri hanya diperbolehkan menambah Pengurus Putri atau Ustadzah.',
-          403
-        );
-      }
-      if (komplekRaw === 'Putra' || komplekRaw === 'Semua' || jkRaw === 'Putra') {
-        throw new BackendHttpError(
-          'Akses ditolak: Jenis kelamin / komplek SDM dikunci ke Putri untuk Admin Putri.',
-          403
-        );
-      }
+    if (isPembantu && (ranahList.length !== 1 || ranahList[0] !== 'asatidz')) {
+      addAuditLog(store, {
+        aksi: 'AKSES_DITOLAK_TAMBAH_SDM',
+        kategori: 'Administrasi',
+        aktorId: user.id,
+        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+        aktorRole: user.role,
+        target: `${nama || '-'} (${ranahList.join(', ')})`,
+        detail:
+          'Penolakan RBAC: Admin Pembantu hanya berwenang menambahkan data Ustadzah dan Ustadz (ranah asatidz).',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']).catch(() => undefined);
+      throw new BackendHttpError(
+        'Akses ditolak: Admin Pembantu hanya berwenang menambahkan dan mengelola data Ustadzah dan Ustadz.',
+        403
+      );
     }
 
-    const komplek: StaffRecord['komplek'] = isPutriScoped
-      ? 'Putri'
+    const komplek: StaffRecord['komplek'] = isPembantu
+      ? komplekRaw === 'Putra' || jkRaw === 'Putra'
+        ? 'Putra'
+        : 'Putri'
       : komplekRaw === 'Putra' || komplekRaw === 'Putri'
       ? komplekRaw
       : 'Semua';
-    const jenisKelamin: StaffRecord['jenisKelamin'] = isPutriScoped
-      ? 'Putri'
+    const jenisKelamin: StaffRecord['jenisKelamin'] = isPembantu
+      ? komplek === 'Putra'
+        ? 'Putra'
+        : 'Putri'
       : jkRaw === 'Putra' || jkRaw === 'Putri'
       ? jkRaw
       : komplek === 'Putri'
@@ -9431,6 +9374,8 @@ export async function dispatchPortalRequest<T>(
           : primaryRanah === 'asatidz'
           ? komplek === 'Putri'
             ? 'Ustadzah / Pengajar Putri'
+            : komplek === 'Putra'
+            ? 'Ustadz / Pengajar Putra'
             : 'Asatidz / Pengajar'
           : komplek === 'Putri'
           ? 'Pengurus Putri'
@@ -9455,6 +9400,7 @@ export async function dispatchPortalRequest<T>(
     };
 
     store.staff.unshift(created);
+    const actorLabel = isPembantu ? `Admin Pembantu (${user.nama})` : 'Superadmin';
     addAuditLog(store, {
       aksi: 'TAMBAH_MASTER_SDM',
       kategori: 'Administrasi',
@@ -9462,7 +9408,7 @@ export async function dispatchPortalRequest<T>(
       aktorNama: user.nama,
       aktorRole: user.role,
       target: `${created.nama} (${created.nip} · ${ranahList.join(', ')})`,
-      detail: `${isPutriScoped ? 'Admin Putri' : 'Superadmin'} mendaftarkan data induk SDM baru pada ranah ${ranahList.join(', ')} (${komplek}).`,
+      detail: `${actorLabel} mendaftarkan data induk SDM baru pada ranah ${ranahList.join(', ')} (${komplek}).`,
       status: 'berhasil',
     });
 
@@ -9484,8 +9430,15 @@ export async function dispatchPortalRequest<T>(
 
   const sdmIdMatch = route.match(/^\/admin\/sdm\/([^/]+)$/);
   if (method === 'PATCH' && sdmIdMatch) {
-    requireRole(user, ['superadmin', 'admin_putri']);
-    const isPutriScoped = isAdminPutriActor(user);
+    requireRole(user, ['superadmin', 'pengurus']);
+    const isSuperadmin = isTrueSuperadminAccount(user);
+    const isPembantu = !isSuperadmin && isAdminPembantuActor(user);
+    if (!isSuperadmin && !isPembantu) {
+      throw new BackendHttpError(
+        'Akses ditolak: Hanya Superadmin atau Admin Pembantu yang ditunjuk yang berhak mengubah data Ustadz/Ustadzah.',
+        403
+      );
+    }
     if (isSupabaseConfigured()) {
       await refreshCollectionsFromSupabase(store, ['staff', 'users'], true);
     }
@@ -9494,9 +9447,27 @@ export async function dispatchPortalRequest<T>(
     if (!target) {
       throw new BackendHttpError('Data SDM tidak ditemukan.', 404);
     }
-    if (isPutriScoped && !isStaffVisibleForAdminPutri(target)) {
+    const targetRanahList = getStaffRanahList(target);
+    if (
+      isPembantu &&
+      (!targetRanahList.includes('asatidz') ||
+        targetRanahList.includes('dewan_pengasuh') ||
+        targetRanahList.includes('pengurus'))
+    ) {
+      addAuditLog(store, {
+        aksi: 'AKSES_DITOLAK_UBAH_SDM',
+        kategori: 'Administrasi',
+        aktorId: user.id,
+        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+        aktorRole: user.role,
+        target: `${target.nama} (${target.nip})`,
+        detail:
+          'Penolakan RBAC: Admin Pembantu hanya berwenang mengelola data Ustadz dan Ustadzah.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']).catch(() => undefined);
       throw new BackendHttpError(
-        'Akses ditolak: Admin Putri hanya berwenang mengelola data Pengurus Putri dan Ustadzah.',
+        'Akses ditolak: Admin Pembantu hanya berwenang mengelola data Ustadz dan Ustadzah.',
         403
       );
     }
@@ -9529,9 +9500,9 @@ export async function dispatchPortalRequest<T>(
       if (nextRanahList.length === 0) {
         throw new BackendHttpError('Minimal 1 ranah portal wajib dipilih.', 400);
       }
-      if (isPutriScoped && nextRanahList.includes('dewan_pengasuh')) {
+      if (isPembantu && (nextRanahList.length !== 1 || nextRanahList[0] !== 'asatidz')) {
         throw new BackendHttpError(
-          'Akses ditolak: Admin Putri tidak berwenang menetapkan ranah Dewan Pengasuh.',
+          'Akses ditolak: Admin Pembantu tidak berwenang mengubah ranah menjadi Pengurus atau Dewan Pengasuh.',
           403
         );
       }
@@ -9582,15 +9553,14 @@ export async function dispatchPortalRequest<T>(
     }
     const komplekRaw = cleanStr(body.komplek, 20);
     const jkRaw = cleanStr(body.jenisKelamin, 20);
-    if (isPutriScoped) {
-      if (komplekRaw === 'Putra' || komplekRaw === 'Semua' || jkRaw === 'Putra') {
-        throw new BackendHttpError(
-          'Akses ditolak: Komplek dan jenis kelamin SDM dikunci ke Putri untuk Admin Putri.',
-          403
-        );
+    if (isPembantu) {
+      if (komplekRaw === 'Putra' || jkRaw === 'Putra') {
+        target.komplek = 'Putra';
+        target.jenisKelamin = 'Putra';
+      } else if (komplekRaw === 'Putri' || jkRaw === 'Putri') {
+        target.komplek = 'Putri';
+        target.jenisKelamin = 'Putri';
       }
-      target.komplek = 'Putri';
-      target.jenisKelamin = 'Putri';
     } else {
       if (komplekRaw === 'Putra' || komplekRaw === 'Putri' || komplekRaw === 'Semua') {
         target.komplek = komplekRaw;
@@ -9614,8 +9584,13 @@ export async function dispatchPortalRequest<T>(
             (r) => r === 'dewan_pengasuh' || r === 'pengurus' || r === 'asatidz'
           ) && normalizeId(u.kodeIdentitas) === normalizeId(target.nip)
       );
-    if (linked && (!isPutriScoped || !hasProtectedLeadershipRole(linked) || userHasRole(linked, 'pengurus'))) {
-      if (!isPutriScoped || (!userHasRole(linked, 'superadmin') && !userHasRole(linked, 'dewan_pengasuh'))) {
+    if (linked) {
+      if (
+        !isPembantu ||
+        (!userHasRole(linked, 'superadmin') &&
+          !userHasRole(linked, 'dewan_pengasuh') &&
+          !userHasRole(linked, 'pengurus'))
+      ) {
         const finalRanahList = getStaffRanahList(target);
         linked.nama = target.nama;
         linked.kodeIdentitas = target.nip;
@@ -9642,7 +9617,9 @@ export async function dispatchPortalRequest<T>(
       aktorNama: user.nama,
       aktorRole: user.role,
       target: `${target.nama} (${target.nip})`,
-      detail: `Memperbarui data Master SDM Pesantren (ranah: ${getStaffRanahList(target).join(', ')} · komplek: ${target.komplek || 'Semua'}).`,
+      detail: `${
+        isPembantu ? `Admin Pembantu (${user.nama})` : 'Superadmin'
+      } memperbarui data Master SDM Pesantren (ranah: ${getStaffRanahList(target).join(', ')} · komplek: ${target.komplek || 'Semua'}).`,
       status: 'berhasil',
     });
 
@@ -9664,8 +9641,15 @@ export async function dispatchPortalRequest<T>(
   }
 
   if (method === 'DELETE' && sdmIdMatch) {
-    requireRole(user, ['superadmin', 'admin_putri']);
-    const isPutriScoped = isAdminPutriActor(user);
+    requireRole(user, ['superadmin', 'pengurus']);
+    const isSuperadmin = isTrueSuperadminAccount(user);
+    const isPembantu = !isSuperadmin && isAdminPembantuActor(user);
+    if (!isSuperadmin && !isPembantu) {
+      throw new BackendHttpError(
+        'Akses ditolak: Hanya Superadmin atau Admin Pembantu yang ditunjuk yang berhak menghapus data Ustadz/Ustadzah.',
+        403
+      );
+    }
     if (isSupabaseConfigured()) {
       await refreshCollectionsFromSupabase(store, ['staff', 'users'], true);
     }
@@ -9674,9 +9658,27 @@ export async function dispatchPortalRequest<T>(
     if (idx === -1) {
       throw new BackendHttpError('Data SDM tidak ditemukan.', 404);
     }
-    if (isPutriScoped && !isStaffVisibleForAdminPutri(store.staff[idx])) {
+    const targetRanahList = getStaffRanahList(store.staff[idx]);
+    if (
+      isPembantu &&
+      (!targetRanahList.includes('asatidz') ||
+        targetRanahList.includes('dewan_pengasuh') ||
+        targetRanahList.includes('pengurus'))
+    ) {
+      addAuditLog(store, {
+        aksi: 'AKSES_DITOLAK_HAPUS_SDM',
+        kategori: 'Administrasi',
+        aktorId: user.id,
+        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+        aktorRole: user.role,
+        target: `${store.staff[idx].nama} (${store.staff[idx].nip})`,
+        detail:
+          'Penolakan RBAC: Admin Pembantu hanya berwenang menghapus data Ustadz dan Ustadzah.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']).catch(() => undefined);
       throw new BackendHttpError(
-        'Akses ditolak: Admin Putri hanya berwenang menghapus data Pengurus Putri atau Ustadzah.',
+        'Akses ditolak: Admin Pembantu hanya berwenang menghapus data Ustadz dan Ustadzah.',
         403
       );
     }
@@ -9690,7 +9692,9 @@ export async function dispatchPortalRequest<T>(
       aktorNama: user.nama,
       aktorRole: user.role,
       target: `${removed.nama} (${removed.nip})`,
-      detail: 'Menghapus entri dari Master SDM Pesantren.',
+      detail: `${
+        isPembantu ? `Admin Pembantu (${user.nama})` : 'Superadmin'
+      } menghapus entri dari Master SDM Pesantren.`,
       status: 'peringatan',
     });
     const syncRes = await persistChanges(store, ['staff', 'auditLogs']);

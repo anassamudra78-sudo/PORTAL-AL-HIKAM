@@ -776,7 +776,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                 </select>
                 {lockedKomplek === 'Putri' && (
                   <p className="mt-1 text-[10px] font-medium text-pink-700 dark:text-pink-300">
-                    Terkunci ke Putri (Admin Putri)
+                    Terkunci ke Komplek Putri
                   </p>
                 )}
               </div>

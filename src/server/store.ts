@@ -364,6 +364,24 @@ export class PesantrenStore {
       } finally {
         this.isHydrating = false;
       }
+      const legacyRoleKey = ['admin', 'putri'].join('_');
+      for (const u of this.users as Array<StoredUserRecord & { role: string; roles?: string[] }>) {
+        let migrated = false;
+        if (u.role === legacyRoleKey) {
+          u.role = 'pengurus';
+          migrated = true;
+        }
+        if (Array.isArray(u.roles) && u.roles.includes(legacyRoleKey)) {
+          u.roles = Array.from(
+            new Set(u.roles.map((r) => (r === legacyRoleKey ? 'pengurus' : r)))
+          );
+          migrated = true;
+        }
+        if (migrated) {
+          if (!u.komplek) u.komplek = 'Putri';
+          this.markDirty('users');
+        }
+      }
       this.ensureSuperadminExists();
       const saRecord = this.users.find(
         (u) => u.role === 'superadmin' || u.kodeIdentitas === 'SA-001'
@@ -690,7 +708,6 @@ export class PesantrenStore {
     const staffRoles: UserAccount['role'][] = [
       'superadmin',
       'dewan_pengasuh',
-      'admin_putri',
       'pengurus',
       'asatidz',
     ];
@@ -710,7 +727,6 @@ export class PesantrenStore {
     const staffRoles: UserAccount['role'][] = [
       'superadmin',
       'dewan_pengasuh',
-      'admin_putri',
       'pengurus',
       'asatidz',
     ];
@@ -867,6 +883,7 @@ export class PesantrenStore {
         linkedUserId: matchedUser?.id ?? st.linkedUserId ?? null,
         isActivated,
         username: matchedUser?.username ?? st.username ?? null,
+        isAdminPembantu: Boolean(matchedUser?.isAdminPembantu),
       };
     });
   }

@@ -833,7 +833,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                   </select>
                   {lockedKomplek === 'Putri' && (
                     <p className="mt-1 text-[10px] font-medium text-pink-700 dark:text-pink-300">
-                      Otomatis terkunci ke Putri (Wilayah Admin Putri)
+                      Otomatis terkunci ke Komplek Putri
                     </p>
                   )}
                 </div>
