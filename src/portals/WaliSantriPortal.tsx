@@ -301,48 +301,61 @@ export function WaliSantriPortal({
           data: null as TickerConfig | null,
         })),
       ]);
-      const nextKelas = kls.data ?? [];
-      const nextJenjang = jnj.data ?? [];
+      const nextAnakList = Array.isArray(snt?.data) ? snt.data : [];
+      const nextAbsensi = Array.isArray(abs?.data) ? abs.data : [];
+      const nextHafalan = Array.isArray(hfl?.data) ? hfl.data : [];
+      const nextNilai = Array.isArray(nil?.data) ? nil.data : [];
+      const nextTagihan = Array.isArray(keu?.tagihan) ? keu.tagihan : [];
+      const nextPerizinan = Array.isArray(izn?.data) ? izn.data : [];
+      const nextPengumuman = Array.isArray(pgm?.data) ? pgm.data : [];
+      const nextKedisiplinan = Array.isArray(dsp?.data) ? dsp.data : [];
+      const nextKelas = Array.isArray(kls?.data) ? kls.data : [];
+      const nextJenjang = Array.isArray(jnj?.data) ? jnj.data : [];
+      const nextJadwalPelajaran = Array.isArray(jpl?.data) ? jpl.data : [];
       const nextJadwalHarian =
-        jhr.data && jhr.data.length > 0 ? jhr.data : DEFAULT_JADWAL_HARIAN;
-      const nextTickerConfig = tck.data ?? null;
+        Array.isArray(jhr?.data) && jhr.data.length > 0 ? jhr.data : DEFAULT_JADWAL_HARIAN;
+      const nextTickerConfig = tck?.data ?? null;
 
-      setAnakList(snt.data);
-      setAbsensi(abs.data);
-      setHafalan(hfl.data);
-      setNilai(nil.data);
-      setTagihan(keu.tagihan);
-      setPerizinan(izn.data);
-      setPengumuman(pgm.data);
-      setKedisiplinan(dsp.data);
+      setAnakList(nextAnakList);
+      setAbsensi(nextAbsensi);
+      setHafalan(nextHafalan);
+      setNilai(nextNilai);
+      setTagihan(nextTagihan);
+      setPerizinan(nextPerizinan);
+      setPengumuman(nextPengumuman);
+      setKedisiplinan(nextKedisiplinan);
       setKelasList(nextKelas);
       setJenjangList(nextJenjang);
-      setJadwalPelajaran(jpl.data);
-      if (jhr.data && jhr.data.length > 0) {
+      setJadwalPelajaran(nextJadwalPelajaran);
+      if (Array.isArray(jhr?.data) && jhr.data.length > 0) {
         setJadwalHarian(jhr.data);
       }
-      setPemantauanPulang(pem);
-      setLiburanData(lib);
+      setPemantauanPulang(pem ?? null);
+      setLiburanData(lib ?? null);
       setTickerConfig(nextTickerConfig);
       hasLoadedRef.current = true;
 
       swrCache.setSnapshot<WaliSantriCacheSnapshot>(cacheKey, {
-        anakList: snt.data,
-        absensi: abs.data,
-        hafalan: hfl.data,
-        nilai: nil.data,
-        tagihan: keu.tagihan,
-        perizinan: izn.data,
-        pengumuman: pgm.data,
-        kedisiplinan: dsp.data,
+        anakList: nextAnakList,
+        absensi: nextAbsensi,
+        hafalan: nextHafalan,
+        nilai: nextNilai,
+        tagihan: nextTagihan,
+        perizinan: nextPerizinan,
+        pengumuman: nextPengumuman,
+        kedisiplinan: nextKedisiplinan,
         kelasList: nextKelas,
         jenjangList: nextJenjang,
-        jadwalPelajaran: jpl.data,
+        jadwalPelajaran: nextJadwalPelajaran,
         jadwalHarian: nextJadwalHarian,
-        pemantauanPulang: pem,
-        liburanData: lib,
+        pemantauanPulang: pem ?? null,
+        liburanData: lib ?? null,
         tickerConfig: nextTickerConfig,
       });
+    } catch (err) {
+      setPayNotice(
+        err instanceof Error ? err.message : 'Gagal memuat sebagian data portal wali santri.'
+      );
     } finally {
       setLoading(false);
     }

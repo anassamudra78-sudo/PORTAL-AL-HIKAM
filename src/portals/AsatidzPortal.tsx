@@ -148,49 +148,61 @@ export function AsatidzPortal({
   const [saving, setSaving] = useState(false);
   const [avatarImgFailed, setAvatarImgFailed] = useState(false);
 
-  const [kelas, setKelas] = useState<KelasRecord[]>(() => initialCache?.data.kelas ?? []);
-  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>(
-    () => initialCache?.data.jenjangList ?? []
+  const [kelas, setKelas] = useState<KelasRecord[]>(() =>
+    Array.isArray(initialCache?.data?.kelas) ? initialCache.data.kelas : []
   );
-  const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>(
-    () => initialCache?.data.mataPelajaranList ?? []
+  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>(() =>
+    Array.isArray(initialCache?.data?.jenjangList) ? initialCache.data.jenjangList : []
   );
-  const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>(
-    () => initialCache?.data.jadwalPelajaran ?? []
+  const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>(() =>
+    Array.isArray(initialCache?.data?.mataPelajaranList)
+      ? initialCache.data.mataPelajaranList
+      : []
   );
-  const [santri, setSantri] = useState<SantriRecord[]>(() => initialCache?.data.santri ?? []);
-  const [absensi, setAbsensi] = useState<AbsensiRecord[]>(() => initialCache?.data.absensi ?? []);
-  const [nilai, setNilai] = useState<NilaiRecord[]>(() => initialCache?.data.nilai ?? []);
-  const [hafalan, setHafalan] = useState<HafalanRecord[]>(() => initialCache?.data.hafalan ?? []);
-  const [laporan, setLaporan] = useState<LaporanPembelajaranRecord[]>(
-    () => initialCache?.data.laporan ?? []
+  const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>(() =>
+    Array.isArray(initialCache?.data?.jadwalPelajaran) ? initialCache.data.jadwalPelajaran : []
   );
-  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>(
-    () => initialCache?.data.perizinan ?? []
+  const [santri, setSantri] = useState<SantriRecord[]>(() =>
+    Array.isArray(initialCache?.data?.santri) ? initialCache.data.santri : []
   );
-  const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>(
-    () => initialCache?.data.kedisiplinan ?? []
+  const [absensi, setAbsensi] = useState<AbsensiRecord[]>(() =>
+    Array.isArray(initialCache?.data?.absensi) ? initialCache.data.absensi : []
+  );
+  const [nilai, setNilai] = useState<NilaiRecord[]>(() =>
+    Array.isArray(initialCache?.data?.nilai) ? initialCache.data.nilai : []
+  );
+  const [hafalan, setHafalan] = useState<HafalanRecord[]>(() =>
+    Array.isArray(initialCache?.data?.hafalan) ? initialCache.data.hafalan : []
+  );
+  const [laporan, setLaporan] = useState<LaporanPembelajaranRecord[]>(() =>
+    Array.isArray(initialCache?.data?.laporan) ? initialCache.data.laporan : []
+  );
+  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>(() =>
+    Array.isArray(initialCache?.data?.perizinan) ? initialCache.data.perizinan : []
+  );
+  const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>(() =>
+    Array.isArray(initialCache?.data?.kedisiplinan) ? initialCache.data.kedisiplinan : []
   );
   const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(
-    () => initialCache?.data.pemantauanPulang ?? null
+    () => initialCache?.data?.pemantauanPulang ?? null
   );
   const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(
-    () => initialCache?.data.liburanData ?? null
+    () => initialCache?.data?.liburanData ?? null
   );
   const [selectedLiburanDate, setSelectedLiburanDate] = useState(
-    () => initialCache?.data.selectedLiburanDate ?? ''
+    () => initialCache?.data?.selectedLiburanDate ?? ''
   );
-  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>(
-    () => initialCache?.data.pengumuman ?? []
+  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>(() =>
+    Array.isArray(initialCache?.data?.pengumuman) ? initialCache.data.pengumuman : []
   );
   const [tickerConfig, setTickerConfig] = useState<TickerConfig | null>(
-    () => initialCache?.data.tickerConfig ?? null
+    () => initialCache?.data?.tickerConfig ?? null
   );
-  const [raporList, setRaporList] = useState<RaporSantriRecord[]>(
-    () => initialCache?.data.raporList ?? []
+  const [raporList, setRaporList] = useState<RaporSantriRecord[]>(() =>
+    Array.isArray(initialCache?.data?.raporList) ? initialCache.data.raporList : []
   );
   const [raporConfig, setRaporConfig] = useState<RaporConfig | null>(
-    () => initialCache?.data.raporConfig ?? null
+    () => initialCache?.data?.raporConfig ?? null
   );
   const [rekapSubTab, setRekapSubTab] = useState<'rapor' | 'monitoring'>('rapor');
   const [raporInitialSantriId, setRaporInitialSantriId] = useState<string | undefined>(undefined);
@@ -292,27 +304,37 @@ export function AsatidzPortal({
           data: null as RaporConfig | null,
         })),
       ]);
-      const nextJenjang = jnj.data ?? [];
-      const nextMapel = mpl.data ?? [];
-      const nextPengumuman = pgm.data ?? [];
-      const nextTickerConfig = tck.data ?? null;
-      const nextRaporList = rpr.data ?? [];
-      const nextRaporConfig = rpc.data ?? null;
+      const nextKelas = Array.isArray(kls?.data) ? kls.data : [];
+      const nextJenjang = Array.isArray(jnj?.data) ? jnj.data : [];
+      const nextMapel = Array.isArray(mpl?.data) ? mpl.data : [];
+      const nextJadwalPelajaran = Array.isArray(jpl?.data) ? jpl.data : [];
+      const nextSantri = Array.isArray(snt?.data) ? snt.data : [];
+      const nextAbsensi = Array.isArray(abs?.data) ? abs.data : [];
+      const nextNilai = Array.isArray(nil?.data) ? nil.data : [];
+      const nextHafalan = Array.isArray(hfl?.data) ? hfl.data : [];
+      const nextLaporan = Array.isArray(lpr?.data) ? lpr.data : [];
+      const nextPerizinan = Array.isArray(izn?.data) ? izn.data : [];
+      const nextKedisiplinan = Array.isArray(dsp?.data) ? dsp.data : [];
+      const nextPengumuman = Array.isArray(pgm?.data) ? pgm.data : [];
+      const nextTickerConfig = tck?.data ?? null;
+      const nextRaporList = Array.isArray(rpr?.data) ? rpr.data : [];
+      const nextRaporConfig = rpc?.data ?? null;
+      const nextSelectedLiburanDate = lib?.tanggalTerpilih ?? '';
 
-      setKelas(kls.data);
+      setKelas(nextKelas);
       setJenjangList(nextJenjang);
       setMataPelajaranList(nextMapel);
-      setJadwalPelajaran(jpl.data);
-      setSantri(snt.data);
-      setAbsensi(abs.data);
-      setNilai(nil.data);
-      setHafalan(hfl.data);
-      setLaporan(lpr.data);
-      setPerizinan(izn.data);
-      setKedisiplinan(dsp.data);
-      setPemantauanPulang(pem);
-      setLiburanData(lib);
-      setSelectedLiburanDate(lib.tanggalTerpilih);
+      setJadwalPelajaran(nextJadwalPelajaran);
+      setSantri(nextSantri);
+      setAbsensi(nextAbsensi);
+      setNilai(nextNilai);
+      setHafalan(nextHafalan);
+      setLaporan(nextLaporan);
+      setPerizinan(nextPerizinan);
+      setKedisiplinan(nextKedisiplinan);
+      setPemantauanPulang(pem ?? null);
+      setLiburanData(lib ?? null);
+      setSelectedLiburanDate(nextSelectedLiburanDate);
       setPengumuman(nextPengumuman);
       setTickerConfig(nextTickerConfig);
       setRaporList(nextRaporList);
@@ -320,25 +342,29 @@ export function AsatidzPortal({
       hasLoadedRef.current = true;
 
       swrCache.setSnapshot<AsatidzCacheSnapshot>(cacheKey, {
-        kelas: kls.data,
+        kelas: nextKelas,
         jenjangList: nextJenjang,
         mataPelajaranList: nextMapel,
-        jadwalPelajaran: jpl.data,
-        santri: snt.data,
-        absensi: abs.data,
-        nilai: nil.data,
-        hafalan: hfl.data,
-        laporan: lpr.data,
-        perizinan: izn.data,
-        kedisiplinan: dsp.data,
-        pemantauanPulang: pem,
-        liburanData: lib,
-        selectedLiburanDate: lib.tanggalTerpilih,
+        jadwalPelajaran: nextJadwalPelajaran,
+        santri: nextSantri,
+        absensi: nextAbsensi,
+        nilai: nextNilai,
+        hafalan: nextHafalan,
+        laporan: nextLaporan,
+        perizinan: nextPerizinan,
+        kedisiplinan: nextKedisiplinan,
+        pemantauanPulang: pem ?? null,
+        liburanData: lib ?? null,
+        selectedLiburanDate: nextSelectedLiburanDate,
         pengumuman: nextPengumuman,
         tickerConfig: nextTickerConfig,
         raporList: nextRaporList,
         raporConfig: nextRaporConfig,
       });
+    } catch (err) {
+      setNotice(
+        err instanceof Error ? err.message : 'Gagal memuat sebagian data portal asatidz.'
+      );
     } finally {
       setLoading(false);
     }

@@ -184,16 +184,23 @@ export function sortJadwalByJenjangKelas(
   kelasList: KelasRecord[],
   jenjangList: JenjangRecord[] = []
 ): JadwalPelajaranItem[] {
+  const safeItems = Array.isArray(items) ? items : [];
+  const safeKelasList = Array.isArray(kelasList) ? kelasList : [];
+  const safeJenjangList = Array.isArray(jenjangList) ? jenjangList : [];
+
   const kelasOrderMap = new Map<string, { index: number; program: string }>();
   const kelasByNameMap = new Map<string, { index: number; program: string }>();
 
-  kelasList.forEach((k, idx) => {
-    const info = { index: idx, program: (k.program || '').trim().toLowerCase() };
-    kelasOrderMap.set(k.id, info);
-    kelasByNameMap.set(k.namaKelas.trim().toLowerCase(), info);
+  safeKelasList.forEach((k, idx) => {
+    const info = { index: idx, program: (k?.program || '').trim().toLowerCase() };
+    if (k?.id) kelasOrderMap.set(k.id, info);
+    const kName = (k?.namaKelas || '').trim().toLowerCase();
+    if (kName) kelasByNameMap.set(kName, info);
   });
 
-  const sortedJenjang = [...jenjangList].sort((a, b) => a.urutan - b.urutan);
+  const sortedJenjang = [...safeJenjangList].sort(
+    (a, b) => (a?.urutan ?? 0) - (b?.urutan ?? 0)
+  );
 
   const matchesToken = (haystack: string, token: string): boolean => {
     if (!haystack || !token) return false;
@@ -204,30 +211,30 @@ export function sortJadwalByJenjangKelas(
 
   const resolveJenjangOrder = (item: JadwalPelajaranItem, program: string): number => {
     if (sortedJenjang.length === 0) return Number.MAX_SAFE_INTEGER;
-    const namaKelasLower = item.namaKelas.trim().toLowerCase();
+    const namaKelasLower = (item?.namaKelas || '').trim().toLowerCase();
     for (const j of sortedJenjang) {
-      const jName = j.namaJenjang.trim().toLowerCase();
-      const jKode = j.kode.trim().toLowerCase();
+      const jName = (j?.namaJenjang || '').trim().toLowerCase();
+      const jKode = (j?.kode || '').trim().toLowerCase();
       if (
         matchesToken(program, jName) ||
         matchesToken(program, jKode) ||
         matchesToken(namaKelasLower, jName) ||
         matchesToken(namaKelasLower, jKode)
       ) {
-        return j.urutan;
+        return j?.urutan ?? Number.MAX_SAFE_INTEGER;
       }
     }
     return Number.MAX_SAFE_INTEGER;
   };
 
   const getRank = (item: JadwalPelajaranItem) => {
-    const byId = kelasOrderMap.get(item.kelasId);
-    const byName = kelasByNameMap.get(item.namaKelas.trim().toLowerCase());
+    const byId = item?.kelasId ? kelasOrderMap.get(item.kelasId) : undefined;
+    const byName = kelasByNameMap.get((item?.namaKelas || '').trim().toLowerCase());
     const kelasMeta = byId ?? byName;
     const kelasIndex = kelasMeta?.index ?? Number.MAX_SAFE_INTEGER;
     const program = kelasMeta?.program ?? '';
     const jenjangOrder = resolveJenjangOrder(item, program);
-    const parsedTime = parseJadwalTimeRange(item.waktu);
+    const parsedTime = parseJadwalTimeRange(item?.waktu || '');
     const startMinutes = parsedTime?.startMinutes ?? Number.MAX_SAFE_INTEGER;
 
     return {
@@ -237,12 +244,12 @@ export function sortJadwalByJenjangKelas(
     };
   };
 
-  return [...items].sort((a, b) => {
+  return [...safeItems].sort((a, b) => {
     const ra = getRank(a);
     const rb = getRank(b);
     if (ra.jenjangOrder !== rb.jenjangOrder) return ra.jenjangOrder - rb.jenjangOrder;
     if (ra.kelasIndex !== rb.kelasIndex) return ra.kelasIndex - rb.kelasIndex;
     if (ra.startMinutes !== rb.startMinutes) return ra.startMinutes - rb.startMinutes;
-    return a.waktu.localeCompare(b.waktu);
+    return (a?.waktu || '').localeCompare(b?.waktu || '');
   });
 }

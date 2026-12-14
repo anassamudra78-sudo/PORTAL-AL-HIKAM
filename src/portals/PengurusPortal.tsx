@@ -164,8 +164,8 @@ function getJakartaPeriodeNow(): string {
   }).format(new Date());
 }
 
-function getSantriInitials(nama: string): string {
-  const parts = nama.trim().split(/\s+/).filter(Boolean);
+function getSantriInitials(nama?: string | null): string {
+  const parts = (nama ?? '').trim().split(/\s+/).filter(Boolean);
   if (parts.length >= 2) {
     return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
   }
@@ -393,83 +393,103 @@ export function PengurusPortal({
     user.bidangPengurus,
   ]);
 
-  const [santri, setSantri] = useState<SantriRecord[]>(() => initialCache?.data.santri ?? []);
-  const [staff, setStaff] = useState<StaffRecord[]>(() => initialCache?.data.staff ?? []);
-  const [kelas, setKelas] = useState<KelasRecord[]>(() => initialCache?.data.kelas ?? []);
-  const [daerahAsrama, setDaerahAsrama] = useState<DaerahAsramaRecord[]>(
-    () => initialCache?.data.daerahAsrama ?? []
+  const [santri, setSantri] = useState<SantriRecord[]>(() =>
+    Array.isArray(initialCache?.data?.santri) ? initialCache.data.santri : []
   );
-  const [kamarAsrama, setKamarAsrama] = useState<KamarAsramaRecord[]>(
-    () => initialCache?.data.kamarAsrama ?? []
+  const [staff, setStaff] = useState<StaffRecord[]>(() =>
+    Array.isArray(initialCache?.data?.staff) ? initialCache.data.staff : []
   );
-  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>(
-    () => initialCache?.data.jenjangList ?? []
+  const [kelas, setKelas] = useState<KelasRecord[]>(() =>
+    Array.isArray(initialCache?.data?.kelas) ? initialCache.data.kelas : []
   );
-  const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>(
-    () => initialCache?.data.mataPelajaranList ?? []
+  const [daerahAsrama, setDaerahAsrama] = useState<DaerahAsramaRecord[]>(() =>
+    Array.isArray(initialCache?.data?.daerahAsrama) ? initialCache.data.daerahAsrama : []
   );
-  const [jadwalPelajaranList, setJadwalPelajaranList] = useState<JadwalPelajaranItem[]>(
-    () => initialCache?.data.jadwalPelajaranList ?? []
+  const [kamarAsrama, setKamarAsrama] = useState<KamarAsramaRecord[]>(() =>
+    Array.isArray(initialCache?.data?.kamarAsrama) ? initialCache.data.kamarAsrama : []
   );
-  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>(
-    () => initialCache?.data.perizinan ?? []
+  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>(() =>
+    Array.isArray(initialCache?.data?.jenjangList) ? initialCache.data.jenjangList : []
   );
-  const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>(
-    () => initialCache?.data.kedisiplinan ?? []
+  const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>(() =>
+    Array.isArray(initialCache?.data?.mataPelajaranList)
+      ? initialCache.data.mataPelajaranList
+      : []
   );
-  const [tagihan, setTagihan] = useState<TagihanRecord[]>(() => initialCache?.data.tagihan ?? []);
-  const [kas, setKas] = useState<KasRecord[]>(() => initialCache?.data.kas ?? []);
+  const [jadwalPelajaranList, setJadwalPelajaranList] = useState<JadwalPelajaranItem[]>(() =>
+    Array.isArray(initialCache?.data?.jadwalPelajaranList)
+      ? initialCache.data.jadwalPelajaranList
+      : []
+  );
+  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>(() =>
+    Array.isArray(initialCache?.data?.perizinan) ? initialCache.data.perizinan : []
+  );
+  const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>(() =>
+    Array.isArray(initialCache?.data?.kedisiplinan) ? initialCache.data.kedisiplinan : []
+  );
+  const [tagihan, setTagihan] = useState<TagihanRecord[]>(() =>
+    Array.isArray(initialCache?.data?.tagihan) ? initialCache.data.tagihan : []
+  );
+  const [kas, setKas] = useState<KasRecord[]>(() =>
+    Array.isArray(initialCache?.data?.kas) ? initialCache.data.kas : []
+  );
   const [keuanganConfig, setKeuanganConfig] = useState<KeuanganPrivacyConfig | null>(
-    () => initialCache?.data.keuanganConfig ?? null
+    () => initialCache?.data?.keuanganConfig ?? null
   );
   const [kasSantriData, setKasSantriData] = useState<KasSantriApiResponse | null>(
-    () => initialCache?.data.kasSantriData ?? null
+    () => initialCache?.data?.kasSantriData ?? null
   );
   const [kasSantriSearch, setKasSantriSearch] = useState('');
   const [kasSantriFilter, setKasSantriFilter] = useState<'semua' | 'lunas' | 'belum_bayar'>('semua');
   const [togglingKasSantriId, setTogglingKasSantriId] = useState<string | null>(null);
   const [savingPrivacy, setSavingPrivacy] = useState(false);
 
-  const [jadwalHarian, setJadwalHarian] = useState<JadwalHarianItem[]>(
-    () => initialCache?.data.jadwalHarian ?? []
+  const [jadwalHarian, setJadwalHarian] = useState<JadwalHarianItem[]>(() =>
+    Array.isArray(initialCache?.data?.jadwalHarian) ? initialCache.data.jadwalHarian : []
   );
-  const [absensi, setAbsensi] = useState<AbsensiRecord[]>(() => initialCache?.data.absensi ?? []);
-  const [nilai, setNilai] = useState<NilaiRecord[]>(() => initialCache?.data.nilai ?? []);
-  const [hafalan, setHafalan] = useState<HafalanRecord[]>(() => initialCache?.data.hafalan ?? []);
-  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>(
-    () => initialCache?.data.pengumuman ?? []
+  const [absensi, setAbsensi] = useState<AbsensiRecord[]>(() =>
+    Array.isArray(initialCache?.data?.absensi) ? initialCache.data.absensi : []
+  );
+  const [nilai, setNilai] = useState<NilaiRecord[]>(() =>
+    Array.isArray(initialCache?.data?.nilai) ? initialCache.data.nilai : []
+  );
+  const [hafalan, setHafalan] = useState<HafalanRecord[]>(() =>
+    Array.isArray(initialCache?.data?.hafalan) ? initialCache.data.hafalan : []
+  );
+  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>(() =>
+    Array.isArray(initialCache?.data?.pengumuman) ? initialCache.data.pengumuman : []
   );
   const [tickerConfig, setTickerConfig] = useState<TickerConfig | null>(
-    () => initialCache?.data.tickerConfig ?? null
+    () => initialCache?.data?.tickerConfig ?? null
   );
   const [tickerManagerOpen, setTickerManagerOpen] = useState(false);
   const [notifModalOpen, setNotifModalOpen] = useState(false);
   const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(
-    () => initialCache?.data.pemantauanPulang ?? null
+    () => initialCache?.data?.pemantauanPulang ?? null
   );
   const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(
-    () => initialCache?.data.liburanData ?? null
+    () => initialCache?.data?.liburanData ?? null
   );
   const [selectedLiburanDate, setSelectedLiburanDate] = useState(
-    () => initialCache?.data.selectedLiburanDate ?? ''
+    () => initialCache?.data?.selectedLiburanDate ?? ''
   );
-  const [accounts, setAccounts] = useState<AdminAccountView[]>(
-    () => initialCache?.data.accounts ?? []
+  const [accounts, setAccounts] = useState<AdminAccountView[]>(() =>
+    Array.isArray(initialCache?.data?.accounts) ? initialCache.data.accounts : []
   );
-  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>(
-    () => initialCache?.data.auditLogs ?? []
+  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>(() =>
+    Array.isArray(initialCache?.data?.auditLogs) ? initialCache.data.auditLogs : []
   );
-  const [raporList, setRaporList] = useState<RaporSantriRecord[]>(
-    () => initialCache?.data.raporList ?? []
+  const [raporList, setRaporList] = useState<RaporSantriRecord[]>(() =>
+    Array.isArray(initialCache?.data?.raporList) ? initialCache.data.raporList : []
   );
   const [raporConfig, setRaporConfig] = useState<RaporConfig | null>(
-    () => initialCache?.data.raporConfig ?? null
+    () => initialCache?.data?.raporConfig ?? null
   );
   const [rekapSubTab, setRekapSubTab] = useState<'rapor' | 'monitoring'>('rapor');
   const [overviewStats, setOverviewStats] = useState<{
     persentaseHadir: number;
     rataNilai: number;
-  }>(() => initialCache?.data.overviewStats ?? { persentaseHadir: 0, rataNilai: 0 });
+  }>(() => initialCache?.data?.overviewStats ?? { persentaseHadir: 0, rataNilai: 0 });
 
   // Search & filters
   const [santriSearch, setSantriSearch] = useState('');
@@ -619,79 +639,98 @@ export function PengurusPortal({
         })),
       ]);
       const nextOverviewStats = {
-        persentaseHadir: ov.metrics.persentaseHadir,
-        rataNilai: ov.metrics.rataNilai,
+        persentaseHadir: ov?.metrics?.persentaseHadir ?? 0,
+        rataNilai: ov?.metrics?.rataNilai ?? 0,
       };
-      const nextDaerah = asramaRes.daerah ?? [];
-      const nextKamar = asramaRes.kamar ?? [];
-      const nextJenjang = jnj.data ?? [];
-      const nextMapel = mpl.data ?? [];
-      const nextJadwalPelajaran = jpl.data ?? [];
-      const nextKeuanganConfig = keu.keuanganConfig ?? null;
-      const nextRaporList = rpr.data ?? [];
-      const nextRaporConfig = rpc.data ?? null;
+      const nextSantri = Array.isArray(snt?.data) ? snt.data : [];
+      const nextStaff = Array.isArray(stf?.data) ? stf.data : [];
+      const nextKelas = Array.isArray(kls?.data) ? kls.data : [];
+      const nextDaerah = Array.isArray(asramaRes?.daerah) ? asramaRes.daerah : [];
+      const nextKamar = Array.isArray(asramaRes?.kamar) ? asramaRes.kamar : [];
+      const nextJenjang = Array.isArray(jnj?.data) ? jnj.data : [];
+      const nextMapel = Array.isArray(mpl?.data) ? mpl.data : [];
+      const nextJadwalPelajaran = Array.isArray(jpl?.data) ? jpl.data : [];
+      const nextPerizinan = Array.isArray(izn?.data) ? izn.data : [];
+      const nextKedisiplinan = Array.isArray(dsp?.data) ? dsp.data : [];
+      const nextTagihan = Array.isArray(keu?.tagihan) ? keu.tagihan : [];
+      const nextKas = Array.isArray(keu?.kas) ? keu.kas : [];
+      const nextKeuanganConfig = keu?.keuanganConfig ?? null;
+      const nextPengumuman = Array.isArray(pgm?.data) ? pgm.data : [];
+      const nextAccounts = Array.isArray(acc?.data) ? acc.data : [];
+      const nextAuditLogs = Array.isArray(aud?.data) ? aud.data : [];
+      const nextJadwalHarian = Array.isArray(jhr?.data) ? jhr.data : [];
+      const nextAbsensi = Array.isArray(abs?.data) ? abs.data : [];
+      const nextNilai = Array.isArray(nil?.data) ? nil.data : [];
+      const nextHafalan = Array.isArray(hfl?.data) ? hfl.data : [];
+      const nextRaporList = Array.isArray(rpr?.data) ? rpr.data : [];
+      const nextRaporConfig = rpc?.data ?? null;
+      const nextTickerConfig = tck?.data ?? null;
+      const nextSelectedLiburanDate = lib?.tanggalTerpilih ?? '';
 
-      setSantri(snt.data);
-      setStaff(stf.data);
-      setKelas(kls.data);
+      setSantri(nextSantri);
+      setStaff(nextStaff);
+      setKelas(nextKelas);
       setDaerahAsrama(nextDaerah);
       setKamarAsrama(nextKamar);
       setJenjangList(nextJenjang);
       setMataPelajaranList(nextMapel);
       setJadwalPelajaranList(nextJadwalPelajaran);
-      setPerizinan(izn.data);
-      setKedisiplinan(dsp.data);
-      setTagihan(keu.tagihan);
-      setKas(keu.kas);
-      if (keu.keuanganConfig) setKeuanganConfig(keu.keuanganConfig);
-      setKasSantriData(ksn);
-      const nextTickerConfig = tck.data ?? null;
-      setPengumuman(pgm.data);
+      setPerizinan(nextPerizinan);
+      setKedisiplinan(nextKedisiplinan);
+      setTagihan(nextTagihan);
+      setKas(nextKas);
+      if (nextKeuanganConfig) setKeuanganConfig(nextKeuanganConfig);
+      setKasSantriData(ksn ?? null);
+      setPengumuman(nextPengumuman);
       setTickerConfig(nextTickerConfig);
-      setPemantauanPulang(pem);
-      setLiburanData(lib);
-      setSelectedLiburanDate(lib.tanggalTerpilih);
-      setAccounts(acc.data);
-      setAuditLogs(aud.data);
+      setPemantauanPulang(pem ?? null);
+      setLiburanData(lib ?? null);
+      setSelectedLiburanDate(nextSelectedLiburanDate);
+      setAccounts(nextAccounts);
+      setAuditLogs(nextAuditLogs);
       setRaporList(nextRaporList);
       setRaporConfig(nextRaporConfig);
       setOverviewStats(nextOverviewStats);
-      setJadwalHarian(jhr.data);
-      setAbsensi(abs.data);
-      setNilai(nil.data);
-      setHafalan(hfl.data);
+      setJadwalHarian(nextJadwalHarian);
+      setAbsensi(nextAbsensi);
+      setNilai(nextNilai);
+      setHafalan(nextHafalan);
       hasLoadedRef.current = true;
 
       swrCache.setSnapshot<PengurusCacheSnapshot>(cacheKey, {
-        santri: snt.data,
-        staff: stf.data,
-        kelas: kls.data,
+        santri: nextSantri,
+        staff: nextStaff,
+        kelas: nextKelas,
         daerahAsrama: nextDaerah,
         kamarAsrama: nextKamar,
         jenjangList: nextJenjang,
         mataPelajaranList: nextMapel,
         jadwalPelajaranList: nextJadwalPelajaran,
-        perizinan: izn.data,
-        kedisiplinan: dsp.data,
-        tagihan: keu.tagihan,
-        kas: keu.kas,
+        perizinan: nextPerizinan,
+        kedisiplinan: nextKedisiplinan,
+        tagihan: nextTagihan,
+        kas: nextKas,
         keuanganConfig: nextKeuanganConfig,
-        kasSantriData: ksn,
-        jadwalHarian: jhr.data,
-        absensi: abs.data,
-        nilai: nil.data,
-        hafalan: hfl.data,
-        pengumuman: pgm.data,
+        kasSantriData: ksn ?? null,
+        jadwalHarian: nextJadwalHarian,
+        absensi: nextAbsensi,
+        nilai: nextNilai,
+        hafalan: nextHafalan,
+        pengumuman: nextPengumuman,
         tickerConfig: nextTickerConfig,
-        pemantauanPulang: pem,
-        liburanData: lib,
-        selectedLiburanDate: lib.tanggalTerpilih,
-        accounts: acc.data,
-        auditLogs: aud.data,
+        pemantauanPulang: pem ?? null,
+        liburanData: lib ?? null,
+        selectedLiburanDate: nextSelectedLiburanDate,
+        accounts: nextAccounts,
+        auditLogs: nextAuditLogs,
         raporList: nextRaporList,
         raporConfig: nextRaporConfig,
         overviewStats: nextOverviewStats,
       });
+    } catch (err) {
+      setErrorNotice(
+        err instanceof Error ? err.message : 'Gagal memuat data portal pengurus.'
+      );
     } finally {
       setLoading(false);
     }
@@ -814,10 +853,10 @@ export function PengurusPortal({
     if (!q) return scopedSantri;
     return scopedSantri.filter(
       (s) =>
-        s.nama.toLowerCase().includes(q) ||
-        s.nis.includes(q) ||
-        s.asrama.toLowerCase().includes(q) ||
-        s.qrCodeToken.toLowerCase().includes(q)
+        (s.nama || '').toLowerCase().includes(q) ||
+        (s.nis || '').includes(q) ||
+        (s.asrama || '').toLowerCase().includes(q) ||
+        (s.qrCodeToken || '').toLowerCase().includes(q)
     );
   }, [scopedSantri, santriSearch]);
 
@@ -1439,7 +1478,9 @@ export function PengurusPortal({
     const izinBulanIni = scopedPerizinan.filter((p) =>
       (p.tanggalPengajuan || p.waktuKeluarAktual || '').startsWith(ym)
     ).length;
-    const disiplinBulanIni = kedisiplinan.filter((d) => d.tanggal.startsWith(ym)).length;
+    const disiplinBulanIni = kedisiplinan.filter((d) =>
+      (d.tanggal || '').startsWith(ym)
+    ).length;
     return [
       {
         label: 'Izin Bulan Ini',
@@ -1542,12 +1583,13 @@ export function PengurusPortal({
                           />
                         ) : (
                           <span>
-                            {user.nama
+                            {(user.nama || '')
+                              .trim()
                               .split(/\s+/)
                               .filter(Boolean)
                               .slice(0, 2)
                               .map((part) => part[0]?.toUpperCase() ?? '')
-                              .join('')}
+                              .join('') || 'PN'}
                           </span>
                         )}
                       </div>

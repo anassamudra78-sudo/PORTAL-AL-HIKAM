@@ -250,10 +250,29 @@ const MultiSelectKelasDropdown: React.FC<MultiSelectKelasDropdownProps> = ({
     openUpward: false,
   });
 
+  const safeOptions = useMemo(
+    () => (Array.isArray(options) ? options : []),
+    [options]
+  );
+  const safeSelectedValues = useMemo(
+    () => (Array.isArray(selectedValues) ? selectedValues : []),
+    [selectedValues]
+  );
+  const emitChange = useCallback(
+    (next: string[]) => {
+      if (typeof onChange === 'function') {
+        onChange(next);
+      }
+    },
+    [onChange]
+  );
+
   const selectedNames = useMemo(() => {
-    const selectedSet = new Set(selectedValues);
-    return options.filter((o) => selectedSet.has(o.value)).map((o) => o.namaKelas);
-  }, [options, selectedValues]);
+    const selectedSet = new Set(safeSelectedValues);
+    return safeOptions
+      .filter((o) => selectedSet.has(o.value))
+      .map((o) => o.namaKelas);
+  }, [safeOptions, safeSelectedValues]);
 
   const summaryText = useMemo(() => {
     if (selectedNames.length === 0) return placeholder;
@@ -312,14 +331,15 @@ const MultiSelectKelasDropdown: React.FC<MultiSelectKelasDropdownProps> = ({
   }, [open, updateMenuPosition]);
 
   const toggleValue = (val: string) => {
-    if (selectedValues.includes(val)) {
-      onChange(selectedValues.filter((v) => v !== val));
+    if (safeSelectedValues.includes(val)) {
+      emitChange(safeSelectedValues.filter((v) => v !== val));
     } else {
-      onChange([...selectedValues, val]);
+      emitChange([...safeSelectedValues, val]);
     }
   };
 
-  const allSelected = options.length > 0 && selectedValues.length === options.length;
+  const allSelected =
+    safeOptions.length > 0 && safeSelectedValues.length === safeOptions.length;
 
   return (
     <>
@@ -381,7 +401,7 @@ const MultiSelectKelasDropdown: React.FC<MultiSelectKelasDropdownProps> = ({
             }}
             className="overflow-hidden rounded-xl border border-slate-200 dark:border-[#214237] bg-white dark:bg-[#0D201A] shadow-xl"
           >
-            {options.length === 0 ? (
+            {safeOptions.length === 0 ? (
               <div className="px-3 py-3 text-xs text-slate-500 dark:text-slate-400">
                 {emptyText}
               </div>
@@ -389,22 +409,24 @@ const MultiSelectKelasDropdown: React.FC<MultiSelectKelasDropdownProps> = ({
               <>
                 <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-[#1E3B31] bg-slate-50 dark:bg-[#0A1914] px-3 py-2">
                   <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                    {selectedValues.length} / {options.length} dipilih
+                    {safeSelectedValues.length} / {safeOptions.length} dipilih
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() =>
-                        onChange(allSelected ? [] : options.map((o) => o.value))
+                        emitChange(
+                          allSelected ? [] : safeOptions.map((o) => o.value)
+                        )
                       }
                       className="rounded-md border border-slate-200 dark:border-[#214237] bg-white dark:bg-[#132B23] px-2 py-0.5 text-[10px] font-bold text-[#0B3D2E] dark:text-emerald-200 hover:bg-emerald-50 dark:hover:bg-[#193A2F] cursor-pointer"
                     >
                       {allSelected ? 'Hapus Semua' : 'Pilih Semua'}
                     </button>
-                    {selectedValues.length > 0 && !allSelected && (
+                    {safeSelectedValues.length > 0 && !allSelected && (
                       <button
                         type="button"
-                        onClick={() => onChange([])}
+                        onClick={() => emitChange([])}
                         className="rounded-md border border-slate-200 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#132B23] cursor-pointer"
                       >
                         Reset
@@ -413,8 +435,8 @@ const MultiSelectKelasDropdown: React.FC<MultiSelectKelasDropdownProps> = ({
                   </div>
                 </div>
                 <div className="max-h-56 overflow-y-auto p-1.5 space-y-0.5">
-                  {options.map((opt) => {
-                    const checked = selectedValues.includes(opt.value);
+                  {safeOptions.map((opt) => {
+                    const checked = safeSelectedValues.includes(opt.value);
                     return (
                       <label
                         key={opt.value}
@@ -450,14 +472,14 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   onTabChange,
   selectedAsramaId: controlledSelectedAsramaId,
   onSelectAsramaId,
-  kelasList,
-  daerahList,
-  kamarList,
-  santriList,
-  staffList = [],
-  jenjangList = [],
-  mataPelajaranList = [],
-  jadwalPelajaranList = [],
+  kelasList: rawKelasList = [],
+  daerahList: rawDaerahList = [],
+  kamarList: rawKamarList = [],
+  santriList: rawSantriList = [],
+  staffList: rawStaffList = [],
+  jenjangList: rawJenjangList = [],
+  mataPelajaranList: rawMataPelajaranList = [],
+  jadwalPelajaranList: rawJadwalPelajaranList = [],
   raporConfig = null,
   canManage,
   onCreateKelas,
@@ -482,14 +504,54 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   onUpdateJadwal,
   onDeleteJadwal,
 }) => {
-  const [internalActiveTab, setInternalActiveTab] = useState<MasterManagerTab>(
-    controlledActiveTab ?? initialTab
+  const kelasList = useMemo(
+    () => (Array.isArray(rawKelasList) ? rawKelasList : []),
+    [rawKelasList]
   );
-  const activeTab = controlledActiveTab ?? internalActiveTab;
+  const daerahList = useMemo(
+    () => (Array.isArray(rawDaerahList) ? rawDaerahList : []),
+    [rawDaerahList]
+  );
+  const kamarList = useMemo(
+    () => (Array.isArray(rawKamarList) ? rawKamarList : []),
+    [rawKamarList]
+  );
+  const santriList = useMemo(
+    () => (Array.isArray(rawSantriList) ? rawSantriList : []),
+    [rawSantriList]
+  );
+  const staffList = useMemo(
+    () => (Array.isArray(rawStaffList) ? rawStaffList : []),
+    [rawStaffList]
+  );
+  const jenjangList = useMemo(
+    () => (Array.isArray(rawJenjangList) ? rawJenjangList : []),
+    [rawJenjangList]
+  );
+  const mataPelajaranList = useMemo(
+    () => (Array.isArray(rawMataPelajaranList) ? rawMataPelajaranList : []),
+    [rawMataPelajaranList]
+  );
+  const jadwalPelajaranList = useMemo(
+    () => (Array.isArray(rawJadwalPelajaranList) ? rawJadwalPelajaranList : []),
+    [rawJadwalPelajaranList]
+  );
+
+  const validTabs: MasterManagerTab[] = ['kelas', 'asrama', 'jenjang', 'mapel', 'jadwal'];
+  const safeInitialTab: MasterManagerTab = validTabs.includes(initialTab) ? initialTab : 'kelas';
+  const [internalActiveTab, setInternalActiveTab] = useState<MasterManagerTab>(
+    controlledActiveTab && validTabs.includes(controlledActiveTab)
+      ? controlledActiveTab
+      : safeInitialTab
+  );
+  const rawActiveTab = controlledActiveTab ?? internalActiveTab;
+  const activeTab: MasterManagerTab = validTabs.includes(rawActiveTab) ? rawActiveTab : 'kelas';
   const handleSelectTab = useCallback(
     (tab: MasterManagerTab) => {
       setInternalActiveTab(tab);
-      onTabChange?.(tab);
+      if (typeof onTabChange === 'function') {
+        onTabChange(tab);
+      }
     },
     [onTabChange]
   );
@@ -669,17 +731,17 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
     const seenIds = new Set<string>();
 
     for (const k of kelasList) {
-      const nama = k.namaKelas.trim();
+      const nama = (k?.namaKelas || '').trim();
       if (!nama) continue;
       const key = nama.toLowerCase();
-      if (seenIds.has(k.id) || seenNames.has(key)) continue;
-      seenIds.add(k.id);
+      if ((k.id && seenIds.has(k.id)) || seenNames.has(key)) continue;
+      if (k.id) seenIds.add(k.id);
       seenNames.add(key);
-      items.push({ value: k.id, id: k.id, namaKelas: nama });
+      items.push({ value: k.id || `__nama__:${nama}`, id: k.id, namaKelas: nama });
     }
 
     for (const s of santriList) {
-      const nama = (s.namaKelas || '').trim();
+      const nama = (s?.namaKelas || '').trim();
       if (!nama) continue;
       const key = nama.toLowerCase();
       if ((s.kelasId && seenIds.has(s.kelasId)) || seenNames.has(key)) continue;
@@ -693,7 +755,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
     }
 
     return items.sort((a, b) =>
-      a.namaKelas.localeCompare(b.namaKelas, 'id', { numeric: true, sensitivity: 'base' })
+      (a.namaKelas || '').localeCompare(b.namaKelas || '', 'id', {
+        numeric: true,
+        sensitivity: 'base',
+      })
     );
   }, [kelasList, santriList]);
 
@@ -795,10 +860,12 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
     return [...base].sort((a, b) => {
       const hariDiff = HARI_LIST.indexOf(a.hari) - HARI_LIST.indexOf(b.hari);
       if (hariDiff !== 0) return hariDiff;
-      const aMin = parseJadwalTimeRange(a.waktu)?.startMinutes ?? Number.MAX_SAFE_INTEGER;
-      const bMin = parseJadwalTimeRange(b.waktu)?.startMinutes ?? Number.MAX_SAFE_INTEGER;
+      const aWaktu = a.waktu || '';
+      const bWaktu = b.waktu || '';
+      const aMin = parseJadwalTimeRange(aWaktu)?.startMinutes ?? Number.MAX_SAFE_INTEGER;
+      const bMin = parseJadwalTimeRange(bWaktu)?.startMinutes ?? Number.MAX_SAFE_INTEGER;
       if (aMin !== bMin) return aMin - bMin;
-      return a.waktu.localeCompare(b.waktu);
+      return aWaktu.localeCompare(bWaktu);
     });
   }, [jadwalPelajaranList, filterHariJadwal]);
 
@@ -806,6 +873,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   const handleAddKelas = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!namaKelas.trim()) return;
+    if (typeof onCreateKelas !== 'function') {
+      setErrorMsg('Handler tambah kelas belum tersedia.');
+      return;
+    }
     setErrorMsg(null);
     setImportFeedback(null);
     setBusy(true);
@@ -832,6 +903,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
 
   const handleSaveEditKelas = async (id: string) => {
     if (!editKelasData.namaKelas.trim()) return;
+    if (typeof onUpdateKelas !== 'function') {
+      setErrorMsg('Handler ubah kelas belum tersedia.');
+      return;
+    }
     setErrorMsg(null);
     setBusy(true);
     try {
@@ -855,6 +930,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   };
 
   const handleSaveMapelAcuanKelas = async (kls: KelasRecord) => {
+    if (typeof onUpdateKelas !== 'function') {
+      setErrorMsg('Handler simpan mapel kelas belum tersedia.');
+      return;
+    }
     setErrorMsg(null);
     setBusy(true);
     try {
@@ -877,6 +956,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   };
 
   const handleRemoveKelas = async (id: string, label: string) => {
+    if (typeof onDeleteKelas !== 'function') {
+      setErrorMsg('Handler hapus kelas belum tersedia.');
+      return;
+    }
     if (!window.confirm(`Hapus kelas / halaqah "${label}"?`)) return;
     setErrorMsg(null);
     try {
@@ -915,6 +998,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   const handleAddDaerah = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!namaDaerah.trim()) return;
+    if (typeof onCreateDaerah !== 'function') {
+      setErrorMsg('Handler tambah daerah belum tersedia.');
+      return;
+    }
     setErrorMsg(null);
     setBusy(true);
     try {
@@ -934,6 +1021,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
 
   const handleSaveEditDaerah = async (id: string) => {
     if (!editDaerahData.namaDaerah.trim()) return;
+    if (typeof onUpdateDaerah !== 'function') {
+      setErrorMsg('Handler ubah daerah belum tersedia.');
+      return;
+    }
     setErrorMsg(null);
     setBusy(true);
     try {
@@ -947,6 +1038,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   };
 
   const handleRemoveDaerah = async (id: string, label: string) => {
+    if (typeof onDeleteDaerah !== 'function') {
+      setErrorMsg('Handler hapus daerah belum tersedia.');
+      return;
+    }
     if (!window.confirm(`Hapus Daerah/Asrama "${label}" beserta seluruh kamarnya?`)) return;
     setErrorMsg(null);
     try {
@@ -960,6 +1055,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   const handleAddKamar = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedAsramaId || !namaKamar.trim()) return;
+    if (typeof onCreateKamar !== 'function') {
+      setErrorMsg('Handler tambah kamar belum tersedia.');
+      return;
+    }
     setErrorMsg(null);
     setBusy(true);
     try {
@@ -981,6 +1080,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
 
   const handleSaveEditKamar = async (id: string) => {
     if (!editKamarData.namaKamar.trim()) return;
+    if (typeof onUpdateKamar !== 'function') {
+      setErrorMsg('Handler ubah kamar belum tersedia.');
+      return;
+    }
     setErrorMsg(null);
     setBusy(true);
     try {
@@ -997,6 +1100,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   };
 
   const handleRemoveKamar = async (id: string, label: string) => {
+    if (typeof onDeleteKamar !== 'function') {
+      setErrorMsg('Handler hapus kamar belum tersedia.');
+      return;
+    }
     if (!window.confirm(`Hapus kamar "${label}"?`)) return;
     setErrorMsg(null);
     try {
@@ -1210,9 +1317,9 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
     setJadwalMapelId(mapelId);
     const found = mataPelajaranList.find((m) => m.id === mapelId);
     if (found) {
-      setJadwalMapelNama(found.namaPelajaran);
-      setJadwalKitab(found.kitab);
-      setJadwalKategori(found.kategori);
+      setJadwalMapelNama(found.namaPelajaran ?? '');
+      setJadwalKitab(found.kitab ?? '');
+      setJadwalKategori(found.kategori ?? 'Diniyah');
     }
   };
 
@@ -1365,7 +1472,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
           {masterSubTabs.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
@@ -1373,23 +1480,23 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => handleSelectTab(tab.id)}
-                className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-all cursor-pointer ${
+                className={`flex min-h-[48px] h-full w-full items-center justify-between gap-1.5 sm:gap-2 rounded-xl border px-2.5 py-2 sm:px-3 text-left text-xs sm:text-sm leading-tight font-semibold transition-all cursor-pointer ${
                   isActive
                     ? 'border-[#C59B27]/55 dark:border-[#D4AF37]/50 bg-gradient-to-r from-[#0B3D2E] to-[#13533E] dark:from-[#14533E] dark:to-[#1B684E] text-white shadow-sm'
                     : 'border-slate-200/85 dark:border-[#1E3B31] bg-slate-50/75 dark:bg-[#0A1914]/85 text-slate-700 dark:text-slate-300 hover:border-[#0B3D2E]/35 dark:hover:border-[#D4AF37]/40 hover:bg-emerald-50/50 dark:hover:bg-[#132B23] hover:text-[#0B3D2E] dark:hover:text-[#E8C55A]'
                 }`}
               >
-                <span className="flex min-w-0 items-center gap-2">
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
                   <span
-                    className={
+                    className={`shrink-0 ${
                       isActive
                         ? 'text-[#E8C55A]'
                         : 'text-[#0B3D2E]/75 dark:text-[#D4AF37]/85'
-                    }
+                    }`}
                   >
                     {tab.icon}
                   </span>
-                  <span className="truncate">{tab.label}</span>
+                  <span className="min-w-0 break-words leading-tight">{tab.label}</span>
                 </span>
                 <span
                   className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
@@ -2870,22 +2977,24 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                         onClick={() => {
                                           const mpIds = getMapelKelasIds(mp);
                                           const mpNames = getMapelKelasNames(mp, kelasList).map((n) =>
-                                            n.toLowerCase()
+                                            (n || '').toLowerCase()
                                           );
                                           const matchedValues = kelasMapelOptions
                                             .filter(
                                               (opt) =>
                                                 (opt.id && mpIds.includes(opt.id)) ||
-                                                mpNames.includes(opt.namaKelas.toLowerCase())
+                                                mpNames.includes((opt.namaKelas || '').toLowerCase())
                                             )
                                             .map((opt) => opt.value);
                                           setEditingMapelId(mp.id);
                                           setEditMapelData({
                                             kode: mp.kode || '',
-                                            namaPelajaran: mp.namaPelajaran,
+                                            namaPelajaran: mp.namaPelajaran || '',
                                             kkm: String(mp.kkm ?? 75),
                                             kategori:
-                                              mp.kategori === 'Kitab Kuning' ? 'Diniyah' : mp.kategori,
+                                              mp.kategori === 'Kitab Kuning'
+                                                ? 'Diniyah'
+                                                : mp.kategori || 'Diniyah',
                                             jenjangNama: mp.jenjangNama || '',
                                             kelasValues: matchedValues,
                                           });
@@ -3472,18 +3581,18 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => {
-                                          const parsed = parseJadwalTimeRange(jp.waktu);
+                                          const parsed = parseJadwalTimeRange(jp.waktu || '');
                                           setEditingJadwalId(jp.id);
                                           setEditJadwalData({
-                                            hari: jp.hari,
+                                            hari: jp.hari || 'Senin',
                                             jamMulai: parsed?.startTime ?? '07:30',
                                             jamSelesai: parsed?.endTime ?? '09:00',
-                                            kelasId: jp.kelasId,
-                                            mataPelajaran: jp.mataPelajaran,
-                                            kitab: jp.kitab,
-                                            ustadzNama: jp.ustadzNama,
-                                            ruang: jp.ruang,
-                                            kategori: jp.kategori,
+                                            kelasId: jp.kelasId || '',
+                                            mataPelajaran: jp.mataPelajaran || '',
+                                            kitab: jp.kitab || '',
+                                            ustadzNama: jp.ustadzNama || '',
+                                            ruang: jp.ruang || '',
+                                            kategori: jp.kategori || 'Diniyah',
                                           });
                                         }}
                                         className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#1B3D32] hover:text-[#0B3D2E] dark:hover:text-[#E8C55A]"

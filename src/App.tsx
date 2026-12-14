@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Component, Suspense, lazy, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
 import { getUserRoles, type SantriRecord, type UserAccount, type UserRole } from './shared/types';
 import {
   ApiError,
@@ -51,6 +51,96 @@ const SuperadminPortal = lazy(() =>
   import('./portals/SuperadminPortal').then((m) => ({ default: m.SuperadminPortal }))
 );
 
+interface ErrorBoundaryProps {
+  children: ReactNode;
+  resetKey?: string;
+  onResetSession?: () => void;
+}
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  errorMessage: string;
+}
+
+class AppErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  state: ErrorBoundaryState = {
+    hasError: false,
+    errorMessage: '',
+  };
+
+  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
+    return {
+      hasError: true,
+      errorMessage:
+        error instanceof Error && error.message
+          ? error.message
+          : 'Terjadi gangguan tampilan sementara.',
+    };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.error('Portal render error caught by AppErrorBoundary:', error, info);
+  }
+
+  componentDidUpdate(prevProps: ErrorBoundaryProps): void {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, errorMessage: '' });
+    }
+  }
+
+  render(): ReactNode {
+    if (!this.state.hasError) {
+      return this.props.children;
+    }
+
+    return (
+      <div className="min-h-[100dvh] w-full flex items-center justify-center p-4 bg-[#E7EFEA] dark:bg-[#071410] text-[#14241E] dark:text-slate-100">
+        <div className="w-full max-w-md rounded-2xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-xl space-y-4 text-center">
+          <div className="mx-auto w-12 h-12 rounded-2xl bg-[#0B3D2E] text-[#D4AF37] flex items-center justify-center font-display text-lg font-bold">
+            !
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] dark:text-emerald-100">
+              Halaman Memerlukan Pemulihan
+            </h2>
+            <p className="text-xs text-[#4C635A] dark:text-slate-300 leading-relaxed">
+              Terjadi kendala saat merender komponen. Tekan tombol di bawah untuk memulihkan tampilan secara aman.
+            </p>
+            {this.state.errorMessage && (
+              <p className="text-[11px] font-mono text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 rounded-lg px-2.5 py-1.5 break-words">
+                {this.state.errorMessage}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+              className="px-4 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer hover:brightness-110"
+            >
+              Coba Render Ulang
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (this.props.onResetSession) {
+                  this.setState({ hasError: false, errorMessage: '' });
+                  this.props.onResetSession();
+                } else if (typeof window !== 'undefined') {
+                  window.location.reload();
+                }
+              }}
+              className="px-4 py-2 rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-[#0B3D2E] dark:text-emerald-200 text-xs font-semibold cursor-pointer"
+            >
+              {this.props.onResetSession ? 'Kembali ke Halaman Masuk' : 'Muat Ulang Halaman'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+}
+
 const ROLE_SLUGS: Record<UserRole, string> = {
   superadmin: 'superadmin',
   dewan_pengasuh: 'dewan-pengasuh',
@@ -89,7 +179,9 @@ function isUnauthorizedUrlForRoles(allowedRoles: UserRole[]): boolean {
 
   if (currentPath !== '/') {
     const matchesAnyPath = allowedRoles.some((r) => {
-      const expectedPath = `/portal/${ROLE_SLUGS[r]}`;
+      const slug = ROLE_SLUGS[r];
+      if (!slug) return false;
+      const expectedPath = `/portal/${slug}`;
       return currentPath === expectedPath || currentPath.startsWith(`${expectedPath}/`);
     });
     if (!matchesAnyPath) {
@@ -104,7 +196,8 @@ function enforceCanonicalPortalUrl(
   targetRole: UserRole,
   allowedRoles: UserRole[] = [targetRole]
 ): boolean {
-  const expectedPath = `/portal/${ROLE_SLUGS[targetRole]}`;
+  const safeSlug = ROLE_SLUGS[targetRole] ?? 'santri';
+  const expectedPath = `/portal/${safeSlug}`;
   const blocked = isUnauthorizedUrlForRoles(allowedRoles);
   if (window.location.pathname !== expectedPath || window.location.search) {
     window.history.replaceState(window.history.state, '', expectedPath);
@@ -155,9 +248,10 @@ function AppContent() {
   const loadSantriForSuperadmin = async () => {
     try {
       const res = await apiRequest<{ data: SantriRecord[] }>('/api/santri');
-      setSantriList(res.data);
-      if (res.data.length > 0 && !res.data.some((s) => s.id === selectedSantriId)) {
-        setSelectedSantriId(res.data[0].id);
+      const nextList = Array.isArray(res?.data) ? res.data : [];
+      setSantriList(nextList);
+      if (nextList.length > 0 && !nextList.some((s) => s.id === selectedSantriId)) {
+        setSelectedSantriId(nextList[0].id);
       }
     } catch {
       // abaikan jika data santri masih kosong
@@ -437,13 +531,15 @@ function AppContent() {
     onDismissWarning: () => setAccessWarning(null),
   };
 
+  const safeSantriList = Array.isArray(santriList) ? santriList : [];
+
   const renderActivePortal = () => {
     switch (effectiveRole) {
       case 'superadmin':
         return (
           <SuperadminPortal
             user={user}
-            santriList={santriList}
+            santriList={safeSantriList}
             selectedSantriId={selectedSantriId}
             onSelectSantriId={setSelectedSantriId}
             onEnterRealm={(realm) => handleSelectSuperadminRealm(realm)}
@@ -466,6 +562,14 @@ function AppContent() {
         return <PengurusPortal {...portalProps} />;
       case 'asatidz':
         return <AsatidzPortal {...portalProps} />;
+      default:
+        return (
+          <PortalLogin
+            onAuthenticated={handleAuthenticated}
+            externalNotice="Peran portal tidak dikenali. Silakan masuk kembali."
+            onClearNotice={() => setAccessWarning(null)}
+          />
+        );
     }
   };
 
@@ -558,9 +662,16 @@ function AppContent() {
             : 'flex-1 min-h-0 flex flex-col overflow-hidden'
         }
       >
-        <Suspense fallback={<PortalSuspenseFallback label="Memuat portal..." />}>
-          {renderActivePortal()}
-        </Suspense>
+        <AppErrorBoundary
+          resetKey={`${user.id}:${effectiveRole}:${selectedSantriId}`}
+          onResetSession={() => {
+            void handleLogout();
+          }}
+        >
+          <Suspense fallback={<PortalSuspenseFallback label="Memuat portal..." />}>
+            {renderActivePortal()}
+          </Suspense>
+        </AppErrorBoundary>
       </div>
     </div>
     </PortalSwrCacheProvider>
@@ -569,8 +680,10 @@ function AppContent() {
 
 export default function App() {
   return (
-    <BackNavigationProvider>
-      <AppContent />
-    </BackNavigationProvider>
+    <AppErrorBoundary>
+      <BackNavigationProvider>
+        <AppContent />
+      </BackNavigationProvider>
+    </AppErrorBoundary>
   );
 }

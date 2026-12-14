@@ -27,7 +27,7 @@ export function BackToBerandaButton({
   label?: string;
 }) {
   return (
-    <div className="mb-3">
+    <div className="pt-2 mt-2 mb-3">
       <button
         type="button"
         onClick={onClick}

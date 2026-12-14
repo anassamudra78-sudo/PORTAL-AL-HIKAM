@@ -275,37 +275,52 @@ export function SantriPortal({
           data: null as TickerConfig | null,
         })),
       ]);
-      const nextTagihan = keu.tagihan ?? [];
-      const nextTickerConfig = tck.data ?? null;
-      setSantriList(snt.data);
-      setJadwal(jdw.data);
-      setJadwalPelajaran(jpl.data);
-      setRawAbsensi(abs.data);
-      setRawNilai(nil.data);
-      setRawHafalan(hfl.data);
-      setPengumuman(pgm.data);
-      setKedisiplinan(dsp.data);
-      setRawPerizinan(izn.data);
+      const nextSantriList = Array.isArray(snt?.data) ? snt.data : [];
+      const nextJadwal = Array.isArray(jdw?.data) ? jdw.data : [];
+      const nextJadwalPelajaran = Array.isArray(jpl?.data) ? jpl.data : [];
+      const nextAbsensi = Array.isArray(abs?.data) ? abs.data : [];
+      const nextNilai = Array.isArray(nil?.data) ? nil.data : [];
+      const nextHafalan = Array.isArray(hfl?.data) ? hfl.data : [];
+      const nextPengumuman = Array.isArray(pgm?.data) ? pgm.data : [];
+      const nextKedisiplinan = Array.isArray(dsp?.data) ? dsp.data : [];
+      const nextPerizinan = Array.isArray(izn?.data) ? izn.data : [];
+      const nextTagihan = Array.isArray(keu?.tagihan) ? keu.tagihan : [];
+      const nextTickerConfig = tck?.data ?? null;
+      const nextSelectedDate = lib?.tanggalTerpilih ?? '';
+
+      setSantriList(nextSantriList);
+      setJadwal(nextJadwal);
+      setJadwalPelajaran(nextJadwalPelajaran);
+      setRawAbsensi(nextAbsensi);
+      setRawNilai(nextNilai);
+      setRawHafalan(nextHafalan);
+      setPengumuman(nextPengumuman);
+      setKedisiplinan(nextKedisiplinan);
+      setRawPerizinan(nextPerizinan);
       setTagihan(nextTagihan);
-      setLiburanData(lib);
+      setLiburanData(lib ?? null);
       setTickerConfig(nextTickerConfig);
-      setSelectedDate(lib.tanggalTerpilih);
+      setSelectedDate(nextSelectedDate);
       hasLoadedRef.current = true;
       swrCache.setSnapshot<SantriCacheSnapshot>(cacheKey, {
-        santriList: snt.data,
-        jadwal: jdw.data,
-        jadwalPelajaran: jpl.data,
-        absensi: abs.data,
-        nilai: nil.data,
-        hafalan: hfl.data,
-        pengumuman: pgm.data,
-        kedisiplinan: dsp.data,
-        perizinan: izn.data,
+        santriList: nextSantriList,
+        jadwal: nextJadwal,
+        jadwalPelajaran: nextJadwalPelajaran,
+        absensi: nextAbsensi,
+        nilai: nextNilai,
+        hafalan: nextHafalan,
+        pengumuman: nextPengumuman,
+        kedisiplinan: nextKedisiplinan,
+        perizinan: nextPerizinan,
         tagihan: nextTagihan,
-        liburanData: lib,
+        liburanData: lib ?? null,
         tickerConfig: nextTickerConfig,
-        selectedDate: lib.tanggalTerpilih,
+        selectedDate: nextSelectedDate,
       });
+    } catch (err) {
+      setLiburanError(
+        err instanceof Error ? err.message : 'Gagal memuat sebagian data portal santri.'
+      );
     } finally {
       setLoading(false);
     }
