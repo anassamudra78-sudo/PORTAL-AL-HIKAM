@@ -1309,80 +1309,100 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
     }
   };
 
+  const masterSubTabs: Array<{
+    id: MasterManagerTab;
+    label: string;
+    count: string;
+    icon: React.ReactNode;
+  }> = [
+    {
+      id: 'kelas',
+      label: 'Kelas & Halaqah',
+      count: `${kelasList.length}`,
+      icon: <GraduationCap className="h-4 w-4 shrink-0" />,
+    },
+    {
+      id: 'asrama',
+      label: 'Daerah & Kamar',
+      count: `${daerahList.length} / ${kamarList.length}`,
+      icon: <Building2 className="h-4 w-4 shrink-0" />,
+    },
+    {
+      id: 'jenjang',
+      label: 'Jenjang Pendidikan',
+      count: `${jenjangList.length}`,
+      icon: <Layers className="h-4 w-4 shrink-0" />,
+    },
+    {
+      id: 'mapel',
+      label: 'Kitab & Mapel',
+      count: `${mataPelajaranList.length}`,
+      icon: <BookOpen className="h-4 w-4 shrink-0" />,
+    },
+    {
+      id: 'jadwal',
+      label: 'Jadwal Pelajaran',
+      count: `${jadwalPelajaranList.length}`,
+      icon: <CalendarClock className="h-4 w-4 shrink-0" />,
+    },
+  ];
+
   return (
-    <div className="space-y-6">
-      {/* Header & Switcher Tab */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-5 shadow-sm">
-        <div>
-          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            Master Data Akademik, Asrama & Jadwal Pesantren
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Kelola kelas/halaqah, daerah & kamar asrama, jenjang pendidikan, kitab/materi, dan jadwal pelajaran
-          </p>
+    <div className="space-y-4">
+      {/* Header & Switcher Sub-Tab Simetris */}
+      <div className="rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-white/85 dark:bg-[#0D201A]/85 backdrop-blur-md p-4 sm:p-5 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-[#C59B27] dark:bg-[#E8C55A]" />
+              <h2 className="text-sm sm:text-base font-bold text-[#0B3D2E] dark:text-slate-100">
+                Master Data Akademik, Asrama &amp; Jadwal Pesantren
+              </h2>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Kelola kelas/halaqah, daerah &amp; kamar asrama, jenjang pendidikan, kitab/materi, dan jadwal pelajaran
+            </p>
+          </div>
         </div>
 
-        <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 dark:bg-[#132B23] p-1">
-          <button
-            type="button"
-            onClick={() => handleSelectTab('kelas')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
-              activeTab === 'kelas'
-                ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-[#E8C55A]'
-            }`}
-          >
-            <GraduationCap className="h-4 w-4 text-[#D4AF37]" />
-            Kelas & Halaqah ({kelasList.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSelectTab('asrama')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
-              activeTab === 'asrama'
-                ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-[#E8C55A]'
-            }`}
-          >
-            <Building2 className="h-4 w-4 text-[#D4AF37]" />
-            Daerah & Kamar ({daerahList.length} / {kamarList.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSelectTab('jenjang')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
-              activeTab === 'jenjang'
-                ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-[#E8C55A]'
-            }`}
-          >
-            <Layers className="h-4 w-4 text-[#D4AF37]" />
-            Jenjang Pendidikan ({jenjangList.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSelectTab('mapel')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
-              activeTab === 'mapel'
-                ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-[#E8C55A]'
-            }`}
-          >
-            <BookOpen className="h-4 w-4 text-[#D4AF37]" />
-            Kitab &amp; Mapel ({mataPelajaranList.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSelectTab('jadwal')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
-              activeTab === 'jadwal'
-                ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-[#E8C55A]'
-            }`}
-          >
-            <CalendarClock className="h-4 w-4 text-[#D4AF37]" />
-            Jadwal Pelajaran ({jadwalPelajaranList.length})
-          </button>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          {masterSubTabs.map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleSelectTab(tab.id)}
+                className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-all cursor-pointer ${
+                  isActive
+                    ? 'border-[#C59B27]/55 dark:border-[#D4AF37]/50 bg-gradient-to-r from-[#0B3D2E] to-[#13533E] dark:from-[#14533E] dark:to-[#1B684E] text-white shadow-sm'
+                    : 'border-slate-200/85 dark:border-[#1E3B31] bg-slate-50/75 dark:bg-[#0A1914]/85 text-slate-700 dark:text-slate-300 hover:border-[#0B3D2E]/35 dark:hover:border-[#D4AF37]/40 hover:bg-emerald-50/50 dark:hover:bg-[#132B23] hover:text-[#0B3D2E] dark:hover:text-[#E8C55A]'
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span
+                    className={
+                      isActive
+                        ? 'text-[#E8C55A]'
+                        : 'text-[#0B3D2E]/75 dark:text-[#D4AF37]/85'
+                    }
+                  >
+                    {tab.icon}
+                  </span>
+                  <span className="truncate">{tab.label}</span>
+                </span>
+                <span
+                  className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                    isActive
+                      ? 'bg-white/15 text-[#F6DF90]'
+                      : 'bg-white dark:bg-[#132B23] text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-[#214237]'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -1402,7 +1422,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       {/* TAB 1: KELAS & HALAQAH + WALI KELAS & MAPEL ACUAN                     */}
       {/* ===================================================================== */}
       {activeTab === 'kelas' && (
-        <div className="space-y-6">
+        <div className="space-y-4">
           <datalist id="wali-kelas-staff-datalist">
             {staffList.map((st) => (
               <option key={st.id} value={st.nama} />
@@ -1424,7 +1444,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           {canManage && (
             <form
               onSubmit={handleAddKelas}
-              className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm"
+              className="rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-white/90 dark:bg-[#0D201A]/90 backdrop-blur-sm p-6 shadow-sm"
             >
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1506,7 +1526,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           )}
 
           {/* Daftar Kelas + Ekspor / Impor Excel & CSV */}
-          <div className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm space-y-4">
+          <div className="rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-white/90 dark:bg-[#0D201A]/90 backdrop-blur-sm p-6 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-[#19332A] pb-3.5">
               <div>
                 <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -1844,7 +1864,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       {activeTab === 'asrama' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* KOLOM KIRI: DAERAH / ASRAMA */}
-          <div className="space-y-4 rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-5 shadow-sm lg:col-span-5">
+          <div className="space-y-4 rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-white/90 dark:bg-[#0D201A]/90 backdrop-blur-sm p-5 shadow-sm lg:col-span-5">
             <div className="flex items-center gap-2 border-b border-slate-100 dark:border-[#19332A] pb-3">
               <Building2 className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200" />
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -2042,7 +2062,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           </div>
 
           {/* KOLOM KANAN: NAMA KAMAR PADA DAERAH TERPILIH */}
-          <div className="space-y-4 rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-5 shadow-sm lg:col-span-7">
+          <div className="space-y-4 rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-white/90 dark:bg-[#0D201A]/90 backdrop-blur-sm p-5 shadow-sm lg:col-span-7">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#19332A] pb-3">
               <div className="flex items-center gap-2">
                 <DoorOpen className="h-4 w-4 text-[#0B3D2E] dark:text-emerald-200" />
@@ -2223,11 +2243,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       {/* TAB 3: JENJANG PENDIDIKAN                                             */}
       {/* ===================================================================== */}
       {activeTab === 'jenjang' && (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {canManage && onCreateJenjang && (
             <form
               onSubmit={handleAddJenjang}
-              className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm"
+              className="rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-white/90 dark:bg-[#0D201A]/90 backdrop-blur-sm p-6 shadow-sm"
             >
               <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
                 <Plus className="h-4 w-4" />
@@ -2300,7 +2320,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
             </form>
           )}
 
-          <div className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm">
+          <div className="rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-white/90 dark:bg-[#0D201A]/90 backdrop-blur-sm p-6 shadow-sm">
             {sortedJenjang.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#1E3B31] py-10 text-center text-xs text-slate-500 dark:text-slate-400">
                 Belum ada master Jenjang Pendidikan. Tambahkan melalui formulir di atas agar tampil di PSB.
@@ -2490,12 +2510,12 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       {/* TAB 4: DATA KITAB / MATA PELAJARAN PER JENJANG/KELAS & KOP RAPOR      */}
       {/* ===================================================================== */}
       {activeTab === 'mapel' && (
-        <div className="space-y-6">
+        <div className="space-y-4">
 
           {canManage && onCreateMapel && (
             <form
               onSubmit={handleAddMapel}
-              className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm"
+              className="rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-white/90 dark:bg-[#0D201A]/90 backdrop-blur-sm p-6 shadow-sm"
             >
               <div className="mb-4">
                 <h3 className="flex items-center gap-2 text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
@@ -2589,7 +2609,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
             </form>
           )}
 
-          <div className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm space-y-4">
+          <div className="rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-white/90 dark:bg-[#0D201A]/90 backdrop-blur-sm p-6 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-[#19332A] pb-3.5">
               <div>
                 <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -2901,7 +2921,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
           {canManage && onUpdateRaporConfig && (
             <form
               onSubmit={handleSaveRaporKopConfig}
-              className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm space-y-4"
+              className="rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-white/90 dark:bg-[#0D201A]/90 backdrop-blur-sm p-6 shadow-sm space-y-4"
             >
               <div>
                 <h4 className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
@@ -3029,11 +3049,11 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
       {/* TAB 5: JADWAL PELAJARAN                                               */}
       {/* ===================================================================== */}
       {activeTab === 'jadwal' && (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {canManage && onCreateJadwal && (
             <form
               onSubmit={handleAddJadwal}
-              className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm"
+              className="rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-white/90 dark:bg-[#0D201A]/90 backdrop-blur-sm p-6 shadow-sm"
             >
               <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-[#0B3D2E] dark:text-emerald-200">
                 <Plus className="h-4 w-4" />
@@ -3213,7 +3233,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
             </form>
           )}
 
-          <div className="rounded-2xl border border-slate-200 dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-sm">
+          <div className="rounded-2xl border border-slate-200/80 dark:border-[#1E3B31] bg-white/90 dark:bg-[#0D201A]/90 backdrop-blur-sm p-6 shadow-sm">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 Daftar Jadwal Pelajaran Terintegrasi ({filteredJadwalList.length})

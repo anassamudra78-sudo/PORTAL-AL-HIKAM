@@ -1929,7 +1929,7 @@ export function PengurusPortal({
 
           {/* ADMINISTRASI DATA TERPADU (SANTRI, STAF, WALI, KELAS & KAMAR) */}
           {section === 'santri' && rbac.allowedSections.has('santri') && (
-            <div className="space-y-6">
+            <div className="space-y-4">
               <PageHeader
                 title="Administrasi Data Pesantren"
                 subtitle="Data induk santri, asatidz & pengurus, wali santri, serta kelas & kamar terhubung dalam satu sumber data."
@@ -1938,7 +1938,7 @@ export function PengurusPortal({
                     <button
                       type="button"
                       onClick={() => setSection('psb')}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#0C3B2E] to-[#134E3D] dark:from-[#14533E] dark:to-[#1B684E] border border-[#D4AF37]/30 hover:brightness-110 text-white text-xs font-semibold shadow-xs cursor-pointer whitespace-nowrap transition-all"
                     >
                       <UserPlus className="w-3.5 h-3.5 text-[#E3BA54]" />
                       <span>Daftarkan Santri Baru</span>
@@ -1947,93 +1947,118 @@ export function PengurusPortal({
                 }
               />
 
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div className="inline-flex flex-wrap p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1 self-start">
-                  {(
-                    [
-                      { id: 'santri', label: `Data Santri (${scopedSantri.length})` },
-                      { id: 'staf', label: `Asatidz & Pengurus (${staff.length})` },
-                      {
-                        id: 'wali',
-                        label: `Data Wali (${accounts.filter((a) => a.role === 'wali_santri').length})`,
-                      },
-                      {
-                        id: 'kelas_kamar',
-                        label: `Master Akademik & Asrama (${kelas.length} / ${daerahAsrama.length})`,
-                      },
-                    ] as const
-                  ).map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setAdminTab(t.id)}
-                      className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
-                        adminTab === t.id
-                          ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
-                          : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
-                      }`}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
+              <div className="space-y-4">
+                <div className="rounded-2xl border border-[#DCE6E0]/90 dark:border-[#1E3B31] bg-white/80 dark:bg-[#0D201A]/80 backdrop-blur-md p-1.5 shadow-xs">
+                  <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap">
+                    {(
+                      [
+                        { id: 'santri', label: 'Data Santri', count: `${scopedSantri.length}` },
+                        { id: 'staf', label: 'Asatidz & Pengurus', count: `${staff.length}` },
+                        {
+                          id: 'wali',
+                          label: 'Data Wali',
+                          count: `${accounts.filter((a) => a.role === 'wali_santri').length}`,
+                        },
+                        {
+                          id: 'kelas_kamar',
+                          label: 'Master Akademik & Asrama',
+                          count: `${kelas.length}/${daerahAsrama.length}`,
+                        },
+                      ] as const
+                    ).map((t) => {
+                      const isActive = adminTab === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setAdminTab(t.id)}
+                          className={`inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border px-3.5 text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                            isActive
+                              ? 'border-[#C59B27]/50 dark:border-[#D4AF37]/50 bg-gradient-to-r from-[#EBF5F0] via-[#F4F8F2] to-[#FBF5E3] dark:from-[#123A2C] dark:via-[#143E2F] dark:to-[#242819] text-[#0B3D2E] dark:text-[#F4D97C] shadow-xs'
+                              : 'border-transparent text-[#526B61] dark:text-slate-300 hover:bg-[#F3F8F5] dark:hover:bg-[#132B23] hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
+                          }`}
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full transition-colors ${
+                              isActive
+                                ? 'bg-[#C59B27] dark:bg-[#E8C55A]'
+                                : 'bg-[#CBD7D1] dark:bg-[#2A4C40]'
+                            }`}
+                          />
+                          <span>{t.label}</span>
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                              isActive
+                                ? 'bg-[#0B3D2E]/10 dark:bg-[#D4AF37]/20 text-[#0B3D2E] dark:text-[#F6DF90]'
+                                : 'bg-[#E9F0EC] dark:bg-[#132B23] text-[#526B61] dark:text-slate-400'
+                            }`}
+                          >
+                            {t.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 {adminTab === 'santri' && (
-                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end">
-                    <div className="relative w-full sm:w-64">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#DCE6E0]/90 dark:border-[#1E3B31] bg-white/85 dark:bg-[#0D201A]/85 backdrop-blur-md p-3 shadow-xs">
+                    <div className="relative w-full sm:w-72">
                       <Search className="w-4 h-4 text-[#647D73] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="search"
                         value={santriSearch}
                         onChange={(e) => setSantriSearch(e.target.value)}
                         placeholder="Cari nama, NIS, asrama, atau token QR..."
-                        className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+                        className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                       />
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void exportSantriSpreadsheet(filteredSantri, 'xlsx')}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
-                    >
-                      <FileSpreadsheet className="w-3.5 h-3.5 text-[#14533E] dark:text-emerald-300" />
-                      <span>Ekspor Excel</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void exportSantriSpreadsheet(filteredSantri, 'csv')}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-xs font-semibold text-[#4C635A] dark:text-slate-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>CSV</span>
-                    </button>
-                    {rbac.canPsbAdmin && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void downloadSantriTemplate('xlsx')}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-xs font-medium text-[#526B61] dark:text-slate-300 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Template Excel</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={importingSantri}
-                          onClick={() => santriFileInputRef.current?.click()}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
-                        >
-                          <Upload className="w-3.5 h-3.5 text-[#E3BA54]" />
-                          <span>{importingSantri ? 'Mengimpor...' : 'Impor Excel / CSV'}</span>
-                        </button>
-                        <input
-                          ref={santriFileInputRef}
-                          type="file"
-                          accept=".xlsx,.csv"
-                          onChange={(e) => void handleImportSantriFile(e)}
-                          className="hidden"
-                        />
-                      </>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void exportSantriSpreadsheet(filteredSantri, 'xlsx')}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5 text-[#14533E] dark:text-emerald-300" />
+                        <span>Ekspor Excel</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void exportSantriSpreadsheet(filteredSantri, 'csv')}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-xs font-semibold text-[#4C635A] dark:text-slate-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>CSV</span>
+                      </button>
+                      {rbac.canPsbAdmin && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void downloadSantriTemplate('xlsx')}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-xs font-medium text-[#526B61] dark:text-slate-300 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Template Excel</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={importingSantri}
+                            onClick={() => santriFileInputRef.current?.click()}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                          >
+                            <Upload className="w-3.5 h-3.5 text-[#E3BA54]" />
+                            <span>{importingSantri ? 'Mengimpor...' : 'Impor Excel / CSV'}</span>
+                          </button>
+                          <input
+                            ref={santriFileInputRef}
+                            type="file"
+                            accept=".xlsx,.csv"
+                            onChange={(e) => void handleImportSantriFile(e)}
+                            className="hidden"
+                          />
+                        </>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
