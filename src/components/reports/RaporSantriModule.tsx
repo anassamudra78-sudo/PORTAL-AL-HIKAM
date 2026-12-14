@@ -27,6 +27,7 @@ import type {
   SikapRapor,
   StaffRecord,
 } from '../../shared/types';
+import { hasMapelKelasScope, mapelBelongsToKelas } from '../../shared/relations';
 
 interface RaporSantriModuleProps {
   santriList: SantriRecord[];
@@ -161,7 +162,8 @@ function resolveClassMapels(
   kelasObj: KelasRecord | undefined,
   santriJenjang: string,
   allMapels: MataPelajaranRecord[],
-  classNilai: NilaiRecord[]
+  classNilai: NilaiRecord[],
+  fallbackKelasName?: string
 ): Array<{
   id: string;
   kode?: string;
@@ -192,6 +194,9 @@ function resolveClassMapels(
     result.push(mp);
   };
 
+  const targetKelas: Pick<KelasRecord, 'id' | 'namaKelas'> | undefined =
+    kelasObj ?? (fallbackKelasName?.trim() ? { id: '', namaKelas: fallbackKelasName.trim() } : undefined);
+
   if (kelasObj && Array.isArray(kelasObj.mapelIds) && kelasObj.mapelIds.length > 0) {
     for (const id of kelasObj.mapelIds) {
       const found = activeMapels.find((m) => m.id === id);
@@ -205,20 +210,35 @@ function resolveClassMapels(
         });
       }
     }
-  } else {
-    const progKey = norm(kelasObj?.program || santriJenjang);
-    const matched = activeMapels.filter((m) => {
-      if (kelasObj && m.kelasId && m.kelasId === kelasObj.id) return true;
-      if (progKey && norm(m.jenjangNama) === progKey) return true;
-      return false;
+  }
+
+  const progKey = norm(kelasObj?.program || santriJenjang);
+  const hasExplicitPicker = Boolean(
+    kelasObj && Array.isArray(kelasObj.mapelIds) && kelasObj.mapelIds.length > 0
+  );
+  const matched = activeMapels.filter((m) => {
+    if (targetKelas && mapelBelongsToKelas(m, targetKelas)) return true;
+    if (!hasExplicitPicker && progKey && !hasMapelKelasScope(m) && norm(m.jenjangNama) === progKey) {
+      return true;
+    }
+    return false;
+  });
+
+  for (const m of matched) {
+    pushUnique({
+      id: m.id,
+      kode: m.kode,
+      namaPelajaran: m.namaPelajaran,
+      kategori: m.kategori === 'Kitab Kuning' ? 'Diniyah' : m.kategori,
+      kkm: m.kkm ?? 75,
     });
+  }
 
-    const sourceList =
-      matched.length > 0
-        ? matched
-        : activeMapels.filter((m) => !m.jenjangNama?.trim() && !m.kelasId);
-    const finalMaster = sourceList.length > 0 ? sourceList : activeMapels;
-
+  if (result.length === 0) {
+    const generalMapels = activeMapels.filter(
+      (m) => !m.jenjangNama?.trim() && !hasMapelKelasScope(m)
+    );
+    const finalMaster = generalMapels.length > 0 ? generalMapels : activeMapels;
     for (const m of finalMaster) {
       pushUnique({
         id: m.id,
@@ -353,7 +373,8 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
       selectedSantriKelas,
       selectedSantri.jenjang,
       mataPelajaranList,
-      classNilaiList
+      classNilaiList,
+      selectedSantri.namaKelas
     );
   }, [selectedSantri, selectedSantriKelas, mataPelajaranList, classNilaiList]);
 
@@ -561,15 +582,15 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
     }
   };
 
-  const openPrintWindowFallback = () => {
+  const openPrintWindowFallback = (): boolean => {
     const sheetEl = document.getElementById('lembar-rapor');
-    if (!sheetEl) return;
+    if (!sheetEl) return false;
     const styleTags = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
       .map((el) => el.outerHTML)
       .join('\n');
     const safeTitle = (selectedSantri?.nama || 'Santri').replace(/[<>]/g, '');
     const printWin = window.open('', '_blank', 'width=960,height=1100');
-    if (!printWin) return;
+    if (!printWin) return false;
     printWin.document.open();
     printWin.document.write(`<!doctype html>
 <html lang="id">
@@ -587,26 +608,43 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
     .rapor-print-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
     .rapor-print-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
     .rapor-print-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
-    @media print { body { padding: 0; } }
+    @media print { .no-print { display: none !important; } body { padding: 0; } }
   </style>
 </head>
 <body>
+  <div class="no-print" style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px;">
+    <button type="button" onclick="window.print()" style="background:#14452F;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:700;cursor:pointer;">Cetak / Simpan PDF</button>
+    <button type="button" onclick="window.close()" style="background:#fff;color:#14241E;border:1px solid #cbd5e1;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer;">Tutup</button>
+  </div>
   ${sheetEl.outerHTML}
   <script>
-    window.addEventListener('load', function () {
-      setTimeout(function () {
-        window.focus();
-        window.print();
-      }, 250);
-    });
+    (function () {
+      var printed = false;
+      function triggerPrint() {
+        if (printed) return;
+        printed = true;
+        setTimeout(function () {
+          window.focus();
+          window.print();
+        }, 250);
+      }
+      if (document.readyState === 'complete') {
+        triggerPrint();
+      } else {
+        window.addEventListener('load', triggerPrint, { once: true });
+        setTimeout(triggerPrint, 600);
+      }
+    })();
   </script>
 </body>
 </html>`);
     printWin.document.close();
+    return true;
   };
 
   const handleCetakRapor = () => {
     if (!selectedSantri) return;
+    setSaveError(null);
     if (!previewOpen) {
       flushSync(() => {
         setPreviewOpen(true);
@@ -645,8 +683,12 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
     })();
 
     if (printFailed || (isInsideIframe && !beforePrintFired && elapsed < 40)) {
-      cleanup();
-      openPrintWindowFallback();
+      const opened = openPrintWindowFallback();
+      if (opened) {
+        cleanup();
+      } else {
+        setTimeout(cleanup, 4000);
+      }
       return;
     }
 

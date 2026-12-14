@@ -604,6 +604,8 @@ export interface MataPelajaranRecord {
   jenjangNama?: string;
   kelasId?: string;
   kelasNama?: string;
+  kelasIds?: string[];
+  kelasNamas?: string[];
   aktif: boolean;
 }
 

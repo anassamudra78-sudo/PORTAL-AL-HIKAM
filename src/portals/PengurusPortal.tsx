@@ -1077,6 +1077,8 @@ export function PengurusPortal({
     jenjangNama?: string;
     kelasId?: string;
     kelasNama?: string;
+    kelasIds?: string[];
+    kelasNamas?: string[];
   }) => {
     await apiRequest('/api/mata-pelajaran', { method: 'POST', body: payload });
     await loadData();
@@ -1093,6 +1095,8 @@ export function PengurusPortal({
       jenjangNama?: string;
       kelasId?: string;
       kelasNama?: string;
+      kelasIds?: string[];
+      kelasNamas?: string[];
     }
   ) => {
     await apiRequest(`/api/mata-pelajaran/${id}`, { method: 'PUT', body: payload });

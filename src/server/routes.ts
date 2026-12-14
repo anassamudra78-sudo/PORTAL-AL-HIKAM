@@ -5397,9 +5397,30 @@ export function createApiRouter(): Router {
           : 75;
       const kategoriRaw = cleanStr(req.body?.kategori, 30);
       const jenjangNama = cleanStr(req.body?.jenjangNama, 100);
-      const kelasId = cleanStr(req.body?.kelasId, 60);
-      const matchedKelas = kelasId ? store.kelas.find((k) => k.id === kelasId) : undefined;
-      const kelasNama = cleanStr(req.body?.kelasNama, 100) || matchedKelas?.namaKelas || '';
+      const rawKelasIds = Array.isArray(req.body?.kelasIds)
+        ? (req.body.kelasIds as unknown[]).map((v) => cleanStr(v, 60)).filter(Boolean)
+        : [];
+      const singleKelasId = cleanStr(req.body?.kelasId, 60);
+      const kelasIds = Array.from(
+        new Set(rawKelasIds.length > 0 ? rawKelasIds : singleKelasId ? [singleKelasId] : [])
+      ).slice(0, 50);
+
+      const rawKelasNamas = Array.isArray(req.body?.kelasNamas)
+        ? (req.body.kelasNamas as unknown[]).map((v) => cleanStr(v, 100)).filter(Boolean)
+        : [];
+      const resolvedNamesFromIds = kelasIds
+        .map((kid) => store.kelas.find((k) => k.id === kid)?.namaKelas || '')
+        .filter(Boolean);
+      const singleKelasNama = cleanStr(req.body?.kelasNama, 100);
+      const kelasNamasMap = new Map<string, string>();
+      for (const nm of [...rawKelasNamas, ...resolvedNamesFromIds, ...(singleKelasNama ? [singleKelasNama] : [])]) {
+        const key = nm.toLowerCase();
+        if (nm && !kelasNamasMap.has(key)) kelasNamasMap.set(key, nm);
+      }
+      const kelasNamas = Array.from(kelasNamasMap.values()).slice(0, 50);
+
+      const kelasId = kelasIds[0] || '';
+      const kelasNama = kelasNamas[0] || '';
       const aktif = req.body?.aktif === false ? false : true;
 
       if (!namaPelajaran) {
@@ -5427,6 +5448,8 @@ export function createApiRouter(): Router {
         jenjangNama: jenjangNama || undefined,
         ...(kelasId ? { kelasId } : {}),
         ...(kelasNama ? { kelasNama } : {}),
+        ...(kelasIds.length > 0 ? { kelasIds } : {}),
+        ...(kelasNamas.length > 0 ? { kelasNamas } : {}),
         aktif,
       };
       store.mataPelajaran.push(created);
@@ -5572,14 +5595,41 @@ export function createApiRouter(): Router {
         const jn = cleanStr(req.body.jenjangNama, 100);
         target.jenjangNama = jn || undefined;
       }
-      if (req.body?.kelasId !== undefined) {
-        const kid = cleanStr(req.body.kelasId, 60);
-        target.kelasId = kid || undefined;
-        const kMatch = kid ? store.kelas.find((k) => k.id === kid) : undefined;
-        target.kelasNama = cleanStr(req.body?.kelasNama, 100) || kMatch?.namaKelas || undefined;
+      if (
+        req.body?.kelasIds !== undefined ||
+        req.body?.kelasNamas !== undefined ||
+        req.body?.kelasId !== undefined
+      ) {
+        const rawKelasIds = Array.isArray(req.body?.kelasIds)
+          ? (req.body.kelasIds as unknown[]).map((v) => cleanStr(v, 60)).filter(Boolean)
+          : [];
+        const singleKelasId = cleanStr(req.body?.kelasId, 60);
+        const kelasIds = Array.from(
+          new Set(rawKelasIds.length > 0 ? rawKelasIds : singleKelasId ? [singleKelasId] : [])
+        ).slice(0, 50);
+
+        const rawKelasNamas = Array.isArray(req.body?.kelasNamas)
+          ? (req.body.kelasNamas as unknown[]).map((v) => cleanStr(v, 100)).filter(Boolean)
+          : [];
+        const resolvedNamesFromIds = kelasIds
+          .map((kid) => store.kelas.find((k) => k.id === kid)?.namaKelas || '')
+          .filter(Boolean);
+        const singleKelasNama = cleanStr(req.body?.kelasNama, 100);
+        const kelasNamasMap = new Map<string, string>();
+        for (const nm of [...rawKelasNamas, ...resolvedNamesFromIds, ...(singleKelasNama ? [singleKelasNama] : [])]) {
+          const key = nm.toLowerCase();
+          if (nm && !kelasNamasMap.has(key)) kelasNamasMap.set(key, nm);
+        }
+        const kelasNamas = Array.from(kelasNamasMap.values()).slice(0, 50);
+
+        target.kelasIds = kelasIds.length > 0 ? kelasIds : undefined;
+        target.kelasNamas = kelasNamas.length > 0 ? kelasNamas : undefined;
+        target.kelasId = kelasIds[0] || undefined;
+        target.kelasNama = kelasNamas[0] || undefined;
       } else if (req.body?.kelasNama !== undefined) {
         const kn = cleanStr(req.body.kelasNama, 100);
         target.kelasNama = kn || undefined;
+        target.kelasNamas = kn ? [kn] : undefined;
       }
       if (typeof req.body?.aktif === 'boolean') {
         target.aktif = req.body.aktif;

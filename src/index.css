@@ -627,11 +627,20 @@ html:not(.dark) [role='dialog'] select option {
   body.printing-rapor aside,
   body.printing-rapor .st-sidebar,
   body.printing-rapor .st-bottomnav,
-  body.printing-rapor .st-hamburger {
+  body.printing-rapor .st-hamburger,
+  body:has(.rapor-print-portal) #root,
+  body:has(.rapor-print-portal) .no-print,
+  body:has(.rapor-print-portal) header,
+  body:has(.rapor-print-portal) nav,
+  body:has(.rapor-print-portal) aside,
+  body:has(.rapor-print-portal) .st-sidebar,
+  body:has(.rapor-print-portal) .st-bottomnav,
+  body:has(.rapor-print-portal) .st-hamburger {
     display: none !important;
   }
 
-  body.printing-rapor .rapor-print-portal {
+  body.printing-rapor .rapor-print-portal,
+  body:has(.rapor-print-portal) .rapor-print-portal {
     position: static !important;
     inset: auto !important;
     display: block !important;
@@ -644,7 +653,8 @@ html:not(.dark) [role='dialog'] select option {
     background: #FFFFFF !important;
   }
 
-  body.printing-rapor .rapor-print-portal > div {
+  body.printing-rapor .rapor-print-portal > div,
+  body:has(.rapor-print-portal) .rapor-print-portal > div {
     max-width: 100% !important;
     height: auto !important;
     overflow: visible !important;
@@ -653,7 +663,10 @@ html:not(.dark) [role='dialog'] select option {
 
   body.printing-rapor #lembar-rapor,
   body.printing-rapor .rapor-print-sheet,
-  body.printing-rapor .rapor-print-sheet > div {
+  body.printing-rapor .rapor-print-sheet > div,
+  body:has(.rapor-print-portal) #lembar-rapor,
+  body:has(.rapor-print-portal) .rapor-print-sheet,
+  body:has(.rapor-print-portal) .rapor-print-sheet > div {
     position: static !important;
     height: auto !important;
     max-height: none !important;
@@ -661,7 +674,9 @@ html:not(.dark) [role='dialog'] select option {
   }
 
   body.printing-rapor #lembar-rapor,
-  body.printing-rapor .rapor-print-sheet {
+  body.printing-rapor .rapor-print-sheet,
+  body:has(.rapor-print-portal) #lembar-rapor,
+  body:has(.rapor-print-portal) .rapor-print-sheet {
     box-shadow: none !important;
     border-radius: 4px !important;
     width: 100% !important;
@@ -671,46 +686,51 @@ html:not(.dark) [role='dialog'] select option {
     print-color-adjust: exact !important;
   }
 
-  body.printing-rapor .rapor-print-sheet * {
+  body.printing-rapor .rapor-print-sheet *,
+  body:has(.rapor-print-portal) .rapor-print-sheet * {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
 
-  body.printing-rapor .rapor-overflow-table {
+  body.printing-rapor .rapor-overflow-table,
+  body:has(.rapor-print-portal) .rapor-overflow-table {
     overflow: visible !important;
   }
 
-  body.printing-rapor .rapor-overflow-table table {
+  body.printing-rapor .rapor-overflow-table table,
+  body:has(.rapor-print-portal) .rapor-overflow-table table {
     min-width: 0 !important;
     width: 100% !important;
   }
 
-  body.printing-rapor .rapor-print-grid-2 {
+  body.printing-rapor .rapor-print-grid-2,
+  body:has(.rapor-print-portal) .rapor-print-grid-2 {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 
-  body.printing-rapor .rapor-print-grid-3 {
+  body.printing-rapor .rapor-print-grid-3,
+  body:has(.rapor-print-portal) .rapor-print-grid-3 {
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
   }
 
-  body.printing-rapor .rapor-print-grid-4 {
+  body.printing-rapor .rapor-print-grid-4,
+  body:has(.rapor-print-portal) .rapor-print-grid-4 {
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
   }
 
-  body.printing-rapor .rapor-avoid-break {
+  body.printing-rapor .rapor-avoid-break,
+  body:has(.rapor-print-portal) .rapor-avoid-break {
     break-inside: avoid;
     page-break-inside: avoid;
   }
 
-  body.printing-rapor .no-print {
-    display: none !important;
-  }
-
-  body.printing-rapor table {
+  body.printing-rapor table,
+  body:has(.rapor-print-portal) table {
     page-break-inside: auto;
   }
 
-  body.printing-rapor tr {
+  body.printing-rapor tr,
+  body:has(.rapor-print-portal) tr {
     page-break-inside: avoid;
     page-break-after: auto;
   }

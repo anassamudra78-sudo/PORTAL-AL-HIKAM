@@ -7355,27 +7355,63 @@ export async function dispatchPortalRequest<T>(
         : 75;
     const kategoriRaw = cleanStr(body.kategori, 30);
     const jenjangNama = cleanStr(body.jenjangNama, 100);
-    const kelasId = cleanStr(body.kelasId, 60);
-    const matchedKelas = kelasId
-      ? store.kelas.find((k) => normalizeRefId(k.id) === normalizeRefId(kelasId))
-      : undefined;
-    const kelasNama = cleanStr(body.kelasNama, 100) || matchedKelas?.namaKelas || '';
+    const rawKelasIds = Array.isArray(body.kelasIds)
+      ? (body.kelasIds as unknown[]).map((v) => cleanStr(v, 60)).filter(Boolean)
+      : [];
+    const singleKelasId = cleanStr(body.kelasId, 60);
+    const kelasIds = Array.from(
+      new Set(rawKelasIds.length > 0 ? rawKelasIds : singleKelasId ? [singleKelasId] : [])
+    ).slice(0, 50);
+
+    const rawKelasNamas = Array.isArray(body.kelasNamas)
+      ? (body.kelasNamas as unknown[]).map((v) => cleanStr(v, 100)).filter(Boolean)
+      : [];
+    const resolvedNamesFromIds = kelasIds
+      .map((kid) => store.kelas.find((k) => normalizeRefId(k.id) === normalizeRefId(kid))?.namaKelas || '')
+      .filter(Boolean);
+    const singleKelasNama = cleanStr(body.kelasNama, 100);
+    const kelasNamasMap = new Map<string, string>();
+    for (const nm of [...rawKelasNamas, ...resolvedNamesFromIds, ...(singleKelasNama ? [singleKelasNama] : [])]) {
+      const key = normalizeTextKey(nm);
+      if (nm && key && !kelasNamasMap.has(key)) kelasNamasMap.set(key, nm);
+    }
+    const kelasNamas = Array.from(kelasNamasMap.values()).slice(0, 50);
+
+    const kelasId = kelasIds[0] || '';
+    const kelasNama = kelasNamas[0] || '';
     const aktif = body.aktif === false ? false : true;
 
     if (!namaPelajaran) {
       throw new BackendHttpError('Nama Kitab / Mata Pelajaran wajib diisi.', 400);
     }
+    const incomingScopeKey = [...kelasIds.map(normalizeRefId), ...kelasNamas.map(normalizeTextKey)]
+      .filter(Boolean)
+      .sort()
+      .join('|');
     if (
-      store.mataPelajaran.some(
-        (m) =>
-          (kode && m.kode && normalizeTextKey(m.kode) === normalizeTextKey(kode)) ||
-          (normalizeTextKey(m.namaPelajaran) === normalizeTextKey(namaPelajaran) &&
-            normalizeTextKey(m.jenjangNama || '') === normalizeTextKey(jenjangNama || '') &&
-            normalizeRefId(m.kelasId || '') === normalizeRefId(kelasId || ''))
-      )
+      store.mataPelajaran.some((m) => {
+        if (kode && m.kode && normalizeTextKey(m.kode) === normalizeTextKey(kode)) {
+          return true;
+        }
+        const existingIds = Array.isArray(m.kelasIds) ? m.kelasIds : m.kelasId ? [m.kelasId] : [];
+        const existingNames = Array.isArray(m.kelasNamas)
+          ? m.kelasNamas
+          : m.kelasNama
+            ? [m.kelasNama]
+            : [];
+        const existingScopeKey = [...existingIds.map(normalizeRefId), ...existingNames.map(normalizeTextKey)]
+          .filter(Boolean)
+          .sort()
+          .join('|');
+        return (
+          normalizeTextKey(m.namaPelajaran) === normalizeTextKey(namaPelajaran) &&
+          normalizeTextKey(m.jenjangNama || '') === normalizeTextKey(jenjangNama || '') &&
+          existingScopeKey === incomingScopeKey
+        );
+      })
     ) {
       throw new BackendHttpError(
-        `Kitab / Mata Pelajaran "${namaPelajaran}"${kode ? ` (Kode ${kode})` : ''} sudah terdaftar untuk jenjang/kelas ini.`,
+        `Kitab / Mata Pelajaran "${namaPelajaran}"${kode ? ` (Kode ${kode})` : ''} sudah terdaftar untuk kelas ini.`,
         409
       );
     }
@@ -7401,6 +7437,8 @@ export async function dispatchPortalRequest<T>(
       jenjangNama: jenjangNama || undefined,
       ...(kelasId ? { kelasId } : {}),
       ...(kelasNama ? { kelasNama } : {}),
+      ...(kelasIds.length > 0 ? { kelasIds } : {}),
+      ...(kelasNamas.length > 0 ? { kelasNamas } : {}),
       aktif,
     };
     store.mataPelajaran.push(created);
@@ -7531,20 +7569,77 @@ export async function dispatchPortalRequest<T>(
     const nextNama = cleanStr(body.namaPelajaran, 120) || target.namaPelajaran;
     const nextJenjang =
       body.jenjangNama !== undefined ? cleanStr(body.jenjangNama, 100) : target.jenjangNama || '';
-    const nextKelasId =
-      body.kelasId !== undefined ? cleanStr(body.kelasId, 60) : target.kelasId || '';
+    const hasKelasPayload =
+      body.kelasIds !== undefined || body.kelasNamas !== undefined || body.kelasId !== undefined;
+    const rawPutKelasIds = Array.isArray(body.kelasIds)
+      ? (body.kelasIds as unknown[]).map((v) => cleanStr(v, 60)).filter(Boolean)
+      : [];
+    const singlePutKelasId = cleanStr(body.kelasId, 60);
+    const nextKelasIds = hasKelasPayload
+      ? Array.from(
+          new Set(
+            rawPutKelasIds.length > 0
+              ? rawPutKelasIds
+              : singlePutKelasId
+                ? [singlePutKelasId]
+                : []
+          )
+        ).slice(0, 50)
+      : Array.isArray(target.kelasIds)
+        ? target.kelasIds
+        : target.kelasId
+          ? [target.kelasId]
+          : [];
+    const rawPutKelasNamas = Array.isArray(body.kelasNamas)
+      ? (body.kelasNamas as unknown[]).map((v) => cleanStr(v, 100)).filter(Boolean)
+      : [];
+    const resolvedPutNames = nextKelasIds
+      .map((kid) => store.kelas.find((k) => normalizeRefId(k.id) === normalizeRefId(kid))?.namaKelas || '')
+      .filter(Boolean);
+    const singlePutKelasNama = cleanStr(body.kelasNama, 100);
+    const nextKelasNamasMap = new Map<string, string>();
+    if (hasKelasPayload) {
+      for (const nm of [...rawPutKelasNamas, ...resolvedPutNames, ...(singlePutKelasNama ? [singlePutKelasNama] : [])]) {
+        const key = normalizeTextKey(nm);
+        if (nm && key && !nextKelasNamasMap.has(key)) nextKelasNamasMap.set(key, nm);
+      }
+    }
+    const nextKelasNamas = hasKelasPayload
+      ? Array.from(nextKelasNamasMap.values()).slice(0, 50)
+      : Array.isArray(target.kelasNamas)
+        ? target.kelasNamas
+        : target.kelasNama
+          ? [target.kelasNama]
+          : [];
+    const nextScopeKey = [...nextKelasIds.map(normalizeRefId), ...nextKelasNamas.map(normalizeTextKey)]
+      .filter(Boolean)
+      .sort()
+      .join('|');
     if (
-      store.mataPelajaran.some(
-        (m) =>
-          m.id !== target.id &&
-          ((nextKode && m.kode && normalizeTextKey(m.kode) === normalizeTextKey(nextKode)) ||
-            (normalizeTextKey(m.namaPelajaran) === normalizeTextKey(nextNama) &&
-              normalizeTextKey(m.jenjangNama || '') === normalizeTextKey(nextJenjang) &&
-              normalizeRefId(m.kelasId || '') === normalizeRefId(nextKelasId)))
-      )
+      store.mataPelajaran.some((m) => {
+        if (m.id === target.id) return false;
+        if (nextKode && m.kode && normalizeTextKey(m.kode) === normalizeTextKey(nextKode)) {
+          return true;
+        }
+        const existingIds = Array.isArray(m.kelasIds) ? m.kelasIds : m.kelasId ? [m.kelasId] : [];
+        const existingNames = Array.isArray(m.kelasNamas)
+          ? m.kelasNamas
+          : m.kelasNama
+            ? [m.kelasNama]
+            : [];
+        const existingScopeKey = [...existingIds.map(normalizeRefId), ...existingNames.map(normalizeTextKey)]
+          .filter(Boolean)
+          .sort()
+          .join('|');
+        return (
+          normalizeTextKey(m.namaPelajaran) === normalizeTextKey(nextNama) &&
+          normalizeTextKey(m.jenjangNama || '') === normalizeTextKey(nextJenjang) &&
+          existingScopeKey === nextScopeKey
+        );
+      })
     ) {
       throw new BackendHttpError(
-        `Kitab / Mata Pelajaran "${nextNama}"${nextKode ? ` (${nextKode})` : ''} sudah digunakan untuk jenjang/kelas ini.`,
+        `Kitab / Mata Pelajaran "${nextNama}"${nextKode ? ` (${nextKode})` : ''} sudah digunakan untuk kelas ini.`,
         409
       );
     }
@@ -7582,17 +7677,15 @@ export async function dispatchPortalRequest<T>(
       const jn = cleanStr(body.jenjangNama, 100);
       target.jenjangNama = jn || undefined;
     }
-    if (body.kelasId !== undefined) {
-      const kid = cleanStr(body.kelasId, 60);
-      target.kelasId = kid || undefined;
-      const kMatch = kid
-        ? store.kelas.find((k) => normalizeRefId(k.id) === normalizeRefId(kid))
-        : undefined;
-      target.kelasNama =
-        cleanStr(body.kelasNama, 100) || kMatch?.namaKelas || undefined;
+    if (hasKelasPayload) {
+      target.kelasIds = nextKelasIds.length > 0 ? nextKelasIds : undefined;
+      target.kelasNamas = nextKelasNamas.length > 0 ? nextKelasNamas : undefined;
+      target.kelasId = nextKelasIds[0] || undefined;
+      target.kelasNama = nextKelasNamas[0] || undefined;
     } else if (body.kelasNama !== undefined) {
       const kn = cleanStr(body.kelasNama, 100);
       target.kelasNama = kn || undefined;
+      target.kelasNamas = kn ? [kn] : undefined;
     }
     if (typeof body.aktif === 'boolean') {
       target.aktif = body.aktif;

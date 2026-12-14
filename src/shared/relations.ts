@@ -6,6 +6,7 @@ import {
   type JenjangRecord,
   type KamarAsramaRecord,
   type KelasRecord,
+  type MataPelajaranRecord,
   type SantriRecord,
   type StaffRanah,
   type StaffRecord,
@@ -173,4 +174,66 @@ export function accountMatchesRole(
   role: UserRole
 ): boolean {
   return getUserRoles(user).includes(role);
+}
+
+export function getMapelKelasIds(
+  mapel: Pick<MataPelajaranRecord, 'kelasId' | 'kelasIds'>
+): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  const pushId = (raw: unknown) => {
+    const id = normalizeRefId(raw);
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    result.push(id);
+  };
+  if (Array.isArray(mapel.kelasIds)) {
+    for (const id of mapel.kelasIds) pushId(id);
+  }
+  pushId(mapel.kelasId);
+  return result;
+}
+
+export function getMapelKelasNames(
+  mapel: Pick<MataPelajaranRecord, 'kelasId' | 'kelasNama' | 'kelasIds' | 'kelasNamas'>,
+  allKelas?: Pick<KelasRecord, 'id' | 'namaKelas'>[]
+): string[] {
+  const map = new Map<string, string>();
+  const pushName = (raw: unknown) => {
+    if (typeof raw !== 'string') return;
+    const trimmed = raw.trim();
+    const key = normalizeTextKey(trimmed);
+    if (!key || map.has(key)) return;
+    map.set(key, trimmed);
+  };
+  if (Array.isArray(allKelas) && allKelas.length > 0) {
+    for (const kid of getMapelKelasIds(mapel)) {
+      const matched = allKelas.find((k) => normalizeRefId(k.id) === kid);
+      if (matched) pushName(matched.namaKelas);
+    }
+  }
+  if (Array.isArray(mapel.kelasNamas)) {
+    for (const kn of mapel.kelasNamas) pushName(kn);
+  }
+  pushName(mapel.kelasNama);
+  return Array.from(map.values());
+}
+
+export function hasMapelKelasScope(
+  mapel: Pick<MataPelajaranRecord, 'kelasId' | 'kelasNama' | 'kelasIds' | 'kelasNamas'>
+): boolean {
+  return getMapelKelasIds(mapel).length > 0 || getMapelKelasNames(mapel).length > 0;
+}
+
+export function mapelBelongsToKelas(
+  mapel: Pick<MataPelajaranRecord, 'kelasId' | 'kelasNama' | 'kelasIds' | 'kelasNamas'>,
+  kelas: Pick<KelasRecord, 'id' | 'namaKelas'>
+): boolean {
+  const targetId = normalizeRefId(kelas.id);
+  if (targetId && getMapelKelasIds(mapel).includes(targetId)) {
+    return true;
+  }
+  const targetNameKey = normalizeTextKey(kelas.namaKelas);
+  if (!targetNameKey) return false;
+  return getMapelKelasNames(mapel).some((n) => normalizeTextKey(n) === targetNameKey);
 }

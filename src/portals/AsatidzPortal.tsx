@@ -37,6 +37,7 @@ import { apiRequest } from '../lib/api';
 import { formatDateId } from '../lib/format';
 import { useNotificationInbox } from '../lib/notificationsRead';
 import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
+import { hasMapelKelasScope, mapelBelongsToKelas } from '../shared/relations';
 import { usePortalSwrCache } from '../lib/portalSwrCache';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
@@ -433,12 +434,35 @@ export function AsatidzPortal({
     return nilai.filter((n) => scopedSantriIds.has(n.santriId));
   }, [nilai, scopedSantriIds, userKomplek]);
 
+  const santriInNilKelas = useMemo(() => {
+    if (!nilKelasId) return [];
+    return scopedSantri.filter((s) => s.kelasId === nilKelasId);
+  }, [scopedSantri, nilKelasId]);
+
   const nilMapelOptions = useMemo(() => {
+    const selectedKelasObj = nilKelasId
+      ? kelas.find((k) => k.id === nilKelasId)
+      : undefined;
+    const selectedKelasMapelIds = new Set(selectedKelasObj?.mapelIds ?? []);
+    const selectedProgLower = (selectedKelasObj?.program || '').trim().toLowerCase();
+    const santriIdsInKelas = new Set(santriInNilKelas.map((s) => s.id));
+
     const map = new Map<
       string,
       { value: string; label: string; bidang: NilaiBidang; diampu: boolean }
     >();
     for (const m of activeKitabList) {
+      if (selectedKelasObj) {
+        const hasKelasScope = hasMapelKelasScope(m);
+        const matchesKelas =
+          selectedKelasMapelIds.has(m.id) ||
+          (hasKelasScope
+            ? mapelBelongsToKelas(m, selectedKelasObj)
+            : m.jenjangNama?.trim()
+              ? m.jenjangNama.trim().toLowerCase() === selectedProgLower
+              : true);
+        if (!matchesKelas) continue;
+      }
       const name = (m.namaPelajaran ?? '').trim();
       const key = name.toLowerCase();
       if (!key || map.has(key)) continue;
@@ -453,6 +477,9 @@ export function AsatidzPortal({
       });
     }
     for (const n of scopedNilai) {
+      if (selectedKelasObj && !santriIdsInKelas.has(n.santriId) && n.kelasId !== selectedKelasObj.id) {
+        continue;
+      }
       const name = (n.mataPelajaran ?? '').trim();
       const key = name.toLowerCase();
       if (!key || map.has(key)) continue;
@@ -464,7 +491,7 @@ export function AsatidzPortal({
       });
     }
     return Array.from(map.values());
-  }, [activeKitabList, diampuKitabSet, scopedNilai]);
+  }, [activeKitabList, diampuKitabSet, scopedNilai, nilKelasId, kelas, santriInNilKelas]);
 
   useEffect(() => {
     if (kelas.length > 0 && (!nilKelasId || !kelas.some((k) => k.id === nilKelasId))) {
@@ -477,16 +504,13 @@ export function AsatidzPortal({
     if (nilMapelOptions.length > 0 && (!nilMapel || !nilMapelOptions.some((o) => o.value === nilMapel))) {
       setNilMapel(nilMapelOptions[0].value);
       setNilKategori(nilMapelOptions[0].bidang);
+    } else if (nilMapelOptions.length === 0 && nilMapel) {
+      setNilMapel('');
     }
   }, [nilMapelOptions, nilMapel]);
 
   const resolvedNilMapel =
     nilMapel === '__custom__' ? (nilCustomMapel ?? '').trim() : (nilMapel ?? '').trim();
-
-  const santriInNilKelas = useMemo(() => {
-    if (!nilKelasId) return [];
-    return scopedSantri.filter((s) => s.kelasId === nilKelasId);
-  }, [scopedSantri, nilKelasId]);
 
   const activeNilContextKey = `${nilKelasId}||${resolvedNilMapel.toLowerCase()}`;
   const prevNilContextKeyRef = useRef<string>('');

@@ -15,7 +15,11 @@ async function startServer() {
   await store.init();
 
   const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
+  const PORT =
+    process.env.NODE_ENV !== 'production' ||
+    (process.env.NGINX_PORT && process.env.PORT === process.env.NGINX_PORT)
+      ? Number(process.env.DEFAULT_APP_PORT) || 3000
+      : Number(process.env.PORT) || 3000;
 
   app.disable('x-powered-by');
   app.use(express.json({ limit: '5mb' }));
