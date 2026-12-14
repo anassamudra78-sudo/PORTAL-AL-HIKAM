@@ -1008,7 +1008,7 @@ export function AsatidzPortal({
                           />
                         ) : (
                           <span>
-                            {user.nama
+                            {(user.nama || 'AS')
                               .split(/\s+/)
                               .filter(Boolean)
                               .slice(0, 2)
@@ -1020,9 +1020,9 @@ export function AsatidzPortal({
                       <div className="min-w-0">
                         <div className="text-xs font-medium text-[#D4AF37]">
                           Assalamu&apos;alaikum,{' '}
-                          {user.jabatan.toLowerCase().includes('administrator')
+                          {(user.jabatan || '').toLowerCase().includes('administrator')
                             ? 'Asatidz / Ustadz'
-                            : user.jabatan}
+                            : user.jabatan || 'Asatidz / Ustadz'}
                         </div>
                         <h1 className="font-display text-lg sm:text-xl font-bold text-white leading-snug mt-0.5 truncate">
                           {user.nama}

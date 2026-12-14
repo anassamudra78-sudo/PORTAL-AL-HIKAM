@@ -126,13 +126,17 @@ class AppErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState>
                 if (this.props.onResetSession) {
                   this.setState({ hasError: false, errorMessage: '' });
                   this.props.onResetSession();
-                } else if (typeof window !== 'undefined') {
-                  window.location.reload();
+                } else {
+                  clearPersistedSession();
+                  this.setState({ hasError: false, errorMessage: '' });
+                  if (typeof window !== 'undefined') {
+                    window.location.href = '/';
+                  }
                 }
               }}
               className="px-4 py-2 rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-[#0B3D2E] dark:text-emerald-200 text-xs font-semibold cursor-pointer"
             >
-              {this.props.onResetSession ? 'Kembali ke Halaman Masuk' : 'Muat Ulang Halaman'}
+              {this.props.onResetSession ? 'Kembali ke Halaman Masuk' : 'Reset Sesi & Muat Ulang'}
             </button>
           </div>
         </div>
@@ -205,6 +209,24 @@ function enforceCanonicalPortalUrl(
   return blocked;
 }
 
+function sanitizeUserAccount(raw: UserAccount | null | undefined): UserAccount | null {
+  if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || typeof raw.role !== 'string') {
+    return null;
+  }
+  return {
+    ...raw,
+    username: typeof raw.username === 'string' ? raw.username : '',
+    nama: typeof raw.nama === 'string' && raw.nama.trim() ? raw.nama : 'Pengguna Portal',
+    jabatan: typeof raw.jabatan === 'string' ? raw.jabatan : '',
+    unit: typeof raw.unit === 'string' ? raw.unit : '',
+    kodeIdentitas: typeof raw.kodeIdentitas === 'string' ? raw.kodeIdentitas : '',
+    roles: Array.isArray(raw.roles) ? raw.roles : undefined,
+    anakIds: Array.isArray(raw.anakIds) ? raw.anakIds : undefined,
+    linkedSantriIds: Array.isArray(raw.linkedSantriIds) ? raw.linkedSantriIds : undefined,
+    kitabDiampuIds: Array.isArray(raw.kitabDiampuIds) ? raw.kitabDiampuIds : undefined,
+  };
+}
+
 function AppContent() {
   const backActions = useBackNavigationActions();
   const isNativeApp =
@@ -220,7 +242,11 @@ function AppContent() {
       (window.navigator as unknown as { standalone?: boolean }).standalone === true
     );
   });
-  const [initialPersistedSession] = useState(() => getPersistedSession());
+  const [initialPersistedSession] = useState(() => {
+    const session = getPersistedSession();
+    const safeUser = sanitizeUserAccount(session?.user);
+    return session && safeUser ? { ...session, user: safeUser } : null;
+  });
   const [hasEnteredPortal, setHasEnteredPortal] = useState<boolean>(
     () => isNativeApp || isStandalonePwa || Boolean(initialPersistedSession)
   );
@@ -388,23 +414,24 @@ function AppContent() {
   }, [user, activeRealm]);
 
   const handleAuthenticated = (authenticatedUser: UserAccount) => {
+    const safeUser = sanitizeUserAccount(authenticatedUser) ?? authenticatedUser;
     clearPortalSwrCache();
     setAccessWarning(null);
-    const initialRoles = getUserRoles(authenticatedUser);
+    const initialRoles = getUserRoles(safeUser);
     const primaryRole = initialRoles[0];
     setActiveRealm(primaryRole);
     const activeToken = getAuthToken();
     if (activeToken) {
       savePersistedSession({
         token: activeToken,
-        user: authenticatedUser,
-        role: authenticatedUser.role,
+        user: safeUser,
+        role: safeUser.role,
         portal: primaryRole,
         loginAt: new Date().toISOString(),
       });
     }
     enforceCanonicalPortalUrl(primaryRole, initialRoles);
-    setUser(authenticatedUser);
+    setUser(safeUser);
   };
 
   const handleLogout = async () => {

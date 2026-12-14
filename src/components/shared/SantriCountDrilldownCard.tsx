@@ -17,14 +17,15 @@ interface SantriCountDrilldownCardProps {
   onChangeKomplek?: (val: KomplekSantri | 'Semua') => void;
 }
 
-export function resolveUserKomplek(user: UserAccount): KomplekSantri | 'Semua' {
+export function resolveUserKomplek(user?: Partial<UserAccount> | null): KomplekSantri | 'Semua' {
+  if (!user) return 'Putra';
   if (user.role === 'dewan_pengasuh' || user.role === 'superadmin') {
     return user.komplek || 'Semua';
   }
   if (user.komplek === 'Putra' || user.komplek === 'Putri') {
     return user.komplek;
   }
-  const combined = `${user.unit} ${user.jabatan}`.toLowerCase();
+  const combined = `${user.unit ?? ''} ${user.jabatan ?? ''}`.toLowerCase();
   if (combined.includes('putri')) return 'Putri';
   return 'Putra';
 }
@@ -35,7 +36,11 @@ export function SantriCountDrilldownCard({
   activeKomplek,
   onChangeKomplek,
 }: SantriCountDrilldownCardProps) {
-  const canSwitchAll = user.role === 'dewan_pengasuh' || user.role === 'superadmin';
+  const safeSantriList = useMemo(
+    () => (Array.isArray(santriList) ? santriList : []),
+    [santriList]
+  );
+  const canSwitchAll = user?.role === 'dewan_pengasuh' || user?.role === 'superadmin';
   const defaultKomplek = resolveUserKomplek(user);
   const [internalKomplek, setInternalKomplek] = useState<KomplekSantri | 'Semua'>(defaultKomplek);
 
@@ -51,20 +56,20 @@ export function SantriCountDrilldownCard({
   const [selectedKamar, setSelectedKamar] = useState<string>('SEMUA');
 
   const santriByKomplek = useMemo(() => {
-    return santriList.filter((s) => {
-      if (s.status === 'pendaftar_baru') return false;
+    return safeSantriList.filter((s) => {
+      if (!s || s.status === 'pendaftar_baru') return false;
       if (selectedKomplek === 'Semua') return true;
       return s.jenisKelamin === selectedKomplek;
     });
-  }, [santriList, selectedKomplek]);
+  }, [safeSantriList, selectedKomplek]);
 
   const pendaftarBaruCount = useMemo(() => {
-    return santriList.filter((s) => {
-      if (s.status !== 'pendaftar_baru') return false;
+    return safeSantriList.filter((s) => {
+      if (!s || s.status !== 'pendaftar_baru') return false;
       if (selectedKomplek === 'Semua') return true;
       return s.jenisKelamin === selectedKomplek;
     }).length;
-  }, [santriList, selectedKomplek]);
+  }, [safeSantriList, selectedKomplek]);
 
   const kelasOptions = useMemo(() => {
     const set = new Set<string>();

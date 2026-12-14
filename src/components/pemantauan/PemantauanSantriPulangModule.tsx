@@ -61,8 +61,20 @@ function getKepulanganBadge(row: PemantauanSantriPulangRow): {
 export function PemantauanSantriPulangModule({
   data,
 }: {
-  data: PemantauanPulangSummary;
+  data: PemantauanPulangSummary | null | undefined;
 }) {
+  const safeData: PemantauanPulangSummary = useMemo(
+    () => ({
+      totalSantri: data?.totalSantri ?? 0,
+      diPesantren: data?.diPesantren ?? 0,
+      sedangPulang: data?.sedangPulang ?? 0,
+      izinKeluar: data?.izinKeluar ?? 0,
+      belumKembaliSesuaiJadwal: data?.belumKembaliSesuaiJadwal ?? 0,
+      daftar: Array.isArray(data?.daftar) ? data.daftar : [],
+    }),
+    [data]
+  );
+
   const [categoryTab, setCategoryTab] = useState<'semua' | 'izin_pulang' | 'izin_keluar'>('semua');
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
@@ -76,13 +88,13 @@ export function PemantauanSantriPulangModule({
   };
 
   const pulangList = useMemo(
-    () => data.daftar.filter((row) => row.jenisIzin === 'Izin Pulang'),
-    [data.daftar]
+    () => safeData.daftar.filter((row) => row?.jenisIzin === 'Izin Pulang'),
+    [safeData.daftar]
   );
 
   const keluarList = useMemo(
-    () => data.daftar.filter((row) => row.jenisIzin !== 'Izin Pulang'),
-    [data.daftar]
+    () => safeData.daftar.filter((row) => row?.jenisIzin !== 'Izin Pulang'),
+    [safeData.daftar]
   );
 
   const filteredRows = useMemo(() => {
@@ -92,15 +104,16 @@ export function PemantauanSantriPulangModule({
         ? pulangList
         : categoryTab === 'izin_keluar'
         ? keluarList
-        : data.daftar;
+        : safeData.daftar;
 
     return base.filter((row) => {
+      if (!row) return false;
       if (
         q &&
-        !row.namaSantri.toLowerCase().includes(q) &&
-        !row.nis.includes(q) &&
-        !row.namaKelas.toLowerCase().includes(q) &&
-        !row.alasanPulang.toLowerCase().includes(q) &&
+        !(row.namaSantri ?? '').toLowerCase().includes(q) &&
+        !(row.nis ?? '').includes(q) &&
+        !(row.namaKelas ?? '').toLowerCase().includes(q) &&
+        !(row.alasanPulang ?? '').toLowerCase().includes(q) &&
         !(row.tujuan ?? '').toLowerCase().includes(q)
       ) {
         return false;
@@ -125,25 +138,25 @@ export function PemantauanSantriPulangModule({
       }
       return true;
     });
-  }, [data.daftar, pulangList, keluarList, categoryTab, search, statusFilter, dateFilter]);
+  }, [safeData.daftar, pulangList, keluarList, categoryTab, search, statusFilter, dateFilter]);
 
   const totalMasihDiLuar = useMemo(
     () =>
-      data.daftar.filter(
+      safeData.daftar.filter(
         (r) =>
           r.statusKepulangan === 'sedang_pulang' ||
           r.statusKepulangan === 'izin_keluar_biasa' ||
           r.statusKepulangan === 'belum_kembali_terlambat'
       ).length,
-    [data.daftar]
+    [safeData.daftar]
   );
   const totalSudahKembali = useMemo(
-    () => data.daftar.filter((r) => r.statusKepulangan === 'sudah_kembali').length,
-    [data.daftar]
+    () => safeData.daftar.filter((r) => r.statusKepulangan === 'sudah_kembali').length,
+    [safeData.daftar]
   );
   const totalMenunggu = useMemo(
-    () => data.daftar.filter((r) => r.statusKepulangan === 'menunggu_keberangkatan').length,
-    [data.daftar]
+    () => safeData.daftar.filter((r) => r.statusKepulangan === 'menunggu_keberangkatan').length,
+    [safeData.daftar]
   );
 
   const pulangMasihDiLuar = useMemo(
@@ -188,7 +201,7 @@ export function PemantauanSantriPulangModule({
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
         <MetricTile
           label="Total Santri Aktif"
-          value={data.totalSantri}
+          value={safeData.totalSantri}
           detail="Tampilkan semua catatan"
           accent="emerald"
           onClick={() => {
@@ -201,7 +214,7 @@ export function PemantauanSantriPulangModule({
         />
         <MetricTile
           label="Berada di Pesantren"
-          value={data.diPesantren}
+          value={safeData.diPesantren}
           detail="Filter di lingkungan pondok"
           accent="teal"
           onClick={() => {
@@ -212,7 +225,7 @@ export function PemantauanSantriPulangModule({
         />
         <MetricTile
           label="Sedang Pulang"
-          value={data.sedangPulang}
+          value={safeData.sedangPulang}
           detail="Filter izin pulang"
           accent="amber"
           onClick={() => {
@@ -223,7 +236,7 @@ export function PemantauanSantriPulangModule({
         />
         <MetricTile
           label="Izin Keluar Sementara"
-          value={data.izinKeluar}
+          value={safeData.izinKeluar}
           detail="Filter keluar sementara"
           accent="blue"
           onClick={() => {
@@ -234,9 +247,9 @@ export function PemantauanSantriPulangModule({
         />
         <MetricTile
           label="Belum Kembali Jadwal"
-          value={data.belumKembaliSesuaiJadwal}
+          value={safeData.belumKembaliSesuaiJadwal}
           detail="Filter lewat batas waktu"
-          accent={data.belumKembaliSesuaiJadwal > 0 ? 'danger' : 'purple'}
+          accent={safeData.belumKembaliSesuaiJadwal > 0 ? 'danger' : 'purple'}
           onClick={() => {
             setCategoryTab('semua');
             setStatusFilter('belum_kembali_terlambat');
@@ -258,7 +271,7 @@ export function PemantauanSantriPulangModule({
         >
           <div className="text-[11px] font-semibold opacity-80">Semua Pemantauan Gerbang</div>
           <div className="mt-1 font-display text-base sm:text-lg font-bold tabular-nums leading-snug">
-            Riwayat Gerbang: {data.daftar.length} Catatan
+            Riwayat Gerbang: {safeData.daftar.length} Catatan
           </div>
           <div className="mt-1 text-[11px] opacity-80 tabular-nums">
             {totalMasihDiLuar} masih di luar · {totalSudahKembali} sudah kembali

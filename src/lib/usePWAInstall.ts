@@ -99,9 +99,11 @@ export function usePWAInstall() {
     setDeferredPrompt(null);
   };
 
-  const install = async () => {
+  const installWithStatus = async (): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
     const promptEvent = deferredPrompt ?? deferredPromptOrGlobal();
-    if (!promptEvent) return false;
+    if (!promptEvent || isInstalled || cachedAppInstalled) {
+      return 'unavailable';
+    }
     try {
       await promptEvent.prompt();
       const { outcome } = await promptEvent.userChoice;
@@ -112,13 +114,18 @@ export function usePWAInstall() {
           window.__pwaInstalled = true;
         }
         setIsInstalled(true);
-        return true;
+        return 'accepted';
       }
-      return false;
+      return 'dismissed';
     } catch {
       clearPrompt();
-      return false;
+      return 'unavailable';
     }
+  };
+
+  const install = async () => {
+    const status = await installWithStatus();
+    return status === 'accepted';
   };
 
   const activePrompt = deferredPrompt ?? deferredPromptOrGlobal();
@@ -129,5 +136,6 @@ export function usePWAInstall() {
     isInstalled,
     isIOS,
     install,
+    installWithStatus,
   };
 }

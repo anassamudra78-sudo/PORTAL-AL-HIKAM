@@ -260,75 +260,91 @@ export function DewanPengasuhPortal({
   const [avatarImgFailed, setAvatarImgFailed] = useState(false);
 
   const [metrics, setMetrics] = useState<OverviewMetrics | null>(
-    () => initialCache?.data.metrics ?? null
+    () => initialCache?.data?.metrics ?? null
   );
   const [kasUtamaVisible, setKasUtamaVisible] = useState(
-    () => initialCache?.data.kasUtamaVisible ?? false
+    () => initialCache?.data?.kasUtamaVisible ?? false
   );
-  const [santri, setSantri] = useState<SantriRecord[]>(() => initialCache?.data.santri ?? []);
-  const [staff, setStaff] = useState<StaffRecord[]>(() => initialCache?.data.staff ?? []);
-  const [kelas, setKelas] = useState<KelasRecord[]>(() => initialCache?.data.kelas ?? []);
-  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>(
-    () => initialCache?.data.jenjangList ?? []
+  const [santri, setSantri] = useState<SantriRecord[]>(() =>
+    Array.isArray(initialCache?.data?.santri) ? initialCache.data.santri : []
   );
-  const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>(
-    () => initialCache?.data.jadwalPelajaran ?? []
+  const [staff, setStaff] = useState<StaffRecord[]>(() =>
+    Array.isArray(initialCache?.data?.staff) ? initialCache.data.staff : []
   );
-  const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>(
-    () => initialCache?.data.mataPelajaranList ?? []
+  const [kelas, setKelas] = useState<KelasRecord[]>(() =>
+    Array.isArray(initialCache?.data?.kelas) ? initialCache.data.kelas : []
   );
-  const [absensi, setAbsensi] = useState<AbsensiRecord[]>(() => initialCache?.data.absensi ?? []);
-  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>(
-    () => initialCache?.data.perizinan ?? []
+  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>(() =>
+    Array.isArray(initialCache?.data?.jenjangList) ? initialCache.data.jenjangList : []
   );
-  const [nilai, setNilai] = useState<NilaiRecord[]>(() => initialCache?.data.nilai ?? []);
-  const [hafalan, setHafalan] = useState<HafalanRecord[]>(() => initialCache?.data.hafalan ?? []);
-  const [tagihan, setTagihan] = useState<TagihanRecord[]>(() => initialCache?.data.tagihan ?? []);
-  const [kas, setKas] = useState<KasRecord[]>(() => initialCache?.data.kas ?? []);
+  const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>(() =>
+    Array.isArray(initialCache?.data?.jadwalPelajaran) ? initialCache.data.jadwalPelajaran : []
+  );
+  const [mataPelajaranList, setMataPelajaranList] = useState<MataPelajaranRecord[]>(() =>
+    Array.isArray(initialCache?.data?.mataPelajaranList) ? initialCache.data.mataPelajaranList : []
+  );
+  const [absensi, setAbsensi] = useState<AbsensiRecord[]>(() =>
+    Array.isArray(initialCache?.data?.absensi) ? initialCache.data.absensi : []
+  );
+  const [perizinan, setPerizinan] = useState<PerizinanRecord[]>(() =>
+    Array.isArray(initialCache?.data?.perizinan) ? initialCache.data.perizinan : []
+  );
+  const [nilai, setNilai] = useState<NilaiRecord[]>(() =>
+    Array.isArray(initialCache?.data?.nilai) ? initialCache.data.nilai : []
+  );
+  const [hafalan, setHafalan] = useState<HafalanRecord[]>(() =>
+    Array.isArray(initialCache?.data?.hafalan) ? initialCache.data.hafalan : []
+  );
+  const [tagihan, setTagihan] = useState<TagihanRecord[]>(() =>
+    Array.isArray(initialCache?.data?.tagihan) ? initialCache.data.tagihan : []
+  );
+  const [kas, setKas] = useState<KasRecord[]>(() =>
+    Array.isArray(initialCache?.data?.kas) ? initialCache.data.kas : []
+  );
   const [kasSantriData, setKasSantriData] = useState<KasSantriApiResponse | null>(
-    () => initialCache?.data.kasSantriData ?? null
+    () => initialCache?.data?.kasSantriData ?? null
   );
   const [kasSantriSearch, setKasSantriSearch] = useState('');
   const [kasSantriFilter, setKasSantriFilter] = useState<'semua' | 'lunas' | 'belum_bayar'>('semua');
 
-  const [kebijakan, setKebijakan] = useState<KebijakanRecord[]>(
-    () => initialCache?.data.kebijakan ?? []
+  const [kebijakan, setKebijakan] = useState<KebijakanRecord[]>(() =>
+    Array.isArray(initialCache?.data?.kebijakan) ? initialCache.data.kebijakan : []
   );
-  const [laporanBelajar, setLaporanBelajar] = useState<LaporanPembelajaranRecord[]>(
-    () => initialCache?.data.laporanBelajar ?? []
+  const [laporanBelajar, setLaporanBelajar] = useState<LaporanPembelajaranRecord[]>(() =>
+    Array.isArray(initialCache?.data?.laporanBelajar) ? initialCache.data.laporanBelajar : []
   );
-  const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>(
-    () => initialCache?.data.kedisiplinan ?? []
+  const [kedisiplinan, setKedisiplinan] = useState<KedisiplinanRecord[]>(() =>
+    Array.isArray(initialCache?.data?.kedisiplinan) ? initialCache.data.kedisiplinan : []
   );
-  const [jadwalHarian, setJadwalHarian] = useState<JadwalHarianItem[]>(
-    () => initialCache?.data.jadwalHarian ?? []
+  const [jadwalHarian, setJadwalHarian] = useState<JadwalHarianItem[]>(() =>
+    Array.isArray(initialCache?.data?.jadwalHarian) ? initialCache.data.jadwalHarian : []
   );
   const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(
-    () => initialCache?.data.pemantauanPulang ?? null
+    () => initialCache?.data?.pemantauanPulang ?? null
   );
   const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(
-    () => initialCache?.data.liburanData ?? null
+    () => initialCache?.data?.liburanData ?? null
   );
   const [selectedLiburanDate, setSelectedLiburanDate] = useState(
-    () => initialCache?.data.selectedLiburanDate ?? ''
+    () => initialCache?.data?.selectedLiburanDate ?? ''
   );
-  const [accounts, setAccounts] = useState<AdminAccountView[]>(
-    () => initialCache?.data.accounts ?? []
+  const [accounts, setAccounts] = useState<AdminAccountView[]>(() =>
+    Array.isArray(initialCache?.data?.accounts) ? initialCache.data.accounts : []
   );
-  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>(
-    () => initialCache?.data.auditLogs ?? []
+  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>(() =>
+    Array.isArray(initialCache?.data?.auditLogs) ? initialCache.data.auditLogs : []
   );
-  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>(
-    () => initialCache?.data.pengumuman ?? []
+  const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>(() =>
+    Array.isArray(initialCache?.data?.pengumuman) ? initialCache.data.pengumuman : []
   );
   const [tickerConfig, setTickerConfig] = useState<TickerConfig | null>(
-    () => initialCache?.data.tickerConfig ?? null
+    () => initialCache?.data?.tickerConfig ?? null
   );
-  const [raporList, setRaporList] = useState<RaporSantriRecord[]>(
-    () => initialCache?.data.raporList ?? []
+  const [raporList, setRaporList] = useState<RaporSantriRecord[]>(() =>
+    Array.isArray(initialCache?.data?.raporList) ? initialCache.data.raporList : []
   );
   const [raporConfig, setRaporConfig] = useState<RaporConfig | null>(
-    () => initialCache?.data.raporConfig ?? null
+    () => initialCache?.data?.raporConfig ?? null
   );
   const [rekapSubTab, setRekapSubTab] = useState<'rapor' | 'monitoring'>('rapor');
   const [tickerManagerOpen, setTickerManagerOpen] = useState(false);
@@ -435,40 +451,54 @@ export function DewanPengasuhPortal({
       const canSeeKasUtama = isSuperadminPreview
         ? Boolean(ov.metrics.tampilkanKasUtamaKePengasuh)
         : Boolean(keu.kasUtamaVisible ?? ov.metrics.kasUtamaVisible);
-      const nextJenjang = jnj.data ?? [];
-      const nextJadwalPelajaran = jpl.data ?? [];
-      const nextMapel = mpl.data ?? [];
-      const nextTagihan = canSeeKasUtama ? keu.tagihan : [];
-      const nextKas = canSeeKasUtama ? keu.kas : [];
-      const nextPengumuman = pgm.data ?? [];
-      const nextRaporList = rpr.data ?? [];
-      const nextRaporConfig = rpc.data ?? null;
+      const nextSantri = Array.isArray(snt?.data) ? snt.data : [];
+      const nextStaff = Array.isArray(stf?.data) ? stf.data : [];
+      const nextKelas = Array.isArray(kls?.data) ? kls.data : [];
+      const nextJenjang = Array.isArray(jnj?.data) ? jnj.data : [];
+      const nextJadwalPelajaran = Array.isArray(jpl?.data) ? jpl.data : [];
+      const nextMapel = Array.isArray(mpl?.data) ? mpl.data : [];
+      const nextAbsensi = Array.isArray(abs?.data) ? abs.data : [];
+      const nextPerizinan = Array.isArray(izn?.data) ? izn.data : [];
+      const nextNilai = Array.isArray(nil?.data) ? nil.data : [];
+      const nextHafalan = Array.isArray(hfl?.data) ? hfl.data : [];
+      const nextTagihan = canSeeKasUtama && Array.isArray(keu?.tagihan) ? keu.tagihan : [];
+      const nextKas = canSeeKasUtama && Array.isArray(keu?.kas) ? keu.kas : [];
+      const nextKebijakan = Array.isArray(kbj?.data) ? kbj.data : [];
+      const nextLaporanBelajar = Array.isArray(lpr?.data) ? lpr.data : [];
+      const nextKedisiplinan = Array.isArray(dsp?.data) ? dsp.data : [];
+      const nextAccounts = Array.isArray(acc?.data) ? acc.data : [];
+      const nextAuditLogs = Array.isArray(aud?.data) ? aud.data : [];
+      const nextJadwalHarian = Array.isArray(jhr?.data) ? jhr.data : [];
+      const nextPengumuman = Array.isArray(pgm?.data) ? pgm.data : [];
+      const nextRaporList = Array.isArray(rpr?.data) ? rpr.data : [];
+      const nextRaporConfig = rpc?.data ?? null;
+      const nextSelectedLiburanDate = lib?.tanggalTerpilih ?? '';
 
       setKasUtamaVisible(canSeeKasUtama);
-      setSantri(snt.data);
-      setStaff(stf.data);
-      setKelas(kls.data);
+      setSantri(nextSantri);
+      setStaff(nextStaff);
+      setKelas(nextKelas);
       setJenjangList(nextJenjang);
       setJadwalPelajaran(nextJadwalPelajaran);
       setMataPelajaranList(nextMapel);
-      setAbsensi(abs.data);
-      setPerizinan(izn.data);
-      setNilai(nil.data);
-      setHafalan(hfl.data);
+      setAbsensi(nextAbsensi);
+      setPerizinan(nextPerizinan);
+      setNilai(nextNilai);
+      setHafalan(nextHafalan);
       setTagihan(nextTagihan);
       setKas(nextKas);
-      setKasSantriData(ksn);
-      setKebijakan(kbj.data);
-      setLaporanBelajar(lpr.data);
-      setKedisiplinan(dsp.data);
-      setPemantauanPulang(pem);
-      setLiburanData(lib);
-      setSelectedLiburanDate(lib.tanggalTerpilih);
-      setAccounts(acc.data);
-      setAuditLogs(aud.data);
-      setJadwalHarian(jhr.data);
+      setKasSantriData(ksn ?? null);
+      setKebijakan(nextKebijakan);
+      setLaporanBelajar(nextLaporanBelajar);
+      setKedisiplinan(nextKedisiplinan);
+      setPemantauanPulang(pem ?? null);
+      setLiburanData(lib ?? null);
+      setSelectedLiburanDate(nextSelectedLiburanDate);
+      setAccounts(nextAccounts);
+      setAuditLogs(nextAuditLogs);
+      setJadwalHarian(nextJadwalHarian);
       setPengumuman(nextPengumuman);
-      const nextTickerConfig = tck.data ?? null;
+      const nextTickerConfig = tck?.data ?? null;
       setTickerConfig(nextTickerConfig);
       setRaporList(nextRaporList);
       setRaporConfig(nextRaporConfig);
@@ -477,28 +507,28 @@ export function DewanPengasuhPortal({
       swrCache.setSnapshot<DewanPengasuhCacheSnapshot>(cacheKey, {
         metrics: ov.metrics,
         kasUtamaVisible: canSeeKasUtama,
-        santri: snt.data,
-        staff: stf.data,
-        kelas: kls.data,
+        santri: nextSantri,
+        staff: nextStaff,
+        kelas: nextKelas,
         jenjangList: nextJenjang,
         jadwalPelajaran: nextJadwalPelajaran,
         mataPelajaranList: nextMapel,
-        absensi: abs.data,
-        perizinan: izn.data,
-        nilai: nil.data,
-        hafalan: hfl.data,
+        absensi: nextAbsensi,
+        perizinan: nextPerizinan,
+        nilai: nextNilai,
+        hafalan: nextHafalan,
         tagihan: nextTagihan,
         kas: nextKas,
-        kasSantriData: ksn,
-        kebijakan: kbj.data,
-        laporanBelajar: lpr.data,
-        kedisiplinan: dsp.data,
-        jadwalHarian: jhr.data,
-        pemantauanPulang: pem,
-        liburanData: lib,
-        selectedLiburanDate: lib.tanggalTerpilih,
-        accounts: acc.data,
-        auditLogs: aud.data,
+        kasSantriData: ksn ?? null,
+        kebijakan: nextKebijakan,
+        laporanBelajar: nextLaporanBelajar,
+        kedisiplinan: nextKedisiplinan,
+        jadwalHarian: nextJadwalHarian,
+        pemantauanPulang: pem ?? null,
+        liburanData: lib ?? null,
+        selectedLiburanDate: nextSelectedLiburanDate,
+        accounts: nextAccounts,
+        auditLogs: nextAuditLogs,
         pengumuman: nextPengumuman,
         tickerConfig: nextTickerConfig,
         raporList: nextRaporList,
@@ -645,9 +675,9 @@ export function DewanPengasuhPortal({
     if (!q) return scopedSantri;
     return scopedSantri.filter(
       (s) =>
-        s.nama.toLowerCase().includes(q) ||
-        s.nis.includes(q) ||
-        s.asrama.toLowerCase().includes(q)
+        (s.nama ?? '').toLowerCase().includes(q) ||
+        (s.nis ?? '').includes(q) ||
+        (s.asrama ?? '').toLowerCase().includes(q)
     );
   }, [scopedSantri, searchQuery]);
 
@@ -827,7 +857,7 @@ export function DewanPengasuhPortal({
 
   const pengasuhActivityStats = useMemo<StaffActivityStat[]>(() => {
     const ym = getJakartaPeriodeNow();
-    const laporanBulanIni = laporanBelajar.filter((lp) => lp.tanggal.startsWith(ym)).length;
+    const laporanBulanIni = laporanBelajar.filter((lp) => (lp.tanggal ?? '').startsWith(ym)).length;
     const kebijakanAktif = kebijakan.filter((kb) => kb.status === 'berlaku').length;
     return [
       {
@@ -915,7 +945,7 @@ export function DewanPengasuhPortal({
                           />
                         ) : (
                           <span>
-                            {user.nama
+                            {(user.nama || 'DP')
                               .split(/\s+/)
                               .filter(Boolean)
                               .slice(0, 2)
@@ -927,9 +957,9 @@ export function DewanPengasuhPortal({
                       <div className="min-w-0">
                         <div className="text-xs font-medium text-[#D4AF37]">
                           Assalamu&apos;alaikum,{' '}
-                          {user.jabatan.toLowerCase().includes('administrator')
+                          {(user.jabatan || '').toLowerCase().includes('administrator')
                             ? 'Dewan Pengasuh'
-                            : user.jabatan}
+                            : user.jabatan || 'Dewan Pengasuh'}
                         </div>
                         <h1 className="font-display text-lg sm:text-xl font-bold text-white leading-snug mt-0.5 truncate">
                           {user.nama}
@@ -1746,9 +1776,9 @@ export function DewanPengasuhPortal({
                                 const q = kasSantriSearch.trim().toLowerCase();
                                 if (!q) return true;
                                 return (
-                                  rec.namaSantri.toLowerCase().includes(q) ||
-                                  rec.nisSantri.includes(q) ||
-                                  rec.asrama.toLowerCase().includes(q)
+                                  (rec.namaSantri ?? '').toLowerCase().includes(q) ||
+                                  (rec.nisSantri ?? '').includes(q) ||
+                                  (rec.asrama ?? '').toLowerCase().includes(q)
                                 );
                               })
                               .map((rec) => (

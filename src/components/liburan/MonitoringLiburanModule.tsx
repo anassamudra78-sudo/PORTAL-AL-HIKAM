@@ -44,13 +44,51 @@ export function MonitoringLiburanModule({
   onChangeDate,
   onReload,
 }: {
-  data: MonitoringLiburanResponse;
+  data: MonitoringLiburanResponse | null | undefined;
   santriAll: SantriRecord[];
   canManage: boolean;
   selectedDate: string;
   onChangeDate: (tgl: string) => void;
   onReload: (tgl?: string) => Promise<void>;
 }) {
+  const safeSantriAll = useMemo(() => (Array.isArray(santriAll) ? santriAll : []), [santriAll]);
+  const safeData: MonitoringLiburanResponse = useMemo(
+    () => ({
+      config: {
+        id: data?.config?.id ?? 'liburan-default',
+        aktif: data?.config?.aktif ?? false,
+        namaPeriode: data?.config?.namaPeriode ?? 'Mode Liburan Resmi',
+        tanggalMulai: data?.config?.tanggalMulai ?? '',
+        tanggalBerakhir: data?.config?.tanggalBerakhir ?? '',
+        kelompokTipe: data?.config?.kelompokTipe ?? 'semua_aktif',
+        asramaTarget: data?.config?.asramaTarget ?? null,
+        santriIdsPilihan: Array.isArray(data?.config?.santriIdsPilihan)
+          ? data.config.santriIdsPilihan
+          : [],
+        targetHarianPersen: data?.config?.targetHarianPersen ?? 75,
+        catatanKebijakan: data?.config?.catatanKebijakan ?? '',
+        diperbaruiOleh: data?.config?.diperbaruiOleh ?? '',
+        diperbaruiPada: data?.config?.diperbaruiPada ?? '',
+        statusEfektif: data?.config?.statusEfektif ?? 'nonaktif',
+        autoNonaktifKarenaBerakhir: data?.config?.autoNonaktifKarenaBerakhir ?? false,
+        pesertaSantriIds: Array.isArray(data?.config?.pesertaSantriIds)
+          ? data.config.pesertaSantriIds
+          : [],
+      },
+      kegiatanMaster: Array.isArray(data?.kegiatanMaster) ? data.kegiatanMaster : [],
+      tanggalTerpilih: data?.tanggalTerpilih ?? selectedDate ?? '',
+      hariIni: data?.hariIni ?? selectedDate ?? '',
+      ringkasan: {
+        totalSantriLiburan: data?.ringkasan?.totalSantriLiburan ?? 0,
+        santriSudahMengisi: data?.ringkasan?.santriSudahMengisi ?? 0,
+        santriBelumMengisi: data?.ringkasan?.santriBelumMengisi ?? 0,
+        persentasePelaksanaan: data?.ringkasan?.persentasePelaksanaan ?? 0,
+      },
+      santriReports: Array.isArray(data?.santriReports) ? data.santriReports : [],
+    }),
+    [data, selectedDate]
+  );
+
   const [subTab, setSubTab] = useState<'monitoring' | 'jadwal'>('monitoring');
   const [search, setSearch] = useState('');
   const [fillFilter, setFillFilter] = useState<'semua' | 'sudah' | 'belum'>('semua');
@@ -66,23 +104,23 @@ export function MonitoringLiburanModule({
 
   // Mode Liburan Config Modal
   const [configModalOpen, setConfigModalOpen] = useState(false);
-  const [cfgAktif, setCfgAktif] = useState(data.config.aktif);
-  const [cfgNama, setCfgNama] = useState(data.config.namaPeriode);
-  const [cfgMulai, setCfgMulai] = useState(data.config.tanggalMulai);
-  const [cfgBerakhir, setCfgBerakhir] = useState(data.config.tanggalBerakhir);
+  const [cfgAktif, setCfgAktif] = useState(safeData.config.aktif);
+  const [cfgNama, setCfgNama] = useState(safeData.config.namaPeriode);
+  const [cfgMulai, setCfgMulai] = useState(safeData.config.tanggalMulai);
+  const [cfgBerakhir, setCfgBerakhir] = useState(safeData.config.tanggalBerakhir);
   const [cfgKelompok, setCfgKelompok] = useState<KelompokLiburanTipe>(
-    data.config.kelompokTipe
+    safeData.config.kelompokTipe
   );
   const [cfgAsrama, setCfgAsrama] = useState(
-    data.config.asramaTarget || 'Asrama Al-Farabi'
+    safeData.config.asramaTarget || 'Asrama Al-Farabi'
   );
   const [cfgPilihanIds, setCfgPilihanIds] = useState<string[]>(
-    data.config.santriIdsPilihan
+    safeData.config.santriIdsPilihan
   );
   const [cfgTargetPersen, setCfgTargetPersen] = useState(
-    String(data.config.targetHarianPersen)
+    String(safeData.config.targetHarianPersen)
   );
-  const [cfgCatatan, setCfgCatatan] = useState(data.config.catatanKebijakan);
+  const [cfgCatatan, setCfgCatatan] = useState(safeData.config.catatanKebijakan);
 
   // Kegiatan Master Modal (Add / Edit)
   const [kegiatanModalOpen, setKegiatanModalOpen] = useState(false);
@@ -95,15 +133,15 @@ export function MonitoringLiburanModule({
   const [kegWajib, setKegWajib] = useState(true);
 
   const openConfigModal = () => {
-    setCfgAktif(data.config.aktif);
-    setCfgNama(data.config.namaPeriode);
-    setCfgMulai(data.config.tanggalMulai);
-    setCfgBerakhir(data.config.tanggalBerakhir);
-    setCfgKelompok(data.config.kelompokTipe);
-    setCfgAsrama(data.config.asramaTarget || 'Asrama Al-Farabi');
-    setCfgPilihanIds(data.config.santriIdsPilihan);
-    setCfgTargetPersen(String(data.config.targetHarianPersen));
-    setCfgCatatan(data.config.catatanKebijakan);
+    setCfgAktif(safeData.config.aktif);
+    setCfgNama(safeData.config.namaPeriode);
+    setCfgMulai(safeData.config.tanggalMulai);
+    setCfgBerakhir(safeData.config.tanggalBerakhir);
+    setCfgKelompok(safeData.config.kelompokTipe);
+    setCfgAsrama(safeData.config.asramaTarget || 'Asrama Al-Farabi');
+    setCfgPilihanIds(safeData.config.santriIdsPilihan);
+    setCfgTargetPersen(String(safeData.config.targetHarianPersen));
+    setCfgCatatan(safeData.config.catatanKebijakan);
     setErrorMsg(null);
     setConfigModalOpen(true);
   };
@@ -213,12 +251,13 @@ export function MonitoringLiburanModule({
 
   const filteredReports = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return data.santriReports.filter((row) => {
+    return safeData.santriReports.filter((row) => {
+      if (!row) return false;
       if (
         q &&
-        !row.namaSantri.toLowerCase().includes(q) &&
-        !row.nis.includes(q) &&
-        !row.asrama.toLowerCase().includes(q)
+        !(row.namaSantri ?? '').toLowerCase().includes(q) &&
+        !(row.nis ?? '').includes(q) &&
+        !(row.asrama ?? '').toLowerCase().includes(q)
       ) {
         return false;
       }
@@ -226,19 +265,19 @@ export function MonitoringLiburanModule({
       if (fillFilter === 'belum' && row.sudahMengisiTanggalIni) return false;
       return true;
     });
-  }, [data.santriReports, search, fillFilter]);
+  }, [safeData.santriReports, search, fillFilter]);
 
   const asramaOptions = useMemo(
-    () => Array.from(new Set(santriAll.map((s) => s.asrama))),
-    [santriAll]
+    () => Array.from(new Set(safeSantriAll.map((s) => s?.asrama).filter(Boolean) as string[])),
+    [safeSantriAll]
   );
 
   const statusConfigLabel =
-    data.config.statusEfektif === 'aktif'
+    safeData.config.statusEfektif === 'aktif'
       ? { label: 'Mode Liburan Aktif', tone: 'success' as const }
-      : data.config.statusEfektif === 'berakhir'
+      : safeData.config.statusEfektif === 'berakhir'
       ? { label: 'Otomatis Nonaktif · Masa Liburan Berakhir', tone: 'warning' as const }
-      : data.config.statusEfektif === 'terjadwal'
+      : safeData.config.statusEfektif === 'terjadwal'
       ? { label: 'Terjadwal Akan Berlangsung', tone: 'info' as const }
       : { label: 'Mode Liburan Nonaktif', tone: 'neutral' as const };
 
@@ -253,24 +292,24 @@ export function MonitoringLiburanModule({
               tone={statusConfigLabel.tone}
             />
             <span className="text-xs text-[#597067] dark:text-slate-300 font-mono tabular-nums">
-              {formatDateId(data.config.tanggalMulai)} – {formatDateId(data.config.tanggalBerakhir)}
+              {formatDateId(safeData.config.tanggalMulai)} – {formatDateId(safeData.config.tanggalBerakhir)}
             </span>
             <span className="text-xs text-[#597067] dark:text-slate-300">
-              · Target Harian {data.config.targetHarianPersen}%
+              · Target Harian {safeData.config.targetHarianPersen}%
             </span>
           </div>
           <h2 className="font-display text-base sm:text-lg font-bold text-[#0C3B2E] dark:text-emerald-200">
-            {data.config.namaPeriode}
+            {safeData.config.namaPeriode}
           </h2>
           <p className="text-xs text-[#4C635A] dark:text-slate-300 max-w-3xl leading-relaxed">
             Kelompok peserta:{' '}
             <span className="font-semibold text-[#14241E] dark:text-slate-100">
-              {KELOMPOK_LABELS[data.config.kelompokTipe]}
-              {data.config.kelompokTipe === 'asrama' && data.config.asramaTarget
-                ? ` (${data.config.asramaTarget})`
+              {KELOMPOK_LABELS[safeData.config.kelompokTipe]}
+              {safeData.config.kelompokTipe === 'asrama' && safeData.config.asramaTarget
+                ? ` (${safeData.config.asramaTarget})`
                 : ''}
             </span>
-            . {data.config.catatanKebijakan}
+            . {safeData.config.catatanKebijakan}
           </p>
           <p className="text-[11px] text-[#785914] dark:text-amber-300 bg-[#FFFBEB] dark:bg-amber-950/40 border border-[#F59E0B]/30 dark:border-amber-700/50 rounded-md px-3 py-1.5 inline-block">
             Catatan Pembinaan: Fitur ini hanya aktif pada masa liburan resmi pesantren (bukan izin
@@ -314,8 +353,8 @@ export function MonitoringLiburanModule({
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         <MetricTile
           label="Total Santri Mengikuti Liburan"
-          value={data.ringkasan.totalSantriLiburan}
-          detail={`${data.kegiatanMaster.length} kegiatan harian`}
+          value={safeData.ringkasan.totalSantriLiburan}
+          detail={`${safeData.kegiatanMaster.length} kegiatan harian`}
           accent="emerald"
           onClick={() => {
             setSubTab('monitoring');
@@ -325,8 +364,8 @@ export function MonitoringLiburanModule({
         />
         <MetricTile
           label="Santri Sudah Mengisi Laporan"
-          value={data.ringkasan.santriSudahMengisi}
-          detail={`Pada ${formatDateId(data.tanggalTerpilih)}`}
+          value={safeData.ringkasan.santriSudahMengisi}
+          detail={`Pada ${formatDateId(safeData.tanggalTerpilih)}`}
           accent="teal"
           onClick={() => {
             setSubTab('monitoring');
@@ -336,9 +375,9 @@ export function MonitoringLiburanModule({
         />
         <MetricTile
           label="Santri Belum Mengisi Laporan"
-          value={data.ringkasan.santriBelumMengisi}
+          value={safeData.ringkasan.santriBelumMengisi}
           detail="Filter yang belum mengisi"
-          accent={data.ringkasan.santriBelumMengisi > 0 ? 'amber' : 'blue'}
+          accent={safeData.ringkasan.santriBelumMengisi > 0 ? 'amber' : 'blue'}
           onClick={() => {
             setSubTab('monitoring');
             setFillFilter('belum');
@@ -347,8 +386,8 @@ export function MonitoringLiburanModule({
         />
         <MetricTile
           label="Persentase Pelaksanaan Kegiatan"
-          value={`${data.ringkasan.persentasePelaksanaan}%`}
-          detail={`Target minimal ${data.config.targetHarianPersen}%`}
+          value={`${safeData.ringkasan.persentasePelaksanaan}%`}
+          detail={`Target minimal ${safeData.config.targetHarianPersen}%`}
           accent="purple"
           onClick={() => {
             setSubTab('jadwal');
@@ -383,7 +422,7 @@ export function MonitoringLiburanModule({
                 : 'text-[#526B61] dark:text-slate-300 hover:text-[#0C3B2E] dark:hover:text-[#E8C55A]'
             }`}
           >
-            Daftar Kegiatan Harian ({data.kegiatanMaster.length})
+            Daftar Kegiatan Harian ({safeData.kegiatanMaster.length})
           </button>
         </div>
 
@@ -438,7 +477,7 @@ export function MonitoringLiburanModule({
       {/* TAB A: MONITORING LAPORAN KEGIATAN SANTRI */}
       {subTab === 'monitoring' && (
         <DataPanel
-          title={`Rekap Laporan Kegiatan Santri — ${formatDateId(data.tanggalTerpilih)}`}
+          title={`Rekap Laporan Kegiatan Santri — ${formatDateId(safeData.tanggalTerpilih)}`}
           subtitle="Riwayat pengisian tetap tersimpan meskipun masa liburan telah berakhir."
           noPadding
         >
@@ -481,7 +520,7 @@ export function MonitoringLiburanModule({
                           valueLabel={`${row.persentase}%`}
                           percentage={row.persentase}
                           tone={
-                            row.persentase >= data.config.targetHarianPersen
+                            row.persentase >= safeData.config.targetHarianPersen
                               ? 'emerald'
                               : row.persentase > 0
                               ? 'gold'
@@ -555,7 +594,7 @@ export function MonitoringLiburanModule({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
-                {data.kegiatanMaster.map((item, idx) => (
+                {safeData.kegiatanMaster.map((item, idx) => (
                   <tr key={item.id} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
                     <td className="py-3.5 px-4 font-mono text-[#647D73] dark:text-slate-400 tabular-nums">
                       {String(idx + 1).padStart(2, '0')}
@@ -610,7 +649,7 @@ export function MonitoringLiburanModule({
         title={detailSantri ? `Detail Laporan — ${detailSantri.namaSantri}` : ''}
         subtitle={
           detailSantri
-            ? `NIS ${detailSantri.nis} · ${detailSantri.jenjang} · ${detailSantri.asrama} · Tanggal ${formatDateId(data.tanggalTerpilih)}`
+            ? `NIS ${detailSantri.nis} · ${detailSantri.jenjang} · ${detailSantri.asrama} · Tanggal ${formatDateId(safeData.tanggalTerpilih)}`
             : undefined
         }
         maxWidth="max-w-2xl"
@@ -641,10 +680,10 @@ export function MonitoringLiburanModule({
             <div>
               <div className="text-xs font-bold text-[#0C3B2E] dark:text-emerald-200 mb-2.5 flex items-center gap-1.5">
                 <ClipboardList className="w-4 h-4 text-[#9A721A] dark:text-[#E8C55A]" />
-                <span>Rincian Kegiatan Tanggal {formatDateId(data.tanggalTerpilih)}</span>
+                <span>Rincian Kegiatan Tanggal {formatDateId(safeData.tanggalTerpilih)}</span>
               </div>
               <div className="border border-[#DCE5E0] dark:border-[#1E3B31] rounded-lg divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
-                {detailSantri.detailHarian.map((item) => (
+                {(Array.isArray(detailSantri.detailHarian) ? detailSantri.detailHarian : []).map((item) => (
                   <div
                     key={item.kegiatanId}
                     className="px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs"

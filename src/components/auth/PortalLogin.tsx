@@ -373,21 +373,26 @@ export function PortalLogin({
   };
 
   const filteredKamarList = useMemo(() => {
-    if (!onboardingOptions || !selectedDaerahId) return [];
-    return onboardingOptions.kamar.filter((k) => k.daerahId === selectedDaerahId);
+    const kamarList = Array.isArray(onboardingOptions?.kamar) ? onboardingOptions.kamar : [];
+    if (!selectedDaerahId) return [];
+    return kamarList.filter((k) => k?.daerahId === selectedDaerahId);
   }, [onboardingOptions, selectedDaerahId]);
 
   const filteredSantriList = useMemo(() => {
-    if (!onboardingOptions || !selectedKamarId) return [];
-    const selectedDaerah = onboardingOptions.daerah.find((d) => d.id === selectedDaerahId);
-    const selectedKamar = onboardingOptions.kamar.find((k) => k.id === selectedKamarId);
-    return onboardingOptions.santri.filter((s) => {
+    if (!selectedKamarId) return [];
+    const daerahList = Array.isArray(onboardingOptions?.daerah) ? onboardingOptions.daerah : [];
+    const kamarList = Array.isArray(onboardingOptions?.kamar) ? onboardingOptions.kamar : [];
+    const santriList = Array.isArray(onboardingOptions?.santri) ? onboardingOptions.santri : [];
+    const selectedDaerah = daerahList.find((d) => d?.id === selectedDaerahId);
+    const selectedKamar = kamarList.find((k) => k?.id === selectedKamarId);
+    return santriList.filter((s) => {
+      if (!s) return false;
       if (s.kamarId && s.kamarId === selectedKamarId) return true;
       if (
         selectedDaerah &&
         selectedKamar &&
-        s.asrama.trim().toLowerCase() === selectedDaerah.namaDaerah.trim().toLowerCase() &&
-        s.kamar.trim().toLowerCase() === selectedKamar.namaKamar.trim().toLowerCase()
+        (s.asrama ?? '').trim().toLowerCase() === (selectedDaerah.namaDaerah ?? '').trim().toLowerCase() &&
+        (s.kamar ?? '').trim().toLowerCase() === (selectedKamar.namaKamar ?? '').trim().toLowerCase()
       ) {
         return true;
       }

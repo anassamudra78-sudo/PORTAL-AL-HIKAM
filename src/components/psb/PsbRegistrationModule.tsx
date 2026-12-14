@@ -39,6 +39,7 @@ interface PsbRegistrationModuleProps {
   jenjangList?: JenjangRecord[];
   canManage: boolean;
   isAdmin?: boolean;
+  lockedKomplek?: 'Putri';
   onCreateSantri: (payload: Record<string, unknown>) => Promise<{
     data: SantriRecord;
     activationCode: string;
@@ -98,6 +99,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
   jenjangList = [],
   canManage,
   isAdmin = false,
+  lockedKomplek,
   onCreateSantri,
   onUpdateSantriStatus,
   onOpenMasterSetup,
@@ -115,7 +117,9 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
   const [nisUnlocked, setNisUnlocked] = useState(false);
   const [loadingNextNis, setLoadingNextNis] = useState(false);
   const [nama, setNama] = useState('');
-  const [jenisKelamin, setJenisKelamin] = useState<'Putra' | 'Putri'>('Putra');
+  const [jenisKelamin, setJenisKelamin] = useState<'Putra' | 'Putri'>(() =>
+    lockedKomplek === 'Putri' ? 'Putri' : 'Putra'
+  );
   const [tempatLahir, setTempatLahir] = useState('');
   const [tanggalLahir, setTanggalLahir] = useState('');
   const [nik, setNik] = useState('');
@@ -170,6 +174,20 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
     }
   }, [activeJenjangOptions, jenjang]);
 
+  useEffect(() => {
+    if (lockedKomplek === 'Putri') {
+      setJenisKelamin('Putri');
+    }
+  }, [lockedKomplek]);
+
+  const scopedDaerahList = useMemo(
+    () =>
+      lockedKomplek === 'Putri'
+        ? daerahList.filter((d) => d.komplek === 'Putri')
+        : daerahList,
+    [daerahList, lockedKomplek]
+  );
+
   // Filter kamar berdasarkan Daerah/Asrama terpilih
   const filteredKamar = useMemo(
     () => kamarList.filter((k) => k.daerahId === daerahId),
@@ -184,11 +202,11 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
   }, [kelasList, kelasId]);
 
   useEffect(() => {
-    if (daerahId && !daerahList.some((d) => d.id === daerahId)) {
+    if (daerahId && !scopedDaerahList.some((d) => d.id === daerahId)) {
       setDaerahId('');
       setKamarId('');
     }
-  }, [daerahList, daerahId]);
+  }, [scopedDaerahList, daerahId]);
 
   useEffect(() => {
     if (kamarId && !filteredKamar.some((k) => k.id === kamarId)) {
@@ -345,7 +363,7 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
         nis: nis.trim(),
         manualNisOverride: Boolean(isAdmin && nisUnlocked),
         nama: nama.trim(),
-        jenisKelamin,
+        jenisKelamin: lockedKomplek === 'Putri' ? 'Putri' : jenisKelamin,
         kelasId,
         jenjang,
         angkatan,
@@ -638,11 +656,11 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                   className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                 >
                   <option value="">
-                    {daerahList.length === 0
+                    {scopedDaerahList.length === 0
                       ? '-- Belum ada Daerah / Asrama --'
                       : '-- Pilih Daerah / Asrama --'}
                   </option>
-                  {daerahList.map((d) => (
+                  {scopedDaerahList.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.namaDaerah} ({d.komplek})
                     </option>
@@ -797,13 +815,27 @@ export const PsbRegistrationModule: React.FC<PsbRegistrationModuleProps> = ({
                     Jenis Kelamin
                   </label>
                   <select
-                    value={jenisKelamin}
-                    onChange={(e) => setJenisKelamin(e.target.value as 'Putra' | 'Putri')}
-                    className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                    value={lockedKomplek === 'Putri' ? 'Putri' : jenisKelamin}
+                    disabled={lockedKomplek === 'Putri'}
+                    onChange={(e) => {
+                      if (lockedKomplek !== 'Putri') {
+                        setJenisKelamin(e.target.value as 'Putra' | 'Putri');
+                      }
+                    }}
+                    className={`w-full min-h-[40px] rounded-xl border px-3 py-2 text-xs focus:outline-none ${
+                      lockedKomplek === 'Putri'
+                        ? 'border-pink-200 dark:border-pink-800/60 bg-pink-50/70 dark:bg-pink-950/30 font-semibold text-pink-800 dark:text-pink-200 cursor-not-allowed'
+                        : 'border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37]'
+                    }`}
                   >
-                    <option value="Putra">Putra (L)</option>
+                    {lockedKomplek !== 'Putri' && <option value="Putra">Putra (L)</option>}
                     <option value="Putri">Putri (P)</option>
                   </select>
+                  {lockedKomplek === 'Putri' && (
+                    <p className="mt-1 text-[10px] font-medium text-pink-700 dark:text-pink-300">
+                      Otomatis terkunci ke Putri (Wilayah Admin Putri)
+                    </p>
+                  )}
                 </div>
               </div>
 

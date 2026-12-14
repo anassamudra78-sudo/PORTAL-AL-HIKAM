@@ -53,15 +53,23 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
   const [stageActions, setStageActions] = useState(false);
   const [showInstallGuideModal, setShowInstallGuideModal] = useState(false);
   const [installFeedback, setInstallFeedback] = useState<'accepted' | 'dismissed' | null>(null);
-  const { deferredPrompt, isIOS, install } = usePWAInstall();
+  const { deferredPrompt, isInstalled, isIOS, installWithStatus } = usePWAInstall();
 
   const handleInstallClick = async () => {
-    if (deferredPrompt) {
-      const accepted = await install();
-      setInstallFeedback(accepted ? 'accepted' : 'dismissed');
+    if (isInstalled || !deferredPrompt) {
+      onEnterPortal();
       return;
     }
-    setShowInstallGuideModal(true);
+    const status = await installWithStatus();
+    if (status === 'accepted') {
+      setInstallFeedback('accepted');
+      return;
+    }
+    if (status === 'dismissed') {
+      setInstallFeedback('dismissed');
+      return;
+    }
+    onEnterPortal();
   };
 
   useEffect(() => {

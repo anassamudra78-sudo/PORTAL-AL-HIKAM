@@ -1,14 +1,14 @@
-const CACHE_NAME = 'alhikam-pwa-v12-__SW_BUILD_VERSION__';
+const CACHE_NAME = 'alhikam-pwa-v13-__SW_BUILD_VERSION__';
 const APP_SHELL_URLS = [
-  './',
-  './index.html',
-  './manifest.json',
-  './logo-alhikam.png',
-  './pwa-192x192.png',
-  './pwa-512x512.png',
-  './pwa-maskable-192x192.png',
-  './pwa-maskable-512x512.png',
-  './apple-touch-icon.png',
+  '/',
+  '/index.html',
+  '/manifest.json',
+  '/logo-alhikam.png',
+  '/pwa-192x192.png',
+  '/pwa-512x512.png',
+  '/pwa-maskable-192x192.png',
+  '/pwa-maskable-512x512.png',
+  '/apple-touch-icon.png',
 ];
 
 function isSupabaseOrExternalBypassRaw(rawUrl) {
@@ -53,7 +53,10 @@ function isBypassRequest(url) {
   if (
     url.pathname.startsWith('/@') ||
     url.pathname.startsWith('/node_modules/') ||
-    (url.pathname.startsWith('/src/') && url.pathname.endsWith('.css')) ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.includes('.hot-update') ||
+    url.searchParams.has('v') ||
+    url.searchParams.has('t') ||
     /\.(?:ts|tsx|jsx)(?:$|\?)/i.test(url.pathname)
   ) {
     return true;
@@ -139,12 +142,25 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response && response.ok && response.type === 'basic') {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
           }
           return response;
         })
         .catch(() =>
-          caches.match('./index.html').then((cached) => cached || caches.match('./'))
+          caches
+            .match('/index.html')
+            .then((cached) => cached || caches.match('/'))
+            .then(
+              (cached) =>
+                cached ||
+                new Response(
+                  '<!doctype html><html lang="id"><meta charset="utf-8"><body style="font-family:sans-serif;padding:24px;text-align:center;background:#F3F6F4;color:#0B3D2E"><h2>Koneksi sementara terputus</h2><p>Silakan muat ulang halaman untuk mencoba kembali.</p><button onclick="location.reload()" style="padding:10px 16px;border-radius:10px;border:none;background:#0B3D2E;color:#fff;font-weight:600;cursor:pointer">Muat Ulang</button></body></html>',
+                  {
+                    status: 503,
+                    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+                  }
+                )
+            )
         )
     );
     return;
@@ -168,6 +184,10 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(request))
+      .catch(() =>
+        caches
+          .match(request)
+          .then((cached) => cached || new Response('', { status: 503, statusText: 'Offline' }))
+      )
   );
 });

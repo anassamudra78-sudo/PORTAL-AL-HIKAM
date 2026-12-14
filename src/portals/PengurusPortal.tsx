@@ -2957,9 +2957,9 @@ export function PengurusPortal({
                         const q = kasSantriSearch.trim().toLowerCase();
                         if (!q) return true;
                         return (
-                          rec.namaSantri.toLowerCase().includes(q) ||
-                          rec.nisSantri.includes(q) ||
-                          rec.asrama.toLowerCase().includes(q)
+                          (rec.namaSantri ?? '').toLowerCase().includes(q) ||
+                          (rec.nisSantri ?? '').includes(q) ||
+                          (rec.asrama ?? '').toLowerCase().includes(q)
                         );
                       });
 

@@ -131,10 +131,14 @@ export function SuperadminPortal({
   const initialCache = swrCache.getSnapshot<SuperadminCacheSnapshot>(cacheKey);
   const hasLoadedRef = useRef(Boolean(initialCache));
 
-  const [accounts, setAccounts] = useState<AdminAccountView[]>(
-    () => initialCache?.data.accounts ?? []
+  const safeSantriList = Array.isArray(santriList) ? santriList : [];
+
+  const [accounts, setAccounts] = useState<AdminAccountView[]>(() =>
+    Array.isArray(initialCache?.data?.accounts) ? initialCache.data.accounts : []
   );
-  const [sdmList, setSdmList] = useState<StaffRecord[]>(() => initialCache?.data.sdmList ?? []);
+  const [sdmList, setSdmList] = useState<StaffRecord[]>(() =>
+    Array.isArray(initialCache?.data?.sdmList) ? initialCache.data.sdmList : []
+  );
   const [sdmFilterRanah, setSdmFilterRanah] = useState<
     'semua' | 'dewan_pengasuh' | 'pengurus' | 'asatidz'
   >('semua');
@@ -204,23 +208,31 @@ export function SuperadminPortal({
           data: null as TickerConfig | null,
         })),
       ]);
+      const nextSantri = Array.isArray(santriRes?.data) ? santriRes.data : [];
+      const nextAccounts = Array.isArray(accRes?.data) ? accRes.data : [];
+      const nextSdm = Array.isArray(sdmRes?.data) ? sdmRes.data : [];
+      const nextIzin = Array.isArray(izinRes?.data) ? izinRes.data : [];
+      const nextTagihan = Array.isArray(keuRes?.tagihan) ? keuRes.tagihan : [];
+      const nextHafalan = Array.isArray(hflRes?.data) ? hflRes.data : [];
+      const nextAbsensi = Array.isArray(absRes?.data) ? absRes.data : [];
+      const nextLogs = Array.isArray(logRes?.data) ? logRes.data : [];
       const nextStats = {
-        santri: santriRes.data.length,
-        perizinan: izinRes.data.length,
-        tagihan: keuRes.tagihan.length,
-        hafalan: hflRes.data.length,
-        absensi: absRes.data.length,
-        auditLogs: logRes.data.length,
+        santri: nextSantri.length,
+        perizinan: nextIzin.length,
+        tagihan: nextTagihan.length,
+        hafalan: nextHafalan.length,
+        absensi: nextAbsensi.length,
+        auditLogs: nextLogs.length,
       };
-      const nextTickerConfig = tckRes.data ?? null;
-      setAccounts(accRes.data);
-      setSdmList(sdmRes.data);
+      const nextTickerConfig = tckRes?.data ?? null;
+      setAccounts(nextAccounts);
+      setSdmList(nextSdm);
       setTickerConfig(nextTickerConfig);
       setStats(nextStats);
       hasLoadedRef.current = true;
       swrCache.setSnapshot<SuperadminCacheSnapshot>(cacheKey, {
-        accounts: accRes.data,
-        sdmList: sdmRes.data,
+        accounts: nextAccounts,
+        sdmList: nextSdm,
         tickerConfig: nextTickerConfig,
         stats: nextStats,
       });
@@ -265,7 +277,7 @@ export function SuperadminPortal({
   useEffect(() => {
     void loadAuditOverview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [santriList.length]);
+  }, [safeSantriList.length]);
 
   const openCreateSdmModal = () => {
     setEditingSdm(null);
@@ -571,7 +583,7 @@ export function SuperadminPortal({
               </div>
             </div>
 
-            {santriList.length > 0 && (
+            {safeSantriList.length > 0 && (
               <div className="w-full sm:w-auto max-w-full min-w-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-emerald-50 dark:bg-[#0A1914] border border-emerald-200 dark:border-[#214237] px-3 py-2 rounded-xl">
                 <div className="flex items-center gap-2 min-w-0">
                   <UserCheck className="w-4 h-4 text-[#0B3D2E] dark:text-[#E8C55A] shrink-0" />
@@ -584,7 +596,7 @@ export function SuperadminPortal({
                   onChange={(e) => onSelectSantriId(e.target.value)}
                   className="w-full sm:w-auto max-w-full truncate text-xs bg-white dark:bg-[#0D201A] border border-emerald-300 dark:border-[#214237] rounded-lg px-2 py-1.5 text-slate-800 dark:text-slate-100 font-medium"
                 >
-                  {santriList.map((s) => (
+                  {safeSantriList.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.nama} ({s.nis})
                     </option>
@@ -646,7 +658,7 @@ export function SuperadminPortal({
               {tickerConfig && (
                 <div className="flex flex-wrap items-center gap-2 mt-2 text-[11px]">
                   <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 font-semibold text-[#0B3D2E] dark:text-emerald-200">
-                    {tickerConfig.customItems.filter((i) => i.active).length} Teks Aktif
+                    {(Array.isArray(tickerConfig.customItems) ? tickerConfig.customItems : []).filter((i) => i.active).length} Teks Aktif
                   </span>
                   <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#0A1914] border border-slate-200 dark:border-[#214237] text-slate-700 dark:text-slate-200">
                     {normalizeTickerNeonColor(tickerConfig.textColor) === 'random' ? (

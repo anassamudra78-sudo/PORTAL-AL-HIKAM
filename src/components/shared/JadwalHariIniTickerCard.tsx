@@ -101,10 +101,31 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
   const activeFontClass = getTickerFontClass(tickerConfig?.fontStyle ?? 'modern');
   const activeSpeedPx = getTickerSpeedPx(tickerConfig?.speed ?? 'normal');
 
+  const safeJadwalList = useMemo(
+    () => (Array.isArray(jadwalList) ? jadwalList : []),
+    [jadwalList]
+  );
+  const safeKelasList = useMemo(
+    () => (Array.isArray(kelasList) ? kelasList : []),
+    [kelasList]
+  );
+  const safeJenjangList = useMemo(
+    () => (Array.isArray(jenjangList) ? jenjangList : []),
+    [jenjangList]
+  );
+  const safePengumumanList = useMemo(
+    () => (Array.isArray(pengumumanList) ? pengumumanList : []),
+    [pengumumanList]
+  );
+  const safePerizinanList = useMemo(
+    () => (Array.isArray(perizinanList) ? perizinanList : []),
+    [perizinanList]
+  );
+
   const todaySchedules = useMemo(() => {
-    const filtered = jadwalList.filter((jp) => jp.hari === jakartaNow.hari);
-    return sortJadwalByJenjangKelas(filtered, kelasList, jenjangList);
-  }, [jadwalList, jakartaNow.hari, kelasList, jenjangList]);
+    const filtered = safeJadwalList.filter((jp) => jp?.hari === jakartaNow.hari);
+    return sortJadwalByJenjangKelas(filtered, safeKelasList, safeJenjangList);
+  }, [safeJadwalList, jakartaNow.hari, safeKelasList, safeJenjangList]);
 
   const segments = useMemo<TickerSegment[]>(() => {
     const items: TickerSegment[] = [];
@@ -135,9 +156,9 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
     }
 
     // 3. Status Perizinan & Gerbang Live (Hanya Portal Dewan Pengasuh, Pengurus & Asatidz)
-    if (portalRole && STAFF_ROLES.includes(portalRole) && perizinanList.length > 0) {
-      const sedangKeluar = perizinanList.filter((p) => p.status === 'sedang_keluar');
-      const menunggu = perizinanList.filter((p) => p.status === 'menunggu_persetujuan');
+    if (portalRole && STAFF_ROLES.includes(portalRole) && safePerizinanList.length > 0) {
+      const sedangKeluar = safePerizinanList.filter((p) => p?.status === 'sedang_keluar');
+      const menunggu = safePerizinanList.filter((p) => p?.status === 'menunggu_persetujuan');
       const minuteMs = Math.floor(Date.now() / 60_000) * 60_000;
       const terlambat = sedangKeluar.filter((p) => {
         const deadlineMs = p.batasKembali ? new Date(p.batasKembali).getTime() : NaN;
@@ -159,7 +180,7 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
     }
 
     // 4. Pengingat Liburan & Agenda Penting
-    if (isModeLiburanAktif && liburanData) {
+    if (isModeLiburanAktif && liburanData?.config) {
       const pct = liburanData.ringkasan?.persentasePelaksanaan ?? 0;
       const nama = liburanData.config.namaPeriode || 'Mode Liburan Resmi';
       items.push({
@@ -170,11 +191,11 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
     }
 
     // 5. Pengumuman & Edaran (Khusus yang ditayangkan manual via sakelar showInTicker === true & sesuai portal)
-    const optedInAnnouncements = pengumumanList.filter(
-      (p) => p.showInTicker === true && isAnnouncementVisibleInPortal(p, portalRole)
+    const optedInAnnouncements = safePengumumanList.filter(
+      (p) => p && p.showInTicker === true && isAnnouncementVisibleInPortal(p, portalRole)
     );
     for (const pgm of optedInAnnouncements) {
-      const cleanBody = pgm.isi.replace(/\s+/g, ' ').trim();
+      const cleanBody = (pgm.isi || '').replace(/\s+/g, ' ').trim();
       const excerpt = cleanBody.length > 110 ? `${cleanBody.slice(0, 107)}...` : cleanBody;
       items.push({
         kind: 'pengumuman',
@@ -185,8 +206,8 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
     }
 
     // 6. Mutiara Hikmah & Info Bebas dari Dewan Pengasuh / Superadmin
-    const customTexts = (tickerConfig?.customItems ?? []).filter(
-      (item) => item.active && item.text.trim().length > 0
+    const customTexts = (Array.isArray(tickerConfig?.customItems) ? tickerConfig.customItems : []).filter(
+      (item) => item?.active && (item.text || '').trim().length > 0
     );
     for (const custom of customTexts) {
       items.push({
@@ -209,10 +230,10 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
     prayerSchedule,
     todaySchedules,
     portalRole,
-    perizinanList,
+    safePerizinanList,
     isModeLiburanAktif,
     liburanData,
-    pengumumanList,
+    safePengumumanList,
     tickerConfig,
   ]);
 
@@ -273,17 +294,20 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
   }, [halfTrackWidth, activeSpeedPx]);
 
   const renderScheduleCapsule = (jp: JadwalPelajaranItem, keyPrefix: string) => {
-    const range = parseJadwalTimeRange(jp.waktu);
+    const waktuStr = jp.waktu || '';
+    const mapelStr = jp.mataPelajaran || '';
+    const kitabStr = jp.kitab || '';
+    const range = parseJadwalTimeRange(waktuStr);
     const isOngoing =
       range !== null &&
       jakartaNow.minutesOfDay >= range.startMinutes &&
       jakartaNow.minutesOfDay < range.endMinutes;
     const isHighlighted = Boolean(highlightKelasId && jp.kelasId === highlightKelasId);
     const hasKitab =
-      Boolean(jp.kitab) &&
-      jp.kitab.trim() !== '-' &&
-      jp.kitab.trim().toLowerCase() !== jp.mataPelajaran.trim().toLowerCase();
-    const mapelLabel = hasKitab ? `${jp.mataPelajaran} (${jp.kitab})` : jp.mataPelajaran;
+      Boolean(kitabStr) &&
+      kitabStr.trim() !== '-' &&
+      kitabStr.trim().toLowerCase() !== mapelStr.trim().toLowerCase();
+    const mapelLabel = hasKitab ? `${mapelStr} (${kitabStr})` : mapelStr;
     const hasRuang = Boolean(jp.ruang) && jp.ruang.trim() !== '' && jp.ruang.trim() !== '-';
 
     return (

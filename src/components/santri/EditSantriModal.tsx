@@ -56,6 +56,7 @@ export interface EditSantriModalProps {
   isSantriSelfEdit?: boolean;
   username?: string;
   isAdmin?: boolean;
+  lockedKomplek?: 'Putri';
   onClose: () => void;
   onSave: (id: string, payload: Record<string, unknown>) => Promise<void>;
 }
@@ -70,6 +71,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
   isSantriSelfEdit = false,
   username,
   isAdmin = false,
+  lockedKomplek,
   onClose,
   onSave,
 }) => {
@@ -133,6 +135,14 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
     return base;
   }, [jenjangList, jenjang]);
 
+  const scopedDaerahList = useMemo(
+    () =>
+      lockedKomplek === 'Putri'
+        ? daerahList.filter((d) => d.komplek === 'Putri')
+        : daerahList,
+    [daerahList, lockedKomplek]
+  );
+
   const filteredKamar = useMemo(
     () => kamarList.filter((k) => k.daerahId === daerahId),
     [kamarList, daerahId]
@@ -195,7 +205,9 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
 
     setNis(santri.nis || '');
     setNama(santri.nama || '');
-    setJenisKelamin(santri.jenisKelamin === 'Putri' ? 'Putri' : 'Putra');
+    setJenisKelamin(
+      lockedKomplek === 'Putri' ? 'Putri' : santri.jenisKelamin === 'Putri' ? 'Putri' : 'Putra'
+    );
     setTempatLahir(santri.tempatLahir || '');
     setTanggalLahir(santri.tanggalLahir || '');
     setNik(santri.nik || '');
@@ -372,7 +384,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
       await onSave(santri.id, {
         nis: isAdmin && nisUnlocked ? trimmedNis : santri.nis,
         nama: nama.trim(),
-        jenisKelamin,
+        jenisKelamin: lockedKomplek === 'Putri' ? 'Putri' : jenisKelamin,
         kelasId: kelasId || undefined,
         jenjang,
         angkatan: angkatan.trim(),
@@ -521,7 +533,7 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                   className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
                 >
                   <option value="">-- Pilih Daerah / Asrama --</option>
-                  {daerahList.map((d) => (
+                  {scopedDaerahList.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.namaDaerah} ({d.komplek})
                     </option>
@@ -746,13 +758,27 @@ export const EditSantriModal: React.FC<EditSantriModalProps> = ({
                   Jenis Kelamin
                 </label>
                 <select
-                  value={jenisKelamin}
-                  onChange={(e) => setJenisKelamin(e.target.value as 'Putra' | 'Putri')}
-                  className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                  value={lockedKomplek === 'Putri' ? 'Putri' : jenisKelamin}
+                  disabled={lockedKomplek === 'Putri'}
+                  onChange={(e) => {
+                    if (lockedKomplek !== 'Putri') {
+                      setJenisKelamin(e.target.value as 'Putra' | 'Putri');
+                    }
+                  }}
+                  className={`w-full min-h-[40px] rounded-xl border px-3 py-2 text-xs focus:outline-none ${
+                    lockedKomplek === 'Putri'
+                      ? 'border-pink-200 dark:border-pink-800/60 bg-pink-50/70 dark:bg-pink-950/30 font-semibold text-pink-800 dark:text-pink-200 cursor-not-allowed'
+                      : 'border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37]'
+                  }`}
                 >
-                  <option value="Putra">Putra (L)</option>
+                  {lockedKomplek !== 'Putri' && <option value="Putra">Putra (L)</option>}
                   <option value="Putri">Putri (P)</option>
                 </select>
+                {lockedKomplek === 'Putri' && (
+                  <p className="mt-1 text-[10px] font-medium text-pink-700 dark:text-pink-300">
+                    Terkunci ke Putri (Admin Putri)
+                  </p>
+                )}
               </div>
             </div>
 

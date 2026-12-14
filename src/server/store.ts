@@ -690,6 +690,7 @@ export class PesantrenStore {
     const staffRoles: UserAccount['role'][] = [
       'superadmin',
       'dewan_pengasuh',
+      'admin_putri',
       'pengurus',
       'asatidz',
     ];
@@ -709,6 +710,7 @@ export class PesantrenStore {
     const staffRoles: UserAccount['role'][] = [
       'superadmin',
       'dewan_pengasuh',
+      'admin_putri',
       'pengurus',
       'asatidz',
     ];

@@ -74,6 +74,8 @@ interface KelasAsramaManagerProps {
   jadwalPelajaranList?: JadwalPelajaranItem[];
   raporConfig?: RaporConfig | null;
   canManage: boolean;
+  lockedKomplek?: 'Putri';
+  visibleTabs?: MasterManagerTab[];
   onCreateKelas: (payload: {
     namaKelas: string;
     program: string;
@@ -482,6 +484,8 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   jadwalPelajaranList: rawJadwalPelajaranList = [],
   raporConfig = null,
   canManage,
+  lockedKomplek,
+  visibleTabs,
   onCreateKelas,
   onUpdateKelas,
   onDeleteKelas,
@@ -508,14 +512,21 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
     () => (Array.isArray(rawKelasList) ? rawKelasList : []),
     [rawKelasList]
   );
-  const daerahList = useMemo(
-    () => (Array.isArray(rawDaerahList) ? rawDaerahList : []),
-    [rawDaerahList]
-  );
-  const kamarList = useMemo(
-    () => (Array.isArray(rawKamarList) ? rawKamarList : []),
-    [rawKamarList]
-  );
+  const daerahList = useMemo(() => {
+    const base = Array.isArray(rawDaerahList) ? rawDaerahList : [];
+    return lockedKomplek === 'Putri' ? base.filter((d) => d.komplek === 'Putri') : base;
+  }, [rawDaerahList, lockedKomplek]);
+  const kamarList = useMemo(() => {
+    const base = Array.isArray(rawKamarList) ? rawKamarList : [];
+    if (lockedKomplek !== 'Putri') return base;
+    const putriDaerahIds = new Set(daerahList.map((d) => d.id));
+    const putriDaerahNames = new Set(daerahList.map((d) => d.namaDaerah.toLowerCase()));
+    return base.filter(
+      (k) =>
+        putriDaerahIds.has(k.daerahId) ||
+        putriDaerahNames.has((k.namaDaerah || '').toLowerCase())
+    );
+  }, [rawKamarList, lockedKomplek, daerahList]);
   const santriList = useMemo(
     () => (Array.isArray(rawSantriList) ? rawSantriList : []),
     [rawSantriList]
@@ -538,14 +549,23 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
   );
 
   const validTabs: MasterManagerTab[] = ['kelas', 'asrama', 'jenjang', 'mapel', 'jadwal'];
-  const safeInitialTab: MasterManagerTab = validTabs.includes(initialTab) ? initialTab : 'kelas';
+  const allowedTabs: MasterManagerTab[] = useMemo(() => {
+    if (!Array.isArray(visibleTabs) || visibleTabs.length === 0) return validTabs;
+    const filtered = visibleTabs.filter((t) => validTabs.includes(t));
+    return filtered.length > 0 ? filtered : validTabs;
+  }, [visibleTabs]);
+  const safeInitialTab: MasterManagerTab = allowedTabs.includes(initialTab)
+    ? initialTab
+    : allowedTabs[0];
   const [internalActiveTab, setInternalActiveTab] = useState<MasterManagerTab>(
-    controlledActiveTab && validTabs.includes(controlledActiveTab)
+    controlledActiveTab && allowedTabs.includes(controlledActiveTab)
       ? controlledActiveTab
       : safeInitialTab
   );
   const rawActiveTab = controlledActiveTab ?? internalActiveTab;
-  const activeTab: MasterManagerTab = validTabs.includes(rawActiveTab) ? rawActiveTab : 'kelas';
+  const activeTab: MasterManagerTab = allowedTabs.includes(rawActiveTab)
+    ? rawActiveTab
+    : allowedTabs[0];
   const handleSelectTab = useCallback(
     (tab: MasterManagerTab) => {
       setInternalActiveTab(tab);
@@ -597,7 +617,9 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
 
   // ================= STATE FORM DAERAH / ASRAMA =================
   const [namaDaerah, setNamaDaerah] = useState('');
-  const [komplek, setKomplek] = useState<'Putra' | 'Putri'>('Putra');
+  const [komplek, setKomplek] = useState<'Putra' | 'Putri'>(() =>
+    lockedKomplek === 'Putri' ? 'Putri' : 'Putra'
+  );
   const [pembinaDaerah, setPembinaDaerah] = useState('');
   const [internalSelectedAsramaId, setInternalSelectedAsramaId] = useState<string>('');
   const selectedAsramaId = controlledSelectedAsramaId ?? internalSelectedAsramaId;
@@ -609,10 +631,16 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
     [onSelectAsramaId]
   );
 
+  useEffect(() => {
+    if (lockedKomplek === 'Putri') {
+      setKomplek('Putri');
+    }
+  }, [lockedKomplek]);
+
   const [editingDaerahId, setEditingDaerahId] = useState<string | null>(null);
   const [editDaerahData, setEditDaerahData] = useState({
     namaDaerah: '',
-    komplek: 'Putra' as 'Putra' | 'Putri',
+    komplek: (lockedKomplek === 'Putri' ? 'Putri' : 'Putra') as 'Putra' | 'Putri',
     pembinaDaerah: '',
   });
 
@@ -1007,7 +1035,7 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
     try {
       await onCreateDaerah({
         namaDaerah: namaDaerah.trim(),
-        komplek,
+        komplek: lockedKomplek === 'Putri' ? 'Putri' : komplek,
         pembinaDaerah: pembinaDaerah.trim(),
       });
       setNamaDaerah('');
@@ -1028,7 +1056,10 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
     setErrorMsg(null);
     setBusy(true);
     try {
-      await onUpdateDaerah(id, editDaerahData);
+      await onUpdateDaerah(id, {
+        ...editDaerahData,
+        komplek: lockedKomplek === 'Putri' ? 'Putri' : editDaerahData.komplek,
+      });
       setEditingDaerahId(null);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui daerah/asrama.');
@@ -1454,6 +1485,8 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
     },
   ];
 
+  const visibleMasterSubTabs = masterSubTabs.filter((tab) => allowedTabs.includes(tab.id));
+
   return (
     <div className="space-y-4">
       {/* Header & Switcher Sub-Tab Simetris */}
@@ -1463,17 +1496,21 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
             <div className="inline-flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-[#C59B27] dark:bg-[#E8C55A]" />
               <h2 className="text-sm sm:text-base font-bold text-[#0B3D2E] dark:text-slate-100">
-                Master Data Akademik, Asrama &amp; Jadwal Pesantren
+                {lockedKomplek === 'Putri'
+                  ? 'Master Daerah / Asrama & Kamar Komplek Putri'
+                  : 'Master Data Akademik, Asrama & Jadwal Pesantren'}
               </h2>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Kelola kelas/halaqah, daerah &amp; kamar asrama, jenjang pendidikan, kitab/materi, dan jadwal pelajaran
+              {lockedKomplek === 'Putri'
+                ? 'Kelola daftar daerah/asrama khusus santri Putri beserta kapasitas kamarnya'
+                : 'Kelola kelas/halaqah, daerah & kamar asrama, jenjang pendidikan, kitab/materi, dan jadwal pelajaran'}
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
-          {masterSubTabs.map((tab) => {
+        <div className={`grid gap-2 sm:gap-2.5 ${visibleMasterSubTabs.length <= 1 ? 'grid-cols-1 sm:max-w-xs' : 'grid-cols-2 sm:grid-cols-3'}`}>
+          {visibleMasterSubTabs.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
               <button
@@ -2000,11 +2037,20 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                       Komplek
                     </label>
                     <select
-                      value={komplek}
-                      onChange={(e) => setKomplek(e.target.value as 'Putra' | 'Putri')}
-                      className="w-full rounded-xl border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37] focus:outline-none"
+                      value={lockedKomplek === 'Putri' ? 'Putri' : komplek}
+                      disabled={lockedKomplek === 'Putri'}
+                      onChange={(e) => {
+                        if (lockedKomplek !== 'Putri') {
+                          setKomplek(e.target.value as 'Putra' | 'Putri');
+                        }
+                      }}
+                      className={`w-full rounded-xl border px-3 py-2 text-xs focus:outline-none ${
+                        lockedKomplek === 'Putri'
+                          ? 'border-pink-200 dark:border-pink-800/60 bg-pink-50/70 dark:bg-pink-950/30 font-semibold text-pink-800 dark:text-pink-200 cursor-not-allowed'
+                          : 'border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0D201A] text-slate-900 dark:text-slate-100 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37]'
+                      }`}
                     >
-                      <option value="Putra">Komplek Putra</option>
+                      {lockedKomplek !== 'Putri' && <option value="Putra">Komplek Putra</option>}
                       <option value="Putri">Komplek Putri</option>
                     </select>
                   </div>
@@ -2068,16 +2114,19 @@ export const KelasAsramaManager: React.FC<KelasAsramaManagerProps> = ({
                           />
                           <div className="grid grid-cols-2 gap-2">
                             <select
-                              value={editDaerahData.komplek}
-                              onChange={(e) =>
-                                setEditDaerahData({
-                                  ...editDaerahData,
-                                  komplek: e.target.value as 'Putra' | 'Putri',
-                                })
-                              }
-                              className="rounded-lg border border-slate-300 dark:border-[#214237] px-2 py-1.5 text-xs"
+                              value={lockedKomplek === 'Putri' ? 'Putri' : editDaerahData.komplek}
+                              disabled={lockedKomplek === 'Putri'}
+                              onChange={(e) => {
+                                if (lockedKomplek !== 'Putri') {
+                                  setEditDaerahData({
+                                    ...editDaerahData,
+                                    komplek: e.target.value as 'Putra' | 'Putri',
+                                  });
+                                }
+                              }}
+                              className="rounded-lg border border-slate-300 dark:border-[#214237] px-2 py-1.5 text-xs disabled:opacity-75 disabled:cursor-not-allowed"
                             >
-                              <option value="Putra">Putra</option>
+                              {lockedKomplek !== 'Putri' && <option value="Putra">Putra</option>}
                               <option value="Putri">Putri</option>
                             </select>
                             <input

@@ -53,7 +53,12 @@ async function startServer() {
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
+    app.use('/portal', express.static(distPath));
+    app.get('*', (req, res) => {
+      if (/\.(?:js|mjs|css|map|png|jpg|jpeg|svg|webp|ico|woff2?|json)$/i.test(req.path)) {
+        res.status(404).end();
+        return;
+      }
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

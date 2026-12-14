@@ -61,6 +61,7 @@ export const ANNOUNCEMENT_TARGET_LINE_OPTIONS: Array<{
 const ROLE_DISPLAY_SHORT: Record<UserRole, string> = {
   superadmin: 'Super Admin',
   dewan_pengasuh: 'Dewan Pengasuh',
+  admin_putri: 'Admin Putri',
   pengurus: 'Pengurus',
   asatidz: 'Asatidz',
   santri: 'Santri',
@@ -73,6 +74,7 @@ export function resolveAnnouncementTargetRoles(
   const validSet = new Set<UserRole>([
     'superadmin',
     'dewan_pengasuh',
+    'admin_putri',
     'pengurus',
     'asatidz',
     'santri',

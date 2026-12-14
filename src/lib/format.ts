@@ -61,6 +61,8 @@ export function getRoleDisplayLabel(role: UserRole): string {
       return 'Superadmin';
     case 'dewan_pengasuh':
       return 'Dewan Pengasuh';
+    case 'admin_putri':
+      return 'Admin Putri';
     case 'wali_santri':
       return 'Wali Santri';
     case 'santri':

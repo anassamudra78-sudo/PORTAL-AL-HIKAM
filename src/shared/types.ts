@@ -1,6 +1,7 @@
 export type UserRole =
   | 'superadmin'
   | 'dewan_pengasuh'
+  | 'admin_putri'
   | 'wali_santri'
   | 'santri'
   | 'pengurus'
@@ -169,16 +170,20 @@ export function getStaffRanahList(
   return normalizeStaffRanahList(undefined, staff.kategori);
 }
 
-export function getUserRoles(user: Pick<UserAccount, 'role' | 'roles'>): UserRole[] {
+export function getUserRoles(
+  user?: Partial<Pick<UserAccount, 'role' | 'roles'>> | null
+): UserRole[] {
   const validAll: UserRole[] = [
     'superadmin',
     'dewan_pengasuh',
+    'admin_putri',
     'pengurus',
     'asatidz',
     'santri',
     'wali_santri',
   ];
-  if (Array.isArray(user.roles) && user.roles.length > 0) {
+  const primaryRole = user?.role && validAll.includes(user.role) ? user.role : 'santri';
+  if (Array.isArray(user?.roles) && user.roles.length > 0) {
     const deduped: UserRole[] = [];
     for (const r of user.roles) {
       if (validAll.includes(r) && !deduped.includes(r)) {
@@ -186,30 +191,32 @@ export function getUserRoles(user: Pick<UserAccount, 'role' | 'roles'>): UserRol
       }
     }
     if (deduped.length > 0) {
-      if (!deduped.includes(user.role)) {
-        deduped.unshift(user.role);
+      if (!deduped.includes(primaryRole)) {
+        deduped.unshift(primaryRole);
       }
       return deduped;
     }
   }
-  return [user.role];
+  return [primaryRole];
 }
 
 export function userHasRole(
-  user: Pick<UserAccount, 'role' | 'roles'>,
+  user: Partial<Pick<UserAccount, 'role' | 'roles'>> | null | undefined,
   role: UserRole
 ): boolean {
+  if (!user) return false;
   return getUserRoles(user).includes(role);
 }
 
 export function isTrueSuperadminAccount(
-  user: Pick<UserAccount, 'role' | 'roles' | 'kodeIdentitas' | 'authenticatedRole'>
+  user?: Partial<Pick<UserAccount, 'role' | 'roles' | 'kodeIdentitas' | 'authenticatedRole'>> | null
 ): boolean {
+  if (!user) return false;
   const effectiveAuthRole = user.authenticatedRole ?? user.role;
   return (
     effectiveAuthRole === 'superadmin' ||
     userHasRole(user, 'superadmin') ||
-    user.kodeIdentitas.trim().toUpperCase() === 'SA-001'
+    (user.kodeIdentitas ?? '').trim().toUpperCase() === 'SA-001'
   );
 }
 
@@ -220,8 +227,16 @@ export function hasProtectedLeadershipRole(
   return (
     roles.includes('superadmin') ||
     roles.includes('dewan_pengasuh') ||
-    roles.includes('pengurus')
+    roles.includes('pengurus') ||
+    roles.includes('admin_putri')
   );
+}
+
+export function isAdminPutriActor(
+  user?: Partial<Pick<UserAccount, 'role' | 'roles' | 'kodeIdentitas' | 'authenticatedRole'>> | null
+): boolean {
+  if (!user) return false;
+  return !isTrueSuperadminAccount(user) && userHasRole(user, 'admin_putri');
 }
 
 export interface UserAccount {
@@ -362,6 +377,7 @@ export interface StaffRecord {
   statusKehadiran: 'hadir' | 'tugas_luar' | 'izin';
   kelasDiampu?: string;
   komplek?: KomplekSantri | 'Semua';
+  jenisKelamin?: 'Putra' | 'Putri';
   linkedUserId?: string | null;
   isActivated?: boolean;
   username?: string | null;
