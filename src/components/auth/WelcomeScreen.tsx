@@ -41,7 +41,7 @@ const SERVICE_TEXT =
 const SERVICE_WORDS = SERVICE_TEXT.split(' ');
 
 export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnterPortal }) => {
-  const [stageLogo, setStageLogo] = useState(false);
+  const [stageLogo, setStageLogo] = useState(true);
   const [stageSalamArab, setStageSalamArab] = useState(false);
   const [stageSalamLatin, setStageSalamLatin] = useState(false);
   const [stageTitle, setStageTitle] = useState(false);
@@ -52,12 +52,18 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
   const [stageServiceSettled, setStageServiceSettled] = useState(false);
   const [stageActions, setStageActions] = useState(false);
   const [showInstallGuideModal, setShowInstallGuideModal] = useState(false);
-  const [installFeedback, setInstallFeedback] = useState<'accepted' | 'dismissed' | null>(null);
+  const [installFeedback, setInstallFeedback] = useState<
+    'accepted' | 'dismissed' | 'unavailable' | 'already_installed' | null
+  >(null);
   const { deferredPrompt, isInstalled, isIOS, installWithStatus } = usePWAInstall();
 
   const handleInstallClick = async () => {
-    if (isInstalled || !deferredPrompt) {
-      onEnterPortal();
+    if (isInstalled) {
+      setInstallFeedback('already_installed');
+      return;
+    }
+    if (!deferredPrompt) {
+      setInstallFeedback('unavailable');
       return;
     }
     const status = await installWithStatus();
@@ -69,34 +75,32 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
       setInstallFeedback('dismissed');
       return;
     }
-    onEnterPortal();
+    setInstallFeedback('unavailable');
   };
 
   useEffect(() => {
-    const rafId = window.requestAnimationFrame(() => {
-      setStageLogo(true);
-    });
-    const tSalamArab = window.setTimeout(() => setStageSalamArab(true), 1500);
-    const tSalamLatin = window.setTimeout(() => setStageSalamLatin(true), 3400);
-    const tTitle = window.setTimeout(() => setStageTitle(true), 5000);
-    const tInstansi = window.setTimeout(() => setStageInstansi(true), 6600);
-    const tMotto = window.setTimeout(() => setStageMotto(true), 7600);
-    const tMottoSettled = window.setTimeout(() => setStageMottoSettled(true), 9900);
-    const tService = window.setTimeout(() => setStageService(true), 9900);
-    const tServiceSettled = window.setTimeout(() => setStageServiceSettled(true), 11250);
-    const tActions = window.setTimeout(() => setStageActions(true), 11800);
+    setStageLogo(true);
+    const tSalamArab = window.setTimeout(() => setStageSalamArab(true), 120);
+    const tSalamLatin = window.setTimeout(() => setStageSalamLatin(true), 280);
+    const tTitle = window.setTimeout(() => setStageTitle(true), 160);
+    const tInstansi = window.setTimeout(() => setStageInstansi(true), 360);
+    const tMotto = window.setTimeout(() => setStageMotto(true), 500);
+    const tService = window.setTimeout(() => setStageService(true), 680);
+    const tActions = window.setTimeout(() => setStageActions(true), 850);
+    const tSettled = window.setTimeout(() => {
+      setStageMottoSettled(true);
+      setStageServiceSettled(true);
+    }, 1500);
 
     return () => {
-      window.cancelAnimationFrame(rafId);
       window.clearTimeout(tSalamArab);
       window.clearTimeout(tSalamLatin);
       window.clearTimeout(tTitle);
       window.clearTimeout(tInstansi);
       window.clearTimeout(tMotto);
-      window.clearTimeout(tMottoSettled);
       window.clearTimeout(tService);
-      window.clearTimeout(tServiceSettled);
       window.clearTimeout(tActions);
+      window.clearTimeout(tSettled);
     };
   }, []);
 
@@ -173,7 +177,10 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
 
         {/* Kolom Kanan: Kartu Sambutan Lengkap & Tombol Unduhan */}
         <section className="w-full border border-amber-400/20 bg-emerald-950/40 backdrop-blur-md rounded-2xl p-4 sm:p-6 md:p-7 shadow-[0_24px_60px_rgba(0,0,0,0.32)] text-center md:text-left">
-          {/* Tahap 3 (Delay 5000ms): Judul Utama Kata per Kata */}
+          <div className="mb-1.5 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[#E8C55A]">
+            PORTAL AL-HIKAM
+          </div>
+          {/* Tahap 3: Judul Utama Kata per Kata */}
           <h1
             aria-label="Selamat Datang di Portal Al-Hikam"
             className="font-display text-[clamp(17px,4.8vw,22px)] sm:text-2xl md:text-3xl font-extrabold tracking-tight whitespace-nowrap leading-snug pr-1 inline-flex flex-nowrap items-baseline justify-center md:justify-start gap-x-[0.26em]"
@@ -291,6 +298,21 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
               <p className="mt-2 inline-flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-medium text-amber-200">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
                 <span>Aplikasi sedang dipasang ke layar utama HP Anda.</span>
+              </p>
+            )}
+            {installFeedback === 'already_installed' && (
+              <p className="mt-2 text-[11px] sm:text-xs font-medium text-emerald-200">
+                Aplikasi Portal Al-Hikam sudah terpasang di perangkat ini. Silakan Masuk ke Portal.
+              </p>
+            )}
+            {installFeedback === 'dismissed' && (
+              <p className="mt-2 text-[11px] sm:text-xs font-medium text-emerald-100/85">
+                Pemasangan dibatalkan. Anda dapat memasang nanti atau langsung Masuk ke Portal.
+              </p>
+            )}
+            {installFeedback === 'unavailable' && (
+              <p className="mt-2 text-[11px] sm:text-xs font-medium text-amber-200/95">
+                Dialog pasang otomatis belum tersedia di browser ini. Silakan Masuk ke Portal atau klik Lihat Panduan Instalasi.
               </p>
             )}
 

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Component, Suspense, lazy, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
+import { Component, Suspense, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
 import { getUserRoles, type SantriRecord, type UserAccount, type UserRole } from './shared/types';
 import {
   ApiError,
@@ -21,6 +21,7 @@ import {
   PortalSwrCacheProvider,
   clearPortalSwrCache,
 } from './lib/portalSwrCache';
+import { isChunkLoadError, lazyWithRetry } from './lib/lazyWithRetry';
 import {
   BackNavigationProvider,
   useBackNavigationActions,
@@ -32,23 +33,29 @@ import { PortalLogin } from './components/auth/PortalLogin';
 import { WelcomeScreen } from './components/auth/WelcomeScreen';
 import { PortalAlarmMonitor } from './components/shared/PortalAlarmMonitor';
 
-const DewanPengasuhPortal = lazy(() =>
-  import('./portals/DewanPengasuhPortal').then((m) => ({ default: m.DewanPengasuhPortal }))
+const DewanPengasuhPortal = lazyWithRetry(
+  () => import('./portals/DewanPengasuhPortal').then((m) => ({ default: m.DewanPengasuhPortal })),
+  'dewan-pengasuh'
 );
-const WaliSantriPortal = lazy(() =>
-  import('./portals/WaliSantriPortal').then((m) => ({ default: m.WaliSantriPortal }))
+const WaliSantriPortal = lazyWithRetry(
+  () => import('./portals/WaliSantriPortal').then((m) => ({ default: m.WaliSantriPortal })),
+  'wali-santri'
 );
-const SantriPortal = lazy(() =>
-  import('./portals/SantriPortal').then((m) => ({ default: m.SantriPortal }))
+const SantriPortal = lazyWithRetry(
+  () => import('./portals/SantriPortal').then((m) => ({ default: m.SantriPortal })),
+  'santri'
 );
-const PengurusPortal = lazy(() =>
-  import('./portals/PengurusPortal').then((m) => ({ default: m.PengurusPortal }))
+const PengurusPortal = lazyWithRetry(
+  () => import('./portals/PengurusPortal').then((m) => ({ default: m.PengurusPortal })),
+  'pengurus'
 );
-const AsatidzPortal = lazy(() =>
-  import('./portals/AsatidzPortal').then((m) => ({ default: m.AsatidzPortal }))
+const AsatidzPortal = lazyWithRetry(
+  () => import('./portals/AsatidzPortal').then((m) => ({ default: m.AsatidzPortal })),
+  'asatidz'
 );
-const SuperadminPortal = lazy(() =>
-  import('./portals/SuperadminPortal').then((m) => ({ default: m.SuperadminPortal }))
+const SuperadminPortal = lazyWithRetry(
+  () => import('./portals/SuperadminPortal').then((m) => ({ default: m.SuperadminPortal })),
+  'superadmin'
 );
 
 interface ErrorBoundaryProps {
@@ -115,10 +122,16 @@ class AppErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
             <button
               type="button"
-              onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+              onClick={() => {
+                if (isChunkLoadError(this.state.errorMessage) && typeof window !== 'undefined') {
+                  window.location.reload();
+                  return;
+                }
+                this.setState({ hasError: false, errorMessage: '' });
+              }}
               className="px-4 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer hover:brightness-110"
             >
-              Coba Render Ulang
+              {isChunkLoadError(this.state.errorMessage) ? 'Muat Ulang Halaman' : 'Coba Render Ulang'}
             </button>
             <button
               type="button"
@@ -472,6 +485,14 @@ function AppContent() {
         onAuthenticated={handleAuthenticated}
         externalNotice={accessWarning}
         onClearNotice={() => setAccessWarning(null)}
+        onBackToWelcome={
+          !isNativeApp && !isStandalonePwa
+            ? () => {
+                setAccessWarning(null);
+                setHasEnteredPortal(false);
+              }
+            : undefined
+        }
       />
     );
   }

@@ -221,6 +221,8 @@ export function WaliSantriPortal({
   const [loading, setLoading] = useState(!initialCache);
   const [selectedChildId, setSelectedChildId] = useState<string>('');
   const [payNotice, setPayNotice] = useState<string | null>(null);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [confirmingTagihanId, setConfirmingTagihanId] = useState<string | null>(null);
   const [childImgFailed, setChildImgFailed] = useState(false);
   const [userImgFailed, setUserImgFailed] = useState(false);
 
@@ -464,6 +466,9 @@ export function WaliSantriPortal({
   );
 
   const unpaidBills = childTagihan.filter((t) => t.status === 'belum_bayar');
+  const pendingVerificationBills = childTagihan.filter(
+    (t) => t.status === 'menunggu_verifikasi'
+  );
 
   // Hitung aktivitas aktual anak saat ini berdasarkan jam & status keberadaan
   const liveActivity = useMemo(() => {
@@ -656,17 +661,30 @@ export function WaliSantriPortal({
 
   const handleConfirmPayment = async (tagihanId: string) => {
     setPayNotice(null);
-    await apiRequest(`/api/keuangan/tagihan/${tagihanId}/pay`, {
-      method: 'POST',
-      body: {
-        metodeBayar: 'Transfer Virtual Account BSI',
-        catatan: 'Konfirmasi pembayaran dari Portal Wali Santri.',
-      },
-    });
-    await loadData();
-    setPayNotice(
-      'Konfirmasi pembayaran telah dikirim dan menunggu verifikasi Bendahara Pengurus.'
-    );
+    setPayError(null);
+    setConfirmingTagihanId(tagihanId);
+    try {
+      await apiRequest(`/api/keuangan/tagihan/${tagihanId}/pay`, {
+        method: 'POST',
+        body: {
+          sumberPengajuan: 'wali_santri',
+          action: 'konfirmasi_wali',
+          metodeBayar: 'Transfer Virtual Account BSI',
+          catatan:
+            'Konfirmasi pembayaran dikirim dari Portal Wali Santri (Menunggu Verifikasi Bendahara).',
+        },
+      });
+      await loadData();
+      setPayNotice(
+        'Konfirmasi pembayaran telah dikirim dengan status Menunggu Verifikasi Bendahara dan masuk ke antrean Cek Bayar Pengurus.'
+      );
+    } catch (err) {
+      setPayError(
+        err instanceof Error ? err.message : 'Gagal mengirim konfirmasi pembayaran.'
+      );
+    } finally {
+      setConfirmingTagihanId(null);
+    }
   };
 
   const rataNilaiAnak =
@@ -823,7 +841,12 @@ export function WaliSantriPortal({
                         Akademik &amp; Tagihan
                       </div>
                       <div className="font-display text-base sm:text-lg font-bold text-[#9A721A] dark:text-[#E8C55A] tabular-nums mt-0.5">
-                        {rataNilaiAnak ? `Nilai ${rataNilaiAnak}` : 'Nilai —'} · {unpaidBills.length} Tagihan
+                        {rataNilaiAnak ? `Nilai ${rataNilaiAnak}` : 'Nilai —'} ·{' '}
+                        {unpaidBills.length > 0
+                          ? `${unpaidBills.length} Tagihan`
+                          : pendingVerificationBills.length > 0
+                          ? `${pendingVerificationBills.length} Menunggu Verifikasi`
+                          : '0 Tagihan'}
                       </div>
                     </div>
                   </div>
@@ -953,9 +976,17 @@ export function WaliSantriPortal({
                   detail={
                     unpaidBills.length > 0
                       ? formatRupiah(unpaidBills.reduce((a, b) => a + b.nominal, 0))
+                      : pendingVerificationBills.length > 0
+                      ? `${pendingVerificationBills.length} menunggu verifikasi bendahara`
                       : 'Seluruh syahriah lunas'
                   }
-                  accent={unpaidBills.length > 0 ? 'danger' : 'purple'}
+                  accent={
+                    unpaidBills.length > 0
+                      ? 'danger'
+                      : pendingVerificationBills.length > 0
+                      ? 'amber'
+                      : 'purple'
+                  }
                   icon={Wallet}
                   onClick={() => setSection('keuangan')}
                 />
@@ -1428,6 +1459,12 @@ export function WaliSantriPortal({
                 </div>
               )}
 
+              {payError && (
+                <div className="p-3.5 rounded-lg bg-[#FEF2F2] dark:bg-rose-950/50 border border-[#FECACA] dark:border-rose-800/60 text-xs font-medium text-[#991B1B] dark:text-rose-300">
+                  {payError}
+                </div>
+              )}
+
               <DataPanel title="Daftar Tagihan Ananda" noPadding>
                 <div className="w-full overflow-x-auto">
                   <table className="w-full text-left border-collapse">
@@ -1466,7 +1503,7 @@ export function WaliSantriPortal({
                                 t.status === 'lunas'
                                   ? 'Lunas Terverifikasi'
                                   : t.status === 'menunggu_verifikasi'
-                                  ? 'Menunggu Verifikasi'
+                                  ? 'Menunggu Verifikasi Bendahara'
                                   : 'Belum Dibayar'
                               }
                               tone={
@@ -1482,11 +1519,21 @@ export function WaliSantriPortal({
                             {t.status === 'belum_bayar' ? (
                               <button
                                 type="button"
-                                onClick={() => handleConfirmPayment(t.id)}
-                                className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                                disabled={confirmingTagihanId === t.id}
+                                onClick={() => void handleConfirmPayment(t.id)}
+                                className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
                               >
-                                Konfirmasi Bayar
+                                {confirmingTagihanId === t.id ? 'Mengirim...' : 'Konfirmasi Bayar'}
                               </button>
+                            ) : t.status === 'menunggu_verifikasi' ? (
+                              <div className="text-[11px] leading-snug">
+                                <div className="font-semibold text-[#9A6700] dark:text-amber-300">
+                                  Menunggu verifikasi bendahara
+                                </div>
+                                <div className="text-[#647D73] dark:text-slate-400">
+                                  {t.tanggalBayar ? `Dikirim ${formatDateId(t.tanggalBayar)}` : 'Dalam antrean Cek Bayar'}
+                                </div>
+                              </div>
                             ) : (
                               <span className="text-[11px] text-[#647D73] dark:text-slate-400">
                                 {t.tanggalBayar ? formatDateId(t.tanggalBayar) : '—'}

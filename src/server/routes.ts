@@ -6,6 +6,8 @@ import {
   extractValidStaffRanahList,
   getStaffRanahList,
   getUserRoles,
+  hasBendaharaKasSantriAuthority,
+  hasBendaharaUtamaAuthority,
   hasProtectedLeadershipRole,
   isAdminPembantuActor,
   isStaffRanah,
@@ -366,17 +368,22 @@ function resolvePengurusCapabilities(user: UserAccount): Set<PengurusCapability>
   }
   const tasks = extractValidPengurusTasks(user.pengurusTasks);
   if (tasks.length === 0) {
-    return new Set([
+    const legacyCaps = new Set<PengurusCapability>([
       'keamanan_izin',
       'rekomendasi_izin',
       'poin_disiplin',
       'mode_liburan',
-      'kas_utama',
-      'kas_santri',
       'psb_admin',
       'manajemen_akun',
       'umum',
     ]);
+    if (hasBendaharaUtamaAuthority(user)) {
+      legacyCaps.add('kas_utama');
+    }
+    if (hasBendaharaKasSantriAuthority(user)) {
+      legacyCaps.add('kas_santri');
+    }
+    return legacyCaps;
   }
   const caps = new Set<PengurusCapability>(['umum']);
   if (tasks.includes('keamanan_gerbang')) {
@@ -386,9 +393,10 @@ function resolvePengurusCapabilities(user: UserAccount): Set<PengurusCapability>
     caps.add('mode_liburan');
   }
   if (tasks.includes('keuangan_bendahara')) {
-    const bidang = (user.bidangPengurus || '').trim().toLowerCase();
-    caps.add('kas_santri');
-    if (!(bidang.includes('kas santri') && !bidang.includes('utama'))) {
+    if (hasBendaharaKasSantriAuthority(user)) {
+      caps.add('kas_santri');
+    }
+    if (hasBendaharaUtamaAuthority(user)) {
       caps.add('kas_utama');
     }
   }
@@ -4033,13 +4041,21 @@ export function createApiRouter(): Router {
       }
 
       const canSeeKasUtama =
-        userHasRole(user, 'superadmin') ||
-        (userHasRole(user, 'pengurus') && hasPengurusCapability(user, 'kas_utama')) ||
+        hasBendaharaUtamaAuthority(user) ||
         (userHasRole(user, 'dewan_pengasuh') && store.keuanganConfig.tampilkanKasUtamaKePengasuh);
 
       if (!canSeeKasUtama) {
+        const waliTagihan = userHasRole(user, 'wali_santri')
+          ? store.tagihan.filter((t) =>
+              new Set([
+                ...(user.anakIds ?? []),
+                ...(user.linkedSantriIds ?? []),
+                ...(user.santriId ? [user.santriId] : []),
+              ]).has(t.santriId)
+            )
+          : [];
         res.json({
-          tagihan: [],
+          tagihan: waliTagihan,
           kas: [],
           kasUtamaVisible: false,
           keuanganConfig: store.keuanganConfig,
@@ -4059,15 +4075,23 @@ export function createApiRouter(): Router {
   router.patch(
     '/keuangan/privacy',
     requireAuth,
-    requireRole(['pengurus', 'superadmin']),
     (req: AuthenticatedRequest, res) => {
       const user = req.user!;
-      if (
-        !userHasRole(user, 'superadmin') &&
-        !(userHasRole(user, 'pengurus') && hasPengurusCapability(user, 'kas_utama'))
-      ) {
+      if (!hasBendaharaUtamaAuthority(user)) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_PRIVASI_KAS',
+          kategori: 'Keuangan',
+          aktorId: user.id,
+          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+          aktorRole: user.role,
+          target: 'Privasi Kas Utama',
+          detail:
+            'Penolakan akses: Pengguna tanpa wewenang Bendahara Utama atau Superadmin mencoba mengubah privasi Kas Utama.',
+          status: 'ditolak',
+        });
         res.status(403).json({
-          error: 'Hanya Bendahara Utama (Syahriah & Kas Pondok) yang dapat mengatur privasi Kas Utama.',
+          error:
+            'Hanya Bendahara Utama (Syahriah & Kas Pondok) atau Superadmin yang dapat mengatur privasi Kas Utama.',
         });
         return;
       }
@@ -4099,16 +4123,23 @@ export function createApiRouter(): Router {
   router.post(
     '/keuangan/tagihan',
     requireAuth,
-    requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
-      if (
-        !userHasRole(req.user!, 'superadmin') &&
-        !userHasRole(req.user!, 'dewan_pengasuh') &&
-        userHasRole(req.user!, 'pengurus') &&
-        !hasPengurusCapability(req.user!, 'kas_utama')
-      ) {
+      const user = req.user!;
+      if (!hasBendaharaUtamaAuthority(user)) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_TAMBAH_TAGIHAN',
+          kategori: 'Keuangan',
+          aktorId: user.id,
+          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+          aktorRole: user.role,
+          target: cleanStr(req.body?.periode, 50) || 'Tagihan Syahriah',
+          detail:
+            'Penolakan akses: Pengguna tanpa wewenang Bendahara Utama atau Superadmin mencoba menerbitkan tagihan Syahriah.',
+          status: 'ditolak',
+        });
         res.status(403).json({
-          error: 'Akses ditolak: Hanya Bendahara Utama yang dapat menerbitkan tagihan Syahriah.',
+          error:
+            'Akses ditolak: Hanya Bendahara Utama atau Superadmin yang dapat menerbitkan tagihan Syahriah.',
         });
         return;
       }
@@ -4121,6 +4152,20 @@ export function createApiRouter(): Router {
       const santri = store.santri.find((s) => s.id === santriId);
       if (!santri || !periode || Number.isNaN(nominal) || nominal <= 0) {
         res.status(400).json({ error: 'Santri, periode, dan nominal tagihan wajib valid.' });
+        return;
+      }
+
+      if (
+        store.tagihan.some(
+          (t) =>
+            t.santriId === santri.id &&
+            t.periode.trim().toLowerCase() === periode.trim().toLowerCase() &&
+            t.jenisTagihan.trim().toLowerCase() === jenisTagihan.trim().toLowerCase()
+        )
+      ) {
+        res.status(409).json({
+          error: `Tagihan "${jenisTagihan}" periode "${periode}" untuk ${santri.nama} sudah diterbitkan sebelumnya.`,
+        });
         return;
       }
 
@@ -4141,6 +4186,16 @@ export function createApiRouter(): Router {
       };
 
       store.tagihan.unshift(record);
+      store.addAuditLog({
+        aksi: 'TAMBAH_TAGIHAN_SPP',
+        kategori: 'Keuangan',
+        aktorId: user.id,
+        aktorNama: user.nama,
+        aktorRole: user.role,
+        target: `${record.kodeTagihan} · ${santri.nama}`,
+        detail: `Menerbitkan tagihan "${jenisTagihan}" periode ${periode} sebesar Rp${nominal.toLocaleString('id-ID')}.`,
+        status: 'berhasil',
+      });
       res.status(201).json({ data: record });
     }
   );
@@ -4148,39 +4203,105 @@ export function createApiRouter(): Router {
   router.post(
     '/keuangan/tagihan/:id/pay',
     requireAuth,
-    requireRole(['wali_santri', 'pengurus', 'dewan_pengasuh']),
+    requireRole(['wali_santri', 'pengurus', 'superadmin']),
     (req: AuthenticatedRequest, res) => {
       const user = req.user!;
-      if (
-        !userHasRole(user, 'superadmin') &&
-        !userHasRole(user, 'dewan_pengasuh') &&
-        userHasRole(user, 'pengurus') &&
-        !hasPengurusCapability(user, 'kas_utama')
-      ) {
+      const requestedAction = cleanStr(req.body?.action, 40);
+      const requestedSumber = cleanStr(req.body?.sumberPengajuan, 30);
+      const canVerifyPayment = hasBendaharaUtamaAuthority(user);
+
+      if (!canVerifyPayment && !userHasRole(user, 'wali_santri')) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_VERIFIKASI_SPP',
+          kategori: 'Keuangan',
+          aktorId: user.id,
+          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+          aktorRole: user.role,
+          target: req.params.id,
+          detail:
+            'Penolakan akses: Pengguna tanpa wewenang Bendahara Utama atau Superadmin mencoba memverifikasi pembayaran Syahriah.',
+          status: 'ditolak',
+        });
         res.status(403).json({
-          error: 'Akses ditolak: Verifikasi pembayaran Syahriah khusus untuk Bendahara Utama.',
+          error:
+            'Akses ditolak: Verifikasi pembayaran Syahriah khusus untuk Bendahara Utama atau Superadmin.',
         });
         return;
       }
+      if (requestedAction === 'verifikasi_bendahara' && !canVerifyPayment) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_VERIFIKASI_SPP',
+          kategori: 'Keuangan',
+          aktorId: user.id,
+          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+          aktorRole: user.role,
+          target: req.params.id,
+          detail:
+            'Penolakan akses: Pengguna tanpa wewenang Bendahara Utama atau Superadmin mencoba mengesahkan status lunas.',
+          status: 'ditolak',
+        });
+        res.status(403).json({
+          error:
+            'Akses ditolak: Verifikasi pembayaran Syahriah khusus untuk Bendahara Utama atau Superadmin.',
+        });
+        return;
+      }
+
+      const isWaliConfirmation =
+        requestedAction === 'konfirmasi_wali' ||
+        requestedSumber === 'wali_santri' ||
+        user.authenticatedRole === 'wali_santri' ||
+        !canVerifyPayment;
+
       const tagihan = store.tagihan.find((t) => t.id === req.params.id);
       if (!tagihan) {
         res.status(404).json({ error: 'Tagihan tidak ditemukan.' });
         return;
       }
 
-      if (user.role === 'wali_santri' && !(user.anakIds ?? []).includes(tagihan.santriId)) {
-        res.status(403).json({ error: 'Anda tidak memiliki akses pada tagihan ini.' });
+      if (isWaliConfirmation && !userHasRole(user, 'superadmin') && !canVerifyPayment) {
+        const waliSantriIds = new Set<string>([
+          ...(user.anakIds ?? []),
+          ...(user.linkedSantriIds ?? []),
+          ...(user.santriId ? [user.santriId] : []),
+        ]);
+        if (!waliSantriIds.has(tagihan.santriId)) {
+          res.status(403).json({ error: 'Anda tidak memiliki akses pada tagihan ini.' });
+          return;
+        }
+      }
+
+      if (tagihan.status === 'lunas') {
+        res.status(409).json({ error: 'Tagihan ini sudah berstatus lunas.' });
+        return;
+      }
+      if (isWaliConfirmation && tagihan.status === 'menunggu_verifikasi') {
+        res.status(409).json({
+          error: 'Konfirmasi pembayaran sudah dikirim dan sedang menunggu verifikasi Bendahara.',
+        });
         return;
       }
 
       const metodeBayar = cleanStr(req.body?.metodeBayar, 80) || 'Transfer Bank Syariah';
       const catatan = cleanStr(req.body?.catatan, 200);
 
-      if (user.role === 'wali_santri') {
+      if (isWaliConfirmation) {
         tagihan.status = 'menunggu_verifikasi';
         tagihan.tanggalBayar = new Date().toISOString().slice(0, 10);
         tagihan.metodeBayar = metodeBayar;
-        tagihan.catatan = catatan || 'Konfirmasi pembayaran oleh wali santri.';
+        tagihan.catatan =
+          catatan || 'Konfirmasi pembayaran dikirim oleh wali santri (Menunggu Verifikasi Bendahara).';
+
+        store.addAuditLog({
+          aksi: 'KONFIRMASI_PEMBAYARAN_WALI',
+          kategori: 'Keuangan',
+          aktorId: user.id,
+          aktorNama: user.nama,
+          aktorRole: 'wali_santri',
+          target: `${tagihan.kodeTagihan} · ${tagihan.namaSantri}`,
+          detail: `Wali santri mengirim konfirmasi pembayaran ${tagihan.periode} sebesar Rp${tagihan.nominal.toLocaleString('id-ID')} (${metodeBayar}) dan menunggu verifikasi Bendahara.`,
+          status: 'berhasil',
+        });
       } else {
         tagihan.status = 'lunas';
         tagihan.tanggalBayar = tagihan.tanggalBayar || new Date().toISOString().slice(0, 10);
@@ -4212,19 +4333,198 @@ export function createApiRouter(): Router {
     }
   );
 
+  router.patch(
+    '/keuangan/tagihan/:id/status',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const user = req.user!;
+      if (!hasBendaharaUtamaAuthority(user)) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_UBAH_STATUS_TAGIHAN',
+          kategori: 'Keuangan',
+          aktorId: user.id,
+          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+          aktorRole: user.role,
+          target: req.params.id,
+          detail:
+            'Penolakan akses: Pengguna tanpa wewenang Bendahara Utama atau Superadmin mencoba mengubah status lunas tagihan.',
+          status: 'ditolak',
+        });
+        res.status(403).json({
+          error:
+            'Akses ditolak: Perubahan status tagihan khusus untuk Bendahara Utama atau Superadmin.',
+        });
+        return;
+      }
+
+      const nextStatus = cleanStr(req.body?.status, 30) as TagihanRecord['status'];
+      if (!['belum_bayar', 'menunggu_verifikasi', 'lunas'].includes(nextStatus)) {
+        res.status(400).json({ error: 'Status tagihan tidak valid.' });
+        return;
+      }
+
+      const tagihan = store.tagihan.find((t) => t.id === req.params.id);
+      if (!tagihan) {
+        res.status(404).json({ error: 'Tagihan tidak ditemukan.' });
+        return;
+      }
+
+      const prevStatus = tagihan.status;
+      if (prevStatus === nextStatus) {
+        res.json({ data: tagihan });
+        return;
+      }
+
+      const catatan = cleanStr(req.body?.catatan, 200);
+      let kasAdjusted = false;
+
+      if (prevStatus === 'lunas' && nextStatus !== 'lunas') {
+        const kasPrefix = `Pelunasan ${tagihan.kodeTagihan} —`;
+        const idxKas = store.kas.findIndex(
+          (k) =>
+            k.kategori === 'Penerimaan Syahriah' &&
+            k.jenis === 'pemasukan' &&
+            k.nominal === tagihan.nominal &&
+            k.keterangan.startsWith(kasPrefix)
+        );
+        if (idxKas >= 0) {
+          store.kas.splice(idxKas, 1);
+          kasAdjusted = true;
+        }
+        tagihan.status = nextStatus;
+        if (nextStatus === 'belum_bayar') {
+          tagihan.tanggalBayar = null;
+          tagihan.metodeBayar = null;
+          tagihan.catatan = catatan || `Status lunas dibatalkan oleh ${user.nama}.`;
+        } else {
+          tagihan.catatan =
+            catatan || `Dikembalikan ke antrean verifikasi oleh ${user.nama}.`;
+        }
+      } else if (nextStatus === 'lunas') {
+        tagihan.status = 'lunas';
+        tagihan.tanggalBayar = tagihan.tanggalBayar || store.getJakartaTodayDate();
+        tagihan.metodeBayar = tagihan.metodeBayar || 'Tunai / Verifikasi Bendahara';
+        tagihan.catatan = catatan || `Disahkan lunas oleh ${user.nama}.`;
+        store.kas.unshift({
+          id: genId('kas'),
+          tanggal: store.getJakartaTodayDate(),
+          kategori: 'Penerimaan Syahriah',
+          jenis: 'pemasukan',
+          nominal: tagihan.nominal,
+          keterangan: `Pelunasan ${tagihan.kodeTagihan} — ${tagihan.namaSantri} (${tagihan.periode})`,
+          dicatatOleh: user.nama,
+        });
+        kasAdjusted = true;
+      } else {
+        tagihan.status = nextStatus;
+        if (nextStatus === 'belum_bayar') {
+          tagihan.tanggalBayar = null;
+          tagihan.metodeBayar = null;
+        }
+        if (catatan) {
+          tagihan.catatan = catatan;
+        }
+      }
+
+      store.addAuditLog({
+        aksi: 'UBAH_STATUS_TAGIHAN_SPP',
+        kategori: 'Keuangan',
+        aktorId: user.id,
+        aktorNama: user.nama,
+        aktorRole: user.role,
+        target: `${tagihan.kodeTagihan} · ${tagihan.namaSantri}`,
+        detail: `Mengubah status tagihan ${tagihan.periode} (Rp${tagihan.nominal.toLocaleString('id-ID')}) dari "${prevStatus}" menjadi "${nextStatus}"${kasAdjusted ? ' dan menyelaraskan mutasi kas terkait' : ''}.`,
+        status: 'berhasil',
+      });
+
+      res.json({ data: tagihan });
+    }
+  );
+
+  router.delete(
+    '/keuangan/tagihan/:id',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const user = req.user!;
+      if (!hasBendaharaUtamaAuthority(user)) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_HAPUS_TAGIHAN',
+          kategori: 'Keuangan',
+          aktorId: user.id,
+          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+          aktorRole: user.role,
+          target: req.params.id,
+          detail:
+            'Penolakan akses: Pengguna tanpa wewenang Bendahara Utama atau Superadmin mencoba menghapus tagihan Syahriah.',
+          status: 'ditolak',
+        });
+        res.status(403).json({
+          error:
+            'Akses ditolak: Hanya Bendahara Utama atau Superadmin yang dapat menghapus tagihan Syahriah.',
+        });
+        return;
+      }
+
+      const idx = store.tagihan.findIndex((t) => t.id === req.params.id);
+      if (idx < 0) {
+        res.status(404).json({ error: 'Tagihan tidak ditemukan.' });
+        return;
+      }
+
+      const removed = store.tagihan[idx];
+      store.tagihan.splice(idx, 1);
+
+      let kasRemoved = false;
+      if (removed.status === 'lunas') {
+        const kasPrefix = `Pelunasan ${removed.kodeTagihan} —`;
+        const idxKas = store.kas.findIndex(
+          (k) =>
+            k.kategori === 'Penerimaan Syahriah' &&
+            k.jenis === 'pemasukan' &&
+            k.nominal === removed.nominal &&
+            k.keterangan.startsWith(kasPrefix)
+        );
+        if (idxKas >= 0) {
+          store.kas.splice(idxKas, 1);
+          kasRemoved = true;
+        }
+      }
+
+      store.addAuditLog({
+        aksi: 'HAPUS_TAGIHAN_SPP',
+        kategori: 'Keuangan',
+        aktorId: user.id,
+        aktorNama: user.nama,
+        aktorRole: user.role,
+        target: `${removed.kodeTagihan} · ${removed.namaSantri}`,
+        detail: `Menghapus tagihan ${removed.periode} sebesar Rp${removed.nominal.toLocaleString('id-ID')} (status sebelumnya: ${removed.status})${kasRemoved ? ' beserta mutasi pelunasan terkait' : ''}.`,
+        status: 'berhasil',
+      });
+
+      res.json({ deletedId: removed.id });
+    }
+  );
+
   router.post(
     '/keuangan/kas',
     requireAuth,
-    requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
-      if (
-        !userHasRole(req.user!, 'superadmin') &&
-        !userHasRole(req.user!, 'dewan_pengasuh') &&
-        userHasRole(req.user!, 'pengurus') &&
-        !hasPengurusCapability(req.user!, 'kas_utama')
-      ) {
+      const user = req.user!;
+      if (!hasBendaharaUtamaAuthority(user)) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_TAMBAH_KAS',
+          kategori: 'Keuangan',
+          aktorId: user.id,
+          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+          aktorRole: user.role,
+          target: cleanStr(req.body?.kategori, 80) || 'Mutasi Kas',
+          detail:
+            'Penolakan akses: Pengguna tanpa wewenang Bendahara Utama atau Superadmin mencoba menambah transaksi kas.',
+          status: 'ditolak',
+        });
         res.status(403).json({
-          error: 'Akses ditolak: Pencatatan Kas Utama khusus untuk Bendahara Utama.',
+          error:
+            'Akses ditolak: Pencatatan Kas Utama khusus untuk Bendahara Utama atau Superadmin.',
         });
         return;
       }
@@ -4240,15 +4540,136 @@ export function createApiRouter(): Router {
 
       const record: KasRecord = {
         id: genId('kas'),
-        tanggal: new Date().toISOString().slice(0, 10),
+        tanggal: store.getJakartaTodayDate(),
         kategori,
         jenis,
         nominal,
         keterangan,
-        dicatatOleh: req.user!.nama,
+        dicatatOleh: user.nama,
       };
       store.kas.unshift(record);
+      store.addAuditLog({
+        aksi: 'TAMBAH_MUTASI_KAS',
+        kategori: 'Keuangan',
+        aktorId: user.id,
+        aktorNama: user.nama,
+        aktorRole: user.role,
+        target: `${jenis === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran'} · ${kategori}`,
+        detail: `Mencatat mutasi kas ${jenis} sebesar Rp${nominal.toLocaleString('id-ID')}: ${keterangan}`,
+        status: 'berhasil',
+      });
       res.status(201).json({ data: record });
+    }
+  );
+
+  router.patch(
+    '/keuangan/kas/:id',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const user = req.user!;
+      if (!hasBendaharaUtamaAuthority(user)) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_UBAH_KAS',
+          kategori: 'Keuangan',
+          aktorId: user.id,
+          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+          aktorRole: user.role,
+          target: req.params.id,
+          detail:
+            'Penolakan akses: Pengguna tanpa wewenang Bendahara Utama atau Superadmin mencoba mengubah mutasi kas.',
+          status: 'ditolak',
+        });
+        res.status(403).json({
+          error: 'Akses ditolak: Perubahan data kas khusus untuk Bendahara Utama atau Superadmin.',
+        });
+        return;
+      }
+
+      const existing = store.kas.find((k) => k.id === req.params.id);
+      if (!existing) {
+        res.status(404).json({ error: 'Data mutasi kas tidak ditemukan.' });
+        return;
+      }
+
+      const kategori = cleanStr(req.body?.kategori, 80);
+      const jenis = req.body?.jenis === 'pengeluaran' ? 'pengeluaran' : 'pemasukan';
+      const nominal = Number(req.body?.nominal);
+      const keterangan = cleanStr(req.body?.keterangan, 240);
+      const tanggalInput = cleanStr(req.body?.tanggal, 20);
+      const tanggal = /^\d{4}-\d{2}-\d{2}$/.test(tanggalInput) ? tanggalInput : existing.tanggal;
+
+      if (!kategori || !keterangan || Number.isNaN(nominal) || nominal <= 0) {
+        res.status(400).json({ error: 'Kategori, keterangan, dan nominal wajib diisi dengan benar.' });
+        return;
+      }
+
+      const prevSummary = `${existing.jenis} ${existing.kategori} Rp${existing.nominal.toLocaleString('id-ID')}`;
+      existing.kategori = kategori;
+      existing.jenis = jenis;
+      existing.nominal = nominal;
+      existing.keterangan = keterangan;
+      existing.tanggal = tanggal;
+
+      store.addAuditLog({
+        aksi: 'UBAH_MUTASI_KAS',
+        kategori: 'Keuangan',
+        aktorId: user.id,
+        aktorNama: user.nama,
+        aktorRole: user.role,
+        target: `${jenis === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran'} · ${kategori}`,
+        detail: `Mengubah mutasi kas (${prevSummary}) menjadi ${jenis} ${kategori} Rp${nominal.toLocaleString('id-ID')}: ${keterangan}`,
+        status: 'berhasil',
+      });
+
+      res.json({ data: existing });
+    }
+  );
+
+  router.delete(
+    '/keuangan/kas/:id',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const user = req.user!;
+      if (!hasBendaharaUtamaAuthority(user)) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_HAPUS_KAS',
+          kategori: 'Keuangan',
+          aktorId: user.id,
+          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+          aktorRole: user.role,
+          target: req.params.id,
+          detail:
+            'Penolakan akses: Pengguna tanpa wewenang Bendahara Utama atau Superadmin mencoba menghapus mutasi kas.',
+          status: 'ditolak',
+        });
+        res.status(403).json({
+          error:
+            'Akses ditolak: Penghapusan mutasi kas khusus untuk Bendahara Utama atau Superadmin.',
+        });
+        return;
+      }
+
+      const idx = store.kas.findIndex((k) => k.id === req.params.id);
+      if (idx < 0) {
+        res.status(404).json({ error: 'Data mutasi kas tidak ditemukan.' });
+        return;
+      }
+
+      const removed = store.kas[idx];
+      store.kas.splice(idx, 1);
+
+      store.addAuditLog({
+        aksi: 'HAPUS_MUTASI_KAS',
+        kategori: 'Keuangan',
+        aktorId: user.id,
+        aktorNama: user.nama,
+        aktorRole: user.role,
+        target: `${removed.jenis === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran'} · ${removed.kategori}`,
+        detail: `Menghapus mutasi kas ${removed.jenis} tanggal ${removed.tanggal} sebesar Rp${removed.nominal.toLocaleString('id-ID')}: ${removed.keterangan}`,
+        status: 'berhasil',
+      });
+
+      res.json({ deletedId: removed.id });
     }
   );
 
@@ -4314,15 +4735,23 @@ export function createApiRouter(): Router {
   router.post(
     '/kas-santri/toggle',
     requireAuth,
-    requireRole(['pengurus', 'superadmin']),
     (req: AuthenticatedRequest, res) => {
       const user = req.user!;
-      if (
-        !userHasRole(user, 'superadmin') &&
-        !(userHasRole(user, 'pengurus') && hasPengurusCapability(user, 'kas_santri'))
-      ) {
+      if (!hasBendaharaKasSantriAuthority(user)) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_KAS_SANTRI',
+          kategori: 'Keuangan',
+          aktorId: user.id,
+          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+          aktorRole: user.role,
+          target: cleanStr(req.body?.santriId, 60) || 'Kas Santri',
+          detail:
+            'Penolakan akses: Pengguna tanpa wewenang Bendahara Kas Santri, Bendahara Utama, atau Superadmin mencoba mengubah status Kas Santri.',
+          status: 'ditolak',
+        });
         res.status(403).json({
-          error: 'Akses ditolak: Pencatatan Kas Santri hanya untuk Bendahara Kas Santri atau Bendahara Utama.',
+          error:
+            'Akses ditolak: Pencatatan Kas Santri hanya untuk Bendahara Kas Santri, Bendahara Utama, atau Superadmin.',
         });
         return;
       }

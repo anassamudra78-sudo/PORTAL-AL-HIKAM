@@ -103,10 +103,12 @@ export function PortalLogin({
   onAuthenticated,
   externalNotice,
   onClearNotice,
+  onBackToWelcome,
 }: {
   onAuthenticated: (user: UserAccount) => void;
   externalNotice?: string | null;
   onClearNotice?: () => void;
+  onBackToWelcome?: () => void;
 }) {
   const [theme, setTheme] = useTheme();
   const isDark = theme === 'dark';
@@ -2393,6 +2395,19 @@ export function PortalLogin({
                 <span>Kembali ke Masuk Staf</span>
               </button>
             </div>
+          </div>
+        )}
+
+        {onBackToWelcome && (
+          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-[#19332A] text-center">
+            <button
+              type="button"
+              onClick={onBackToWelcome}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[34px] text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+              <span>Kembali ke Halaman Sambutan</span>
+            </button>
           </div>
         )}
 
