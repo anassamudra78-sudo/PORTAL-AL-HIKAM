@@ -268,6 +268,7 @@ function AppContent() {
     () => initialPersistedSession?.user ?? null
   );
   const [accessWarning, setAccessWarning] = useState<string | null>(null);
+  const [entranceKey, setEntranceKey] = useState(0);
   const [showEntrance, setShowEntrance] = useState(true);
   const handleEntranceComplete = useCallback(() => {
     setShowEntrance(false);
@@ -449,6 +450,8 @@ function AppContent() {
       });
     }
     enforceCanonicalPortalUrl(primaryRole, initialRoles);
+    setEntranceKey((prev) => prev + 1);
+    setShowEntrance(true);
     setUser(safeUser);
   };
 
@@ -484,7 +487,12 @@ function AppContent() {
   if (!user) {
     return (
       <>
-        {showEntrance && <PortalEntranceTransition onComplete={handleEntranceComplete} />}
+        {showEntrance && (
+          <PortalEntranceTransition
+            key={entranceKey}
+            onComplete={handleEntranceComplete}
+          />
+        )}
         {!isNativeApp && !isStandalonePwa && !hasEnteredPortal && !accessWarning ? (
           <WelcomeScreen onEnterPortal={() => setHasEnteredPortal(true)} />
         ) : (
@@ -632,7 +640,12 @@ function AppContent() {
 
   return (
     <>
-      {showEntrance && <PortalEntranceTransition onComplete={handleEntranceComplete} />}
+      {showEntrance && (
+        <PortalEntranceTransition
+          key={entranceKey}
+          onComplete={handleEntranceComplete}
+        />
+      )}
       <PortalSwrCacheProvider>
         <PortalAlarmMonitor activeRole={effectiveRole} />
         <div className="h-dvh overflow-hidden flex flex-col bg-[#E7EFEA] light-sage-canvas dark:bg-[#071410] dark:text-slate-100 transition-colors duration-200">
