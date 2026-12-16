@@ -494,19 +494,19 @@
 @keyframes entranceLogoBlinkSettle {
   0% {
     opacity: 0;
-    transform: scale3d(0.88, 0.88, 1);
+    transform: scale3d(0.92, 0.92, 1);
   }
-  26% {
+  25% {
     opacity: 1;
     transform: scale3d(1, 1, 1);
   }
   48% {
-    opacity: 0.42;
-    transform: scale3d(0.98, 0.98, 1);
+    opacity: 0.45;
+    transform: scale3d(0.985, 0.985, 1);
   }
-  72% {
+  74% {
     opacity: 1;
-    transform: scale3d(1.025, 1.025, 1);
+    transform: scale3d(1.015, 1.015, 1);
   }
   100% {
     opacity: 1;
@@ -517,56 +517,41 @@
 @keyframes entranceIdentityReveal {
   0% {
     opacity: 0;
-    transform: translate3d(0, 8px, 0);
+    transform: translate3d(0, 6px, 0);
   }
-  32% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-  52% {
-    opacity: 0.65;
-  }
-  76%, 100% {
+  100% {
     opacity: 1;
     transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes entranceLogoAura {
-  0% {
+  0%, 36% {
     opacity: 0;
-    transform: scale3d(0.7, 0.7, 1);
+    transform: scale3d(0.75, 0.75, 1);
   }
-  28% {
-    opacity: 0.42;
-    transform: scale3d(0.92, 0.92, 1);
-  }
-  48% {
-    opacity: 0.22;
-    transform: scale3d(0.86, 0.86, 1);
-  }
-  76% {
-    opacity: 0.78;
-    transform: scale3d(1.12, 1.12, 1);
+  68% {
+    opacity: 0.55;
+    transform: scale3d(1.02, 1.02, 1);
   }
   100% {
-    opacity: 1;
-    transform: scale3d(1.26, 1.26, 1);
+    opacity: 0.88;
+    transform: scale3d(1.18, 1.18, 1);
   }
 }
 
 .animate-entrance-logo-blink {
-  animation: entranceLogoBlinkSettle 1050ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: entranceLogoBlinkSettle 1300ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
 .animate-entrance-identity {
-  animation: entranceIdentityReveal 1050ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: entranceIdentityReveal 700ms ease-out 180ms both;
   will-change: transform, opacity;
 }
 
 .animate-entrance-logo-aura {
-  animation: entranceLogoAura 1480ms cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
+  animation: entranceLogoAura 2050ms cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
   will-change: transform, opacity;
 }
 
