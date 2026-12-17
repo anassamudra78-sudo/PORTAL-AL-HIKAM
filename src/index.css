@@ -326,6 +326,23 @@
   animation: wordGentleIn 0.55s ease-out both;
 }
 
+@keyframes welcomeCardIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale3d(0.98, 0.98, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.animate-welcome-card {
+  animation: welcomeCardIn 750ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+
 /* ==========================================================================
    Smart Teacher Responsive Shell Pattern (Pure CSS, Zero Breakpoint Mismatch)
    ========================================================================== */
