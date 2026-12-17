@@ -176,7 +176,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
         </section>
 
         {/* Kolom Kanan: Kartu Sambutan Lengkap & Tombol Unduhan */}
-        <section className="animate-welcome-card w-full border border-amber-400/20 bg-emerald-950/40 backdrop-blur-md rounded-2xl p-4 sm:p-6 md:p-7 shadow-[0_24px_60px_rgba(0,0,0,0.32)] text-center md:text-left">
+        <section className="w-full border border-amber-400/20 bg-emerald-950/40 backdrop-blur-md rounded-2xl p-4 sm:p-6 md:p-7 shadow-[0_24px_60px_rgba(0,0,0,0.32)] text-center md:text-left">
           <div className="mb-1.5 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[#E8C55A]">
             PORTAL AL-HIKAM
           </div>
