@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Component, Suspense, useCallback, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
+import { Component, Suspense, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
 import { getUserRoles, type SantriRecord, type UserAccount, type UserRole } from './shared/types';
 import {
   ApiError,
@@ -32,7 +32,6 @@ import { getRoleDisplayLabel } from './lib/format';
 import { PortalLogin } from './components/auth/PortalLogin';
 import { WelcomeScreen } from './components/auth/WelcomeScreen';
 import { PortalAlarmMonitor } from './components/shared/PortalAlarmMonitor';
-import { PortalEntranceTransition } from './components/shared/PortalEntranceTransition';
 
 const DewanPengasuhPortal = lazyWithRetry(
   () => import('./portals/DewanPengasuhPortal').then((m) => ({ default: m.DewanPengasuhPortal })),
@@ -268,10 +267,6 @@ function AppContent() {
     () => initialPersistedSession?.user ?? null
   );
   const [accessWarning, setAccessWarning] = useState<string | null>(null);
-  const [showEntrance, setShowEntrance] = useState(true);
-  const handleEntranceComplete = useCallback(() => {
-    setShowEntrance(false);
-  }, []);
 
   const [activeRealm, setActiveRealm] = useState<UserRole>(() => {
     if (initialPersistedSession) {
@@ -482,27 +477,23 @@ function AppContent() {
   );
 
   if (!user) {
+    if (!isNativeApp && !isStandalonePwa && !hasEnteredPortal && !accessWarning) {
+      return <WelcomeScreen onEnterPortal={() => setHasEnteredPortal(true)} />;
+    }
     return (
-      <>
-        {showEntrance && <PortalEntranceTransition onComplete={handleEntranceComplete} />}
-        {!isNativeApp && !isStandalonePwa && !hasEnteredPortal && !accessWarning ? (
-          <WelcomeScreen onEnterPortal={() => setHasEnteredPortal(true)} />
-        ) : (
-          <PortalLogin
-            onAuthenticated={handleAuthenticated}
-            externalNotice={accessWarning}
-            onClearNotice={() => setAccessWarning(null)}
-            onBackToWelcome={
-              !isNativeApp && !isStandalonePwa
-                ? () => {
-                    setAccessWarning(null);
-                    setHasEnteredPortal(false);
-                  }
-                : undefined
-            }
-          />
-        )}
-      </>
+      <PortalLogin
+        onAuthenticated={handleAuthenticated}
+        externalNotice={accessWarning}
+        onClearNotice={() => setAccessWarning(null)}
+        onBackToWelcome={
+          !isNativeApp && !isStandalonePwa
+            ? () => {
+                setAccessWarning(null);
+                setHasEnteredPortal(false);
+              }
+            : undefined
+        }
+      />
     );
   }
 
@@ -631,110 +622,107 @@ function AppContent() {
   };
 
   return (
-    <>
-      {showEntrance && <PortalEntranceTransition onComplete={handleEntranceComplete} />}
-      <PortalSwrCacheProvider>
-        <PortalAlarmMonitor activeRole={effectiveRole} />
-        <div className="h-dvh overflow-hidden flex flex-col bg-[#E7EFEA] light-sage-canvas dark:bg-[#071410] dark:text-slate-100 transition-colors duration-200">
-        {isSuperadmin && (
-          <div className="shrink-0 z-50 bg-[#082B20] dark:bg-[#051B14] text-white border-b border-[#D4AF37]/40 px-3 py-2 shadow-md">
-            <div className="max-w-7xl mx-auto w-full min-w-0 flex flex-wrap items-center justify-between gap-2">
-              <div className="w-full md:w-auto min-w-0 flex items-center gap-2 py-0.5">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37] whitespace-nowrap shrink-0">
-                  Mode Superadmin:
-                </span>
-                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden whitespace-nowrap min-w-0 flex-1 md:flex-initial">
-                  {REALM_TABS.map((tab) => {
-                    const active = effectiveRole === tab.role;
-                    return (
-                      <button
-                        key={tab.role}
-                        type="button"
-                        onClick={() => handleSelectSuperadminRealm(tab.role)}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
-                          active
-                            ? 'bg-[#D4AF37] text-[#0B3D2E]'
-                            : 'bg-white/10 text-emerald-50 hover:bg-white/20'
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {(effectiveRole === 'santri' || effectiveRole === 'wali_santri') &&
-                santriList.length > 0 && (
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <span className="text-emerald-200">Tinjau Santri:</span>
-                    <select
-                      value={selectedSantriId}
-                      onChange={(e) => setSelectedSantriId(e.target.value)}
-                      className="bg-[#0B3D2E] border border-[#D4AF37]/50 rounded-lg px-2 py-1 text-xs text-white"
+    <PortalSwrCacheProvider>
+      <PortalAlarmMonitor activeRole={effectiveRole} />
+      <div className="h-dvh overflow-hidden flex flex-col bg-[#E7EFEA] light-sage-canvas dark:bg-[#071410] dark:text-slate-100 transition-colors duration-200">
+      {isSuperadmin && (
+        <div className="shrink-0 z-50 bg-[#082B20] dark:bg-[#051B14] text-white border-b border-[#D4AF37]/40 px-3 py-2 shadow-md">
+          <div className="max-w-7xl mx-auto w-full min-w-0 flex flex-wrap items-center justify-between gap-2">
+            <div className="w-full md:w-auto min-w-0 flex items-center gap-2 py-0.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37] whitespace-nowrap shrink-0">
+                Mode Superadmin:
+              </span>
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden whitespace-nowrap min-w-0 flex-1 md:flex-initial">
+                {REALM_TABS.map((tab) => {
+                  const active = effectiveRole === tab.role;
+                  return (
+                    <button
+                      key={tab.role}
+                      type="button"
+                      onClick={() => handleSelectSuperadminRealm(tab.role)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                        active
+                          ? 'bg-[#D4AF37] text-[#0B3D2E]'
+                          : 'bg-white/10 text-emerald-50 hover:bg-white/20'
+                      }`}
                     >
-                      {santriList.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.nama} ({s.nis})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        )}
-        {hasMultiStaffRoles && (
-          <div className="shrink-0 z-50 bg-[#082B20] dark:bg-[#051B14] text-white border-b border-[#D4AF37]/40 px-3 py-2 shadow-md">
-            <div className="max-w-7xl mx-auto w-full min-w-0 flex flex-wrap items-center justify-between gap-2">
-              <div className="w-full md:w-auto min-w-0 flex items-center gap-2 py-0.5">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37] whitespace-nowrap shrink-0">
-                  Ranah Portal:
-                </span>
-                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden whitespace-nowrap min-w-0 flex-1 md:flex-initial">
-                  {REALM_TABS.filter((tab) => userRoles.includes(tab.role)).map((tab) => {
-                    const active = effectiveRole === tab.role;
-                    return (
-                      <button
-                        key={tab.role}
-                        type="button"
-                        onClick={() => handleSwitchStaffRealm(tab.role)}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
-                          active
-                            ? 'bg-[#D4AF37] text-[#0B3D2E]'
-                            : 'bg-white/10 text-emerald-50 hover:bg-white/20'
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    );
-                  })}
+
+            {(effectiveRole === 'santri' || effectiveRole === 'wali_santri') &&
+              santriList.length > 0 && (
+                <div className="flex items-center gap-1.5 text-xs">
+                  <span className="text-emerald-200">Tinjau Santri:</span>
+                  <select
+                    value={selectedSantriId}
+                    onChange={(e) => setSelectedSantriId(e.target.value)}
+                    className="bg-[#0B3D2E] border border-[#D4AF37]/50 rounded-lg px-2 py-1 text-xs text-white"
+                  >
+                    {santriList.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.nama} ({s.nis})
+                      </option>
+                    ))}
+                  </select>
                 </div>
+              )}
+          </div>
+        </div>
+      )}
+      {hasMultiStaffRoles && (
+        <div className="shrink-0 z-50 bg-[#082B20] dark:bg-[#051B14] text-white border-b border-[#D4AF37]/40 px-3 py-2 shadow-md">
+          <div className="max-w-7xl mx-auto w-full min-w-0 flex flex-wrap items-center justify-between gap-2">
+            <div className="w-full md:w-auto min-w-0 flex items-center gap-2 py-0.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37] whitespace-nowrap shrink-0">
+                Ranah Portal:
+              </span>
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden whitespace-nowrap min-w-0 flex-1 md:flex-initial">
+                {REALM_TABS.filter((tab) => userRoles.includes(tab.role)).map((tab) => {
+                  const active = effectiveRole === tab.role;
+                  return (
+                    <button
+                      key={tab.role}
+                      type="button"
+                      onClick={() => handleSwitchStaffRealm(tab.role)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                        active
+                          ? 'bg-[#D4AF37] text-[#0B3D2E]'
+                          : 'bg-white/10 text-emerald-50 hover:bg-white/20'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
-        )}
-        <div
-          className={
-            effectiveRole === 'superadmin'
-              ? 'flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y'
-              : 'flex-1 min-h-0 flex flex-col overflow-hidden'
-          }
-        >
-          <AppErrorBoundary
-            resetKey={`${user.id}:${effectiveRole}:${selectedSantriId}`}
-            onResetSession={() => {
-              void handleLogout();
-            }}
-          >
-            <Suspense fallback={<PortalSuspenseFallback label="Memuat portal..." />}>
-              {renderActivePortal()}
-            </Suspense>
-          </AppErrorBoundary>
         </div>
+      )}
+      <div
+        className={
+          effectiveRole === 'superadmin'
+            ? 'flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y'
+            : 'flex-1 min-h-0 flex flex-col overflow-hidden'
+        }
+      >
+        <AppErrorBoundary
+          resetKey={`${user.id}:${effectiveRole}:${selectedSantriId}`}
+          onResetSession={() => {
+            void handleLogout();
+          }}
+        >
+          <Suspense fallback={<PortalSuspenseFallback label="Memuat portal..." />}>
+            {renderActivePortal()}
+          </Suspense>
+        </AppErrorBoundary>
       </div>
-      </PortalSwrCacheProvider>
-    </>
+    </div>
+    </PortalSwrCacheProvider>
   );
 }
 

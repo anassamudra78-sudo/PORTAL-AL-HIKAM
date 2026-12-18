@@ -36,8 +36,6 @@ import {
   STAFF_RANAH_OPTIONS,
   extractValidPengurusTasks,
   getStaffRanahList,
-  hasBendaharaKasSantriAuthority,
-  hasBendaharaUtamaAuthority,
   isAdminPembantuActor,
   resolveStaffGolongan,
   userHasRole,
@@ -220,29 +218,11 @@ function resolvePengurusRbac(user: UserAccount) {
     user.id === 'usr-superadmin-01';
   const isAdminPembantu = isAdminPembantuActor(user);
   const canManageAsatidz = isSuperadminPreview || isAdminPembantu;
+  const bp = (user.bidangPengurus || '').trim().toLowerCase();
   const explicitTasks = extractValidPengurusTasks(user.pengurusTasks);
 
-  // Kompatibilitas mundur: akun Pengurus lama tanpa pengurusTasks mendapat akses operasional umum default,
-  // namun wewenang Keuangan/Kas tetap dibatasi khusus untuk Superadmin atau Bendahara.
+  // Kompatibilitas mundur: akun Pengurus lama yang belum diatur pengurusTasks mendapat akses penuh default
   if (isSuperadminPreview || explicitTasks.length === 0) {
-    const legacyCanKasUtama = isSuperadminPreview || hasBendaharaUtamaAuthority(user);
-    const legacyCanKasSantri = isSuperadminPreview || hasBendaharaKasSantriAuthority(user);
-    const legacyAllowedSections = new Set([
-      'ringkasan',
-      'pemantauan_pulang',
-      'mode_liburan',
-      'perizinan',
-      'santri',
-      'psb',
-      'keamanan',
-      'manajemen_akun',
-      'rekap_santri',
-      'laporan_jadwal',
-      'pengumuman',
-    ]);
-    if (legacyCanKasUtama || legacyCanKasSantri) {
-      legacyAllowedSections.add('keuangan');
-    }
     return {
       isSuperadminPreview,
       isAdminPembantu,
@@ -255,22 +235,35 @@ function resolvePengurusRbac(user: UserAccount) {
           ? 'Akses Penuh Superadmin'
           : isAdminPembantu
           ? 'Pengurus · Admin Pembantu (SDM Putri)'
-          : 'Pengurus Umum (Akses Operasional Default)'),
+          : 'Pengurus Umum (Akses Penuh Default)'),
       canKeamanan: true,
       canKesantrian: true,
-      canKasUtama: legacyCanKasUtama,
-      canKasSantri: legacyCanKasSantri,
+      canKasUtama: true,
+      canKasSantri: true,
       canPsbAdmin: true,
       canUmum: true,
-      allowedSections: legacyAllowedSections,
+      allowedSections: new Set([
+        'ringkasan',
+        'pemantauan_pulang',
+        'mode_liburan',
+        'perizinan',
+        'santri',
+        'psb',
+        'keamanan',
+        'keuangan',
+        'manajemen_akun',
+        'rekap_santri',
+        'laporan_jadwal',
+        'pengumuman',
+      ]),
     };
   }
 
   const canKeamanan = explicitTasks.includes('keamanan_gerbang');
   const canKesantrian = explicitTasks.includes('kesantrian_asrama');
-  const canKasSantri = hasBendaharaKasSantriAuthority(user);
-  const canKasUtama = hasBendaharaUtamaAuthority(user);
-  const hasKeuangan = canKasUtama || canKasSantri;
+  const hasKeuangan = explicitTasks.includes('keuangan_bendahara');
+  const canKasSantri = hasKeuangan;
+  const canKasUtama = hasKeuangan && !(bp.includes('kas santri') && !bp.includes('utama'));
   const canPsbAdmin = explicitTasks.includes('sekretaris_psb');
 
   const allowedSections = new Set<string>([
@@ -596,22 +589,12 @@ export function PengurusPortal({
   const [tghNominal, setTghNominal] = useState('1650000');
   const [tghFormError, setTghFormError] = useState<string | null>(null);
 
-  const canManageKasUtama = rbac.isSuperadminPreview || hasBendaharaUtamaAuthority(user);
-  const canManageKasSantri = rbac.isSuperadminPreview || hasBendaharaKasSantriAuthority(user);
-
   const [kasModal, setKasModal] = useState(false);
-  const [editingKasId, setEditingKasId] = useState<string | null>(null);
-  const [kasTanggal, setKasTanggal] = useState('');
   const [kasJenis, setKasJenis] = useState<'pemasukan' | 'pengeluaran'>('pemasukan');
   const [kasKategori, setKasKategori] = useState('');
   const [kasNominal, setKasNominal] = useState('500000');
   const [kasKet, setKasKet] = useState('');
   const [kasFormError, setKasFormError] = useState<string | null>(null);
-
-  const [confirmDeleteTagihan, setConfirmDeleteTagihan] = useState<TagihanRecord | null>(null);
-  const [confirmRevertTagihan, setConfirmRevertTagihan] = useState<TagihanRecord | null>(null);
-  const [confirmDeleteKas, setConfirmDeleteKas] = useState<KasRecord | null>(null);
-  const [processingKeuanganId, setProcessingKeuanganId] = useState<string | null>(null);
 
   // Pengumuman Modal
   const [pgmModal, setPgmModal] = useState(false);
@@ -1595,154 +1578,32 @@ export function PengurusPortal({
     }
   };
 
-  const openCreateKasModal = () => {
-    setEditingKasId(null);
-    setKasTanggal('');
-    setKasJenis('pemasukan');
-    setKasKategori('');
-    setKasNominal('500000');
-    setKasKet('');
-    setKasFormError(null);
-    setKasModal(true);
-  };
-
-  const openEditKasModal = (record: KasRecord) => {
-    setEditingKasId(record.id);
-    setKasTanggal(record.tanggal || '');
-    setKasJenis(record.jenis);
-    setKasKategori(record.kategori);
-    setKasNominal(String(record.nominal));
-    setKasKet(record.keterangan);
-    setKasFormError(null);
-    setKasModal(true);
-  };
-
-  const handleSaveKas = async (e: React.FormEvent) => {
+  const handleCreateKas = async (e: React.FormEvent) => {
     e.preventDefault();
     setKasFormError(null);
     setErrorNotice(null);
-    setNotice(null);
     setSaving(true);
     try {
-      const payload = {
-        jenis: kasJenis,
-        kategori: kasKategori,
-        nominal: Math.max(1000, Number(kasNominal) || 1000),
-        keterangan: kasKet,
-        ...(editingKasId && kasTanggal ? { tanggal: kasTanggal } : {}),
-      };
-      if (editingKasId) {
-        await apiRequest(`/api/keuangan/kas/${encodeURIComponent(editingKasId)}`, {
-          method: 'PATCH',
-          body: payload,
-        });
-      } else {
-        await apiRequest('/api/keuangan/kas', {
-          method: 'POST',
-          body: payload,
-        });
-      }
+      await apiRequest('/api/keuangan/kas', {
+        method: 'POST',
+        body: {
+          jenis: kasJenis,
+          kategori: kasKategori,
+          nominal: Math.max(1000, Number(kasNominal) || 1000),
+          keterangan: kasKet,
+        },
+      });
       setKasModal(false);
-      setEditingKasId(null);
-      setKasTanggal('');
       setKasKategori('');
       setKasKet('');
       await loadData();
-      setNotice(
-        editingKasId
-          ? 'Data mutasi kas berhasil diperbarui.'
-          : 'Transaksi arus kas berhasil dicatat.'
-      );
+      setNotice('Transaksi arus kas berhasil dicatat.');
     } catch (err) {
       setKasFormError(
-        err instanceof Error
-          ? err.message
-          : editingKasId
-          ? 'Gagal memperbarui transaksi arus kas.'
-          : 'Gagal mencatat transaksi arus kas.'
+        err instanceof Error ? err.message : 'Gagal mencatat transaksi arus kas.'
       );
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleConfirmRevertTagihan = async () => {
-    if (!confirmRevertTagihan) return;
-    setProcessingKeuanganId(confirmRevertTagihan.id);
-    setErrorNotice(null);
-    setNotice(null);
-    try {
-      await apiRequest(
-        `/api/keuangan/tagihan/${encodeURIComponent(confirmRevertTagihan.id)}/status`,
-        {
-          method: 'PATCH',
-          body: {
-            status: 'belum_bayar',
-            catatan: `Status lunas dibatalkan oleh ${user.nama}.`,
-          },
-        }
-      );
-      const targetKode = confirmRevertTagihan.kodeTagihan;
-      const targetNama = confirmRevertTagihan.namaSantri;
-      setConfirmRevertTagihan(null);
-      await loadData();
-      setNotice(
-        `Status lunas tagihan ${targetKode} (${targetNama}) berhasil dibatalkan dan mutasi kas terkait telah disesuaikan.`
-      );
-    } catch (err) {
-      setErrorNotice(
-        err instanceof Error ? err.message : 'Gagal membatalkan status lunas tagihan.'
-      );
-    } finally {
-      setProcessingKeuanganId(null);
-    }
-  };
-
-  const handleConfirmDeleteTagihan = async () => {
-    if (!confirmDeleteTagihan) return;
-    setProcessingKeuanganId(confirmDeleteTagihan.id);
-    setErrorNotice(null);
-    setNotice(null);
-    try {
-      await apiRequest(
-        `/api/keuangan/tagihan/${encodeURIComponent(confirmDeleteTagihan.id)}`,
-        { method: 'DELETE' }
-      );
-      const targetKode = confirmDeleteTagihan.kodeTagihan;
-      const targetNama = confirmDeleteTagihan.namaSantri;
-      setConfirmDeleteTagihan(null);
-      await loadData();
-      setNotice(`Tagihan ${targetKode} (${targetNama}) berhasil dihapus dan dicatat ke audit log.`);
-    } catch (err) {
-      setErrorNotice(
-        err instanceof Error ? err.message : 'Gagal menghapus tagihan Syahriah.'
-      );
-    } finally {
-      setProcessingKeuanganId(null);
-    }
-  };
-
-  const handleConfirmDeleteKas = async () => {
-    if (!confirmDeleteKas) return;
-    setProcessingKeuanganId(confirmDeleteKas.id);
-    setErrorNotice(null);
-    setNotice(null);
-    try {
-      await apiRequest(`/api/keuangan/kas/${encodeURIComponent(confirmDeleteKas.id)}`, {
-        method: 'DELETE',
-      });
-      const targetKategori = confirmDeleteKas.kategori;
-      setConfirmDeleteKas(null);
-      await loadData();
-      setNotice(
-        `Mutasi kas "${targetKategori}" berhasil dihapus dan dicatat ke audit log.`
-      );
-    } catch (err) {
-      setErrorNotice(
-        err instanceof Error ? err.message : 'Gagal menghapus mutasi kas.'
-      );
-    } finally {
-      setProcessingKeuanganId(null);
     }
   };
 
@@ -3355,7 +3216,7 @@ export function PengurusPortal({
                     : 'Pencatatan dan pelaporan iuran Kas Santri sebesar Rp 10.000 per bulan.'
                 }
                 action={
-                  keuanganTab === 'kas_utama' && canManageKasUtama ? (
+                  keuanganTab === 'kas_utama' && rbac.canKasUtama ? (
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
@@ -3370,7 +3231,10 @@ export function PengurusPortal({
                       </button>
                       <button
                         type="button"
-                        onClick={openCreateKasModal}
+                        onClick={() => {
+                          setKasFormError(null);
+                          setKasModal(true);
+                        }}
                         className="px-3.5 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                       >
                         + Catat Kas
@@ -3444,24 +3308,22 @@ export function PengurusPortal({
                         </p>
                       </div>
                     </div>
-                    {canManageKasUtama && (
-                      <button
-                        type="button"
-                        disabled={savingPrivacy}
-                        onClick={() => void handleToggleKasUtamaPrivacy()}
-                        className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 ${
-                          keuanganConfig?.tampilkanKasUtamaKePengasuh
-                            ? 'border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950/60 text-amber-900 dark:text-amber-200'
-                            : 'bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white'
-                        }`}
-                      >
-                        {savingPrivacy
-                          ? 'Menyimpan...'
-                          : keuanganConfig?.tampilkanKasUtamaKePengasuh
-                          ? 'Sembunyikan dari Pengasuh'
-                          : 'Tampilkan ke Pengasuh'}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      disabled={savingPrivacy}
+                      onClick={() => void handleToggleKasUtamaPrivacy()}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 ${
+                        keuanganConfig?.tampilkanKasUtamaKePengasuh
+                          ? 'border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950/60 text-amber-900 dark:text-amber-200'
+                          : 'bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white'
+                      }`}
+                    >
+                      {savingPrivacy
+                        ? 'Menyimpan...'
+                        : keuanganConfig?.tampilkanKasUtamaKePengasuh
+                        ? 'Sembunyikan dari Pengasuh'
+                        : 'Tampilkan ke Pengasuh'}
+                    </button>
                   </div>
 
               <div className={kpiGridClass}>
@@ -3573,7 +3435,7 @@ export function PengurusPortal({
                         <th className="py-3 px-4 whitespace-nowrap">Periode</th>
                         <th className="py-3 px-4 text-right whitespace-nowrap">Nominal</th>
                         <th className="py-3 px-4 whitespace-nowrap">Status</th>
-                        <th className="py-3 px-4 text-right whitespace-nowrap">Verifikasi &amp; Aksi</th>
+                        <th className="py-3 px-4 text-right whitespace-nowrap">Verifikasi</th>
                       </tr>
                     </thead>
                       <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
@@ -3643,52 +3505,22 @@ export function PengurusPortal({
                             )}
                           </td>
                           <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                            {canManageKasUtama ? (
-                              <div className="inline-flex items-center justify-end gap-1.5">
-                                {t.status !== 'lunas' ? (
-                                  <button
-                                    type="button"
-                                    disabled={verifyingTagihanId === t.id || processingKeuanganId === t.id}
-                                    onClick={() => void handleVerifyPayment(t.id)}
-                                    className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
-                                  >
-                                    {verifyingTagihanId === t.id
-                                      ? 'Memverifikasi...'
-                                      : t.status === 'menunggu_verifikasi'
-                                      ? 'Konfirmasi & Sahkan Lunas'
-                                      : 'Sahkan Lunas'}
-                                  </button>
-                                ) : (
-                                  <>
-                                    <span className="text-[11px] text-[#647D73] dark:text-slate-400 mr-1">
-                                      {formatDateId(t.tanggalBayar)}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      disabled={processingKeuanganId === t.id}
-                                      onClick={() => setConfirmRevertTagihan(t)}
-                                      className="px-2.5 py-1.5 rounded-md border border-amber-300 dark:border-amber-700/70 text-amber-800 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-amber-950/50 text-[11px] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
-                                    >
-                                      Batalkan Lunas
-                                    </button>
-                                  </>
-                                )}
-                                <button
-                                  type="button"
-                                  title="Hapus Tagihan Syahriah"
-                                  aria-label={`Hapus tagihan ${t.kodeTagihan}`}
-                                  disabled={verifyingTagihanId === t.id || processingKeuanganId === t.id}
-                                  onClick={() => setConfirmDeleteTagihan(t)}
-                                  className="inline-flex items-center justify-center p-1.5 rounded-md border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer disabled:opacity-60"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
+                            {t.status !== 'lunas' ? (
+                              <button
+                                type="button"
+                                disabled={verifyingTagihanId === t.id}
+                                onClick={() => void handleVerifyPayment(t.id)}
+                                className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
+                              >
+                                {verifyingTagihanId === t.id
+                                  ? 'Memverifikasi...'
+                                  : t.status === 'menunggu_verifikasi'
+                                  ? 'Konfirmasi & Sahkan Lunas'
+                                  : 'Sahkan Lunas'}
+                              </button>
                             ) : (
                               <span className="text-[11px] text-[#647D73] dark:text-slate-400">
-                                {t.status === 'lunas'
-                                  ? formatDateId(t.tanggalBayar)
-                                  : 'Khusus Bendahara Utama'}
+                                {formatDateId(t.tanggalBayar)}
                               </span>
                             )}
                           </td>
@@ -3738,9 +3570,6 @@ export function PengurusPortal({
                           <th className="py-3 px-4 whitespace-nowrap">Kategori &amp; Keterangan</th>
                           <th className="py-3 px-4 whitespace-nowrap">Dicatat Oleh</th>
                           <th className="py-3 px-4 text-right whitespace-nowrap">Nominal</th>
-                          {canManageKasUtama && (
-                            <th className="py-3 px-4 text-right whitespace-nowrap">Aksi</th>
-                          )}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
@@ -3765,33 +3594,6 @@ export function PengurusPortal({
                             >
                               {k.jenis === 'pemasukan' ? '+' : '-'} {formatRupiah(k.nominal)}
                             </td>
-                            {canManageKasUtama && (
-                              <td className="py-3 px-4 text-right whitespace-nowrap">
-                                <div className="inline-flex items-center justify-end gap-1.5">
-                                  <button
-                                    type="button"
-                                    title="Ubah Mutasi Kas"
-                                    aria-label={`Ubah mutasi kas ${k.kategori}`}
-                                    disabled={processingKeuanganId === k.id}
-                                    onClick={() => openEditKasModal(k)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] text-[11px] font-semibold cursor-pointer disabled:opacity-60"
-                                  >
-                                    <Pencil className="w-3 h-3" />
-                                    <span>Ubah</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    title="Hapus Mutasi Kas"
-                                    aria-label={`Hapus mutasi kas ${k.kategori}`}
-                                    disabled={processingKeuanganId === k.id}
-                                    onClick={() => setConfirmDeleteKas(k)}
-                                    className="inline-flex items-center justify-center p-1.5 rounded-md border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer disabled:opacity-60"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              </td>
-                            )}
                           </tr>
                         ))}
                       </tbody>
@@ -3950,28 +3752,22 @@ export function PengurusPortal({
                                       : '—'}
                                   </td>
                                   <td className="py-3 px-4 text-right whitespace-nowrap">
-                                    {canManageKasSantri ? (
-                                      <button
-                                        type="button"
-                                        disabled={togglingKasSantriId === rec.santriId}
-                                        onClick={() => void handleToggleKasSantri(rec)}
-                                        className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${
-                                          rec.status === 'lunas'
-                                            ? 'border border-slate-300 dark:border-[#214237] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1B3D32]'
-                                            : 'bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white'
-                                        }`}
-                                      >
-                                        {togglingKasSantriId === rec.santriId
-                                          ? 'Memproses...'
-                                          : rec.status === 'lunas'
-                                          ? 'Batalkan Lunas'
-                                          : 'Tandai Lunas'}
-                                      </button>
-                                    ) : (
-                                      <span className="text-[11px] text-[#647D73] dark:text-slate-400">
-                                        Khusus Bendahara
-                                      </span>
-                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={togglingKasSantriId === rec.santriId}
+                                      onClick={() => void handleToggleKasSantri(rec)}
+                                      className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${
+                                        rec.status === 'lunas'
+                                          ? 'border border-slate-300 dark:border-[#214237] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1B3D32]'
+                                          : 'bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white'
+                                      }`}
+                                    >
+                                      {togglingKasSantriId === rec.santriId
+                                        ? 'Memproses...'
+                                        : rec.status === 'lunas'
+                                        ? 'Batalkan Lunas'
+                                        : 'Tandai Lunas'}
+                                    </button>
                                   </td>
                                 </tr>
                               ))}
@@ -4412,17 +4208,16 @@ export function PengurusPortal({
         </form>
       </Modal>
 
-      {/* Modal Catat / Edit Kas */}
+      {/* Modal Catat Kas */}
       <Modal
         open={kasModal}
         onClose={() => {
           setKasFormError(null);
-          setEditingKasId(null);
           setKasModal(false);
         }}
-        title={editingKasId ? 'Ubah Transaksi Kas Pesantren' : 'Catat Transaksi Kas Pesantren'}
+        title="Catat Transaksi Kas Pesantren"
       >
-        <form onSubmit={handleSaveKas} className="space-y-4">
+        <form onSubmit={handleCreateKas} className="space-y-4">
           {kasFormError && (
             <div
               role="alert"
@@ -4465,23 +4260,6 @@ export function PengurusPortal({
               />
             </div>
           </div>
-          {editingKasId && (
-            <div>
-              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-                Tanggal Mutasi
-              </label>
-              <input
-                type="date"
-                required
-                value={kasTanggal}
-                onChange={(e) => {
-                  setKasFormError(null);
-                  setKasTanggal(e.target.value);
-                }}
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
-              />
-            </div>
-          )}
           <div>
             <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">Kategori</label>
             <input
@@ -4515,7 +4293,6 @@ export function PengurusPortal({
               type="button"
               onClick={() => {
                 setKasFormError(null);
-                setEditingKasId(null);
                 setKasModal(false);
               }}
               className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer"
@@ -4527,160 +4304,10 @@ export function PengurusPortal({
               disabled={saving}
               className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
             >
-              {saving ? 'Menyimpan...' : editingKasId ? 'Simpan Perubahan' : 'Simpan Transaksi'}
+              {saving ? 'Menyimpan...' : 'Simpan Transaksi'}
             </button>
           </div>
         </form>
-      </Modal>
-
-      {/* Konfirmasi Batalkan Status Lunas Tagihan */}
-      <Modal
-        open={Boolean(confirmRevertTagihan)}
-        onClose={() => {
-          if (!processingKeuanganId) setConfirmRevertTagihan(null);
-        }}
-        title="Batalkan Status Lunas Tagihan"
-        subtitle="Status tagihan akan dikembalikan ke Tunggakan (Belum Bayar) dan mutasi pelunasan terkait akan disesuaikan."
-        maxWidth="max-w-md"
-      >
-        {confirmRevertTagihan && (
-          <div className="space-y-4">
-            <div className="flex items-start gap-3 rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/50 p-3.5 text-xs text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-bold">
-                  Batalkan status lunas untuk &ldquo;{confirmRevertTagihan.namaSantri}&rdquo;?
-                </p>
-                <p className="mt-1 font-mono text-[11px]">
-                  {confirmRevertTagihan.kodeTagihan} · {confirmRevertTagihan.periode} ·{' '}
-                  {formatRupiah(confirmRevertTagihan.nominal)}
-                </p>
-                <p className="mt-1.5 text-[11px] opacity-90">
-                  Aksi ini dicatat secara otomatis ke dalam Audit Log Superadmin.
-                </p>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={Boolean(processingKeuanganId)}
-                onClick={() => setConfirmRevertTagihan(null)}
-                className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer disabled:opacity-60"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(processingKeuanganId)}
-                onClick={() => void handleConfirmRevertTagihan()}
-                className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
-              >
-                {processingKeuanganId ? 'Memproses...' : 'Ya, Batalkan Lunas'}
-              </button>
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      {/* Konfirmasi Hapus Tagihan Syahriah */}
-      <Modal
-        open={Boolean(confirmDeleteTagihan)}
-        onClose={() => {
-          if (!processingKeuanganId) setConfirmDeleteTagihan(null);
-        }}
-        title="Hapus Tagihan Syahriah"
-        subtitle="Tindakan ini akan menghapus data tagihan secara permanen dan dicatat di Audit Log."
-        maxWidth="max-w-md"
-      >
-        {confirmDeleteTagihan && (
-          <div className="space-y-4">
-            <div className="flex items-start gap-3 rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/50 p-3.5 text-xs text-rose-800 dark:text-rose-200">
-              <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-bold">
-                  Yakin ingin menghapus tagihan {confirmDeleteTagihan.kodeTagihan}?
-                </p>
-                <p className="mt-1 font-mono text-[11px]">
-                  {confirmDeleteTagihan.namaSantri} · {confirmDeleteTagihan.periode} ·{' '}
-                  {formatRupiah(confirmDeleteTagihan.nominal)}
-                </p>
-                {confirmDeleteTagihan.status === 'lunas' && (
-                  <p className="mt-1.5 text-[11px] opacity-90">
-                    Mutasi penerimaan kas dari pelunasan tagihan ini juga akan ikut dihapus agar saldo kas tetap akurat.
-                  </p>
-                )}
-              </div>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={Boolean(processingKeuanganId)}
-                onClick={() => setConfirmDeleteTagihan(null)}
-                className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer disabled:opacity-60"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(processingKeuanganId)}
-                onClick={() => void handleConfirmDeleteTagihan()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>{processingKeuanganId ? 'Menghapus...' : 'Ya, Hapus Tagihan'}</span>
-              </button>
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      {/* Konfirmasi Hapus Mutasi Kas */}
-      <Modal
-        open={Boolean(confirmDeleteKas)}
-        onClose={() => {
-          if (!processingKeuanganId) setConfirmDeleteKas(null);
-        }}
-        title="Hapus Mutasi Kas Operasional"
-        subtitle="Tindakan ini akan menghapus catatan mutasi kas secara permanen dan dicatat di Audit Log."
-        maxWidth="max-w-md"
-      >
-        {confirmDeleteKas && (
-          <div className="space-y-4">
-            <div className="flex items-start gap-3 rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/50 p-3.5 text-xs text-rose-800 dark:text-rose-200">
-              <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-bold">
-                  Yakin ingin menghapus mutasi kas &ldquo;{confirmDeleteKas.kategori}&rdquo;?
-                </p>
-                <p className="mt-1 font-mono text-[11px]">
-                  {formatDateId(confirmDeleteKas.tanggal)} ·{' '}
-                  {confirmDeleteKas.jenis === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran'} ·{' '}
-                  {formatRupiah(confirmDeleteKas.nominal)}
-                </p>
-                <p className="mt-1 text-[11px] opacity-90">{confirmDeleteKas.keterangan}</p>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={Boolean(processingKeuanganId)}
-                onClick={() => setConfirmDeleteKas(null)}
-                className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer disabled:opacity-60"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(processingKeuanganId)}
-                onClick={() => void handleConfirmDeleteKas()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>{processingKeuanganId ? 'Menghapus...' : 'Ya, Hapus Mutasi'}</span>
-              </button>
-            </div>
-          </div>
-        )}
       </Modal>
 
       {/* Modal Pengumuman */}
