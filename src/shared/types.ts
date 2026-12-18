@@ -238,6 +238,66 @@ export function isAdminPembantuActor(
   return Boolean(user.isAdminPembantu) && userHasRole(user, 'pengurus');
 }
 
+export function hasBendaharaUtamaAuthority(
+  user?: Partial<
+    Pick<
+      UserAccount,
+      'role' | 'roles' | 'kodeIdentitas' | 'authenticatedRole' | 'pengurusTasks' | 'bidangPengurus' | 'jabatan'
+    >
+  > | null
+): boolean {
+  if (!user) return false;
+  if (isTrueSuperadminAccount(user)) return true;
+  if (!userHasRole(user, 'pengurus')) return false;
+
+  const tasks = extractValidPengurusTasks(user.pengurusTasks);
+  const bp = (user.bidangPengurus ?? '').trim().toLowerCase();
+  const jab = (user.jabatan ?? '').trim().toLowerCase();
+  const isKasSantriOnlyLabel =
+    (bp.includes('kas santri') && !bp.includes('utama')) ||
+    (jab.includes('kas santri') && !jab.includes('utama') && !bp.includes('utama'));
+
+  if (tasks.length > 0) {
+    return tasks.includes('keuangan_bendahara') && !isKasSantriOnlyLabel;
+  }
+
+  const hasBendaharaLabel =
+    bp.includes('bendahara') ||
+    bp.includes('keuangan') ||
+    jab.includes('bendahara') ||
+    jab.includes('keuangan');
+  return hasBendaharaLabel && !isKasSantriOnlyLabel;
+}
+
+export function hasBendaharaKasSantriAuthority(
+  user?: Partial<
+    Pick<
+      UserAccount,
+      'role' | 'roles' | 'kodeIdentitas' | 'authenticatedRole' | 'pengurusTasks' | 'bidangPengurus' | 'jabatan'
+    >
+  > | null
+): boolean {
+  if (!user) return false;
+  if (isTrueSuperadminAccount(user)) return true;
+  if (!userHasRole(user, 'pengurus')) return false;
+
+  const tasks = extractValidPengurusTasks(user.pengurusTasks);
+  if (tasks.length > 0) {
+    return tasks.includes('keuangan_bendahara');
+  }
+
+  const bp = (user.bidangPengurus ?? '').trim().toLowerCase();
+  const jab = (user.jabatan ?? '').trim().toLowerCase();
+  return (
+    bp.includes('bendahara') ||
+    bp.includes('keuangan') ||
+    bp.includes('kas santri') ||
+    jab.includes('bendahara') ||
+    jab.includes('keuangan') ||
+    jab.includes('kas santri')
+  );
+}
+
 export function resolveStaffGolongan(
   staff: Partial<Pick<StaffRecord, 'komplek' | 'jenisKelamin' | 'jabatan' | 'nama'>>
 ): 'Putri' | 'Putra' | 'Semua' {
