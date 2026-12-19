@@ -183,6 +183,7 @@ export function PortalLogin({
     kelasAsrama: string;
   } | null>(null);
   const [waliNamaAutoFilled, setWaliNamaAutoFilled] = useState(false);
+  const [waliLookupError, setWaliLookupError] = useState<string | null>(null);
   const waliNamaAutoFilledRef = useRef(false);
   waliNamaAutoFilledRef.current = waliNamaAutoFilled;
   const regWaliNisInputRef = useRef<HTMLInputElement | null>(null);
@@ -281,6 +282,7 @@ export function PortalLogin({
     if (!trimmedNis) {
       setWaliMatchedSantri(null);
       setWaliNisLookupStatus('idle');
+      setWaliLookupError(null);
       if (waliNamaAutoFilledRef.current) {
         setRegWaliNamaAnak('');
         setWaliNamaAutoFilled(false);
@@ -290,19 +292,25 @@ export function PortalLogin({
 
     let cancelled = false;
     setWaliNisLookupStatus('checking');
+    setWaliLookupError(null);
     const timer = window.setTimeout(async () => {
       try {
         const res = await lookupSantriByNisForWali(trimmedNis);
         if (cancelled) return;
-        if (res.found && res.santri) {
+        const matchedNama =
+          res?.santri && typeof res.santri.nama === 'string'
+            ? res.santri.nama.trim()
+            : '';
+        if (res?.found && res.santri && matchedNama) {
           setWaliMatchedSantri({
-            nis: res.santri.nis,
-            nama: res.santri.nama,
-            kelasAsrama: res.santri.kelasAsrama,
+            nis: String(res.santri.nis ?? trimmedNis).trim(),
+            nama: matchedNama,
+            kelasAsrama: String(res.santri.kelasAsrama ?? '').trim(),
           });
-          setRegWaliNamaAnak(res.santri.nama);
+          setRegWaliNamaAnak(matchedNama);
           setWaliNamaAutoFilled(true);
           setWaliNisLookupStatus('matched');
+          setWaliLookupError(null);
         } else {
           setWaliMatchedSantri(null);
           if (waliNamaAutoFilledRef.current) {
@@ -310,16 +318,22 @@ export function PortalLogin({
             setWaliNamaAutoFilled(false);
           }
           setWaliNisLookupStatus(
-            res.reason === 'pendaftar_baru' ? 'pendaftar_baru' : 'not_found'
+            res?.reason === 'pendaftar_baru' ? 'pendaftar_baru' : 'not_found'
           );
+          setWaliLookupError(null);
         }
-      } catch {
+      } catch (err) {
         if (cancelled) return;
         setWaliMatchedSantri(null);
         if (waliNamaAutoFilledRef.current) {
           setRegWaliNamaAnak('');
           setWaliNamaAutoFilled(false);
         }
+        setWaliLookupError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Gagal memeriksa NIS ke Data Master. Coba beberapa saat lagi.'
+        );
         setWaliNisLookupStatus('error');
       }
     }, 280);
@@ -1672,6 +1686,11 @@ export function PortalLogin({
                   {waliNisLookupStatus === 'not_found' && (
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 px-1">
                       NIS belum ditemukan di Data Master
+                    </p>
+                  )}
+                  {waliNisLookupStatus === 'error' && (
+                    <p className="text-[11px] text-rose-700 dark:text-rose-300 px-1">
+                      Gagal mengambil data santri: {waliLookupError || 'Silakan coba lagi.'}
                     </p>
                   )}
                 </div>

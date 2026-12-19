@@ -2892,6 +2892,55 @@ export async function dispatchPortalRequest<T>(
     return { token: nextToken, user: publicUser } as T;
   }
 
+  if (method === 'GET' && route === '/auth/wali-onboarding/lookup-nis') {
+    if (!checkPublicReadRateLimit('wali-nis-lookup:client', 60, 60_000)) {
+      throw new BackendHttpError('Terlalu banyak permintaan. Coba lagi sebentar.', 429);
+    }
+
+    const nis = cleanStr(query.get('nis'), 40);
+    if (!nis) {
+      return { found: false } as T;
+    }
+
+    const cleanNis = nis.trim().toLowerCase();
+    const santriList = Array.isArray(store.santri) ? store.santri : [];
+    const child = santriList.find(
+      (s) => String(s?.nis ?? '').trim().toLowerCase() === cleanNis
+    );
+
+    if (!child) {
+      return { found: false } as T;
+    }
+
+    if (child.status === 'pendaftar_baru') {
+      return { found: false, reason: 'pendaftar_baru' } as T;
+    }
+
+    const nama = String(child.nama ?? '').trim();
+    if (!nama) {
+      return { found: false } as T;
+    }
+
+    const kelasLabel = String(child.namaKelas || child.jenjang || '').trim();
+    const asramaLabel = [child.asrama, child.kamar]
+      .filter((part) => Boolean(part && String(part).trim()))
+      .map((part) => String(part).trim())
+      .join(' ');
+    const kelasAsrama = [kelasLabel, asramaLabel].filter(Boolean).join(' • ');
+
+    return {
+      found: true,
+      santri: {
+        nis: String(child.nis ?? '').trim(),
+        nama,
+        namaKelas: kelasLabel,
+        asrama: String(child.asrama ?? '').trim(),
+        kamar: String(child.kamar ?? '').trim(),
+        kelasAsrama,
+      },
+    } as T;
+  }
+
   if (method === 'POST' && route === '/auth/register-wali') {
     const nis = cleanStr(body.nis ?? body.nisAnak, 40);
     const namaSantri = cleanStr(body.namaSantri ?? body.namaAnak, 120);

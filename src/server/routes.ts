@@ -1237,7 +1237,7 @@ export function createApiRouter(): Router {
 
     const cleanNis = nis.trim().toLowerCase();
     const child = store.santri.find(
-      (s) => s.nis.trim().toLowerCase() === cleanNis
+      (s) => String(s?.nis ?? '').trim().toLowerCase() === cleanNis
     );
 
     if (!child) {
@@ -1250,21 +1250,27 @@ export function createApiRouter(): Router {
       return;
     }
 
-    const kelasLabel = (child.namaKelas || child.jenjang || '').trim();
+    const nama = String(child.nama ?? '').trim();
+    if (!nama) {
+      res.json({ found: false });
+      return;
+    }
+
+    const kelasLabel = String(child.namaKelas || child.jenjang || '').trim();
     const asramaLabel = [child.asrama, child.kamar]
-      .filter((part) => Boolean(part && part.trim()))
-      .map((part) => part.trim())
+      .filter((part) => Boolean(part && String(part).trim()))
+      .map((part) => String(part).trim())
       .join(' ');
     const kelasAsrama = [kelasLabel, asramaLabel].filter(Boolean).join(' • ');
 
     res.json({
       found: true,
       santri: {
-        nis: child.nis,
-        nama: child.nama,
+        nis: String(child.nis ?? '').trim(),
+        nama,
         namaKelas: kelasLabel,
-        asrama: (child.asrama || '').trim(),
-        kamar: (child.kamar || '').trim(),
+        asrama: String(child.asrama ?? '').trim(),
+        kamar: String(child.kamar ?? '').trim(),
         kelasAsrama,
       },
     });
