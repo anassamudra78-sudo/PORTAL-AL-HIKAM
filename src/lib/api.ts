@@ -316,6 +316,25 @@ export async function loginWali(identifier: string, password: string) {
   return res.user;
 }
 
+export interface WaliNisLookupResponse {
+  found: boolean;
+  reason?: 'pendaftar_baru';
+  santri?: {
+    nis: string;
+    nama: string;
+    namaKelas: string;
+    asrama: string;
+    kamar: string;
+    kelasAsrama: string;
+  };
+}
+
+export async function lookupSantriByNisForWali(nis: string) {
+  return apiRequest<WaliNisLookupResponse>(
+    `/api/auth/wali-onboarding/lookup-nis?nis=${encodeURIComponent(nis.trim())}`
+  );
+}
+
 export async function apiRegisterWali(payload: {
   nis: string;
   namaSantri: string;

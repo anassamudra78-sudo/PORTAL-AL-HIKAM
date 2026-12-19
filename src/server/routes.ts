@@ -1222,6 +1222,54 @@ export function createApiRouter(): Router {
     res.status(200).json({ token, user: publicUser });
   });
 
+  router.get('/auth/wali-onboarding/lookup-nis', (req, res) => {
+    const ip = getClientIp(req);
+    if (!checkPublicReadRateLimit(`wali-nis-lookup:${ip}`, 40, 60_000)) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan. Coba lagi sebentar.' });
+      return;
+    }
+
+    const nis = cleanStr(req.query?.nis, 40);
+    if (!nis) {
+      res.json({ found: false });
+      return;
+    }
+
+    const cleanNis = nis.trim().toLowerCase();
+    const child = store.santri.find(
+      (s) => s.nis.trim().toLowerCase() === cleanNis
+    );
+
+    if (!child) {
+      res.json({ found: false });
+      return;
+    }
+
+    if (child.status === 'pendaftar_baru') {
+      res.json({ found: false, reason: 'pendaftar_baru' });
+      return;
+    }
+
+    const kelasLabel = (child.namaKelas || child.jenjang || '').trim();
+    const asramaLabel = [child.asrama, child.kamar]
+      .filter((part) => Boolean(part && part.trim()))
+      .map((part) => part.trim())
+      .join(' ');
+    const kelasAsrama = [kelasLabel, asramaLabel].filter(Boolean).join(' • ');
+
+    res.json({
+      found: true,
+      santri: {
+        nis: child.nis,
+        nama: child.nama,
+        namaKelas: kelasLabel,
+        asrama: (child.asrama || '').trim(),
+        kamar: (child.kamar || '').trim(),
+        kelasAsrama,
+      },
+    });
+  });
+
   router.post('/auth/register-wali', (req, res) => {
     const nis = cleanStr(req.body?.nis ?? req.body?.nisAnak, 40);
     const namaSantri = cleanStr(req.body?.namaSantri ?? req.body?.namaAnak, 120);
