@@ -342,6 +342,7 @@ export async function apiRegisterWali(payload: {
   noWaWali?: string;
   password: string;
   hubunganWali?: 'Ayah' | 'Ibu' | 'Wali';
+  children?: Array<{ nis: string; namaSantri: string }>;
 }) {
   const res = await apiRequest<{ token: string; user: UserAccount }>('/api/auth/register-wali', {
     method: 'POST',
@@ -356,6 +357,35 @@ export async function apiRegisterWali(payload: {
     loginAt: new Date().toISOString(),
   });
   return res.user;
+}
+
+export async function apiAddWaliChild(payload: {
+  nis: string;
+  namaSantri: string;
+}) {
+  const res = await apiRequest<{
+    user: UserAccount;
+    santri: {
+      id: string;
+      nis: string;
+      nama: string;
+      namaKelas?: string;
+      asrama?: string;
+      kamar?: string;
+    };
+  }>('/api/wali/children', {
+    method: 'POST',
+    body: payload,
+  });
+  const existing = getPersistedSession();
+  if (existing && res.user) {
+    savePersistedSession({
+      ...existing,
+      user: res.user,
+      role: res.user.role,
+    });
+  }
+  return res;
 }
 
 export async function activateAccount(

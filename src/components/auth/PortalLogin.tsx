@@ -20,6 +20,7 @@ import {
   UserCheck,
   UserCog,
   UserPlus,
+  X,
 } from 'lucide-react';
 import type { UserAccount } from '../../shared/types';
 import {
@@ -184,6 +185,9 @@ export function PortalLogin({
   } | null>(null);
   const [waliNamaAutoFilled, setWaliNamaAutoFilled] = useState(false);
   const [waliLookupError, setWaliLookupError] = useState<string | null>(null);
+  const [waliAddedChildren, setWaliAddedChildren] = useState<
+    Array<{ nis: string; nama: string; kelasAsrama: string }>
+  >([]);
   const waliNamaAutoFilledRef = useRef(false);
   waliNamaAutoFilledRef.current = waliNamaAutoFilled;
   const regWaliNisInputRef = useRef<HTMLInputElement | null>(null);
@@ -704,6 +708,36 @@ export function PortalLogin({
     }
   };
 
+  const handleAddAnotherWaliChild = () => {
+    setError(null);
+    const trimmedNis = regWaliNisAnak.trim();
+    const trimmedNamaAnak = regWaliNamaAnak.trim();
+    if (!trimmedNis || !trimmedNamaAnak || waliNisLookupStatus !== 'matched' || !waliMatchedSantri) {
+      setError('Masukkan NIS anak yang valid dan cocok dengan Data Master terlebih dahulu.');
+      return;
+    }
+    const lowerNis = trimmedNis.toLowerCase();
+    if (waliAddedChildren.some((c) => c.nis.trim().toLowerCase() === lowerNis)) {
+      setError('Ananda dengan NIS tersebut sudah ada di daftar anak tertaut.');
+      return;
+    }
+    setWaliAddedChildren((prev) => [
+      ...prev,
+      {
+        nis: waliMatchedSantri.nis,
+        nama: waliMatchedSantri.nama,
+        kelasAsrama: waliMatchedSantri.kelasAsrama,
+      },
+    ]);
+    setRegWaliNisAnak('');
+    setRegWaliNamaAnak('');
+    setWaliMatchedSantri(null);
+    setWaliNamaAutoFilled(false);
+    setWaliNisLookupStatus('idle');
+    setWaliLookupError(null);
+    window.setTimeout(() => regWaliNisInputRef.current?.focus(), 0);
+  };
+
   const handleRegisterWali = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -712,33 +746,65 @@ export function PortalLogin({
     const trimmedNis = regWaliNisAnak.trim();
     const trimmedNamaAnak = regWaliNamaAnak.trim();
     const normMatch = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+    const hasPendingChildInput = Boolean(trimmedNis || trimmedNamaAnak);
 
-    if (!trimmedNis || !trimmedNamaAnak || !regWaliNama.trim()) {
+    if (!regWaliNama.trim()) {
+      setError('Nama lengkap wali wajib diisi.');
+      return;
+    }
+
+    if (waliAddedChildren.length === 0 && (!trimmedNis || !trimmedNamaAnak)) {
       setError('NIS anak, nama lengkap anak, dan nama lengkap wali wajib diisi.');
       return;
     }
-    if (waliNisLookupStatus === 'checking') {
-      setError('Sedang memeriksa kecocokan NIS di Data Master. Mohon tunggu sebentar.');
+
+    if (hasPendingChildInput) {
+      if (!trimmedNis || !trimmedNamaAnak) {
+        setError('Lengkapi NIS dan Nama Lengkap Anak yang sedang diketik, atau kosongkan keduanya.');
+        return;
+      }
+      if (waliNisLookupStatus === 'checking') {
+        setError('Sedang memeriksa kecocokan NIS di Data Master. Mohon tunggu sebentar.');
+        return;
+      }
+      if (waliNisLookupStatus === 'pendaftar_baru') {
+        setError(
+          'Data santri masih berstatus pendaftar baru. Aktivasi akun wali tersedia setelah santri resmi aktif.'
+        );
+        return;
+      }
+      if (waliNisLookupStatus === 'not_found') {
+        setError('NIS belum ditemukan di Data Master. Pastikan NIS anak sesuai catatan pondok.');
+        return;
+      }
+      if (
+        waliMatchedSantri &&
+        (waliMatchedSantri.nis.trim().toLowerCase() !== trimmedNis.toLowerCase() ||
+          normMatch(waliMatchedSantri.nama) !== normMatch(trimmedNamaAnak))
+      ) {
+        setError('NIS dan Nama Lengkap Anak belum cocok dengan Data Master pesantren.');
+        return;
+      }
+    }
+
+    const combinedChildren: Array<{ nis: string; namaSantri: string }> = waliAddedChildren.map(
+      (c) => ({ nis: c.nis, namaSantri: c.nama })
+    );
+    if (hasPendingChildInput) {
+      const lowerNis = trimmedNis.toLowerCase();
+      if (!combinedChildren.some((c) => c.nis.trim().toLowerCase() === lowerNis)) {
+        combinedChildren.push({
+          nis: waliMatchedSantri ? waliMatchedSantri.nis : trimmedNis,
+          namaSantri: waliMatchedSantri ? waliMatchedSantri.nama : trimmedNamaAnak,
+        });
+      }
+    }
+
+    if (combinedChildren.length === 0) {
+      setError('Minimal satu data anak wajib ditautkan.');
       return;
     }
-    if (waliNisLookupStatus === 'pendaftar_baru') {
-      setError(
-        'Data santri masih berstatus pendaftar baru. Aktivasi akun wali tersedia setelah santri resmi aktif.'
-      );
-      return;
-    }
-    if (waliNisLookupStatus === 'not_found') {
-      setError('NIS belum ditemukan di Data Master. Pastikan NIS anak sesuai catatan pondok.');
-      return;
-    }
-    if (
-      waliMatchedSantri &&
-      (waliMatchedSantri.nis.trim().toLowerCase() !== trimmedNis.toLowerCase() ||
-        normMatch(waliMatchedSantri.nama) !== normMatch(trimmedNamaAnak))
-    ) {
-      setError('NIS dan Nama Lengkap Anak belum cocok dengan Data Master pesantren.');
-      return;
-    }
+
     if (regWaliPass.length < 8) {
       setError('Kata sandi baru minimal 8 karakter.');
       return;
@@ -750,12 +816,14 @@ export function PortalLogin({
 
     setSubmitting(true);
     try {
+      const primaryChild = combinedChildren[0];
       const user = await apiRegisterWali({
-        nis: regWaliNisAnak.trim(),
-        namaSantri: regWaliNamaAnak.trim(),
+        nis: primaryChild.nis,
+        namaSantri: primaryChild.namaSantri,
         namaWali: regWaliNama.trim(),
         noWaWali: regWaliNoWa.trim() || undefined,
         password: regWaliPass,
+        ...(combinedChildren.length > 1 ? { children: combinedChildren } : {}),
       });
       onAuthenticated(user);
     } catch (err) {
@@ -808,8 +876,12 @@ export function PortalLogin({
     staffNewPass.length >= 8 && staffNewPass === staffConfirmPass;
 
   const waliUsernamePreview = useMemo(
-    () => computeWaliUsernamePreview(regWaliNama, regWaliNisAnak),
-    [regWaliNama, regWaliNisAnak]
+    () =>
+      computeWaliUsernamePreview(
+        regWaliNama,
+        regWaliNisAnak || waliAddedChildren[0]?.nis || ''
+      ),
+    [regWaliNama, regWaliNisAnak, waliAddedChildren]
   );
   const waliPasswordsMatch =
     regWaliPass.length >= 8 && regWaliPass === regWaliConfirmPass;
@@ -1563,13 +1635,45 @@ export function PortalLogin({
                 </div>
 
                 <div className="space-y-2">
+                  {waliAddedChildren.length > 0 && (
+                    <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 space-y-1.5">
+                      <div className="text-[11px] font-semibold text-[#0B3D2E] dark:text-emerald-200">
+                        Anak Tertaut ({waliAddedChildren.length})
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {waliAddedChildren.map((child) => (
+                          <span
+                            key={child.nis}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-[#0D201A] border border-emerald-200 dark:border-emerald-800/70 text-[11px] font-medium text-[#0B3D2E] dark:text-emerald-100"
+                          >
+                            <span>
+                              {child.nama} ({child.nis})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setWaliAddedChildren((prev) =>
+                                  prev.filter((c) => c.nis !== child.nis)
+                                )
+                              }
+                              aria-label={`Hapus ${child.nama} dari daftar`}
+                              className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label
                         htmlFor="reg-wali-nis"
                         className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5"
                       >
-                        NIS Anak
+                        {waliAddedChildren.length > 0 ? 'NIS Anak Berikutnya (Opsional)' : 'NIS Anak'}
                       </label>
                       <div className="relative">
                         <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400 pointer-events-none">
@@ -1579,7 +1683,7 @@ export function PortalLogin({
                           ref={regWaliNisInputRef}
                           id="reg-wali-nis"
                           type="text"
-                          required
+                          required={waliAddedChildren.length === 0}
                           value={regWaliNisAnak}
                           onChange={(e) => {
                             const nextVal = e.target.value;
@@ -1635,7 +1739,7 @@ export function PortalLogin({
                         <input
                           id="reg-wali-nama-anak"
                           type="text"
-                          required
+                          required={waliAddedChildren.length === 0 || Boolean(regWaliNisAnak.trim())}
                           readOnly={waliNamaAutoFilled}
                           value={regWaliNamaAnak}
                           onChange={(e) => setRegWaliNamaAnak(e.target.value)}
@@ -1664,18 +1768,28 @@ export function PortalLogin({
                     </p>
                   )}
                   {waliNisLookupStatus === 'matched' && waliMatchedSantri && (
-                    <div className="flex items-start gap-1.5 px-2.5 py-2 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-[11px] text-[#0B3D2E] dark:text-emerald-200 leading-snug">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                      <span>
-                        Cocok dengan Data Master:{' '}
-                        <span className="font-semibold">{waliMatchedSantri.nama}</span>
-                        {waliMatchedSantri.kelasAsrama ? (
-                          <>
-                            {' '}
-                            • <span>{waliMatchedSantri.kelasAsrama}</span>
-                          </>
-                        ) : null}
-                      </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-[11px] text-[#0B3D2E] dark:text-emerald-200 leading-snug">
+                      <div className="flex items-start gap-1.5 min-w-0">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                        <span>
+                          Cocok dengan Data Master:{' '}
+                          <span className="font-semibold">{waliMatchedSantri.nama}</span>
+                          {waliMatchedSantri.kelasAsrama ? (
+                            <>
+                              {' '}
+                              • <span>{waliMatchedSantri.kelasAsrama}</span>
+                            </>
+                          ) : null}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleAddAnotherWaliChild}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <UserPlus className="w-3 h-3 text-[#E8C55A]" />
+                        <span>+ Tambah Anak</span>
+                      </button>
                     </div>
                   )}
                   {waliNisLookupStatus === 'pendaftar_baru' && (

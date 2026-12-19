@@ -4,12 +4,15 @@ import {
   Bell,
   BookOpenCheck,
   CalendarCheck2,
+  CheckCircle2,
   Clock,
   DoorOpen,
   GraduationCap,
   Lock,
+  Plus,
   ShieldAlert,
   Wallet,
+  X,
 } from 'lucide-react';
 import type {
   AbsensiRecord,
@@ -30,7 +33,7 @@ import type {
   UserAccount,
 } from '../shared/types';
 import { extractUserLinkedSantriIds } from '../shared/types';
-import { apiRequest } from '../lib/api';
+import { apiAddWaliChild, apiRequest, lookupSantriByNisForWali } from '../lib/api';
 import { formatDateId, formatDateTimeId, formatRupiah } from '../lib/format';
 import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
 import { usePortalSwrCache } from '../lib/portalSwrCache';
@@ -213,7 +216,8 @@ export function WaliSantriPortal({
   onDismissWarning?: () => void;
 }) {
   const swrCache = usePortalSwrCache();
-  const cacheKey = `wali_santri:${user.id}:${(user.anakIds ?? []).join(',')}:${user.santriId ?? ''}`;
+  const linkedIdsKey = extractUserLinkedSantriIds(user).join(',');
+  const cacheKey = `wali_santri:${user.id}:${linkedIdsKey}`;
   const initialCache = swrCache.getSnapshot<WaliSantriCacheSnapshot>(cacheKey);
   const hasLoadedRef = useRef(Boolean(initialCache));
 
@@ -225,6 +229,26 @@ export function WaliSantriPortal({
   const [confirmingTagihanId, setConfirmingTagihanId] = useState<string | null>(null);
   const [childImgFailed, setChildImgFailed] = useState(false);
   const [userImgFailed, setUserImgFailed] = useState(false);
+  const [childNotice, setChildNotice] = useState<string | null>(null);
+
+  // Modal "+ Tambah Anak"
+  const [addChildOpen, setAddChildOpen] = useState(false);
+  const [addChildNis, setAddChildNis] = useState('');
+  const [addChildNama, setAddChildNama] = useState('');
+  const [addChildLookupStatus, setAddChildLookupStatus] = useState<
+    'idle' | 'checking' | 'matched' | 'not_found' | 'pendaftar_baru' | 'error'
+  >('idle');
+  const [addChildMatched, setAddChildMatched] = useState<{
+    nis: string;
+    nama: string;
+    kelasAsrama: string;
+  } | null>(null);
+  const [addChildAutoFilled, setAddChildAutoFilled] = useState(false);
+  const [addChildLookupError, setAddChildLookupError] = useState<string | null>(null);
+  const [addChildSubmitting, setAddChildSubmitting] = useState(false);
+  const [addChildError, setAddChildError] = useState<string | null>(null);
+  const addChildAutoFilledRef = useRef(false);
+  addChildAutoFilledRef.current = addChildAutoFilled;
 
   const [now, setNow] = useState<Date>(() => new Date());
   const [simTime, setSimTime] = useState<string>('LIVE');
@@ -271,6 +295,74 @@ export function WaliSantriPortal({
     const timer = window.setInterval(() => setNow(new Date()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!addChildOpen) return;
+    const trimmedNis = addChildNis.trim();
+    if (!trimmedNis) {
+      setAddChildMatched(null);
+      setAddChildLookupStatus('idle');
+      setAddChildLookupError(null);
+      if (addChildAutoFilledRef.current) {
+        setAddChildNama('');
+        setAddChildAutoFilled(false);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    setAddChildLookupStatus('checking');
+    setAddChildLookupError(null);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await lookupSantriByNisForWali(trimmedNis);
+        if (cancelled) return;
+        const matchedNama =
+          res?.santri && typeof res.santri.nama === 'string'
+            ? res.santri.nama.trim()
+            : '';
+        if (res?.found && res.santri && matchedNama) {
+          setAddChildMatched({
+            nis: String(res.santri.nis ?? trimmedNis).trim(),
+            nama: matchedNama,
+            kelasAsrama: String(res.santri.kelasAsrama ?? '').trim(),
+          });
+          setAddChildNama(matchedNama);
+          setAddChildAutoFilled(true);
+          setAddChildLookupStatus('matched');
+          setAddChildLookupError(null);
+        } else {
+          setAddChildMatched(null);
+          if (addChildAutoFilledRef.current) {
+            setAddChildNama('');
+            setAddChildAutoFilled(false);
+          }
+          setAddChildLookupStatus(
+            res?.reason === 'pendaftar_baru' ? 'pendaftar_baru' : 'not_found'
+          );
+          setAddChildLookupError(null);
+        }
+      } catch (err) {
+        if (cancelled) return;
+        setAddChildMatched(null);
+        if (addChildAutoFilledRef.current) {
+          setAddChildNama('');
+          setAddChildAutoFilled(false);
+        }
+        setAddChildLookupError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Gagal memeriksa NIS ke Data Master.'
+        );
+        setAddChildLookupStatus('error');
+      }
+    }, 280);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [addChildOpen, addChildNis]);
 
   const loadData = useCallback(async () => {
     if (!hasLoadedRef.current) {
@@ -402,6 +494,8 @@ export function WaliSantriPortal({
 
   useEffect(() => {
     setChildImgFailed(false);
+    setPayNotice(null);
+    setPayError(null);
   }, [selectedChildId]);
 
   useEffect(() => {
@@ -456,13 +550,25 @@ export function WaliSantriPortal({
   );
 
   const childPerizinan = useMemo(
-    () => perizinan.filter((p) => allowedChildIds.has(p.santriId)),
-    [perizinan, allowedChildIds]
+    () =>
+      perizinan.filter(
+        (p) =>
+          activeChild &&
+          p.santriId === activeChild.id &&
+          allowedChildIds.has(p.santriId)
+      ),
+    [perizinan, activeChild, allowedChildIds]
   );
 
   const childTagihan = useMemo(
-    () => tagihan.filter((t) => allowedChildIds.has(t.santriId)),
-    [tagihan, allowedChildIds]
+    () =>
+      tagihan.filter(
+        (t) =>
+          activeChild &&
+          t.santriId === activeChild.id &&
+          allowedChildIds.has(t.santriId)
+      ),
+    [tagihan, activeChild, allowedChildIds]
   );
 
   const unpaidBills = childTagihan.filter((t) => t.status === 'belum_bayar');
@@ -687,6 +793,77 @@ export function WaliSantriPortal({
     }
   };
 
+  const openAddChildModal = () => {
+    setAddChildNis('');
+    setAddChildNama('');
+    setAddChildMatched(null);
+    setAddChildAutoFilled(false);
+    setAddChildLookupStatus('idle');
+    setAddChildLookupError(null);
+    setAddChildError(null);
+    setAddChildOpen(true);
+  };
+
+  const closeAddChildModal = () => {
+    if (addChildSubmitting) return;
+    setAddChildOpen(false);
+    setAddChildError(null);
+  };
+
+  const handleSubmitAddChild = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAddChildError(null);
+    const trimmedNis = addChildNis.trim();
+    const trimmedNama = addChildNama.trim();
+    const normMatch = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+
+    if (!trimmedNis || !trimmedNama) {
+      setAddChildError('NIS anak dan nama lengkap anak wajib diisi.');
+      return;
+    }
+    if (addChildLookupStatus === 'checking') {
+      setAddChildError('Sedang memeriksa kecocokan NIS di Data Master. Mohon tunggu sebentar.');
+      return;
+    }
+    if (addChildLookupStatus === 'pendaftar_baru') {
+      setAddChildError('Data santri masih berstatus pendaftar baru dan belum dapat ditautkan.');
+      return;
+    }
+    if (addChildLookupStatus === 'not_found') {
+      setAddChildError('NIS belum ditemukan di Data Master.');
+      return;
+    }
+    if (
+      addChildMatched &&
+      (addChildMatched.nis.trim().toLowerCase() !== trimmedNis.toLowerCase() ||
+        normMatch(addChildMatched.nama) !== normMatch(trimmedNama))
+    ) {
+      setAddChildError('NIS dan Nama Lengkap Anak belum cocok dengan Data Master pesantren.');
+      return;
+    }
+
+    setAddChildSubmitting(true);
+    try {
+      const res = await apiAddWaliChild({
+        nis: addChildMatched ? addChildMatched.nis : trimmedNis,
+        namaSantri: addChildMatched ? addChildMatched.nama : trimmedNama,
+      });
+      onUserUpdated?.(res.user);
+      setSelectedChildId(res.santri.id);
+      await loadData();
+      setAddChildOpen(false);
+      setChildNotice(
+        `Ananda ${res.santri.nama} (NIS ${res.santri.nis}) berhasil ditautkan dan sekarang menjadi anak aktif.`
+      );
+    } catch (err) {
+      setAddChildError(
+        err instanceof Error ? err.message : 'Gagal menautkan data anak.'
+      );
+    } finally {
+      setAddChildSubmitting(false);
+    }
+  };
+
   const rataNilaiAnak =
     childNilai.length > 0
       ? Math.round(
@@ -713,28 +890,55 @@ export function WaliSantriPortal({
             <BackToBerandaButton onClick={() => setSection('perkembangan')} />
           )}
 
-          {/* Pilihan Anak jika Wali memiliki lebih dari satu anak */}
-          {allowedAnakList.length > 1 && section !== 'pengumuman' && section !== 'perizinan' && (
+          {childNotice && (
+            <div className="p-3.5 rounded-xl bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200 flex items-center justify-between gap-2">
+              <span>{childNotice}</span>
+              <button
+                type="button"
+                onClick={() => setChildNotice(null)}
+                aria-label="Tutup pemberitahuan"
+                className="text-[#0C3B2E]/70 dark:text-emerald-200/70 hover:text-[#0C3B2E] dark:hover:text-white cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Switcher Anak Aktif + Tombol "+ Tambah Anak" */}
+          {section !== 'pengumuman' && section !== 'akun' && allowedAnakList.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 bg-[#FAFDFB] dark:bg-[#0D201A] border border-[#D3E2DA] dark:border-[#1E3B31] rounded-2xl px-4 py-3 shadow-xs light-card-shadow">
-              <div className="text-xs font-semibold text-[#0B3D2E] dark:text-emerald-200">
-                Menampilkan data ananda ({allowedAnakList.length} santri tertaut):
+              <div className="flex flex-wrap items-center gap-2.5 min-w-0 flex-1">
+                <label
+                  htmlFor="wali-active-child-select"
+                  className="text-xs font-semibold text-[#0B3D2E] dark:text-emerald-200 whitespace-nowrap"
+                >
+                  Anak Aktif ({allowedAnakList.length}):
+                </label>
+                <select
+                  id="wali-active-child-select"
+                  aria-label="Pilih anak aktif"
+                  value={activeChild?.id ?? ''}
+                  onChange={(e) => {
+                    setSelectedChildId(e.target.value);
+                    setChildNotice(null);
+                  }}
+                  className="min-w-[200px] max-w-full flex-1 sm:flex-none px-3 py-1.5 rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-xs font-semibold text-[#0B3D2E] dark:text-emerald-100 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40 cursor-pointer"
+                >
+                  {allowedAnakList.map((child) => (
+                    <option key={child.id} value={child.id}>
+                      {child.nama} • {child.jenjang} (NIS {child.nis})
+                    </option>
+                  ))}
+                </select>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {allowedAnakList.map((child) => (
-                  <button
-                    key={child.id}
-                    type="button"
-                    onClick={() => setSelectedChildId(child.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                      activeChild?.id === child.id
-                        ? 'bg-[#0B3D2E] dark:bg-[#14533E] text-white shadow-xs'
-                        : 'bg-[#EFF5F2] dark:bg-[#10261F] text-[#0B3D2E] dark:text-emerald-200 hover:bg-[#DFECE6] dark:hover:bg-[#1B3D32]'
-                    }`}
-                  >
-                    {child.nama} ({child.jenjang})
-                  </button>
-                ))}
-              </div>
+              <button
+                type="button"
+                onClick={openAddChildModal}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5 text-[#E8C55A]" />
+                <span>Tambah Anak</span>
+              </button>
             </div>
           )}
 
@@ -1609,9 +1813,10 @@ export function WaliSantriPortal({
                 subtitle="Ajukan izin keluar/pulang untuk ananda dan pantau bukti verifikasi keluar maupun kembali di gerbang."
               />
               <PerizinanSecurityModule
+                key={activeChild?.id ?? 'no-child'}
                 user={user}
                 perizinanList={childPerizinan}
-                santriList={allowedAnakList}
+                santriList={activeChild ? [activeChild] : []}
                 canVerify={false}
                 flowMode="wali_santri"
                 onReload={loadData}
@@ -1698,6 +1903,174 @@ export function WaliSantriPortal({
           config={tickerConfig}
           onSaved={(next) => setTickerConfig(next)}
         />
+      )}
+
+      {/* Modal "+ Tambah Anak" */}
+      {addChildOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="tambah-anak-title"
+          onClick={closeAddChildModal}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0D201A] border border-[#D3E2DA] dark:border-[#1E3B31] shadow-xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914]">
+              <div>
+                <h3
+                  id="tambah-anak-title"
+                  className="text-sm font-bold text-[#0B3D2E] dark:text-emerald-200"
+                >
+                  Tambah Anak ke Akun Wali
+                </h3>
+                <p className="text-[11px] text-[#526B61] dark:text-slate-400">
+                  Masukkan NIS sesuai Data Master pondok untuk menautkan saudara kandung.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeAddChildModal}
+                disabled={addChildSubmitting}
+                aria-label="Tutup form tambah anak"
+                className="p-1.5 rounded-lg text-[#526B61] dark:text-slate-300 hover:bg-[#EDF3F0] dark:hover:bg-[#132B23] cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitAddChild} className="p-5 space-y-4">
+              {addChildError && (
+                <div className="p-3 rounded-xl bg-[#FEF2F2] dark:bg-rose-950/60 border border-[#FECACA] dark:border-rose-800/70 text-xs font-medium text-[#991B1B] dark:text-rose-200">
+                  {addChildError}
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="add-child-nis"
+                  className="block text-xs font-semibold text-[#384E45] dark:text-slate-200 mb-1.5"
+                >
+                  NIS Anak
+                </label>
+                <input
+                  id="add-child-nis"
+                  type="text"
+                  required
+                  value={addChildNis}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setAddChildNis(nextVal);
+                    if (
+                      addChildMatched &&
+                      nextVal.trim().toLowerCase() !== addChildMatched.nis.trim().toLowerCase()
+                    ) {
+                      setAddChildMatched(null);
+                      if (addChildAutoFilled) {
+                        setAddChildNama('');
+                        setAddChildAutoFilled(false);
+                      }
+                    }
+                  }}
+                  placeholder="Contoh: 202401024"
+                  className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-[#14241E] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label
+                    htmlFor="add-child-nama"
+                    className="block text-xs font-semibold text-[#384E45] dark:text-slate-200"
+                  >
+                    Nama Lengkap Anak
+                  </label>
+                  {addChildAutoFilled && addChildMatched && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddChildNis('');
+                        setAddChildNama('');
+                        setAddChildMatched(null);
+                        setAddChildAutoFilled(false);
+                        setAddChildLookupStatus('idle');
+                        setAddChildError(null);
+                      }}
+                      className="text-[11px] font-semibold text-[#0B3D2E] dark:text-[#E8C55A] hover:underline cursor-pointer"
+                    >
+                      Ubah / Reset
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="add-child-nama"
+                  type="text"
+                  required
+                  readOnly={addChildAutoFilled}
+                  value={addChildNama}
+                  onChange={(e) => setAddChildNama(e.target.value)}
+                  placeholder="Otomatis terisi dari NIS"
+                  className={`w-full px-3.5 py-2.5 text-xs rounded-xl border ${
+                    addChildAutoFilled
+                      ? 'bg-emerald-50/80 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-700/70 text-[#0B3D2E] dark:text-emerald-100 font-medium cursor-not-allowed'
+                      : 'border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-[#14241E] dark:text-slate-100'
+                  } focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40`}
+                />
+              </div>
+
+              {addChildLookupStatus === 'checking' && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Mencari kecocokan NIS di Data Master...
+                </p>
+              )}
+              {addChildLookupStatus === 'matched' && addChildMatched && (
+                <div className="flex items-start gap-1.5 px-3 py-2 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-[11px] text-[#0B3D2E] dark:text-emerald-200 leading-snug">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  <span>
+                    Cocok dengan Data Master:{' '}
+                    <span className="font-semibold">{addChildMatched.nama}</span>
+                    {addChildMatched.kelasAsrama ? ` • ${addChildMatched.kelasAsrama}` : ''}
+                  </span>
+                </div>
+              )}
+              {addChildLookupStatus === 'pendaftar_baru' && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                  Data santri masih berstatus pendaftar baru dan belum dapat ditautkan.
+                </p>
+              )}
+              {addChildLookupStatus === 'not_found' && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  NIS belum ditemukan di Data Master
+                </p>
+              )}
+              {addChildLookupStatus === 'error' && (
+                <p className="text-[11px] text-rose-700 dark:text-rose-300">
+                  Gagal mengambil data santri: {addChildLookupError || 'Silakan coba lagi.'}
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E3EAE6] dark:border-[#1E3B31]">
+                <button
+                  type="button"
+                  onClick={closeAddChildModal}
+                  disabled={addChildSubmitting}
+                  className="px-3.5 py-2 rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] hover:bg-[#EDF3F0] dark:hover:bg-[#132B23] text-[#4C635A] dark:text-slate-200 text-xs font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={addChildSubmitting || addChildLookupStatus === 'checking'}
+                  className="px-4 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  {addChildSubmitting ? 'Menautkan...' : 'Tautkan Anak'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </PortalShell>
   );

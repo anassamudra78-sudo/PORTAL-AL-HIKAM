@@ -136,7 +136,11 @@ function getScopedSantriIds(user: UserAccount): string[] | null {
     return user.santriId ? [user.santriId] : [];
   }
   if (user.role === 'wali_santri') {
-    const ids = new Set<string>(user.anakIds ?? []);
+    const ids = new Set<string>([
+      ...(user.anakIds ?? []),
+      ...(user.santriIds ?? []),
+      ...(user.linkedSantriIds ?? []),
+    ]);
     if (user.santriId) ids.add(user.santriId);
     return Array.from(ids);
   }
@@ -1278,8 +1282,6 @@ export function createApiRouter(): Router {
   });
 
   router.post('/auth/register-wali', (req, res) => {
-    const nis = cleanStr(req.body?.nis ?? req.body?.nisAnak, 40);
-    const namaSantri = cleanStr(req.body?.namaSantri ?? req.body?.namaAnak, 120);
     const namaWali = cleanStr(req.body?.namaWali, 120);
     const noWaWali = cleanStr(req.body?.noWaWali ?? req.body?.noWa ?? req.body?.kontakWali, 35);
     const hubunganRaw = cleanStr(req.body?.hubunganWali, 20);
@@ -1292,7 +1294,31 @@ export function createApiRouter(): Router {
         ? req.body.passwordBaru.trim()
         : '';
 
-    if (!nis || !namaSantri || !namaWali || !password) {
+    const requestedPairs: Array<{ nis: string; namaSantri: string }> = [];
+    const seenRequestedNis = new Set<string>();
+    const pushPair = (rawNis: unknown, rawNama: unknown) => {
+      const pNis = cleanStr(rawNis, 40);
+      const pNama = cleanStr(rawNama, 120);
+      if (!pNis || !pNama) return;
+      const key = pNis.trim().toLowerCase();
+      if (seenRequestedNis.has(key)) return;
+      seenRequestedNis.add(key);
+      requestedPairs.push({ nis: pNis, namaSantri: pNama });
+    };
+
+    if (Array.isArray(req.body?.children)) {
+      for (const item of req.body.children) {
+        if (item && typeof item === 'object') {
+          const rec = item as Record<string, unknown>;
+          pushPair(rec.nis ?? rec.nisAnak, rec.namaSantri ?? rec.namaAnak ?? rec.nama);
+        }
+      }
+    }
+    if (requestedPairs.length === 0) {
+      pushPair(req.body?.nis ?? req.body?.nisAnak, req.body?.namaSantri ?? req.body?.namaAnak);
+    }
+
+    if (requestedPairs.length === 0 || !namaWali || !password) {
       res.status(400).json({
         error: 'NIS anak, nama lengkap anak, nama lengkap wali, dan kata sandi wajib diisi.',
       });
@@ -1307,8 +1333,7 @@ export function createApiRouter(): Router {
     }
 
     const normText = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
-    const cleanNis = nis.trim().toLowerCase();
-    const rateKey = `register-wali:${getClientIp(req)}:${cleanNis}`;
+    const rateKey = `register-wali:${getClientIp(req)}:${requestedPairs[0].nis.trim().toLowerCase()}`;
     const limit = checkLoginRateLimit(rateKey);
     if (!limit.allowed) {
       const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
@@ -1318,39 +1343,48 @@ export function createApiRouter(): Router {
       return;
     }
 
-    const child = store.santri.find(
-      (s) =>
-        s.nis.trim().toLowerCase() === cleanNis &&
-        normText(s.nama) === normText(namaSantri)
-    );
+    const matchedChildren: typeof store.santri = [];
+    for (const pair of requestedPairs) {
+      const cleanNis = pair.nis.trim().toLowerCase();
+      const matched = store.santri.find(
+        (s) =>
+          s.nis.trim().toLowerCase() === cleanNis &&
+          normText(s.nama) === normText(pair.namaSantri)
+      );
 
-    if (!child) {
-      const fail = recordFailedLogin(rateKey);
-      store.addAuditLog({
-        aksi: 'REGISTER_WALI_GAGAL',
-        kategori: 'Autentikasi',
-        aktorId: 'anonim',
-        aktorNama: namaWali,
-        aktorRole: 'anonim',
-        target: `NIS ${nis}`,
-        detail: `Kecocokan NIS dan nama lengkap santri tidak ditemukan di Data Master. Sisa percobaan: ${fail.remainingAttempts}.`,
-        status: 'ditolak',
-      });
-      res.status(fail.locked ? 429 : 400).json({
-        error: fail.locked
-          ? 'Percobaan verifikasi dibatasi sementara selama 10 menit.'
-          : `NIS dan Nama Lengkap Anak tidak cocok dengan Data Master pesantren. Sisa percobaan: ${fail.remainingAttempts}.`,
-      });
-      return;
+      if (!matched) {
+        const fail = recordFailedLogin(rateKey);
+        store.addAuditLog({
+          aksi: 'REGISTER_WALI_GAGAL',
+          kategori: 'Autentikasi',
+          aktorId: 'anonim',
+          aktorNama: namaWali,
+          aktorRole: 'anonim',
+          target: `NIS ${pair.nis}`,
+          detail: `Kecocokan NIS dan nama lengkap santri tidak ditemukan di Data Master. Sisa percobaan: ${fail.remainingAttempts}.`,
+          status: 'ditolak',
+        });
+        res.status(fail.locked ? 429 : 400).json({
+          error: fail.locked
+            ? 'Percobaan verifikasi dibatasi sementara selama 10 menit.'
+            : `NIS (${pair.nis}) dan Nama Lengkap Anak tidak cocok dengan Data Master pesantren. Sisa percobaan: ${fail.remainingAttempts}.`,
+        });
+        return;
+      }
+
+      if (matched.status === 'pendaftar_baru') {
+        res.status(403).json({
+          error: `Data santri ${matched.nama} masih berstatus pendaftar baru. Aktivasi akun wali tersedia setelah santri resmi aktif.`,
+        });
+        return;
+      }
+      if (!matchedChildren.some((c) => c.id === matched.id)) {
+        matchedChildren.push(matched);
+      }
     }
 
-    if (child.status === 'pendaftar_baru') {
-      res.status(403).json({
-        error:
-          'Data santri masih berstatus pendaftar baru. Aktivasi akun wali tersedia setelah santri resmi aktif.',
-      });
-      return;
-    }
+    const child = matchedChildren[0];
+    const matchedChildIds = matchedChildren.map((c) => c.id);
 
     clearFailedLogins(rateKey);
     const nowIso = store.getJakartaNowIso();
@@ -1361,12 +1395,18 @@ export function createApiRouter(): Router {
     );
 
     if (existingSameWali) {
-      const existingAnakIds = Array.isArray(existingSameWali.anakIds)
-        ? existingSameWali.anakIds
-        : [];
+      const existingAnakIds = Array.from(
+        new Set([
+          ...(Array.isArray(existingSameWali.anakIds) ? existingSameWali.anakIds : []),
+          ...(Array.isArray(existingSameWali.santriIds) ? existingSameWali.santriIds : []),
+          ...(existingSameWali.santriId ? [existingSameWali.santriId] : []),
+        ])
+      );
+      const mergedAnakIds = Array.from(new Set([...existingAnakIds, ...matchedChildIds]));
 
       if (existingSameWali.isActivated) {
-        if (existingAnakIds.includes(child.id)) {
+        const hasNewChild = matchedChildIds.some((cid) => !existingAnakIds.includes(cid));
+        if (!hasNewChild) {
           res.status(409).json({
             error:
               'Akun wali untuk pasangan wali dan santri ini sudah diaktivasi. Silakan masuk melalui form Masuk Wali.',
@@ -1389,7 +1429,8 @@ export function createApiRouter(): Router {
           return;
         }
 
-        existingSameWali.anakIds = Array.from(new Set([...existingAnakIds, child.id]));
+        existingSameWali.anakIds = mergedAnakIds;
+        existingSameWali.santriIds = mergedAnakIds;
         if (noWaWali) {
           existingSameWali.noWaWali = noWaWali;
         }
@@ -1403,8 +1444,8 @@ export function createApiRouter(): Router {
           aktorId: existingSameWali.id,
           aktorNama: existingSameWali.nama,
           aktorRole: 'wali_santri',
-          target: `${existingSameWali.username} -> ${child.nama} (${child.nis})`,
-          detail: `Akun wali aktif menautkan saudara kandung (${child.nama}) dengan verifikasi kata sandi.`,
+          target: `${existingSameWali.username} -> ${matchedChildren.map((c) => `${c.nama} (${c.nis})`).join(', ')}`,
+          detail: `Akun wali aktif menautkan saudara kandung (${matchedChildren.map((c) => c.nama).join(', ')}) dengan verifikasi kata sandi.`,
           status: 'berhasil',
         });
         res.status(200).json({ token, user: publicUser });
@@ -1415,7 +1456,8 @@ export function createApiRouter(): Router {
       const generatedUsername = generateWaliUsername(namaWali, child.nis, existingSameWali.id);
       existingSameWali.username = generatedUsername;
       existingSameWali.nama = namaWali;
-      existingSameWali.anakIds = Array.from(new Set([...existingAnakIds, child.id]));
+      existingSameWali.anakIds = mergedAnakIds;
+      existingSameWali.santriIds = mergedAnakIds;
       if (noWaWali) {
         existingSameWali.noWaWali = noWaWali;
         existingSameWali.unit = `Keluarga Santri · WA ${noWaWali}`;
@@ -1435,8 +1477,8 @@ export function createApiRouter(): Router {
         aktorId: existingSameWali.id,
         aktorNama: existingSameWali.nama,
         aktorRole: 'wali_santri',
-        target: `${existingSameWali.username} (Anak ${child.nis})`,
-        detail: `Wali santri mengaktifkan akun mandiri untuk ${child.nama} dan memperoleh username ${existingSameWali.username}.`,
+        target: `${existingSameWali.username} (Anak ${matchedChildren.map((c) => c.nis).join(', ')})`,
+        detail: `Wali santri mengaktifkan akun mandiri untuk ${matchedChildren.map((c) => c.nama).join(', ')} dan memperoleh username ${existingSameWali.username}.`,
         status: 'berhasil',
       });
       res.status(200).json({ token, user: publicUser });
@@ -1462,7 +1504,8 @@ export function createApiRouter(): Router {
         ? `Keluarga Santri · WA ${noWaWali}`
         : `Keluarga Santri · ${child.kotaAsal || 'Al-Hikam'}`,
       kodeIdentitas,
-      anakIds: [child.id],
+      anakIds: matchedChildIds,
+      santriIds: matchedChildIds,
       hubunganWali,
       noWaWali: noWaWali || undefined,
       passwordHash: hashPassword(password),
@@ -1483,13 +1526,129 @@ export function createApiRouter(): Router {
       aktorId: targetUser.id,
       aktorNama: targetUser.nama,
       aktorRole: 'wali_santri',
-      target: `${targetUser.username} (Anak ${child.nama} · ${child.nis})`,
+      target: `${targetUser.username} (Anak ${matchedChildren.map((c) => `${c.nama} · ${c.nis}`).join(', ')})`,
       detail: `Wali santri membuat akun mandiri dengan verifikasi data anak dan memperoleh username 2 kata ${targetUser.username}.`,
       status: 'berhasil',
     });
 
     res.status(201).json({ token, user: publicUser });
   });
+
+  router.post(
+    '/wali/children',
+    requireAuth,
+    requireRole(['wali_santri']),
+    (req: AuthenticatedRequest, res) => {
+      const nis = cleanStr(req.body?.nis ?? req.body?.nisAnak, 40);
+      const namaSantri = cleanStr(req.body?.namaSantri ?? req.body?.namaAnak, 120);
+
+      if (!nis || !namaSantri) {
+        res.status(400).json({ error: 'NIS anak dan nama lengkap anak wajib diisi.' });
+        return;
+      }
+
+      const rateKey = `wali-add-child:${getClientIp(req)}:${req.user!.id}`;
+      const limit = checkLoginRateLimit(rateKey);
+      if (!limit.allowed) {
+        const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
+        res.status(429).json({
+          error: `Terlalu banyak percobaan tambah anak gagal. Coba lagi dalam ${mins} menit.`,
+        });
+        return;
+      }
+
+      const normText = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+      const cleanNis = nis.trim().toLowerCase();
+      const child = store.santri.find(
+        (s) =>
+          s.nis.trim().toLowerCase() === cleanNis &&
+          normText(s.nama) === normText(namaSantri)
+      );
+
+      if (!child) {
+        const fail = recordFailedLogin(rateKey);
+        store.addAuditLog({
+          aksi: 'TAMBAH_ANAK_WALI_GAGAL',
+          kategori: 'Autentikasi',
+          aktorId: req.user!.id,
+          aktorNama: req.user!.nama,
+          aktorRole: req.user!.role,
+          target: `NIS ${nis}`,
+          detail: `Kecocokan NIS dan nama lengkap santri tidak ditemukan di Data Master. Sisa percobaan: ${fail.remainingAttempts}.`,
+          status: 'ditolak',
+        });
+        res.status(fail.locked ? 429 : 400).json({
+          error: fail.locked
+            ? 'Percobaan verifikasi dibatasi sementara selama 10 menit.'
+            : `NIS dan Nama Lengkap Anak tidak cocok dengan Data Master pesantren. Sisa percobaan: ${fail.remainingAttempts}.`,
+        });
+        return;
+      }
+
+      if (child.status === 'pendaftar_baru') {
+        res.status(403).json({
+          error:
+            'Data santri masih berstatus pendaftar baru. Penautan anak tersedia setelah santri resmi aktif.',
+        });
+        return;
+      }
+
+      const targetUser = store.users.find((u) => u.id === req.user!.id);
+      if (!targetUser) {
+        res.status(404).json({ error: 'Akun wali tidak ditemukan.' });
+        return;
+      }
+
+      clearFailedLogins(rateKey);
+      const existingRawIds = [
+        ...(Array.isArray(targetUser.anakIds) ? targetUser.anakIds : []),
+        ...(Array.isArray(targetUser.santriIds) ? targetUser.santriIds : []),
+        ...(targetUser.santriId ? [targetUser.santriId] : []),
+      ].filter((v): v is string => typeof v === 'string' && v.trim() !== '');
+
+      const existingCanonicalIds = Array.from(
+        new Set(
+          existingRawIds.map((ref) => {
+            const matched = store.santri.find((s) => s.id === ref || s.nis === ref);
+            return matched ? matched.id : ref;
+          })
+        )
+      );
+
+      if (existingCanonicalIds.includes(child.id)) {
+        res.status(409).json({ error: 'Ananda tersebut sudah tertaut ke akun Wali Anda.' });
+        return;
+      }
+
+      const mergedIds = Array.from(new Set([...existingCanonicalIds, child.id]));
+      targetUser.anakIds = mergedIds;
+      targetUser.santriIds = mergedIds;
+      const publicUser = store.toPublicUser(targetUser);
+
+      store.addAuditLog({
+        aksi: 'TAMBAH_ANAK_WALI',
+        kategori: 'Autentikasi',
+        aktorId: targetUser.id,
+        aktorNama: targetUser.nama,
+        aktorRole: 'wali_santri',
+        target: `${targetUser.username} -> ${child.nama} (${child.nis})`,
+        detail: `Wali santri menambahkan tautan anak (${child.nama} · NIS ${child.nis}). Total anak tertaut: ${mergedIds.length}.`,
+        status: 'berhasil',
+      });
+
+      res.status(200).json({
+        user: publicUser,
+        santri: {
+          id: child.id,
+          nis: child.nis,
+          nama: child.nama,
+          namaKelas: child.namaKelas,
+          asrama: child.asrama,
+          kamar: child.kamar,
+        },
+      });
+    }
+  );
 
   const handleWaliLoginRoute = (req: import('express').Request, res: import('express').Response) => {
     const identifier = cleanStr(

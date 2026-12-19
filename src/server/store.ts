@@ -618,12 +618,28 @@ export class PesantrenStore {
       }
     }
     const linkedSantriIds = Array.from(expandedLinkedIds);
+    const canonicalWaliChildIds = roles.includes('wali_santri')
+      ? Array.from(
+          new Set(
+            [
+              ...(Array.isArray(publicUser.anakIds) ? publicUser.anakIds : []),
+              ...(Array.isArray(publicUser.santriIds) ? publicUser.santriIds : []),
+              ...(publicUser.santriId ? [publicUser.santriId] : []),
+            ]
+              .filter((id): id is string => typeof id === 'string' && id.trim() !== '')
+              .map((id) => id.trim())
+          )
+        )
+      : undefined;
     return {
       ...publicUser,
       roles,
       ...(resolvedFotoUrl ? { fotoUrl: resolvedFotoUrl } : { fotoUrl: undefined }),
       ...(kitabDiampuIds && kitabDiampuIds.length > 0 ? { kitabDiampuIds } : {}),
       ...(pengurusTasks.length > 0 ? { pengurusTasks } : {}),
+      ...(canonicalWaliChildIds && canonicalWaliChildIds.length > 0
+        ? { anakIds: canonicalWaliChildIds, santriIds: canonicalWaliChildIds }
+        : {}),
       ...(linkedSantriIds.length > 0 ? { linkedSantriIds } : {}),
     };
   }

@@ -236,6 +236,7 @@ function sanitizeUserAccount(raw: UserAccount | null | undefined): UserAccount |
     kodeIdentitas: typeof raw.kodeIdentitas === 'string' ? raw.kodeIdentitas : '',
     roles: Array.isArray(raw.roles) ? raw.roles : undefined,
     anakIds: Array.isArray(raw.anakIds) ? raw.anakIds : undefined,
+    santriIds: Array.isArray(raw.santriIds) ? raw.santriIds : undefined,
     linkedSantriIds: Array.isArray(raw.linkedSantriIds) ? raw.linkedSantriIds : undefined,
     kitabDiampuIds: Array.isArray(raw.kitabDiampuIds) ? raw.kitabDiampuIds : undefined,
   };
@@ -397,12 +398,23 @@ function AppContent() {
         const nextRolesKey = getUserRoles(res.user).join(',');
         const currentKitabKey = (user.kitabDiampuIds ?? []).join(',');
         const nextKitabKey = (res.user.kitabDiampuIds ?? []).join(',');
+        const currentLinkedKey = [
+          ...(user.anakIds ?? []),
+          ...(user.santriIds ?? []),
+          ...(user.linkedSantriIds ?? []),
+        ].join(',');
+        const nextLinkedKey = [
+          ...(res.user.anakIds ?? []),
+          ...(res.user.santriIds ?? []),
+          ...(res.user.linkedSantriIds ?? []),
+        ].join(',');
         if (
           active &&
           (res.user.role !== user.role ||
             nextRolesKey !== currentRolesKey ||
             (res.user.fotoUrl ?? '') !== (user.fotoUrl ?? '') ||
-            nextKitabKey !== currentKitabKey)
+            nextKitabKey !== currentKitabKey ||
+            nextLinkedKey !== currentLinkedKey)
         ) {
           setUser(res.user);
           updatePersistedSessionPortal(activeRealm, res.user);

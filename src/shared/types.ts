@@ -325,6 +325,7 @@ export interface UserAccount {
   nis?: string;
   santriId?: string;
   anakIds?: string[];
+  santriIds?: string[];
   linkedSantriIds?: string[];
   hubunganWali?: 'Ayah' | 'Ibu' | 'Wali';
   noWaWali?: string;
@@ -338,7 +339,7 @@ export interface UserAccount {
 }
 
 export function extractUserLinkedSantriIds(
-  user: Pick<UserAccount, 'role' | 'roles' | 'santriId' | 'anakIds' | 'linkedSantriIds' | 'kodeIdentitas'>
+  user: Pick<UserAccount, 'role' | 'roles' | 'santriId' | 'anakIds' | 'santriIds' | 'linkedSantriIds' | 'kodeIdentitas'>
 ): string[] {
   const collected = new Set<string>();
   const addId = (val: unknown) => {
@@ -352,6 +353,9 @@ export function extractUserLinkedSantriIds(
   addId(user.santriId);
   if (Array.isArray(user.anakIds)) {
     user.anakIds.forEach(addId);
+  }
+  if (Array.isArray(user.santriIds)) {
+    user.santriIds.forEach(addId);
   }
   const roles = getUserRoles(user);
   if (roles.includes('santri') && typeof user.kodeIdentitas === 'string' && user.kodeIdentitas.trim()) {
