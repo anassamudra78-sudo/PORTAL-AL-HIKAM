@@ -360,6 +360,7 @@ type PengurusCapability =
 function resolvePengurusCapabilities(user: UserAccount): Set<PengurusCapability> | null {
   if (!userHasRole(user, 'pengurus')) return null;
   if (
+    isTrueSuperadminAccount(user) ||
     userHasRole(user, 'superadmin') ||
     user.kodeIdentitas === 'SA-001' ||
     user.id === 'usr-superadmin-01'
@@ -2569,7 +2570,7 @@ export function createApiRouter(): Router {
       }
 
       if (
-        !userHasRole(req.user!, 'superadmin') &&
+        !isTrueSuperadminAccount(req.user!) &&
         !userHasRole(req.user!, 'dewan_pengasuh') &&
         userHasRole(req.user!, 'pengurus') &&
         (req.user!.komplek === 'Putra' || req.user!.komplek === 'Putri') &&
@@ -2616,8 +2617,9 @@ export function createApiRouter(): Router {
     requireRole(['pengurus', 'dewan_pengasuh']),
     (req: AuthenticatedRequest, res) => {
       const user = req.user!;
+      const isSuperAdmin = isTrueSuperadminAccount(user);
       if (
-        !userHasRole(user, 'superadmin') &&
+        !isSuperAdmin &&
         !userHasRole(user, 'dewan_pengasuh') &&
         userHasRole(user, 'pengurus') &&
         !hasPengurusCapability(user, 'psb_admin')
@@ -2636,6 +2638,29 @@ export function createApiRouter(): Router {
       }
 
       const body = req.body ?? {};
+      if (
+        !isSuperAdmin &&
+        !userHasRole(user, 'dewan_pengasuh') &&
+        userHasRole(user, 'pengurus') &&
+        (user.komplek === 'Putra' || user.komplek === 'Putri')
+      ) {
+        if (target.jenisKelamin !== user.komplek) {
+          res.status(403).json({
+            error: `Akses ditolak. Akun pengurus hanya berwenang mengubah data santri komplek ${user.komplek}.`,
+          });
+          return;
+        }
+        if (
+          (body.jenisKelamin === 'Putra' || body.jenisKelamin === 'Putri') &&
+          body.jenisKelamin !== user.komplek
+        ) {
+          res.status(403).json({
+            error: `Akses ditolak. Akun pengurus komplek ${user.komplek} tidak dapat mengubah jenis kelamin santri ke ${body.jenisKelamin}.`,
+          });
+          return;
+        }
+      }
+
       const prevNis = target.nis;
 
       if (typeof body.nis === 'string') {
@@ -2645,7 +2670,7 @@ export function createApiRouter(): Router {
           return;
         }
         if (nextNis.toLowerCase() !== target.nis.trim().toLowerCase()) {
-          if (!userHasRole(user, 'superadmin')) {
+          if (!isSuperAdmin) {
             res.status(403).json({
               error: 'Akses ditolak: Perubahan NIS hanya dapat dilakukan oleh Superadmin / Admin.',
             });

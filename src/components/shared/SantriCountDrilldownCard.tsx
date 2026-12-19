@@ -6,7 +6,7 @@ import {
   Building2,
   GraduationCap,
 } from 'lucide-react';
-import { isAdminPembantuActor, type KomplekSantri, type SantriRecord, type UserAccount } from '../../shared/types';
+import { isAdminPembantuActor, isTrueSuperadminAccount, type KomplekSantri, type SantriRecord, type UserAccount } from '../../shared/types';
 import { useBodyScrollLock } from '../ui/Primitives';
 import { useBackLayer } from '../../lib/backNavigation';
 
@@ -19,8 +19,8 @@ interface SantriCountDrilldownCardProps {
 
 export function resolveUserKomplek(user?: Partial<UserAccount> | null): KomplekSantri | 'Semua' {
   if (!user) return 'Putra';
-  if (user.role === 'dewan_pengasuh' || user.role === 'superadmin') {
-    return user.komplek || 'Semua';
+  if (isTrueSuperadminAccount(user) || user.role === 'dewan_pengasuh' || user.role === 'superadmin') {
+    return isTrueSuperadminAccount(user) ? 'Semua' : user.komplek || 'Semua';
   }
   if (user.komplek === 'Putra' || user.komplek === 'Putri') {
     return user.komplek;

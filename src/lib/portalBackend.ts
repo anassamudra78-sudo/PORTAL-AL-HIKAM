@@ -1694,6 +1694,7 @@ type PengurusCapability =
 function resolvePengurusCapabilities(user: UserAccount): Set<PengurusCapability> | null {
   if (!userHasRole(user, 'pengurus')) return null;
   if (
+    isTrueSuperadminAccount(user) ||
     userHasRole(user, 'superadmin') ||
     user.kodeIdentitas === 'SA-001' ||
     user.id === 'usr-superadmin-01'
@@ -1808,7 +1809,7 @@ function requireAuth(state: PortalStoreState, token: string | null): UserAccount
 }
 
 function requireRole(user: UserAccount, allowedRoles: UserRole[]): void {
-  if (userHasRole(user, 'superadmin')) return;
+  if (isTrueSuperadminAccount(user)) return;
   const roles = getUserRoles(user);
   if (!roles.some((r) => allowedRoles.includes(r))) {
     throw new BackendHttpError(
@@ -3543,7 +3544,7 @@ export async function dispatchPortalRequest<T>(
   if (method === 'POST' && route === '/santri') {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
     if (
-      !userHasRole(user, 'superadmin') &&
+      !isTrueSuperadminAccount(user) &&
       !userHasRole(user, 'dewan_pengasuh') &&
       userHasRole(user, 'pengurus') &&
       !hasPengurusCapability(user, 'psb_admin')
@@ -4117,7 +4118,7 @@ export async function dispatchPortalRequest<T>(
     }
 
     if (
-      !userHasRole(user, 'superadmin') &&
+      !isTrueSuperadminAccount(user) &&
       !userHasRole(user, 'dewan_pengasuh') &&
       userHasRole(user, 'pengurus') &&
       (user.komplek === 'Putra' || user.komplek === 'Putri') &&
@@ -4167,8 +4168,9 @@ export async function dispatchPortalRequest<T>(
   const santriPatchMatch = route.match(/^\/santri\/([^/]+)$/);
   if (method === 'PATCH' && santriPatchMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const isSuperAdmin = isTrueSuperadminAccount(user);
     if (
-      !userHasRole(user, 'superadmin') &&
+      !isSuperAdmin &&
       !userHasRole(user, 'dewan_pengasuh') &&
       userHasRole(user, 'pengurus') &&
       !hasPengurusCapability(user, 'psb_admin')
@@ -4191,6 +4193,29 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Data santri tidak ditemukan.', 404);
     }
 
+    if (
+      !isSuperAdmin &&
+      !userHasRole(user, 'dewan_pengasuh') &&
+      userHasRole(user, 'pengurus') &&
+      (user.komplek === 'Putra' || user.komplek === 'Putri')
+    ) {
+      if (target.jenisKelamin !== user.komplek) {
+        throw new BackendHttpError(
+          `Akses ditolak. Akun pengurus hanya berwenang mengubah data santri komplek ${user.komplek}.`,
+          403
+        );
+      }
+      if (
+        (body.jenisKelamin === 'Putra' || body.jenisKelamin === 'Putri') &&
+        body.jenisKelamin !== user.komplek
+      ) {
+        throw new BackendHttpError(
+          `Akses ditolak. Akun pengurus komplek ${user.komplek} tidak dapat mengubah jenis kelamin santri ke ${body.jenisKelamin}.`,
+          403
+        );
+      }
+    }
+
     const snapshotPatch = captureCollectionSnapshot(store, ['santri', 'users', 'auditLogs']);
     const prevNis = target.nis;
 
@@ -4200,7 +4225,7 @@ export async function dispatchPortalRequest<T>(
         throw new BackendHttpError('NIS santri tidak boleh kosong.', 400);
       }
       if (normalizeTextKey(nextNis) !== normalizeTextKey(target.nis)) {
-        if (!userHasRole(user, 'superadmin')) {
+        if (!isSuperAdmin) {
           throw new BackendHttpError(
             'Akses ditolak: Perubahan NIS hanya dapat dilakukan oleh Superadmin / Admin.',
             403
@@ -4400,7 +4425,7 @@ export async function dispatchPortalRequest<T>(
   ): Promise<{ ok: true; deletedCount: number; deletedIds: string[] }> => {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
     if (
-      !userHasRole(user, 'superadmin') &&
+      !isTrueSuperadminAccount(user) &&
       !userHasRole(user, 'dewan_pengasuh') &&
       userHasRole(user, 'pengurus') &&
       !hasPengurusCapability(user, 'psb_admin')

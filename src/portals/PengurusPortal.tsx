@@ -39,6 +39,7 @@ import {
   hasBendaharaKasSantriAuthority,
   hasBendaharaUtamaAuthority,
   isAdminPembantuActor,
+  isTrueSuperadminAccount,
   resolveStaffGolongan,
   userHasRole,
   type AbsensiRecord,
@@ -215,6 +216,7 @@ function SantriTableAvatar({ santri }: { santri: SantriRecord }) {
 
 function resolvePengurusRbac(user: UserAccount) {
   const isSuperadminPreview =
+    isTrueSuperadminAccount(user) ||
     userHasRole(user, 'superadmin') ||
     user.kodeIdentitas === 'SA-001' ||
     user.id === 'usr-superadmin-01';
@@ -991,12 +993,22 @@ export function PengurusPortal({
   };
 
   const handleSaveEditSantri = async (id: string, payload: Record<string, unknown>) => {
-    await apiRequest(`/api/santri/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: payload,
-    });
-    await loadData();
-    setNotice('Data santri berhasil diperbarui.');
+    setErrorNotice(null);
+    try {
+      await apiRequest(`/api/santri/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: payload,
+      });
+      await loadData();
+      setNotice('Data santri berhasil diperbarui.');
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gagal menyimpan perubahan data santri.';
+      setErrorNotice(msg);
+      throw err instanceof Error ? err : new Error(msg);
+    }
   };
 
   const handleConfirmDeleteSingleSantri = async () => {
@@ -4897,7 +4909,7 @@ export function PengurusPortal({
             lockedKomplek={
               !rbac.isSuperadminPreview && user.komplek === 'Putri' ? 'Putri' : undefined
             }
-            isAdmin={user.role === 'superadmin' || user.authenticatedRole === 'superadmin'}
+            isAdmin={isTrueSuperadminAccount(user)}
             onClose={() => setEditSantriTarget(null)}
             onSave={handleSaveEditSantri}
           />
