@@ -5,6 +5,8 @@ import {
   Camera,
   CheckCircle2,
   Clock,
+  LogIn,
+  LogOut,
   QrCode,
   RefreshCw,
   ScanFace,
@@ -28,20 +30,45 @@ import {
   matchQrToSantri,
   playGateTone,
 } from '../../lib/gateScanner';
-import { getPerizinanStatusLabel } from '../../lib/format';
 import { AlHikamEmblem } from '../ornaments/IslamicPattern';
 import { useBodyScrollLock } from '../ui/Primitives';
 import { useBackLayer } from '../../lib/backNavigation';
 
 type TerminalTab = 'verifikasi' | 'daftar';
+type GateMode = 'keluar' | 'kembali';
 type GateVerifyMethodLabel = 'Verifikasi Wajah' | 'Verifikasi QR';
+
+interface QuickReasonOption {
+  id: string;
+  label: string;
+  jenisIzin: PerizinanRecord['jenisIzin'];
+  tujuan: string;
+}
+
+const QUICK_GATE_REASONS: QuickReasonOption[] = [
+  { id: 'berobat', label: 'Berobat', jenisIzin: 'Izin Berobat', tujuan: 'Klinik / Rumah Sakit' },
+  { id: 'kitab', label: 'Beli Kitab', jenisIzin: 'Izin Kegiatan Luar', tujuan: 'Toko Kitab / Sekitar Pondok' },
+  { id: 'keluarga', label: 'Urusan Keluarga', jenisIzin: 'Izin Urusan Keluarga', tujuan: 'Urusan Keluarga' },
+  { id: 'kegiatan', label: 'Kegiatan Luar', jenisIzin: 'Izin Kegiatan Luar', tujuan: 'Kegiatan Luar Pondok' },
+  { id: 'lainnya', label: 'Lainnya', jenisIzin: 'Izin Kegiatan Luar', tujuan: '' },
+];
+
+interface PendingCheckoutDraft {
+  santri: SantriRecord;
+  methodLabel: GateVerifyMethodLabel;
+  metodeApi: 'qr_code' | 'face_recognition';
+  confidence?: number;
+  waktuKeluar: string;
+  existingApprovedPermit?: PerizinanRecord | null;
+}
 
 interface GateScanResult {
   santri: SantriRecord;
-  methodLabel: GateVerifyMethodLabel;
+  methodLabel: GateVerifyMethodLabel | 'Konfirmasi Manual';
   confidence?: number;
   statusIzin: string;
   phaseLabel: string;
+  badgeLabel?: string;
   tone: 'success' | 'info' | 'warning';
   scannedAt: string;
 }
@@ -69,6 +96,37 @@ function formatNowLocalIso(): string {
   )}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
 }
 
+function formatDateTimeLocalInput(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`;
+}
+
+function normalizeDateTimeLocalInput(iso?: string | null): string {
+  if (!iso) {
+    const fallback = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    return formatDateTimeLocalInput(fallback);
+  }
+  const trimmed = iso.trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed)) {
+    return trimmed.slice(0, 16);
+  }
+  const d = new Date(trimmed);
+  if (Number.isNaN(d.getTime())) {
+    const fallback = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    return formatDateTimeLocalInput(fallback);
+  }
+  return formatDateTimeLocalInput(d);
+}
+
+function computeOverdueMinutesNow(batasKembaliIso: string): number {
+  const deadline = new Date(batasKembaliIso).getTime();
+  if (Number.isNaN(deadline)) return 0;
+  const diffMin = Math.floor((Date.now() - deadline) / 60000);
+  return diffMin > 0 ? diffMin : 0;
+}
+
 function formatTimeOnly(isoOrTimestamp: string): string {
   const d = new Date(isoOrTimestamp);
   if (Number.isNaN(d.getTime())) {
@@ -79,6 +137,18 @@ function formatTimeOnly(isoOrTimestamp: string): string {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
+  });
+}
+
+function formatCompactDateTime(isoOrTimestamp: string | null | undefined): string {
+  if (!isoOrTimestamp) return '-';
+  const d = new Date(isoOrTimestamp);
+  if (Number.isNaN(d.getTime())) return isoOrTimestamp.slice(0, 16);
+  return d.toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
   });
 }
 
@@ -132,6 +202,7 @@ export function PosGerbangTerminal({
   useBodyScrollLock(open);
 
   const [activeTab, setActiveTab] = useState<TerminalTab>('verifikasi');
+  const [gateMode, setGateMode] = useState<GateMode>('keluar');
   const [logoFailed, setLogoFailed] = useState(false);
 
   // Camera state
@@ -153,6 +224,20 @@ export function PosGerbangTerminal({
   } | null>(null);
   const [recentLogs, setRecentLogs] = useState<GateActivityEntry[]>([]);
 
+  // Mode Keluar 1-klik inline panel state
+  const [pendingCheckout, setPendingCheckout] = useState<PendingCheckoutDraft | null>(null);
+  const [selectedReasonId, setSelectedReasonId] = useState<string>(QUICK_GATE_REASONS[0].id);
+  const [customReasonText, setCustomReasonText] = useState('');
+  const [batasKembaliInput, setBatasKembaliInput] = useState(() =>
+    formatDateTimeLocalInput(new Date(Date.now() + 2 * 60 * 60 * 1000))
+  );
+  const [submittingCheckout, setSubmittingCheckout] = useState(false);
+
+  // Active KELUAR optimistic sync state (avoids stale prop flicker between API write and onReload)
+  const [optimisticActivePermits, setOptimisticActivePermits] = useState<PerizinanRecord[]>([]);
+  const [closedPermitIds, setClosedPermitIds] = useState<string[]>([]);
+  const [manualReturningId, setManualReturningId] = useState<string | null>(null);
+
   // Daftar Wajah state
   const [lockedEnrollSantriId, setLockedEnrollSantriId] = useState<string>('');
   const [manualSearch, setManualSearch] = useState('');
@@ -166,7 +251,14 @@ export function PosGerbangTerminal({
   const santriListRef = useRef(santriList);
   const perizinanListRef = useRef(perizinanList);
   const activeTabRef = useRef(activeTab);
+  const gateModeRef = useRef(gateMode);
   const processingRef = useRef(processing);
+  const pendingCheckoutRef = useRef(pendingCheckout);
+  const optimisticActivePermitsRef = useRef(optimisticActivePermits);
+  const closedPermitIdsRef = useRef<Set<string>>(new Set());
+  const inFlightSantriRef = useRef<Set<string>>(new Set());
+  const santriCooldownUntilRef = useRef<Map<string, number>>(new Map());
+  const neutralNoticeAtRef = useRef<Map<string, number>>(new Map());
   const cooldownUntilRef = useRef(0);
   const faceStreakRef = useRef<{ santriId: string; count: number } | null>(null);
   const lastQrNoticeRef = useRef<{ raw: string; at: number } | null>(null);
@@ -175,7 +267,55 @@ export function PosGerbangTerminal({
   santriListRef.current = santriList;
   perizinanListRef.current = perizinanList;
   activeTabRef.current = activeTab;
+  gateModeRef.current = gateMode;
   processingRef.current = processing;
+  pendingCheckoutRef.current = pendingCheckout;
+  optimisticActivePermitsRef.current = optimisticActivePermits;
+
+  // Prune optimistic entries once parent perizinanList reflects them
+  useEffect(() => {
+    setOptimisticActivePermits((prev) =>
+      prev.filter(
+        (opt) =>
+          !closedPermitIdsRef.current.has(opt.id) &&
+          !perizinanList.some((p) => p.id === opt.id)
+      )
+    );
+    setClosedPermitIds((prev) => {
+      const next = prev.filter((id) =>
+        perizinanList.some((p) => p.id === id && p.status === 'sedang_keluar')
+      );
+      if (next.length === prev.length) return prev;
+      return next;
+    });
+  }, [perizinanList]);
+
+  // Daftar aktif Pos Perizinan: HANYA santri berstatus KELUAR (sedang_keluar)
+  const activeKeluarPermits = useMemo(() => {
+    const closedSet = new Set(closedPermitIds);
+    const mergedMap = new Map<string, PerizinanRecord>();
+    for (const p of perizinanList) {
+      if (p.status === 'sedang_keluar' && !closedSet.has(p.id)) {
+        mergedMap.set(p.id, p);
+      }
+    }
+    for (const opt of optimisticActivePermits) {
+      if (opt.status === 'sedang_keluar' && !closedSet.has(opt.id) && !mergedMap.has(opt.id)) {
+        mergedMap.set(opt.id, opt);
+      }
+    }
+    return Array.from(mergedMap.values()).sort((a, b) => {
+      const ta = new Date(a.waktuKeluarAktual || a.tanggalPengajuan).getTime();
+      const tb = new Date(b.waktuKeluarAktual || b.tanggalPengajuan).getTime();
+      return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
+    });
+  }, [perizinanList, optimisticActivePermits, closedPermitIds]);
+
+  const santriById = useMemo(() => {
+    const map = new Map<string, SantriRecord>();
+    for (const s of santriList) map.set(s.id, s);
+    return map;
+  }, [santriList]);
 
   const lockedEnrollSantri = useMemo(() => {
     if (!lockedEnrollSantriId) return null;
@@ -320,141 +460,382 @@ export function PosGerbangTerminal({
     }
   };
 
+  const findActiveKeluarPermitForSantri = useCallback((santriId: string): PerizinanRecord | undefined => {
+    const fromOpt = optimisticActivePermitsRef.current.find(
+      (p) =>
+        p.santriId === santriId &&
+        p.status === 'sedang_keluar' &&
+        !closedPermitIdsRef.current.has(p.id)
+    );
+    if (fromOpt) return fromOpt;
+    return perizinanListRef.current.find(
+      (p) =>
+        p.santriId === santriId &&
+        p.status === 'sedang_keluar' &&
+        !closedPermitIdsRef.current.has(p.id)
+    );
+  }, []);
+
+  const executeReturnCheckin = useCallback(
+    async (
+      permit: PerizinanRecord,
+      santri: SantriRecord | undefined,
+      metodeApi: 'face_recognition' | 'qr_code' | 'manual',
+      methodLabel: GateVerifyMethodLabel | 'Konfirmasi Manual',
+      confidence?: number
+    ) => {
+      if (closedPermitIdsRef.current.has(permit.id)) return;
+      if (inFlightSantriRef.current.has(permit.santriId)) return;
+
+      inFlightSantriRef.current.add(permit.santriId);
+      if (metodeApi === 'manual') {
+        setManualReturningId(permit.id);
+      } else {
+        processingRef.current = true;
+        setProcessing(true);
+      }
+      setScanBanner(null);
+
+      const nowLocal = formatNowLocalIso();
+      const petugasIdentitas = `${user.nama} (${user.kodeIdentitas})`;
+
+      try {
+        const res = await apiRequest<{ data: PerizinanRecord }>(
+          `/api/perizinan/${permit.id}/verify-checkin`,
+          {
+            method: 'POST',
+            body: {
+              metode: metodeApi,
+              qrToken: santri?.qrCodeToken,
+              petugasIdentitas,
+              alasanManual:
+                metodeApi === 'manual'
+                  ? 'Konfirmasi kembali manual petugas Pos Perizinan'
+                  : undefined,
+              waktuAktual: nowLocal,
+            },
+          }
+        );
+
+        const updated = res.data;
+        // Kunci tiket & santri seketika agar wajah/QR yang masih di depan kamera tidak memproses ulang
+        closedPermitIdsRef.current.add(permit.id);
+        setClosedPermitIds((prev) => (prev.includes(permit.id) ? prev : [...prev, permit.id]));
+        setOptimisticActivePermits((prev) => prev.filter((opt) => opt.id !== permit.id));
+        santriCooldownUntilRef.current.set(permit.santriId, Date.now() + 10000);
+        cooldownUntilRef.current = Date.now() + 2500;
+        setCooldownSeconds(3);
+
+        const late = updated.keterlambatanMenit ?? 0;
+        const recordedTime = formatTimeOnly(updated.waktuKembaliAktual || nowLocal);
+        const displaySantri: SantriRecord =
+          santri ??
+          ({
+            id: permit.santriId,
+            nama: permit.namaSantri,
+            nis: permit.nisSantri,
+            asrama: permit.asrama,
+            kamar: '-',
+          } as SantriRecord);
+
+        playGateTone('success');
+        setLastResult({
+          santri: displaySantri,
+          methodLabel,
+          confidence,
+          statusIzin:
+            late > 0
+              ? `Kembali pukul ${recordedTime} · Terlambat ${late} menit (${updated.kodeIzin})`
+              : `Kembali pukul ${recordedTime} · Tepat waktu (${updated.kodeIzin})`,
+          phaseLabel:
+            late > 0
+              ? `KEMBALI → SELESAI (Terlambat ${late} menit)`
+              : 'KEMBALI → SELESAI (Tepat Waktu)',
+          badgeLabel: late > 0 ? `Terlambat ${late} menit` : 'SELESAI',
+          tone: late > 0 ? 'warning' : 'success',
+          scannedAt: recordedTime,
+        });
+        setScanBanner({
+          tone: 'success',
+          text:
+            late > 0
+              ? `${permit.namaSantri} tercatat KEMBALI → SELESAI pukul ${recordedTime} (Terlambat ${late} menit).`
+              : `${permit.namaSantri} tercatat KEMBALI → SELESAI pukul ${recordedTime} (Tepat waktu).`,
+        });
+
+        setRecentLogs((prev) => {
+          const nextEntry: GateActivityEntry = {
+            id: `live-in-${Date.now()}-${permit.id}`,
+            santriName: `${permit.namaSantri} (${permit.nisSantri})`,
+            methodLabel:
+              confidence !== undefined ? `${methodLabel} · ${confidence}%` : methodLabel,
+            outcomeLabel: late > 0 ? `Kembali (Terlambat ${late} mnt)` : 'Kembali · SELESAI',
+            timeLabel: recordedTime,
+          };
+          return [nextEntry, ...prev].slice(0, 5);
+        });
+
+        void onReload().catch(() => undefined);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal memproses pencatatan kembali.';
+        // Jika tiket sudah selesai di server, kunci lokal supaya tidak memicu ulang terus-menerus
+        if (msg.toLowerCase().includes('sudah selesai') || msg.toLowerCase().includes('terkunci')) {
+          closedPermitIdsRef.current.add(permit.id);
+          setClosedPermitIds((prev) => (prev.includes(permit.id) ? prev : [...prev, permit.id]));
+          santriCooldownUntilRef.current.set(permit.santriId, Date.now() + 10000);
+          void onReload().catch(() => undefined);
+        } else {
+          playGateTone('error');
+          setScanBanner({ tone: 'error', text: msg });
+        }
+      } finally {
+        inFlightSantriRef.current.delete(permit.santriId);
+        if (metodeApi === 'manual') {
+          setManualReturningId(null);
+        } else {
+          processingRef.current = false;
+          setProcessing(false);
+        }
+      }
+    },
+    [onReload, user.kodeIdentitas, user.nama]
+  );
+
+  const handleConfirmGateCheckout = async () => {
+    if (!pendingCheckout || submittingCheckout) return;
+
+    const chosenReason = QUICK_GATE_REASONS.find((r) => r.id === selectedReasonId);
+    const isLainnya = selectedReasonId === 'lainnya';
+    const alasanFinal = (isLainnya ? customReasonText : chosenReason?.label || '').trim();
+    const tujuanFinal = (
+      isLainnya ? customReasonText : chosenReason?.tujuan || chosenReason?.label || ''
+    ).trim();
+
+    if (!alasanFinal) {
+      setScanBanner({
+        tone: 'error',
+        text: 'Pilih alasan keluar atau isi kolom Lainnya terlebih dahulu.',
+      });
+      return;
+    }
+
+    if (!batasKembaliInput) {
+      setScanBanner({
+        tone: 'error',
+        text: 'Tentukan batas jam kembali terlebih dahulu.',
+      });
+      return;
+    }
+
+    const batasIso =
+      batasKembaliInput.length === 16 ? `${batasKembaliInput}:00` : batasKembaliInput;
+    const tOut = new Date(pendingCheckout.waktuKeluar).getTime();
+    const tDue = new Date(batasIso).getTime();
+    if (Number.isNaN(tDue) || (!Number.isNaN(tOut) && tDue < tOut)) {
+      setScanBanner({
+        tone: 'error',
+        text: 'Batas jam kembali harus sama atau setelah waktu keluar.',
+      });
+      return;
+    }
+
+    // Double-check agar tidak ada izin keluar ganda di sisi klien sebelum kirim
+    const existingActive = findActiveKeluarPermitForSantri(pendingCheckout.santri.id);
+    if (existingActive) {
+      setPendingCheckout(null);
+      setScanBanner({
+        tone: 'info',
+        text: `Izin keluar masih aktif (${existingActive.kodeIzin}) — tidak dibuat izin ganda.`,
+      });
+      return;
+    }
+
+    setSubmittingCheckout(true);
+    setScanBanner(null);
+    const petugasIdentitas = `${user.nama} (${user.kodeIdentitas})`;
+    const targetSantri = pendingCheckout.santri;
+
+    try {
+      let created: PerizinanRecord;
+      if (pendingCheckout.existingApprovedPermit) {
+        const res = await apiRequest<{ data: PerizinanRecord }>(
+          `/api/perizinan/${pendingCheckout.existingApprovedPermit.id}/verify-checkout`,
+          {
+            method: 'POST',
+            body: {
+              metode: pendingCheckout.metodeApi,
+              qrToken: targetSantri.qrCodeToken,
+              petugasIdentitas,
+              waktuAktual: pendingCheckout.waktuKeluar,
+            },
+          }
+        );
+        created = res.data;
+      } else {
+        const res = await apiRequest<{ data: PerizinanRecord }>(
+          '/api/perizinan/gate-checkout',
+          {
+            method: 'POST',
+            body: {
+              santriId: targetSantri.id,
+              metode: pendingCheckout.metodeApi,
+              qrToken: targetSantri.qrCodeToken,
+              petugasIdentitas,
+              waktuAktual: pendingCheckout.waktuKeluar,
+              batasKembali: batasIso,
+              alasan: alasanFinal,
+              tujuan: tujuanFinal || alasanFinal,
+              jenisIzin: chosenReason?.jenisIzin || 'Izin Kegiatan Luar',
+            },
+          }
+        );
+        created = res.data;
+      }
+
+      // Perbarui daftar aktif KELUAR seketika & beri jeda per-santri agar tidak duplikat
+      setOptimisticActivePermits((prev) => [
+        created,
+        ...prev.filter((p) => p.id !== created.id),
+      ]);
+      santriCooldownUntilRef.current.set(targetSantri.id, Date.now() + 10000);
+      cooldownUntilRef.current = Date.now() + 2500;
+      setCooldownSeconds(3);
+
+      const timeLabel = formatTimeOnly(created.waktuKeluarAktual || pendingCheckout.waktuKeluar);
+      playGateTone('success');
+      setLastResult({
+        santri: targetSantri,
+        methodLabel: pendingCheckout.methodLabel,
+        confidence: pendingCheckout.confidence,
+        statusIzin: `${created.alasan} (${created.kodeIzin}) · Batas ${formatCompactDateTime(
+          created.batasKembali
+        )}`,
+        phaseLabel: 'KELUAR — Izin Aktif Dicatat',
+        badgeLabel: 'KELUAR',
+        tone: 'success',
+        scannedAt: timeLabel,
+      });
+      setScanBanner({
+        tone: 'success',
+        text: `${targetSantri.nama} tercatat KELUAR (${created.kodeIzin}).`,
+      });
+      setRecentLogs((prev) => {
+        const nextEntry: GateActivityEntry = {
+          id: `live-out-${Date.now()}-${created.id}`,
+          santriName: `${targetSantri.nama} (${targetSantri.nis})`,
+          methodLabel:
+            pendingCheckout.confidence !== undefined
+              ? `${pendingCheckout.methodLabel} · ${pendingCheckout.confidence}%`
+              : pendingCheckout.methodLabel,
+          outcomeLabel: `Keluar · ${created.alasan}`,
+          timeLabel,
+        };
+        return [nextEntry, ...prev].slice(0, 5);
+      });
+
+      setPendingCheckout(null);
+      setCustomReasonText('');
+      void onReload().catch(() => undefined);
+    } catch (err) {
+      playGateTone('error');
+      setScanBanner({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Gagal menyimpan izin keluar.',
+      });
+    } finally {
+      setSubmittingCheckout(false);
+    }
+  };
+
   const processGateVerification = useCallback(
     async (
       santri: SantriRecord,
       methodLabel: GateVerifyMethodLabel,
       confidence?: number
     ) => {
-      if (processingRef.current) return;
-      processingRef.current = true;
-      setProcessing(true);
-      setScanBanner(null);
+      const now = Date.now();
+      if (processingRef.current || inFlightSantriRef.current.has(santri.id)) return;
 
-      // Aktifkan cooldown 3 detik seketika agar tidak terjadi pencatatan ganda
-      cooldownUntilRef.current = Date.now() + 3000;
-      setCooldownSeconds(3);
+      const lockedUntil = santriCooldownUntilRef.current.get(santri.id) ?? 0;
+      if (now < lockedUntil) return;
 
-      const metodeApi = methodLabel === 'Verifikasi Wajah' ? 'face_recognition' : 'qr_code';
-      const nowLocal = formatNowLocalIso();
-      const petugasIdentitas = `${user.nama} (${user.kodeIdentitas})`;
+      const metodeApi: 'qr_code' | 'face_recognition' =
+        methodLabel === 'Verifikasi Wajah' ? 'face_recognition' : 'qr_code';
+      const activeTicket = findActiveKeluarPermitForSantri(santri.id);
 
-      // Cari perizinan yang siap check-out atau sedang check-in
-      const santriPermits = perizinanListRef.current.filter((p) => p.santriId === santri.id);
-      const readyCheckout = santriPermits.find((p) => p.status === 'disetujui');
-      const activeCheckin = santriPermits.find((p) => p.status === 'sedang_keluar');
-      const pendingApprove = santriPermits.find((p) => p.status === 'menunggu_persetujuan');
+      if (gateModeRef.current === 'keluar') {
+        // Jika panel konfirmasi keluar sudah terbuka, jangan menimpa atau membuat duplikat
+        if (pendingCheckoutRef.current) return;
 
-      try {
-        let statusIzin = 'Di Dalam Pondok (Tanpa Izin Keluar Aktif)';
-        let phaseLabel = 'Identitas Terkonfirmasi';
-        let tone: GateScanResult['tone'] = 'info';
-
-        if (readyCheckout) {
-          const res = await apiRequest<{ data: PerizinanRecord }>(
-            `/api/perizinan/${readyCheckout.id}/verify-checkout`,
-            {
-              method: 'POST',
-              body: {
-                metode: metodeApi,
-                qrToken: santri.qrCodeToken,
-                petugasIdentitas,
-                waktuAktual: nowLocal,
-              },
-            }
-          );
-          statusIzin = `${res.data.jenisIzin} (${res.data.kodeIzin}) — Sedang Keluar`;
-          phaseLabel = 'Verifikasi Keluar Disahkan';
-          tone = 'success';
-        } else if (activeCheckin) {
-          const res = await apiRequest<{ data: PerizinanRecord }>(
-            `/api/perizinan/${activeCheckin.id}/verify-checkin`,
-            {
-              method: 'POST',
-              body: {
-                metode: metodeApi,
-                qrToken: santri.qrCodeToken,
-                petugasIdentitas,
-                waktuAktual: nowLocal,
-              },
-            }
-          );
-          const late = res.data.keterlambatanMenit ?? 0;
-          statusIzin =
-            late > 0
-              ? `Kembali Terlambat ${late} menit (${res.data.kodeIzin})`
-              : `Kembali Tepat Waktu (${res.data.kodeIzin})`;
-          phaseLabel = late > 0 ? 'Verifikasi Kembali (Terlambat)' : 'Verifikasi Kembali Disahkan';
-          tone = late > 0 ? 'warning' : 'success';
-        } else {
-          const fallbackLabel = pendingApprove
-            ? `Menunggu Persetujuan (${pendingApprove.kodeIzin})`
-            : 'Di Dalam Pondok · Tidak Ada Izin Keluar';
-          const latest = santriPermits[0];
-          if (latest && !pendingApprove) {
-            const st = getPerizinanStatusLabel(
-              latest.status,
-              latest.jenisIzin === 'Izin Pulang' ? 'izin_pulang' : 'izin_keluar'
-            );
-            statusIzin = `${st.label} (${latest.kodeIzin})`;
-          } else {
-            statusIzin = fallbackLabel;
-          }
-          phaseLabel = pendingApprove ? 'Izin Belum Disetujui' : 'Pemindaian Gerbang Tercatat';
-          tone = pendingApprove ? 'warning' : 'info';
-
-          await apiRequest('/api/gate/scan-log', {
-            method: 'POST',
-            body: {
-              santriId: santri.id,
-              metode: metodeApi,
-              statusIzinLabel: statusIzin,
-              petugasIdentitas,
-              confidence,
-              waktuAktual: nowLocal,
-            },
+        if (activeTicket) {
+          santriCooldownUntilRef.current.set(santri.id, now + 6000);
+          cooldownUntilRef.current = now + 2000;
+          setCooldownSeconds(2);
+          setScanBanner({
+            tone: 'info',
+            text: `${santri.nama} masih berstatus KELUAR (${activeTicket.kodeIzin}) — tidak dibuat izin ganda.`,
           });
+          return;
         }
 
-        playGateTone('success');
+        // Cocok Data Master dan belum ada izin aktif -> buka panel ringkas 1-klik
+        const readyApproved = perizinanListRef.current.find(
+          (p) => p.santriId === santri.id && p.status === 'disetujui'
+        );
+        const nowLocal = formatNowLocalIso();
+        playGateTone('lock');
+        setScanBanner(null);
 
-        const timeLabel = formatTimeOnly(nowLocal);
-        setLastResult({
+        if (readyApproved) {
+          const matchedQuick = QUICK_GATE_REASONS.find(
+            (r) => r.id !== 'lainnya' && r.jenisIzin === readyApproved.jenisIzin
+          );
+          if (matchedQuick) {
+            setSelectedReasonId(matchedQuick.id);
+            setCustomReasonText('');
+          } else {
+            setSelectedReasonId('lainnya');
+            setCustomReasonText(readyApproved.alasan || readyApproved.tujuan || '');
+          }
+          setBatasKembaliInput(normalizeDateTimeLocalInput(readyApproved.batasKembali));
+        } else {
+          setSelectedReasonId(QUICK_GATE_REASONS[0].id);
+          setCustomReasonText('');
+          setBatasKembaliInput(
+            formatDateTimeLocalInput(new Date(Date.now() + 2 * 60 * 60 * 1000))
+          );
+        }
+
+        setPendingCheckout({
           santri,
           methodLabel,
+          metodeApi,
           confidence,
-          statusIzin,
-          phaseLabel,
-          tone,
-          scannedAt: timeLabel,
+          waktuKeluar: nowLocal,
+          existingApprovedPermit: readyApproved ?? null,
         });
+        return;
+      }
 
-        setRecentLogs((prev) => {
-          const nextEntry: GateActivityEntry = {
-            id: `live-${Date.now()}-${santri.id}`,
-            santriName: `${santri.nama} (${santri.nis})`,
-            methodLabel:
-              confidence !== undefined ? `${methodLabel} · ${confidence}%` : methodLabel,
-            outcomeLabel: phaseLabel,
-            timeLabel,
-          };
-          return [nextEntry, ...prev].slice(0, 5);
-        });
+      // MODE KEMBALI: auto-catat HANYA jika cocok dengan izin KELUAR aktif
+      if (activeTicket) {
+        await executeReturnCheckin(activeTicket, santri, metodeApi, methodLabel, confidence);
+        return;
+      }
 
-        // Segarkan data portal di latar belakang tanpa menutup terminal
-        void onReload().catch(() => undefined);
-      } catch (err) {
-        playGateTone('error');
+      // Tidak ada izin keluar aktif: jangan check-in dan jangan buat izin baru
+      const lastNeutral = neutralNoticeAtRef.current.get(santri.id) ?? 0;
+      if (now - lastNeutral > 4000) {
+        neutralNoticeAtRef.current.set(santri.id, now);
+        cooldownUntilRef.current = now + 2000;
+        setCooldownSeconds(2);
         setScanBanner({
-          tone: 'error',
-          text: err instanceof Error ? err.message : 'Gagal memproses verifikasi gerbang.',
+          tone: 'info',
+          text: `Tidak ada izin keluar aktif untuk ${santri.nama}.`,
         });
-      } finally {
-        processingRef.current = false;
-        setProcessing(false);
       }
     },
-    [onReload, user.kodeIdentitas, user.nama]
+    [executeReturnCheckin, findActiveKeluarPermitForSantri]
   );
 
   // Hybrid simultaneous scanning loop (Wajah + QR Code bersamaan)
@@ -471,6 +852,10 @@ export function PosGerbangTerminal({
 
       if (tab === 'verifikasi') {
         if (processingRef.current || Date.now() < cooldownUntilRef.current) {
+          return;
+        }
+        // Tahan pemindaian baru selama panel 1-klik Mode Keluar sedang terbuka
+        if (gateModeRef.current === 'keluar' && pendingCheckoutRef.current) {
           return;
         }
 
@@ -493,8 +878,8 @@ export function PosGerbangTerminal({
             cooldownUntilRef.current = now + 2000;
             playGateTone('error');
             setScanBanner({
-              tone: 'error',
-              text: 'QR Code terbaca, tetapi tidak cocok dengan data santri terdaftar.',
+              tone: 'info',
+              text: 'Bukan data santri terdaftar.',
             });
           }
           return;
@@ -707,7 +1092,9 @@ export function PosGerbangTerminal({
                 </div>
                 <p className="mt-3 px-3 py-1 rounded-md bg-black/65 text-[11px] sm:text-xs font-medium text-emerald-50 text-center max-w-xs">
                   {activeTab === 'verifikasi'
-                    ? 'Arahkan Wajah atau Kartu QR ke dalam bingkai'
+                    ? gateMode === 'keluar'
+                      ? 'Mode Keluar · Arahkan Wajah atau Kartu QR santri'
+                      : 'Mode Kembali · Auto-catat khusus izin KELUAR aktif'
                     : 'Arahkan Kartu QR Santri untuk mengunci profil'}
                 </p>
               </div>
@@ -744,7 +1131,9 @@ export function PosGerbangTerminal({
               <span>
                 {cameraActive
                   ? activeTab === 'verifikasi'
-                    ? 'Pindai Hybrid: Wajah + QR'
+                    ? gateMode === 'keluar'
+                      ? 'Mode Keluar · Wajah + QR'
+                      : 'Mode Kembali · Auto-Catat'
                     : 'Pindai QR + Rekam Wajah'
                   : 'Kamera Nonaktif'}
               </span>
@@ -830,29 +1219,182 @@ export function PosGerbangTerminal({
             </button>
           </div>
 
-          {/* MODE 1: VERIFIKASI GERBANG HYBRID (WAJAH + QR SIMULTAN) */}
+          {/* MODE 1: VERIFIKASI GERBANG HYBRID (MODE KELUAR 1-KLIK & MODE KEMBALI AUTO-CATAT) */}
           {activeTab === 'verifikasi' && (
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-3.5">
+              {/* Sakelar Mode Keluar / Mode Kembali */}
+              <div
+                role="radiogroup"
+                aria-label="Pilih Arah Gerbang"
+                className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#061A14] border border-[#1E5643]"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={gateMode === 'keluar'}
+                  onClick={() => {
+                    setGateMode('keluar');
+                    setScanBanner(null);
+                  }}
+                  className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                    gateMode === 'keluar'
+                      ? 'bg-[#D4AF37] text-[#071F18]'
+                      : 'text-emerald-100/80 hover:text-white'
+                  }`}
+                >
+                  <LogOut className="w-3.5 h-3.5 shrink-0" />
+                  <span>Mode Keluar</span>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={gateMode === 'kembali'}
+                  onClick={() => {
+                    setGateMode('kembali');
+                    setPendingCheckout(null);
+                    setScanBanner(null);
+                  }}
+                  className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                    gateMode === 'kembali'
+                      ? 'bg-emerald-500 text-[#041811]'
+                      : 'text-emerald-100/80 hover:text-white'
+                  }`}
+                >
+                  <LogIn className="w-3.5 h-3.5 shrink-0" />
+                  <span>Mode Kembali</span>
+                </button>
+              </div>
+
               {scanBanner && (
                 <div
-                  role="alert"
+                  role={scanBanner.tone === 'error' ? 'alert' : 'status'}
                   className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
                     scanBanner.tone === 'error'
                       ? 'bg-rose-950/70 border-rose-700/70 text-rose-200'
                       : scanBanner.tone === 'success'
-                      ? 'bg-[#0E4A36] border-emerald-600/60 text-emerald-100'
-                      : 'bg-[#0B3D2E] border-[#1E5643] text-emerald-100'
+                      ? 'bg-[#0E4A36] border-emerald-500/60 text-emerald-100'
+                      : 'bg-[#0B3D2E] border-[#2C6B54] text-emerald-100'
                   }`}
                 >
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{scanBanner.text}</span>
+                  {scanBanner.tone === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-300" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#F4D87A]" />
+                  )}
+                  <span className="leading-relaxed">{scanBanner.text}</span>
                 </div>
               )}
 
-              {/* Kartu Hasil Pindai Santri */}
-              {lastResult ? (
+              {/* PANEL RINGKAS 1-KLIK: MODE KELUAR */}
+              {gateMode === 'keluar' && pendingCheckout && (
+                <div className="p-3.5 sm:p-4 rounded-xl bg-[#0B3D2E] border-2 border-[#D4AF37] space-y-3">
+                  <div className="flex items-start justify-between gap-2 pb-2 border-b border-white/10">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold uppercase tracking-wide text-[#F4D87A]">
+                        Konfirmasi Izin Keluar Cepat
+                      </div>
+                      <div className="text-sm sm:text-base font-bold text-white leading-snug">
+                        {pendingCheckout.santri.nama}
+                      </div>
+                      <div className="text-[11px] font-mono tabular-nums text-emerald-100/85">
+                        NIS {pendingCheckout.santri.nis} · {pendingCheckout.santri.asrama}
+                        {pendingCheckout.santri.kamar
+                          ? ` (Kamar ${pendingCheckout.santri.kamar})`
+                          : ''}
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-mono tabular-nums text-[#F4D87A] shrink-0">
+                      {formatTimeOnly(pendingCheckout.waktuKeluar)}
+                    </span>
+                  </div>
+
+                  {pendingCheckout.existingApprovedPermit && (
+                    <div className="px-2.5 py-1.5 rounded-lg bg-[#061A14] border border-emerald-500/40 text-[11px] text-emerald-200">
+                      Menautkan izin disetujui: {pendingCheckout.existingApprovedPermit.kodeIzin}
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-emerald-100">
+                      Alasan / Tujuan Keluar
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {QUICK_GATE_REASONS.map((option) => {
+                        const active = selectedReasonId === option.id;
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            onClick={() => setSelectedReasonId(option.id)}
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#D4AF37] border-[#D4AF37] text-[#071F18]'
+                                : 'bg-[#061A14] border-[#245C4A] text-emerald-100 hover:border-[#D4AF37]/60'
+                            }`}
+                          >
+                            {option.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {selectedReasonId === 'lainnya' && (
+                      <input
+                        type="text"
+                        value={customReasonText}
+                        onChange={(e) => setCustomReasonText(e.target.value)}
+                        placeholder="Tulis alasan / tujuan keluar santri..."
+                        maxLength={200}
+                        className="w-full min-h-[38px] px-3 py-1.5 text-xs rounded-lg border border-[#245C4A] bg-[#061A14] text-white placeholder:text-emerald-100/50 focus:outline-none focus:border-[#D4AF37]"
+                      />
+                    )}
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="pos-gerbang-batas-kembali"
+                      className="block text-[11px] font-semibold text-emerald-100"
+                    >
+                      Batas Jam Kembali
+                    </label>
+                    <input
+                      id="pos-gerbang-batas-kembali"
+                      type="datetime-local"
+                      value={batasKembaliInput}
+                      onChange={(e) => setBatasKembaliInput(e.target.value)}
+                      className="w-full min-h-[38px] px-3 py-1.5 text-xs rounded-lg border border-[#245C4A] bg-[#061A14] text-white focus:outline-none focus:border-[#D4AF37]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={submittingCheckout}
+                      onClick={() => {
+                        setPendingCheckout(null);
+                        setCustomReasonText('');
+                        cooldownUntilRef.current = Date.now() + 1500;
+                      }}
+                      className="min-h-[40px] px-3 py-2 rounded-lg border border-[#2C6B54] bg-[#061A14] hover:bg-[#0D2E23] text-emerald-100 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submittingCheckout}
+                      onClick={() => void handleConfirmGateCheckout()}
+                      className="min-h-[40px] px-3 py-2 rounded-lg bg-[#D4AF37] hover:bg-[#E3BA54] text-[#071F18] text-xs font-bold cursor-pointer disabled:opacity-60"
+                    >
+                      {submittingCheckout ? 'Menyimpan...' : 'Konfirmasi Keluar'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Kartu Hasil Pindai Terakhir */}
+              {lastResult && !pendingCheckout && (
                 <div
-                  className={`p-4 rounded-xl border space-y-3 ${
+                  className={`p-3.5 rounded-xl border space-y-2.5 ${
                     lastResult.tone === 'success'
                       ? 'bg-[#0B3D2E] border-[#D4AF37]/80'
                       : lastResult.tone === 'warning'
@@ -860,12 +1402,14 @@ export function PosGerbangTerminal({
                       : 'bg-[#0B3D2E] border-[#2C6B54]'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-white/10">
+                  <div className="flex items-start justify-between gap-2 pb-2 border-b border-white/10">
                     <div className="flex items-center gap-2 text-xs font-bold text-[#F4D87A]">
                       {lastResult.methodLabel === 'Verifikasi Wajah' ? (
                         <ScanFace className="w-4 h-4 shrink-0" />
-                      ) : (
+                      ) : lastResult.methodLabel === 'Verifikasi QR' ? (
                         <QrCode className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
                       )}
                       <span>
                         {lastResult.methodLabel}
@@ -879,62 +1423,144 @@ export function PosGerbangTerminal({
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-3.5">
+                  <div className="flex items-center gap-3">
                     {lastResult.santri.faceThumbnail || lastResult.santri.fotoUrl ? (
                       <img
                         src={lastResult.santri.faceThumbnail || lastResult.santri.fotoUrl}
                         alt={lastResult.santri.nama}
                         referrerPolicy="no-referrer"
-                        className="w-16 h-16 rounded-xl object-cover border-2 border-[#D4AF37] shrink-0"
+                        className="w-12 h-12 rounded-xl object-cover border border-[#D4AF37] shrink-0"
                       />
                     ) : (
-                      <div className="w-16 h-16 rounded-xl bg-[#071F18] border border-[#D4AF37]/60 flex items-center justify-center text-lg font-bold text-[#F4D87A] shrink-0">
+                      <div className="w-12 h-12 rounded-xl bg-[#071F18] border border-[#D4AF37]/60 flex items-center justify-center text-sm font-bold text-[#F4D87A] shrink-0">
                         {getInitials(lastResult.santri.nama)}
                       </div>
                     )}
-
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="text-base font-bold text-white leading-snug">
-                        {lastResult.santri.nama}
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-sm font-bold text-white truncate">
+                          {lastResult.santri.nama}
+                        </div>
+                        {lastResult.badgeLabel && (
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold whitespace-nowrap shrink-0 ${
+                              lastResult.tone === 'warning'
+                                ? 'bg-amber-500/20 text-amber-200 border border-amber-400/50'
+                                : 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/50'
+                            }`}
+                          >
+                            {lastResult.badgeLabel}
+                          </span>
+                        )}
                       </div>
-                      <div className="text-xs font-mono tabular-nums text-emerald-100/85">
-                        NIS {lastResult.santri.nis} · {lastResult.santri.asrama} (Kamar{' '}
-                        {lastResult.santri.kamar})
+                      <div className="text-[11px] font-mono tabular-nums text-emerald-100/80">
+                        NIS {lastResult.santri.nis} · {lastResult.santri.asrama}
+                      </div>
+                      <div className="text-[11px] text-emerald-100/90 leading-snug">
+                        {lastResult.statusIzin}
                       </div>
                     </div>
-                  </div>
-
-                  <div className="p-3 rounded-lg bg-[#061A14] border border-[#1E5643] flex items-start gap-2.5">
-                    <CheckCircle2
-                      className={`w-4 h-4 shrink-0 mt-0.5 ${
-                        lastResult.tone === 'warning' ? 'text-[#F4D87A]' : 'text-emerald-400'
-                      }`}
-                    />
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="text-xs font-bold text-white">{lastResult.phaseLabel}</div>
-                      <div className="text-xs text-emerald-100/85 leading-relaxed">
-                        Status Izin: {lastResult.statusIzin}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="p-4 rounded-xl bg-[#0B3D2E]/80 border border-[#1E5643] space-y-2">
-                  <div className="flex items-center gap-2 text-xs font-bold text-[#F4D87A]">
-                    <ScanFace className="w-4 h-4 shrink-0" />
-                    <span>Siap Memindai Wajah &amp; QR Bersamaan</span>
-                  </div>
-                  <p className="text-xs text-emerald-100/80 leading-relaxed">
-                    Kamera aktif memindai pengenalan wajah santri terdaftar dan kartu QR secara
-                    simultan. Arahkan wajah atau QR Code ke kamera untuk verifikasi otomatis.
-                  </p>
-                  <div className="pt-1 flex items-center gap-3 text-[11px] text-emerald-100/70 tabular-nums">
-                    <span>{enrolledCount} profil wajah siap</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Cooldown anti-ganda 3 detik</span>
                   </div>
                 </div>
               )}
+
+              {!lastResult && !pendingCheckout && (
+                <div className="p-3.5 rounded-xl bg-[#0B3D2E]/80 border border-[#1E5643] space-y-1.5">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#F4D87A]">
+                    <ScanFace className="w-4 h-4 shrink-0" />
+                    <span>
+                      {gateMode === 'keluar'
+                        ? 'Siap Scan Keluar (1-Klik Konfirmasi)'
+                        : 'Siap Scan Kembali (Auto-Catat Berkunci)'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-emerald-100/80 leading-relaxed">
+                    {gateMode === 'keluar'
+                      ? 'Arahkan wajah atau kartu QR santri. Panel alasan & batas kembali langsung muncul untuk dicatat dalam 1 klik.'
+                      : 'Arahkan wajah atau kartu QR santri yang sedang KELUAR untuk menutup izin otomatis dengan stempel waktu pertama.'}
+                  </p>
+                </div>
+              )}
+
+              {/* DAFTAR AKTIF POS PERIZINAN: HANYA SANTRI BERSTATUS KELUAR */}
+              <div className="rounded-xl bg-[#061A14] border border-[#1B4A3B] overflow-hidden">
+                <div className="px-3.5 py-2.5 border-b border-[#184436] flex items-center justify-between gap-2">
+                  <h2 className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <LogOut className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    <span>Sedang Keluar (Aktif)</span>
+                  </h2>
+                  <span className="text-[11px] font-mono text-[#F4D87A] tabular-nums">
+                    {activeKeluarPermits.length} santri
+                  </span>
+                </div>
+
+                {activeKeluarPermits.length === 0 ? (
+                  <div className="px-3.5 py-4 text-xs text-emerald-100/70">
+                    Tidak ada santri yang sedang izin keluar saat ini.
+                  </div>
+                ) : (
+                  <ul className="divide-y divide-[#13382C] max-h-60 overflow-y-auto">
+                    {activeKeluarPermits.map((permit) => {
+                      const overdueMin = computeOverdueMinutesNow(permit.batasKembali);
+                      const isReturning = manualReturningId === permit.id;
+                      const matchedSantri = santriById.get(permit.santriId);
+                      return (
+                        <li
+                          key={permit.id}
+                          className="px-3.5 py-3 flex flex-col gap-2 text-xs"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="font-bold text-white truncate">
+                                {permit.namaSantri}
+                              </div>
+                              <div className="text-[11px] font-mono tabular-nums text-emerald-100/75">
+                                NIS {permit.nisSantri} · {permit.asrama} · {permit.kodeIzin}
+                              </div>
+                              <div className="text-[11px] text-emerald-100/90 leading-snug">
+                                {permit.alasan}
+                              </div>
+                              <div className="text-[10px] text-emerald-100/65 tabular-nums">
+                                Keluar: {formatCompactDateTime(permit.waktuKeluarAktual)} · Batas:{' '}
+                                {formatCompactDateTime(permit.batasKembali)}
+                              </div>
+                            </div>
+                            <div className="flex flex-col items-end gap-1 shrink-0">
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#D4AF37]/20 text-[#F4D87A] border border-[#D4AF37]/50">
+                                KELUAR
+                              </span>
+                              {overdueMin > 0 && (
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-950/80 text-rose-200 border border-rose-600/60 tabular-nums whitespace-nowrap">
+                                  Terlambat {overdueMin} menit
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={isReturning}
+                            onClick={() =>
+                              void executeReturnCheckin(
+                                permit,
+                                matchedSantri,
+                                'manual',
+                                'Konfirmasi Manual'
+                              )
+                            }
+                            className="min-h-[34px] w-full px-3 py-1.5 rounded-lg bg-[#0B3D2E] hover:bg-[#12523E] border border-emerald-500/50 text-emerald-100 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          >
+                            <LogIn className="w-3.5 h-3.5 text-emerald-300" />
+                            <span>
+                              {isReturning ? 'Mencatat Kembali...' : 'Konfirmasi Kembali'}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
 
               {/* Daftar Riwayat 5 Aktivitas Gerbang Terakhir */}
               <div className="rounded-xl bg-[#061A14] border border-[#1B4A3B] overflow-hidden">
@@ -949,7 +1575,7 @@ export function PosGerbangTerminal({
                 </div>
 
                 {recentLogs.length === 0 ? (
-                  <div className="px-3.5 py-4 text-xs text-emerald-100/70">
+                  <div className="px-3.5 py-3 text-xs text-emerald-100/70">
                     Belum ada riwayat verifikasi gerbang tercatat.
                   </div>
                 ) : (
@@ -1166,14 +1792,7 @@ export function PosGerbangTerminal({
 
           {/* Ringkasan Cepat Terbawah di HP/Desktop (tanpa metadata telemetry palsu) */}
           <div className="mt-auto pt-3 border-t border-[#164234] flex items-center justify-between gap-2 text-[11px] text-emerald-100/65 tabular-nums">
-            <span>
-              Izin siap gerbang:{' '}
-              {
-                perizinanList.filter(
-                  (p) => p.status === 'disetujui' || p.status === 'sedang_keluar'
-                ).length
-              }
-            </span>
+            <span>Sedang keluar (KELUAR): {activeKeluarPermits.length}</span>
             <span>Total santri: {santriList.length}</span>
           </div>
         </section>

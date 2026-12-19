@@ -5002,6 +5002,163 @@ export async function dispatchPortalRequest<T>(
     return { data: izin } as T;
   }
 
+  if (method === 'POST' && route === '/perizinan/gate-checkout') {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (!canApproveOrVerifyIzin(user)) {
+      throw new BackendHttpError(
+        'Akses Khusus Divisi Keamanan: Pencatatan keluar gerbang hanya dapat dilakukan oleh Dewan Pengasuh atau Pengurus Keamanan & Gerbang.',
+        403
+      );
+    }
+
+    const santriId = cleanStr(body.santriId, 60);
+    const santri = store.santri.find((s) => s.id === santriId);
+    if (!santri) {
+      throw new BackendHttpError('Santri tidak ditemukan dalam Data Master.', 404);
+    }
+
+    const existingActive = store.perizinan.find(
+      (p) => p.santriId === santri.id && p.status === 'sedang_keluar'
+    );
+    if (existingActive) {
+      throw new BackendHttpError(
+        `Santri masih memiliki izin keluar aktif (${existingActive.kodeIzin}). Tidak dibuat izin ganda.`,
+        409
+      );
+    }
+
+    const metode = cleanStr(body.metode, 30) as VerificationMethod;
+    const qrTokenInput = cleanStr(body.qrToken, 100);
+    const petugasNama = cleanStr(body.petugasIdentitas, 120) || formatApproverIdentity(user);
+    const alasanManual = cleanStr(body.alasanManual, 250);
+    const waktuAktual = cleanStr(body.waktuAktual, 40) || getJakartaNowIso();
+    const batasKembali = cleanStr(body.batasKembali, 40);
+    const alasan = cleanStr(body.alasan, 300);
+    const tujuan = cleanStr(body.tujuan, 160) || alasan || 'Izin Keluar Pos Gerbang';
+    const jenisIzinRaw = cleanStr(body.jenisIzin, 50);
+
+    if (!['qr_code', 'face_recognition', 'manual'].includes(metode)) {
+      throw new BackendHttpError('Metode verifikasi tidak valid.', 400);
+    }
+
+    if (metode === 'qr_code' && qrTokenInput !== santri.qrCodeToken) {
+      throw new BackendHttpError(
+        'Kode QR tidak cocok dengan kartu santri terdaftar.',
+        400
+      );
+    }
+
+    if (metode === 'face_recognition' && !santri.faceEnrolled) {
+      throw new BackendHttpError(
+        'Wajah santri belum terdaftar — gunakan QR Code atau daftarkan wajah terlebih dahulu.',
+        400
+      );
+    }
+
+    if (metode === 'manual' && !alasanManual) {
+      throw new BackendHttpError(
+        'Verifikasi manual wajib mencantumkan alasan tertulis.',
+        400
+      );
+    }
+
+    if (!alasan || !batasKembali) {
+      throw new BackendHttpError(
+        'Alasan/tujuan keluar dan batas jam kembali wajib diisi.',
+        400
+      );
+    }
+
+    const tOut = new Date(waktuAktual).getTime();
+    const tDue = new Date(batasKembali).getTime();
+    if (Number.isNaN(tOut) || Number.isNaN(tDue) || tDue < tOut) {
+      throw new BackendHttpError(
+        'Batas waktu kembali harus sama atau setelah jam keluar.',
+        400
+      );
+    }
+
+    const allowedJenis: PerizinanRecord['jenisIzin'][] = [
+      'Izin Pulang',
+      'Izin Berobat',
+      'Izin Urusan Keluarga',
+      'Izin Kegiatan Luar',
+    ];
+    const jenisIzin = allowedJenis.includes(jenisIzinRaw as PerizinanRecord['jenisIzin'])
+      ? (jenisIzinRaw as PerizinanRecord['jenisIzin'])
+      : 'Izin Kegiatan Luar';
+
+    const kodeIzin = nextSequentialCode(
+      store.perizinan.map((p) => p.kodeIzin),
+      'IZN-2026-',
+      845,
+      4
+    );
+    const snapshotGateOut = captureCollectionSnapshot(store, ['perizinan', 'auditLogs']);
+    const record: PerizinanRecord = {
+      id: genId('izn'),
+      kodeIzin,
+      santriId: santri.id,
+      namaSantri: santri.nama,
+      nisSantri: santri.nis,
+      asrama: santri.asrama,
+      jenisIzin,
+      tujuan,
+      alasan,
+      penjemput: cleanStr(body.penjemput, 120) || 'Mandiri / Pos Gerbang',
+      diajukanOleh: petugasNama,
+      sumberPengajuan: 'pengurus',
+      disetujuiOleh: petugasNama,
+      tanggalPengajuan: waktuAktual,
+      waktuKeluarRencana: waktuAktual,
+      batasKembali,
+      waktuKeluarAktual: waktuAktual,
+      waktuKembaliAktual: null,
+      metodeVerifikasiKeluar: metode,
+      petugasKeluar: petugasNama,
+      alasanManualKeluar: metode === 'manual' ? alasanManual : null,
+      metodeVerifikasiKembali: null,
+      petugasKembali: null,
+      alasanManualKembali: null,
+      keterlambatanMenit: 0,
+      status: 'sedang_keluar',
+      catatanPetugas: null,
+    };
+
+    store.perizinan.unshift(record);
+    const methodLabel =
+      metode === 'face_recognition'
+        ? 'Face Recognition'
+        : metode === 'qr_code'
+        ? 'QR Code'
+        : 'Manual';
+
+    addAuditLog(store, {
+      aksi: metode === 'manual' ? 'VERIFIKASI_MANUAL_KELUAR' : 'VERIFIKASI_KELUAR',
+      kategori: 'Perizinan',
+      aktorId: user.id,
+      aktorNama: petugasNama,
+      aktorRole: user.role,
+      target: `${record.kodeIzin} · ${record.namaSantri} (NIS ${record.nisSantri})`,
+      detail: `Transaksi: Check-Out Keluar Pos Gerbang | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Batas Kembali: ${batasKembali} | Alasan: ${alasan}`,
+      status: metode === 'manual' ? 'peringatan' : 'berhasil',
+    });
+
+    await persistOrThrow(
+      store,
+      ['perizinan', 'auditLogs'],
+      snapshotGateOut,
+      'Menyimpan izin keluar gerbang'
+    );
+    fireAndForgetPushNotification({
+      title: `Santri Keluar Pondok: ${record.namaSantri}`,
+      body: `${record.alasan} (${record.kodeIzin}) — tercatat keluar pada ${waktuAktual}. Batas kembali ${batasKembali}.`,
+      targetRoles: ['wali_santri', 'santri', 'dewan_pengasuh'],
+      targetSantriId: record.santriId,
+    });
+    return { data: record } as T;
+  }
+
   const izinCheckoutMatch = route.match(/^\/perizinan\/([^/]+)\/verify-checkout$/);
   if (method === 'POST' && izinCheckoutMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
@@ -5014,6 +5171,15 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError(
         'Akses Khusus Divisi Keamanan: Verifikasi keluar gerbang hanya dapat dilakukan oleh Dewan Pengasuh atau Pengurus Keamanan & Gerbang.',
         403
+      );
+    }
+    const existingActive = store.perizinan.find(
+      (p) => p.santriId === izin.santriId && p.status === 'sedang_keluar' && p.id !== izin.id
+    );
+    if (existingActive) {
+      throw new BackendHttpError(
+        `Santri masih memiliki izin keluar aktif (${existingActive.kodeIzin}). Tidak dibuat izin ganda.`,
+        409
       );
     }
     if (izin.status !== 'disetujui' && izin.status !== 'menunggu_persetujuan') {
@@ -5113,6 +5279,16 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError(
         'Akses Khusus Divisi Keamanan: Verifikasi kembali gerbang hanya dapat dilakukan oleh Dewan Pengasuh atau Pengurus Keamanan & Gerbang.',
         403
+      );
+    }
+    if (
+      izin.status === 'kembali_tepat_waktu' ||
+      izin.status === 'kembali_terlambat' ||
+      izin.waktuKembaliAktual
+    ) {
+      throw new BackendHttpError(
+        'Izin ini sudah selesai dicatat kembali. Waktu kembali pertama terkunci.',
+        409
       );
     }
     if (izin.status !== 'sedang_keluar') {
