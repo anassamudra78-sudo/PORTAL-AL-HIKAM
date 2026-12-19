@@ -240,12 +240,12 @@
 @keyframes rtlCalligraphyReveal {
   0% {
     opacity: 0;
-    clip-path: inset(0 0 0 100%);
+    clip-path: inset(-12% -8% -12% 100%);
     transform: translateX(8px);
   }
   100% {
     opacity: 1;
-    clip-path: inset(0 0 0 0%);
+    clip-path: inset(-12% -8% -12% -8%);
     transform: translateX(0);
   }
 }
@@ -253,12 +253,12 @@
 @keyframes ltrGreetingReveal {
   0% {
     opacity: 0;
-    clip-path: inset(0 100% 0 0);
+    clip-path: inset(-12% 100% -12% -8%);
     transform: translateX(-8px);
   }
   100% {
     opacity: 1;
-    clip-path: inset(0 0% 0 0);
+    clip-path: inset(-12% -8% -12% -8%);
     transform: translateX(0);
   }
 }

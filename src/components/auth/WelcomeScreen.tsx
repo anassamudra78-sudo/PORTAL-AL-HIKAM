@@ -118,7 +118,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
   }, [showInstallGuideModal]);
 
   return (
-    <div className="font-welcome-jakarta relative min-h-[100dvh] w-full bg-gradient-to-br from-[#051F17] via-[#0B3D2E] to-[#13523F] text-white flex items-center justify-center px-4 py-4 sm:px-6 md:px-10 md:py-6 overflow-x-hidden overflow-y-auto">
+    <div className="font-welcome-jakarta relative min-h-[100dvh] w-full bg-gradient-to-br from-[#051F17] via-[#0B3D2E] to-[#13523F] text-white flex flex-col items-center px-4 py-4 sm:px-6 md:px-8 lg:px-10 md:py-8 overflow-x-hidden overflow-y-auto">
       {/* Ornamen Geometris Islami Transparan Tipis */}
       <div
         className="fixed inset-0 pointer-events-none opacity-[0.06]"
@@ -135,9 +135,9 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
         aria-hidden="true"
       />
 
-      <main className="relative z-10 w-full max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-8 lg:gap-12 items-center">
+      <main className="relative z-10 w-full max-w-5xl md:max-w-6xl mx-auto my-auto grid grid-cols-1 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] gap-4 md:gap-6 lg:gap-10 xl:gap-12 items-center">
         {/* Kolom Kiri: Logo Al-Hikam & Salam Pesantren */}
-        <section className="flex flex-col items-center text-center">
+        <section className="flex flex-col items-center text-center min-w-0 w-full max-w-full md:px-4 lg:px-6">
           {/* Tahap 1 (Delay 0ms): Logo Muncul Mekar Agung dengan Pancaran Cahaya Emas */}
           <div className={stageLogo ? 'animate-logo-majestic' : 'opacity-0'}>
             <div className="relative w-[72px] h-[72px] sm:w-24 sm:h-24 md:w-28 md:h-28 lg:w-32 lg:h-32 mx-auto flex items-center justify-center">
@@ -155,20 +155,20 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
           </div>
 
           {/* Tahap 2A (Delay 1500ms): Salam Arab Mengalir Kanan ke Kiri */}
-          <div className="mt-3 sm:mt-4">
-            <div className={stageSalamArab ? 'animate-rtl-calligraphy' : 'opacity-0'}>
+          <div className="mt-3 sm:mt-4 w-full max-w-full min-w-0">
+            <div className={`w-full max-w-full min-w-0 ${stageSalamArab ? 'animate-rtl-calligraphy' : 'opacity-0'}`}>
               <p
                 dir="rtl"
                 lang="ar"
-                className="font-arabic-pesantren text-gold-shimmer text-2xl sm:text-3xl md:text-4xl font-bold py-2 px-1"
+                className="font-arabic-pesantren text-gold-shimmer text-2xl sm:text-3xl md:text-3xl lg:text-4xl font-bold py-2 px-1 md:py-3 md:px-5 lg:px-6 max-w-full min-w-0 md:leading-[1.9]"
               >
                 اَلسَّلَامُ عَلَيْكُمْ وَرَحْمَةُ اللهِ وَبَرَكَاتُهُ
               </p>
             </div>
 
             {/* Tahap 2B (Delay 3400ms): Salam Latin Mengalir Kiri ke Kanan */}
-            <div className={`mt-0.5 ${stageSalamLatin ? 'animate-ltr-greeting' : 'opacity-0'}`}>
-              <p className="text-emerald-100/95 text-xs sm:text-sm md:text-base font-medium tracking-wide">
+            <div className={`mt-0.5 w-full max-w-full min-w-0 ${stageSalamLatin ? 'animate-ltr-greeting' : 'opacity-0'}`}>
+              <p className="text-emerald-100/95 text-xs sm:text-sm md:text-base font-medium tracking-wide max-w-full min-w-0 md:px-3 lg:px-4 break-words">
                 Assalamu&apos;alaikum Warahmatullahi Wabarakatuh
               </p>
             </div>
@@ -176,14 +176,14 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
         </section>
 
         {/* Kolom Kanan: Kartu Sambutan Lengkap & Tombol Unduhan */}
-        <section className="animate-welcome-card w-full border border-amber-400/20 bg-emerald-950/40 backdrop-blur-md rounded-2xl p-4 sm:p-6 md:p-7 shadow-[0_24px_60px_rgba(0,0,0,0.32)] text-center md:text-left">
+        <section className="animate-welcome-card w-full min-w-0 md:max-w-2xl md:mx-auto md:max-h-[calc(100dvh-4rem)] md:overflow-y-auto border border-amber-400/20 bg-emerald-950/40 backdrop-blur-md rounded-2xl p-4 sm:p-6 md:p-7 lg:p-8 shadow-[0_24px_60px_rgba(0,0,0,0.32)] text-center md:text-left">
           <div className="mb-1.5 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[#E8C55A]">
             PORTAL AL-HIKAM
           </div>
           {/* Tahap 3: Judul Utama Kata per Kata */}
           <h1
             aria-label="Selamat Datang di Portal Al-Hikam"
-            className="font-display text-[clamp(17px,4.8vw,22px)] sm:text-2xl md:text-3xl font-extrabold tracking-tight whitespace-nowrap leading-snug pr-1 inline-flex flex-nowrap items-baseline justify-center md:justify-start gap-x-[0.26em]"
+            className="font-display text-[clamp(17px,4.8vw,22px)] sm:text-2xl md:text-[26px] lg:text-[30px] xl:text-3xl font-extrabold tracking-tight whitespace-nowrap md:whitespace-normal leading-snug pr-1 md:pr-0 max-w-full inline-flex flex-nowrap md:flex-wrap items-baseline justify-center md:justify-start gap-x-[0.26em] gap-y-0.5"
           >
             {TITLE_WORDS.map((word, index) => (
               <span
@@ -329,7 +329,7 @@ export const WelcomeScreen: React.FC<{ onEnterPortal: () => void }> = ({ onEnter
               <button
                 type="button"
                 onClick={onEnterPortal}
-                className="inline-flex items-center justify-center gap-1 text-xs sm:text-sm font-medium text-emerald-100 mt-3.5 leading-snug hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]/60 rounded-lg px-2 py-1 transition-colors cursor-pointer"
+                className="inline-flex max-w-full items-center justify-center gap-1 text-xs sm:text-sm font-medium text-emerald-100 mt-3.5 leading-snug hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]/60 rounded-lg px-2 py-1 transition-colors cursor-pointer text-center"
               >
                 <span>Sudah terpasang atau login lewat browser? Masuk ke Portal</span>
                 <ArrowRight className="w-3.5 h-3.5 shrink-0 text-[#D4AF37]" />
