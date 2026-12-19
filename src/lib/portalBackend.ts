@@ -7741,6 +7741,66 @@ export async function dispatchPortalRequest<T>(
   }
 
   const jadwalHarianMatch = route.match(/^\/jadwal-harian\/([^/]+)$/);
+  if ((method === 'PATCH' || method === 'PUT') && jadwalHarianMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
+    const id = decodeURIComponent(jadwalHarianMatch[1]);
+    const idx = store.jadwalHarian.findIndex((j) => j.id === id);
+    if (idx === -1) {
+      throw new BackendHttpError('Jadwal tidak ditemukan.', 404);
+    }
+    const existing = store.jadwalHarian[idx];
+    const hasField = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
+    const waktuMulai = hasField('waktuMulai') ? cleanStr(body.waktuMulai, 10) : existing.waktuMulai;
+    const waktuSelesai = hasField('waktuSelesai')
+      ? cleanStr(body.waktuSelesai, 10)
+      : existing.waktuSelesai;
+    const kegiatan = hasField('kegiatan') ? cleanStr(body.kegiatan, 160) : existing.kegiatan;
+    const bagianRaw = hasField('bagian') ? cleanStr(body.bagian, 20) : existing.bagian;
+    const lokasi = hasField('lokasi')
+      ? cleanStr(body.lokasi, 100) || 'Lingkungan Pondok'
+      : existing.lokasi;
+    const penanggungJawab = hasField('penanggungJawab')
+      ? cleanStr(body.penanggungJawab, 100) || user.nama
+      : existing.penanggungJawab;
+
+    if (!waktuMulai || !waktuSelesai || !kegiatan) {
+      throw new BackendHttpError(
+        'Jam mulai, jam selesai, dan nama kegiatan wajib diisi.',
+        400
+      );
+    }
+
+    const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (!timePattern.test(waktuMulai) || !timePattern.test(waktuSelesai)) {
+      throw new BackendHttpError('Format jam mulai dan jam selesai harus HH:MM (24 jam).', 400);
+    }
+
+    const validBagian = ['Pagi', 'Siang', 'Sore', 'Malam'] as const;
+    const bagian = validBagian.includes(bagianRaw as (typeof validBagian)[number])
+      ? (bagianRaw as (typeof validBagian)[number])
+      : existing.bagian;
+
+    const snapshotJadwalHarianEdit = captureCollectionSnapshot(store, ['jadwalHarian']);
+    const updated = {
+      id: existing.id,
+      waktuMulai,
+      waktuSelesai,
+      kegiatan,
+      bagian,
+      lokasi,
+      penanggungJawab,
+    };
+    store.jadwalHarian[idx] = updated;
+    store.jadwalHarian.sort((a, b) => a.waktuMulai.localeCompare(b.waktuMulai));
+    await persistOrThrow(
+      store,
+      ['jadwalHarian'],
+      snapshotJadwalHarianEdit,
+      'Memperbarui jadwal harian'
+    );
+    return { data: updated } as T;
+  }
+
   if (method === 'DELETE' && jadwalHarianMatch) {
     requireRole(user, ['pengurus', 'dewan_pengasuh', 'asatidz']);
     const id = decodeURIComponent(jadwalHarianMatch[1]);

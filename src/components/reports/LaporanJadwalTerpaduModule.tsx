@@ -3,10 +3,12 @@ import {
   CalendarClock,
   Download,
   FileSpreadsheet,
+  Pencil,
   Plus,
   Printer,
   Trash2,
   Wallet,
+  X,
 } from 'lucide-react';
 import type {
   AbsensiRecord,
@@ -95,6 +97,17 @@ export function LaporanJadwalTerpaduModule({
   const [lokasi, setLokasi] = useState('Masjid & Aula Pondok');
   const [pj, setPj] = useState('Asatidz Pembina');
   const [savingJadwal, setSavingJadwal] = useState(false);
+
+  // State modal edit jadwal harian
+  const [editingJadwal, setEditingJadwal] = useState<JadwalHarianItem | null>(null);
+  const [editWaktuMulai, setEditWaktuMulai] = useState('');
+  const [editWaktuSelesai, setEditWaktuSelesai] = useState('');
+  const [editKegiatan, setEditKegiatan] = useState('');
+  const [editBagian, setEditBagian] = useState<JadwalHarianItem['bagian']>('Pagi');
+  const [editLokasi, setEditLokasi] = useState('');
+  const [editPj, setEditPj] = useState('');
+  const [savingEditJadwal, setSavingEditJadwal] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const scopedSantriIds = useMemo(() => new Set(santri.map((s) => s.id)), [santri]);
 
@@ -227,6 +240,59 @@ export function LaporanJadwalTerpaduModule({
     await apiRequest(`/api/jadwal-harian/${id}`, { method: 'DELETE' });
     await onReload();
     setNotice('Jadwal kegiatan dihapus.');
+  };
+
+  const openEditJadwal = (item: JadwalHarianItem) => {
+    setEditingJadwal(item);
+    setEditWaktuMulai(item.waktuMulai);
+    setEditWaktuSelesai(item.waktuSelesai);
+    setEditKegiatan(item.kegiatan);
+    setEditBagian(item.bagian);
+    setEditLokasi(item.lokasi);
+    setEditPj(item.penanggungJawab);
+    setEditError(null);
+  };
+
+  const closeEditJadwal = () => {
+    if (savingEditJadwal) return;
+    setEditingJadwal(null);
+    setEditError(null);
+  };
+
+  const handleSaveEditJadwal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingJadwal) return;
+    if (!editWaktuMulai || !editWaktuSelesai || !editKegiatan.trim()) {
+      setEditError('Jam mulai, jam selesai, dan agenda kegiatan wajib diisi.');
+      return;
+    }
+    setSavingEditJadwal(true);
+    setEditError(null);
+    setNotice(null);
+    try {
+      await apiRequest(`/api/jadwal-harian/${encodeURIComponent(editingJadwal.id)}`, {
+        method: 'PATCH',
+        body: {
+          waktuMulai: editWaktuMulai,
+          waktuSelesai: editWaktuSelesai,
+          kegiatan: editKegiatan.trim(),
+          bagian: editBagian,
+          lokasi: editLokasi.trim() || 'Lingkungan Pondok',
+          penanggungJawab: editPj.trim() || user.nama,
+        },
+      });
+      await onReload();
+      setEditingJadwal(null);
+      setNotice(
+        'Perubahan jadwal kegiatan harian berhasil disimpan dan otomatis tersinkron ke Portal Santri & Wali.'
+      );
+    } catch (err) {
+      setEditError(
+        err instanceof Error ? err.message : 'Gagal menyimpan perubahan jadwal harian.'
+      );
+    } finally {
+      setSavingEditJadwal(false);
+    }
   };
 
   return (
@@ -672,14 +738,24 @@ export function LaporanJadwalTerpaduModule({
                       </td>
                       {canEditJadwal && (
                         <td className="py-3 px-4 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteJadwal(j.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#E5C5C5] dark:border-rose-800/60 text-[#B91C1C] dark:text-rose-300 hover:bg-[#FEF2F2] dark:hover:bg-rose-950/60 text-[11px] font-medium cursor-pointer"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            Hapus
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => openEditJadwal(j)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#BBDCC9] dark:border-emerald-800/70 text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#E5F3EC] dark:hover:bg-[#1B3D32] text-[11px] font-medium cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteJadwal(j.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#E5C5C5] dark:border-rose-800/60 text-[#B91C1C] dark:text-rose-300 hover:bg-[#FEF2F2] dark:hover:bg-rose-950/60 text-[11px] font-medium cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              Hapus
+                            </button>
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -688,6 +764,154 @@ export function LaporanJadwalTerpaduModule({
               </table>
             </div>
           </DataPanel>
+        </div>
+      )}
+
+      {/* Modal Edit Jadwal Harian */}
+      {editingJadwal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-jadwal-title"
+          onClick={closeEditJadwal}
+        >
+          <div
+            className="w-full max-w-lg rounded-xl bg-white dark:bg-[#0D201A] border border-[#DCE5E0] dark:border-[#1E3B31] shadow-xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-[#E3EAE6] dark:border-[#1E3B31] bg-[#F9FBFA] dark:bg-[#0A1914]">
+              <div>
+                <h3
+                  id="edit-jadwal-title"
+                  className="text-sm font-bold text-[#0C3B2E] dark:text-emerald-200"
+                >
+                  Edit Jadwal Harian Santri
+                </h3>
+                <p className="text-[11px] text-[#526B61] dark:text-slate-400">
+                  Perubahan akan langsung tersinkron ke Portal Santri dan Kartu Aktivitas Real-Time Wali.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeEditJadwal}
+                disabled={savingEditJadwal}
+                aria-label="Tutup form edit"
+                className="p-1.5 rounded-lg text-[#526B61] dark:text-slate-300 hover:bg-[#EDF3F0] dark:hover:bg-[#132B23] cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditJadwal} className="p-5 space-y-4">
+              {editError && (
+                <div className="p-3 rounded-lg bg-[#FEF2F2] dark:bg-rose-950/60 border border-[#E5C5C5] dark:border-rose-800/70 text-xs font-medium text-[#B91C1C] dark:text-rose-200">
+                  {editError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
+                    Jam Mulai
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={editWaktuMulai}
+                    onChange={(e) => setEditWaktuMulai(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-[#14241E] dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
+                    Jam Selesai
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={editWaktuSelesai}
+                    onChange={(e) => setEditWaktuSelesai(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-[#14241E] dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
+                    Sesi Waktu
+                  </label>
+                  <select
+                    value={editBagian}
+                    onChange={(e) =>
+                      setEditBagian(e.target.value as JadwalHarianItem['bagian'])
+                    }
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-[#14241E] dark:text-slate-100"
+                  >
+                    <option value="Pagi">Pagi</option>
+                    <option value="Siang">Siang</option>
+                    <option value="Sore">Sore</option>
+                    <option value="Malam">Malam</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
+                  Agenda Kegiatan
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editKegiatan}
+                  onChange={(e) => setEditKegiatan(e.target.value)}
+                  placeholder="Contoh: Kajian Kitab Kuning & Sorogan"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-[#14241E] dark:text-slate-100"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
+                    Lokasi
+                  </label>
+                  <input
+                    type="text"
+                    value={editLokasi}
+                    onChange={(e) => setEditLokasi(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-[#14241E] dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 mb-1">
+                    Penanggung Jawab
+                  </label>
+                  <input
+                    type="text"
+                    value={editPj}
+                    onChange={(e) => setEditPj(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-[#14241E] dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E3EAE6] dark:border-[#1E3B31]">
+                <button
+                  type="button"
+                  onClick={closeEditJadwal}
+                  disabled={savingEditJadwal}
+                  className="px-3.5 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] hover:bg-[#EDF3F0] dark:hover:bg-[#132B23] text-[#4C635A] dark:text-slate-200 text-xs font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEditJadwal}
+                  className="px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  {savingEditJadwal ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Router } from 'express';
+import { Router, type Response as ExpressResponse } from 'express';
 import {
   PENGURUS_BIDANG_OPTIONS,
   extractValidPengurusTasks,
@@ -5810,6 +5810,72 @@ export function createApiRouter(): Router {
       store.jadwalHarian.sort((a, b) => a.waktuMulai.localeCompare(b.waktuMulai));
       res.status(201).json({ data: created });
     }
+  );
+
+  const updateJadwalHarianHandler = (req: AuthenticatedRequest, res: ExpressResponse) => {
+    const idx = store.jadwalHarian.findIndex((j) => j.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Jadwal tidak ditemukan.' });
+      return;
+    }
+    const existing = store.jadwalHarian[idx];
+    const body = req.body ?? {};
+    const hasField = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
+    const waktuMulai = hasField('waktuMulai') ? cleanStr(body.waktuMulai, 10) : existing.waktuMulai;
+    const waktuSelesai = hasField('waktuSelesai')
+      ? cleanStr(body.waktuSelesai, 10)
+      : existing.waktuSelesai;
+    const kegiatan = hasField('kegiatan') ? cleanStr(body.kegiatan, 160) : existing.kegiatan;
+    const bagianRaw = hasField('bagian') ? cleanStr(body.bagian, 20) : existing.bagian;
+    const lokasi = hasField('lokasi')
+      ? cleanStr(body.lokasi, 100) || 'Lingkungan Pondok'
+      : existing.lokasi;
+    const penanggungJawab = hasField('penanggungJawab')
+      ? cleanStr(body.penanggungJawab, 100) || req.user!.nama
+      : existing.penanggungJawab;
+
+    if (!waktuMulai || !waktuSelesai || !kegiatan) {
+      res.status(400).json({ error: 'Jam mulai, jam selesai, dan nama kegiatan wajib diisi.' });
+      return;
+    }
+
+    const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (!timePattern.test(waktuMulai) || !timePattern.test(waktuSelesai)) {
+      res.status(400).json({ error: 'Format jam mulai dan jam selesai harus HH:MM (24 jam).' });
+      return;
+    }
+
+    const validBagian = ['Pagi', 'Siang', 'Sore', 'Malam'] as const;
+    const bagian = validBagian.includes(bagianRaw as (typeof validBagian)[number])
+      ? (bagianRaw as (typeof validBagian)[number])
+      : existing.bagian;
+
+    const updated = {
+      id: existing.id,
+      waktuMulai,
+      waktuSelesai,
+      kegiatan,
+      bagian,
+      lokasi,
+      penanggungJawab,
+    };
+    store.jadwalHarian[idx] = updated;
+    store.jadwalHarian.sort((a, b) => a.waktuMulai.localeCompare(b.waktuMulai));
+    res.json({ data: updated });
+  };
+
+  router.patch(
+    '/jadwal-harian/:id',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh', 'asatidz']),
+    updateJadwalHarianHandler
+  );
+
+  router.put(
+    '/jadwal-harian/:id',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh', 'asatidz']),
+    updateJadwalHarianHandler
   );
 
   router.delete(
