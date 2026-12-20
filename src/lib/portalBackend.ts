@@ -5061,13 +5061,19 @@ export async function dispatchPortalRequest<T>(
     if (!santri) {
       throw new BackendHttpError('Santri tidak ditemukan dalam Data Master.', 404);
     }
+    const jenisIzinRaw = cleanStr(body.jenisIzin, 50);
 
+    const isLiburanMode = jenisIzinRaw === 'Liburan Resmi';
     const existingActive = store.perizinan.find(
       (p) => p.santriId === santri.id && p.status === 'sedang_keluar'
     );
     if (existingActive) {
       throw new BackendHttpError(
-        `Santri masih memiliki izin keluar aktif (${existingActive.kodeIzin}). Tidak dibuat izin ganda.`,
+        existingActive.jenisIzin === 'Liburan Resmi'
+          ? `Santri sudah tercatat berstatus LIBURAN (${existingActive.kodeIzin}). Tidak dibuat catatan ganda.`
+          : isLiburanMode
+          ? `Santri masih memiliki izin insidental aktif (${existingActive.kodeIzin} · ${existingActive.jenisIzin}). Selesaikan di Mode Kembali terlebih dahulu.`
+          : `Santri masih memiliki izin keluar aktif (${existingActive.kodeIzin}). Tidak dibuat izin ganda.`,
         409
       );
     }
@@ -5077,10 +5083,17 @@ export async function dispatchPortalRequest<T>(
     const petugasNama = cleanStr(body.petugasIdentitas, 120) || formatApproverIdentity(user);
     const alasanManual = cleanStr(body.alasanManual, 250);
     const waktuAktual = cleanStr(body.waktuAktual, 40) || getJakartaNowIso();
-    const batasKembali = cleanStr(body.batasKembali, 40);
-    const alasan = cleanStr(body.alasan, 300);
-    const tujuan = cleanStr(body.tujuan, 160) || alasan || 'Izin Keluar Pos Gerbang';
-    const jenisIzinRaw = cleanStr(body.jenisIzin, 50);
+    const rawBatasKembali = cleanStr(body.batasKembali, 40);
+    const batasKembali =
+      rawBatasKembali ||
+      (isLiburanMode && store.modeLiburan?.tanggalBerakhir
+        ? `${store.modeLiburan.tanggalBerakhir}T23:59:00`
+        : '');
+    const defaultLiburanLabel = store.modeLiburan?.namaPeriode || 'Liburan Resmi Pondok Pesantren';
+    const alasan = cleanStr(body.alasan, 300) || (isLiburanMode ? defaultLiburanLabel : '');
+    const tujuan =
+      cleanStr(body.tujuan, 160) ||
+      (isLiburanMode ? 'Kepulangan Liburan Resmi Pondok' : alasan || 'Izin Keluar Pos Gerbang');
 
     if (!['qr_code', 'face_recognition', 'manual'].includes(metode)) {
       throw new BackendHttpError('Metode verifikasi tidak valid.', 400);
@@ -5109,7 +5122,9 @@ export async function dispatchPortalRequest<T>(
 
     if (!alasan || !batasKembali) {
       throw new BackendHttpError(
-        'Alasan/tujuan keluar dan batas jam kembali wajib diisi.',
+        isLiburanMode
+          ? 'Batas tanggal kembali liburan wajib ditentukan.'
+          : 'Alasan/tujuan keluar dan batas jam kembali wajib diisi.',
         400
       );
     }
@@ -5128,6 +5143,7 @@ export async function dispatchPortalRequest<T>(
       'Izin Berobat',
       'Izin Urusan Keluarga',
       'Izin Kegiatan Luar',
+      'Liburan Resmi',
     ];
     const jenisIzin = allowedJenis.includes(jenisIzinRaw as PerizinanRecord['jenisIzin'])
       ? (jenisIzinRaw as PerizinanRecord['jenisIzin'])
@@ -5179,13 +5195,21 @@ export async function dispatchPortalRequest<T>(
         : 'Manual';
 
     addAuditLog(store, {
-      aksi: metode === 'manual' ? 'VERIFIKASI_MANUAL_KELUAR' : 'VERIFIKASI_KELUAR',
-      kategori: 'Perizinan',
+      aksi: isLiburanMode
+        ? metode === 'manual'
+          ? 'VERIFIKASI_MANUAL_LIBURAN_KELUAR'
+          : 'VERIFIKASI_LIBURAN_KELUAR'
+        : metode === 'manual'
+        ? 'VERIFIKASI_MANUAL_KELUAR'
+        : 'VERIFIKASI_KELUAR',
+      kategori: isLiburanMode ? 'Mode Liburan' : 'Perizinan',
       aktorId: user.id,
       aktorNama: petugasNama,
       aktorRole: user.role,
       target: `${record.kodeIzin} · ${record.namaSantri} (NIS ${record.nisSantri})`,
-      detail: `Transaksi: Check-Out Keluar Pos Gerbang | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Batas Kembali: ${batasKembali} | Alasan: ${alasan}`,
+      detail: isLiburanMode
+        ? `Transaksi: Check-Out Liburan Resmi | Status: LIBURAN | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Batas Kembali: ${batasKembali} | Periode: ${alasan}`
+        : `Transaksi: Check-Out Keluar Pos Gerbang | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Batas Kembali: ${batasKembali} | Alasan: ${alasan}`,
       status: metode === 'manual' ? 'peringatan' : 'berhasil',
     });
 
@@ -5419,17 +5443,27 @@ export async function dispatchPortalRequest<T>(
         ? 'QR Code'
         : 'Manual';
 
+    const isLiburanReturn = izin.jenisIzin === 'Liburan Resmi';
     addAuditLog(store, {
-      aksi: metode === 'manual' ? 'VERIFIKASI_MANUAL_KEMBALI' : 'VERIFIKASI_KEMBALI',
-      kategori: 'Perizinan',
+      aksi: isLiburanReturn
+        ? metode === 'manual'
+          ? 'VERIFIKASI_MANUAL_LIBURAN_KEMBALI'
+          : 'VERIFIKASI_LIBURAN_KEMBALI'
+        : metode === 'manual'
+        ? 'VERIFIKASI_MANUAL_KEMBALI'
+        : 'VERIFIKASI_KEMBALI',
+      kategori: isLiburanReturn ? 'Mode Liburan' : 'Perizinan',
       aktorId: user.id,
       aktorNama: petugasNama,
       aktorRole: user.role,
       target: `${izin.kodeIzin} · ${izin.namaSantri} (NIS ${izin.nisSantri})`,
-      detail:
-        metode === 'manual'
-          ? `Transaksi: Check-In Kembali | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit | Alasan manual: ${alasanManual}`
-          : `Transaksi: Check-In Kembali | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit`,
+      detail: isLiburanReturn
+        ? `Transaksi: Check-In Kembali Liburan | Status: KEMBALI | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit${
+            metode === 'manual' ? ` | Alasan manual: ${alasanManual}` : ''
+          }`
+        : metode === 'manual'
+        ? `Transaksi: Check-In Kembali | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit | Alasan manual: ${alasanManual}`
+        : `Transaksi: Check-In Kembali | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit`,
       status: lateMinutes > 0 || metode === 'manual' ? 'peringatan' : 'berhasil',
     });
 
@@ -9412,7 +9446,7 @@ export async function dispatchPortalRequest<T>(
           statusKepulangan = 'belum_kembali_terlambat';
           belumKembaliJadwalIds.add(snt.id);
         }
-        if (izin.jenisIzin === 'Izin Pulang') {
+        if (izin.jenisIzin === 'Izin Pulang' || izin.jenisIzin === 'Liburan Resmi') {
           if (!isOverdueActive) statusKepulangan = 'sedang_pulang';
           sedangPulangSantriIds.add(snt.id);
         } else {

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
+  Calendar,
   Camera,
   CheckCircle2,
   Clock,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import type {
   AuditLogRecord,
+  MonitoringLiburanResponse,
   PerizinanRecord,
   SantriRecord,
   UserAccount,
@@ -35,7 +37,7 @@ import { useBodyScrollLock } from '../ui/Primitives';
 import { useBackLayer } from '../../lib/backNavigation';
 
 type TerminalTab = 'verifikasi' | 'daftar';
-type GateMode = 'keluar' | 'kembali';
+type GateMode = 'keluar' | 'kembali' | 'liburan';
 type GateVerifyMethodLabel = 'Verifikasi Wajah' | 'Verifikasi QR';
 
 interface QuickReasonOption {
@@ -60,6 +62,16 @@ interface PendingCheckoutDraft {
   confidence?: number;
   waktuKeluar: string;
   existingApprovedPermit?: PerizinanRecord | null;
+}
+
+interface PendingLiburanDraft {
+  phase: 'berangkat' | 'kembali';
+  santri: SantriRecord;
+  methodLabel: GateVerifyMethodLabel;
+  metodeApi: 'qr_code' | 'face_recognition';
+  confidence?: number;
+  waktuAktual: string;
+  activeLiburanPermit?: PerizinanRecord | null;
 }
 
 interface GateScanResult {
@@ -164,7 +176,11 @@ function mapAuditLogToActivity(log: AuditLogRecord): GateActivityEntry {
   }
 
   let outcomeLabel = 'Tercatat di Gerbang';
-  if (log.aksi.includes('KELUAR')) {
+  if (log.aksi.includes('LIBURAN_KELUAR')) {
+    outcomeLabel = 'LIBURAN · Berangkat';
+  } else if (log.aksi.includes('LIBURAN_KEMBALI')) {
+    outcomeLabel = 'KEMBALI · Liburan';
+  } else if (log.aksi.includes('KELUAR')) {
     outcomeLabel = 'Check-Out Keluar';
   } else if (log.aksi.includes('KEMBALI')) {
     outcomeLabel = 'Check-In Kembali';
@@ -233,6 +249,15 @@ export function PosGerbangTerminal({
   );
   const [submittingCheckout, setSubmittingCheckout] = useState(false);
 
+  // Mode Liburan state (terpisah dari izin insidental)
+  const [liburanMonitoring, setLiburanMonitoring] = useState<MonitoringLiburanResponse | null>(null);
+  const [pendingLiburan, setPendingLiburan] = useState<PendingLiburanDraft | null>(null);
+  const [liburanBatasInput, setLiburanBatasInput] = useState(() =>
+    formatDateTimeLocalInput(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000))
+  );
+  const [liburanPeriodeInput, setLiburanPeriodeInput] = useState('');
+  const [submittingLiburan, setSubmittingLiburan] = useState(false);
+
   // Active KELUAR optimistic sync state (avoids stale prop flicker between API write and onReload)
   const [optimisticActivePermits, setOptimisticActivePermits] = useState<PerizinanRecord[]>([]);
   const [closedPermitIds, setClosedPermitIds] = useState<string[]>([]);
@@ -254,6 +279,8 @@ export function PosGerbangTerminal({
   const gateModeRef = useRef(gateMode);
   const processingRef = useRef(processing);
   const pendingCheckoutRef = useRef(pendingCheckout);
+  const pendingLiburanRef = useRef(pendingLiburan);
+  const liburanMonitoringRef = useRef(liburanMonitoring);
   const optimisticActivePermitsRef = useRef(optimisticActivePermits);
   const closedPermitIdsRef = useRef<Set<string>>(new Set());
   const inFlightSantriRef = useRef<Set<string>>(new Set());
@@ -270,6 +297,8 @@ export function PosGerbangTerminal({
   gateModeRef.current = gateMode;
   processingRef.current = processing;
   pendingCheckoutRef.current = pendingCheckout;
+  pendingLiburanRef.current = pendingLiburan;
+  liburanMonitoringRef.current = liburanMonitoring;
   optimisticActivePermitsRef.current = optimisticActivePermits;
 
   // Prune optimistic entries once parent perizinanList reflects them
@@ -290,7 +319,7 @@ export function PosGerbangTerminal({
     });
   }, [perizinanList]);
 
-  // Daftar aktif Pos Perizinan: HANYA santri berstatus KELUAR (sedang_keluar)
+  // Daftar aktif Pos Perizinan (memisahkan izin insidental & Liburan Resmi)
   const activeKeluarPermits = useMemo(() => {
     const closedSet = new Set(closedPermitIds);
     const mergedMap = new Map<string, PerizinanRecord>();
@@ -310,6 +339,60 @@ export function PosGerbangTerminal({
       return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
     });
   }, [perizinanList, optimisticActivePermits, closedPermitIds]);
+
+  const activeLiburanPermits = useMemo(
+    () => activeKeluarPermits.filter((p) => p.jenisIzin === 'Liburan Resmi'),
+    [activeKeluarPermits]
+  );
+
+  const displayedActivePermits = useMemo(
+    () => (gateMode === 'liburan' ? activeLiburanPermits : activeKeluarPermits),
+    [gateMode, activeLiburanPermits, activeKeluarPermits]
+  );
+
+  const liburanCounters = useMemo(() => {
+    const closedSet = new Set(closedPermitIds);
+    const aktifSet = new Set<string>();
+    const kembaliSet = new Set<string>();
+    let terlambatCount = 0;
+
+    for (const p of perizinanList) {
+      if (p.jenisIzin !== 'Liburan Resmi') continue;
+      if (p.status === 'sedang_keluar' && !closedSet.has(p.id)) {
+        aktifSet.add(p.santriId);
+        if (computeOverdueMinutesNow(p.batasKembali) > 0) {
+          terlambatCount += 1;
+        }
+      } else if (
+        closedSet.has(p.id) ||
+        p.status === 'kembali_tepat_waktu' ||
+        p.status === 'kembali_terlambat' ||
+        Boolean(p.waktuKembaliAktual)
+      ) {
+        kembaliSet.add(p.santriId);
+      }
+    }
+
+    for (const opt of optimisticActivePermits) {
+      if (opt.jenisIzin !== 'Liburan Resmi') continue;
+      if (opt.status === 'sedang_keluar' && !closedSet.has(opt.id)) {
+        aktifSet.add(opt.santriId);
+      }
+    }
+
+    for (const id of aktifSet) {
+      kembaliSet.delete(id);
+    }
+
+    const pesertaCount = liburanMonitoring?.config?.pesertaSantriIds?.length ?? 0;
+    return {
+      liburan: aktifSet.size + kembaliSet.size,
+      sudahKembali: kembaliSet.size,
+      belumKembali: aktifSet.size,
+      terlambatCount,
+      pesertaCount,
+    };
+  }, [perizinanList, optimisticActivePermits, closedPermitIds, liburanMonitoring]);
 
   const santriById = useMemo(() => {
     const map = new Map<string, SantriRecord>();
@@ -411,6 +494,19 @@ export function PosGerbangTerminal({
 
     let cancelled = false;
     void startCamera();
+
+    void apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring')
+      .then((res) => {
+        if (cancelled) return;
+        setLiburanMonitoring(res);
+        if (res?.config?.namaPeriode) {
+          setLiburanPeriodeInput((prev) => prev || res.config.namaPeriode);
+        }
+        if (res?.config?.tanggalBerakhir) {
+          setLiburanBatasInput(`${res.config.tanggalBerakhir}T23:59`);
+        }
+      })
+      .catch(() => undefined);
 
     void apiRequest<{ data: AuditLogRecord[] }>('/api/admin/audit-logs')
       .then((res) => {
@@ -538,29 +634,39 @@ export function PosGerbangTerminal({
             kamar: '-',
           } as SantriRecord);
 
+        const isLiburanRecord = permit.jenisIzin === 'Liburan Resmi';
         playGateTone('success');
         setLastResult({
           santri: displaySantri,
           methodLabel,
           confidence,
-          statusIzin:
-            late > 0
-              ? `Kembali pukul ${recordedTime} · Terlambat ${late} menit (${updated.kodeIzin})`
-              : `Kembali pukul ${recordedTime} · Tepat waktu (${updated.kodeIzin})`,
-          phaseLabel:
-            late > 0
-              ? `KEMBALI → SELESAI (Terlambat ${late} menit)`
-              : 'KEMBALI → SELESAI (Tepat Waktu)',
-          badgeLabel: late > 0 ? `Terlambat ${late} menit` : 'SELESAI',
+          statusIzin: isLiburanRecord
+            ? late > 0
+              ? `Kembali liburan pukul ${recordedTime} · Terlambat ${late} menit (${updated.kodeIzin})`
+              : `Kembali liburan pukul ${recordedTime} · Tepat waktu (${updated.kodeIzin})`
+            : late > 0
+            ? `Kembali pukul ${recordedTime} · Terlambat ${late} menit (${updated.kodeIzin})`
+            : `Kembali pukul ${recordedTime} · Tepat waktu (${updated.kodeIzin})`,
+          phaseLabel: isLiburanRecord
+            ? late > 0
+              ? `KEMBALI LIBURAN (Terlambat ${late} menit)`
+              : 'KEMBALI LIBURAN (Tepat Waktu)'
+            : late > 0
+            ? `KEMBALI → SELESAI (Terlambat ${late} menit)`
+            : 'KEMBALI → SELESAI (Tepat Waktu)',
+          badgeLabel: late > 0 ? `Terlambat ${late} menit` : isLiburanRecord ? 'KEMBALI' : 'SELESAI',
           tone: late > 0 ? 'warning' : 'success',
           scannedAt: recordedTime,
         });
         setScanBanner({
           tone: 'success',
-          text:
-            late > 0
-              ? `${permit.namaSantri} tercatat KEMBALI → SELESAI pukul ${recordedTime} (Terlambat ${late} menit).`
-              : `${permit.namaSantri} tercatat KEMBALI → SELESAI pukul ${recordedTime} (Tepat waktu).`,
+          text: isLiburanRecord
+            ? late > 0
+              ? `${permit.namaSantri} tercatat KEMBALI dari liburan pukul ${recordedTime} (Terlambat ${late} menit).`
+              : `${permit.namaSantri} tercatat KEMBALI dari liburan pukul ${recordedTime} (Tepat waktu).`
+            : late > 0
+            ? `${permit.namaSantri} tercatat KEMBALI → SELESAI pukul ${recordedTime} (Terlambat ${late} menit).`
+            : `${permit.namaSantri} tercatat KEMBALI → SELESAI pukul ${recordedTime} (Tepat waktu).`,
         });
 
         setRecentLogs((prev) => {
@@ -569,7 +675,13 @@ export function PosGerbangTerminal({
             santriName: `${permit.namaSantri} (${permit.nisSantri})`,
             methodLabel:
               confidence !== undefined ? `${methodLabel} · ${confidence}%` : methodLabel,
-            outcomeLabel: late > 0 ? `Kembali (Terlambat ${late} mnt)` : 'Kembali · SELESAI',
+            outcomeLabel: isLiburanRecord
+              ? late > 0
+                ? `KEMBALI · Liburan (Terlambat ${late} mnt)`
+                : 'KEMBALI · Liburan'
+              : late > 0
+              ? `Kembali (Terlambat ${late} mnt)`
+              : 'Kembali · SELESAI',
             timeLabel: recordedTime,
           };
           return [nextEntry, ...prev].slice(0, 5);
@@ -747,6 +859,141 @@ export function PosGerbangTerminal({
     }
   };
 
+  const handleConfirmLiburanAction = async () => {
+    if (!pendingLiburan || submittingLiburan) return;
+    const draft = pendingLiburan;
+
+    if (draft.phase === 'kembali' && draft.activeLiburanPermit) {
+      setSubmittingLiburan(true);
+      try {
+        await executeReturnCheckin(
+          draft.activeLiburanPermit,
+          draft.santri,
+          draft.metodeApi,
+          draft.methodLabel,
+          draft.confidence
+        );
+        setPendingLiburan(null);
+      } finally {
+        setSubmittingLiburan(false);
+      }
+      return;
+    }
+
+    // Phase: berangkat (status LIBURAN)
+    if (!liburanBatasInput) {
+      setScanBanner({
+        tone: 'error',
+        text: 'Tentukan batas tanggal kembali liburan terlebih dahulu.',
+      });
+      return;
+    }
+
+    const batasIso =
+      liburanBatasInput.length === 16 ? `${liburanBatasInput}:00` : liburanBatasInput;
+    const tOut = new Date(draft.waktuAktual).getTime();
+    const tDue = new Date(batasIso).getTime();
+    if (Number.isNaN(tDue) || (!Number.isNaN(tOut) && tDue < tOut)) {
+      setScanBanner({
+        tone: 'error',
+        text: 'Batas tanggal kembali liburan harus sama atau setelah waktu berangkat.',
+      });
+      return;
+    }
+
+    const existingActive = findActiveKeluarPermitForSantri(draft.santri.id);
+    if (existingActive) {
+      setPendingLiburan(null);
+      setScanBanner({
+        tone: 'info',
+        text:
+          existingActive.jenisIzin === 'Liburan Resmi'
+            ? `${draft.santri.nama} sudah tercatat berstatus LIBURAN (${existingActive.kodeIzin}) — tidak dibuat data ganda.`
+            : `${draft.santri.nama} masih memiliki izin aktif (${existingActive.kodeIzin} · ${existingActive.jenisIzin}). Selesaikan di Mode Kembali terlebih dahulu.`,
+      });
+      return;
+    }
+
+    setSubmittingLiburan(true);
+    setScanBanner(null);
+    const petugasIdentitas = `${user.nama} (${user.kodeIdentitas})`;
+    const periodeLabel =
+      liburanPeriodeInput.trim() ||
+      liburanMonitoringRef.current?.config?.namaPeriode ||
+      'Liburan Resmi Pondok Pesantren';
+
+    try {
+      const res = await apiRequest<{ data: PerizinanRecord }>(
+        '/api/perizinan/gate-checkout',
+        {
+          method: 'POST',
+          body: {
+            santriId: draft.santri.id,
+            metode: draft.metodeApi,
+            qrToken: draft.santri.qrCodeToken,
+            petugasIdentitas,
+            waktuAktual: draft.waktuAktual,
+            batasKembali: batasIso,
+            alasan: periodeLabel,
+            tujuan: 'Kepulangan Liburan Resmi Pondok',
+            jenisIzin: 'Liburan Resmi',
+          },
+        }
+      );
+      const created = res.data;
+
+      setOptimisticActivePermits((prev) => [
+        created,
+        ...prev.filter((p) => p.id !== created.id),
+      ]);
+      santriCooldownUntilRef.current.set(draft.santri.id, Date.now() + 10000);
+      cooldownUntilRef.current = Date.now() + 2500;
+      setCooldownSeconds(3);
+
+      const timeLabel = formatTimeOnly(created.waktuKeluarAktual || draft.waktuAktual);
+      playGateTone('success');
+      setLastResult({
+        santri: draft.santri,
+        methodLabel: draft.methodLabel,
+        confidence: draft.confidence,
+        statusIzin: `${periodeLabel} (${created.kodeIzin}) · Batas kembali ${formatCompactDateTime(
+          created.batasKembali
+        )}`,
+        phaseLabel: 'LIBURAN — Berangkat Tercatat',
+        badgeLabel: 'LIBURAN',
+        tone: 'info',
+        scannedAt: timeLabel,
+      });
+      setScanBanner({
+        tone: 'success',
+        text: `${draft.santri.nama} tercatat berstatus LIBURAN (${created.kodeIzin}).`,
+      });
+      setRecentLogs((prev) => {
+        const nextEntry: GateActivityEntry = {
+          id: `live-lib-${Date.now()}-${created.id}`,
+          santriName: `${draft.santri.nama} (${draft.santri.nis})`,
+          methodLabel:
+            draft.confidence !== undefined
+              ? `${draft.methodLabel} · ${draft.confidence}%`
+              : draft.methodLabel,
+          outcomeLabel: `LIBURAN · Berangkat`,
+          timeLabel,
+        };
+        return [nextEntry, ...prev].slice(0, 5);
+      });
+      setPendingLiburan(null);
+      void onReload().catch(() => undefined);
+    } catch (err) {
+      playGateTone('error');
+      setScanBanner({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Gagal mencatat keberangkatan liburan.',
+      });
+    } finally {
+      setSubmittingLiburan(false);
+    }
+  };
+
   const processGateVerification = useCallback(
     async (
       santri: SantriRecord,
@@ -817,6 +1064,57 @@ export function PosGerbangTerminal({
         return;
       }
 
+      if (gateModeRef.current === 'liburan') {
+        if (pendingLiburanRef.current) return;
+
+        const nowLocal = formatNowLocalIso();
+        if (activeTicket) {
+          if (activeTicket.jenisIzin === 'Liburan Resmi') {
+            playGateTone('lock');
+            setScanBanner(null);
+            setPendingLiburan({
+              phase: 'kembali',
+              santri,
+              methodLabel,
+              metodeApi,
+              confidence,
+              waktuAktual: nowLocal,
+              activeLiburanPermit: activeTicket,
+            });
+          } else {
+            santriCooldownUntilRef.current.set(santri.id, now + 6000);
+            cooldownUntilRef.current = now + 2000;
+            setCooldownSeconds(2);
+            setScanBanner({
+              tone: 'info',
+              text: `${santri.nama} masih memiliki izin insidental aktif (${activeTicket.kodeIzin} · ${activeTicket.jenisIzin}). Selesaikan di Mode Kembali terlebih dahulu.`,
+            });
+          }
+          return;
+        }
+
+        // Berangkat liburan resmi: siapkan kartu konfirmasi 1-klik
+        const cfg = liburanMonitoringRef.current?.config;
+        if (cfg?.namaPeriode) {
+          setLiburanPeriodeInput((prev) => prev || cfg.namaPeriode);
+        }
+        if (cfg?.tanggalBerakhir) {
+          setLiburanBatasInput(`${cfg.tanggalBerakhir}T23:59`);
+        }
+        playGateTone('lock');
+        setScanBanner(null);
+        setPendingLiburan({
+          phase: 'berangkat',
+          santri,
+          methodLabel,
+          metodeApi,
+          confidence,
+          waktuAktual: nowLocal,
+          activeLiburanPermit: null,
+        });
+        return;
+      }
+
       // MODE KEMBALI: auto-catat HANYA jika cocok dengan izin KELUAR aktif
       if (activeTicket) {
         await executeReturnCheckin(activeTicket, santri, metodeApi, methodLabel, confidence);
@@ -854,8 +1152,11 @@ export function PosGerbangTerminal({
         if (processingRef.current || Date.now() < cooldownUntilRef.current) {
           return;
         }
-        // Tahan pemindaian baru selama panel 1-klik Mode Keluar sedang terbuka
+        // Tahan pemindaian baru selama panel 1-klik Mode Keluar / Liburan sedang terbuka
         if (gateModeRef.current === 'keluar' && pendingCheckoutRef.current) {
+          return;
+        }
+        if (gateModeRef.current === 'liburan' && pendingLiburanRef.current) {
           return;
         }
 
@@ -1222,11 +1523,11 @@ export function PosGerbangTerminal({
           {/* MODE 1: VERIFIKASI GERBANG HYBRID (MODE KELUAR 1-KLIK & MODE KEMBALI AUTO-CATAT) */}
           {activeTab === 'verifikasi' && (
             <div className="flex flex-col gap-3.5">
-              {/* Sakelar Mode Keluar / Mode Kembali */}
+              {/* Sakelar Mode Keluar / Mode Kembali / Liburan */}
               <div
                 role="radiogroup"
                 aria-label="Pilih Arah Gerbang"
-                className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#061A14] border border-[#1E5643]"
+                className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#061A14] border border-[#1E5643]"
               >
                 <button
                   type="button"
@@ -1234,16 +1535,17 @@ export function PosGerbangTerminal({
                   aria-checked={gateMode === 'keluar'}
                   onClick={() => {
                     setGateMode('keluar');
+                    setPendingLiburan(null);
                     setScanBanner(null);
                   }}
-                  className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[40px] px-2 py-2 rounded-lg text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                     gateMode === 'keluar'
                       ? 'bg-[#D4AF37] text-[#071F18]'
                       : 'text-emerald-100/80 hover:text-white'
                   }`}
                 >
                   <LogOut className="w-3.5 h-3.5 shrink-0" />
-                  <span>Mode Keluar</span>
+                  <span>Keluar</span>
                 </button>
                 <button
                   type="button"
@@ -1252,18 +1554,82 @@ export function PosGerbangTerminal({
                   onClick={() => {
                     setGateMode('kembali');
                     setPendingCheckout(null);
+                    setPendingLiburan(null);
                     setScanBanner(null);
                   }}
-                  className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[40px] px-2 py-2 rounded-lg text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                     gateMode === 'kembali'
                       ? 'bg-emerald-500 text-[#041811]'
                       : 'text-emerald-100/80 hover:text-white'
                   }`}
                 >
                   <LogIn className="w-3.5 h-3.5 shrink-0" />
-                  <span>Mode Kembali</span>
+                  <span>Kembali</span>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={gateMode === 'liburan'}
+                  onClick={() => {
+                    setGateMode('liburan');
+                    setPendingCheckout(null);
+                    setScanBanner(null);
+                  }}
+                  className={`min-h-[40px] px-2 py-2 rounded-lg text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                    gateMode === 'liburan'
+                      ? 'bg-sky-400 text-[#041824]'
+                      : 'text-emerald-100/80 hover:text-white'
+                  }`}
+                >
+                  <Calendar className="w-3.5 h-3.5 shrink-0" />
+                  <span>Liburan</span>
                 </button>
               </div>
+
+              {/* Counter Inti Sinkron Menu Liburan (muncul di Mode Liburan) */}
+              {gateMode === 'liburan' && (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="p-2.5 rounded-xl bg-[#07262E] border border-sky-500/40 text-center">
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-sky-200/80">
+                        Liburan
+                      </div>
+                      <div className="text-lg font-bold font-mono tabular-nums text-white mt-0.5">
+                        {liburanCounters.liburan}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-[#072A20] border border-emerald-500/40 text-center">
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-200/80">
+                        Sudah Kembali
+                      </div>
+                      <div className="text-lg font-bold font-mono tabular-nums text-emerald-200 mt-0.5">
+                        {liburanCounters.sudahKembali}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-[#2B200B] border border-amber-500/40 text-center">
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-amber-200/80">
+                        Belum Kembali
+                      </div>
+                      <div className="text-lg font-bold font-mono tabular-nums text-[#F4D87A] mt-0.5">
+                        {liburanCounters.belumKembali}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="px-3 py-1.5 rounded-lg bg-[#061A14] border border-[#1E5643] flex flex-wrap items-center justify-between gap-1 text-[11px] text-emerald-100/80">
+                    <span className="truncate font-medium">
+                      {liburanMonitoring?.config?.namaPeriode || 'Kepulangan Liburan Resmi'}
+                    </span>
+                    <span className="font-mono tabular-nums text-sky-200 shrink-0">
+                      {liburanCounters.pesertaCount > 0
+                        ? `Periode: ${liburanCounters.pesertaCount} santri`
+                        : 'Log Liburan Resmi'}
+                      {liburanCounters.terlambatCount > 0
+                        ? ` · ${liburanCounters.terlambatCount} terlambat`
+                        : ''}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {scanBanner && (
                 <div
@@ -1391,8 +1757,122 @@ export function PosGerbangTerminal({
                 </div>
               )}
 
+              {/* PANEL RINGKAS 1-KLIK: MODE LIBURAN (BERANGKAT & KEMBALI) */}
+              {gateMode === 'liburan' && pendingLiburan && (() => {
+                const isReturn = pendingLiburan.phase === 'kembali';
+                const activeLib = pendingLiburan.activeLiburanPermit;
+                const overdueMin =
+                  isReturn && activeLib ? computeOverdueMinutesNow(activeLib.batasKembali) : 0;
+                return (
+                  <div className="p-3.5 sm:p-4 rounded-xl bg-[#07262E] border-2 border-sky-400 space-y-3">
+                    <div className="flex items-start justify-between gap-2 pb-2 border-b border-white/10">
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-bold uppercase tracking-wide text-sky-300">
+                          {isReturn
+                            ? 'Konfirmasi Kembali dari Liburan'
+                            : 'Konfirmasi Berangkat Liburan Resmi'}
+                        </div>
+                        <div className="text-sm sm:text-base font-bold text-white leading-snug">
+                          {pendingLiburan.santri.nama}
+                        </div>
+                        <div className="text-[11px] font-mono tabular-nums text-sky-100/85">
+                          NIS {pendingLiburan.santri.nis} · {pendingLiburan.santri.asrama} ·{' '}
+                          {pendingLiburan.methodLabel}
+                          {pendingLiburan.confidence !== undefined
+                            ? ` (${pendingLiburan.confidence}%)`
+                            : ''}
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-mono tabular-nums text-sky-200 shrink-0">
+                        {formatTimeOnly(pendingLiburan.waktuAktual)}
+                      </span>
+                    </div>
+
+                    {isReturn && activeLib ? (
+                      <div className="space-y-1.5 text-[11px] text-sky-100/90">
+                        <div className="px-2.5 py-2 rounded-lg bg-[#051B21] border border-sky-500/30 space-y-0.5">
+                          <div>Kode: <span className="font-mono font-bold">{activeLib.kodeIzin}</span></div>
+                          <div>Berangkat: {formatCompactDateTime(activeLib.waktuKeluarAktual)}</div>
+                          <div>Batas Kembali: {formatCompactDateTime(activeLib.batasKembali)}</div>
+                        </div>
+                        {overdueMin > 0 && (
+                          <div className="px-2.5 py-1.5 rounded-lg bg-rose-950/80 border border-rose-600/60 text-rose-200 font-semibold">
+                            Melewati batas kembali ({overdueMin} menit terlambat). Akan ditandai terlambat di log.
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="space-y-1">
+                          <label
+                            htmlFor="pos-gerbang-liburan-periode"
+                            className="block text-[11px] font-semibold text-sky-100"
+                          >
+                            Periode Liburan Resmi
+                          </label>
+                          <input
+                            id="pos-gerbang-liburan-periode"
+                            type="text"
+                            value={liburanPeriodeInput}
+                            onChange={(e) => setLiburanPeriodeInput(e.target.value)}
+                            placeholder="Contoh: Liburan Resmi Pondok Pesantren"
+                            maxLength={120}
+                            className="w-full min-h-[38px] px-3 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white placeholder:text-sky-100/40 focus:outline-none focus:border-sky-300"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label
+                            htmlFor="pos-gerbang-liburan-batas"
+                            className="block text-[11px] font-semibold text-sky-100"
+                          >
+                            Batas Tanggal Kembali ke Pondok
+                          </label>
+                          <input
+                            id="pos-gerbang-liburan-batas"
+                            type="datetime-local"
+                            value={liburanBatasInput}
+                            onChange={(e) => setLiburanBatasInput(e.target.value)}
+                            className="w-full min-h-[38px] px-3 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white focus:outline-none focus:border-sky-300"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        disabled={submittingLiburan}
+                        onClick={() => {
+                          setPendingLiburan(null);
+                          cooldownUntilRef.current = Date.now() + 1500;
+                        }}
+                        className="min-h-[40px] px-3 py-2 rounded-lg border border-sky-500/40 bg-[#051B21] hover:bg-[#0A2C36] text-sky-100 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submittingLiburan}
+                        onClick={() => void handleConfirmLiburanAction()}
+                        className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-60 ${
+                          isReturn
+                            ? 'bg-emerald-400 hover:bg-emerald-300 text-[#041811]'
+                            : 'bg-sky-400 hover:bg-sky-300 text-[#041824]'
+                        }`}
+                      >
+                        {submittingLiburan
+                          ? 'Menyimpan...'
+                          : isReturn
+                          ? 'Konfirmasi Kembali'
+                          : 'Konfirmasi Liburan'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Kartu Hasil Pindai Terakhir */}
-              {lastResult && !pendingCheckout && (
+              {lastResult && !pendingCheckout && !pendingLiburan && (
                 <div
                   className={`p-3.5 rounded-xl border space-y-2.5 ${
                     lastResult.tone === 'success'
@@ -1464,45 +1944,64 @@ export function PosGerbangTerminal({
                 </div>
               )}
 
-              {!lastResult && !pendingCheckout && (
+              {!lastResult && !pendingCheckout && !pendingLiburan && (
                 <div className="p-3.5 rounded-xl bg-[#0B3D2E]/80 border border-[#1E5643] space-y-1.5">
                   <div className="flex items-center gap-2 text-xs font-bold text-[#F4D87A]">
-                    <ScanFace className="w-4 h-4 shrink-0" />
+                    {gateMode === 'liburan' ? (
+                      <Calendar className="w-4 h-4 shrink-0 text-sky-300" />
+                    ) : (
+                      <ScanFace className="w-4 h-4 shrink-0" />
+                    )}
                     <span>
                       {gateMode === 'keluar'
                         ? 'Siap Scan Keluar (1-Klik Konfirmasi)'
+                        : gateMode === 'liburan'
+                        ? 'Siap Scan Liburan Resmi (Berangkat / Kembali)'
                         : 'Siap Scan Kembali (Auto-Catat Berkunci)'}
                     </span>
                   </div>
                   <p className="text-xs text-emerald-100/80 leading-relaxed">
                     {gateMode === 'keluar'
                       ? 'Arahkan wajah atau kartu QR santri. Panel alasan & batas kembali langsung muncul untuk dicatat dalam 1 klik.'
+                      : gateMode === 'liburan'
+                      ? 'Arahkan QR atau wajah santri: santri di pondok dicatat LIBURAN, santri sedang liburan dicatat KEMBALI dalam 1 klik (anti-ganda).'
                       : 'Arahkan wajah atau kartu QR santri yang sedang KELUAR untuk menutup izin otomatis dengan stempel waktu pertama.'}
                   </p>
                 </div>
               )}
 
-              {/* DAFTAR AKTIF POS PERIZINAN: HANYA SANTRI BERSTATUS KELUAR */}
+              {/* DAFTAR AKTIF POS PERIZINAN */}
               <div className="rounded-xl bg-[#061A14] border border-[#1B4A3B] overflow-hidden">
                 <div className="px-3.5 py-2.5 border-b border-[#184436] flex items-center justify-between gap-2">
                   <h2 className="text-xs font-bold text-white flex items-center gap-1.5">
-                    <LogOut className="w-3.5 h-3.5 text-[#D4AF37]" />
-                    <span>Sedang Keluar (Aktif)</span>
+                    {gateMode === 'liburan' ? (
+                      <Calendar className="w-3.5 h-3.5 text-sky-300" />
+                    ) : (
+                      <LogOut className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    )}
+                    <span>
+                      {gateMode === 'liburan'
+                        ? 'Sedang Liburan (Belum Kembali)'
+                        : 'Sedang Keluar (Aktif)'}
+                    </span>
                   </h2>
                   <span className="text-[11px] font-mono text-[#F4D87A] tabular-nums">
-                    {activeKeluarPermits.length} santri
+                    {displayedActivePermits.length} santri
                   </span>
                 </div>
 
-                {activeKeluarPermits.length === 0 ? (
+                {displayedActivePermits.length === 0 ? (
                   <div className="px-3.5 py-4 text-xs text-emerald-100/70">
-                    Tidak ada santri yang sedang izin keluar saat ini.
+                    {gateMode === 'liburan'
+                      ? 'Belum ada santri yang sedang berstatus LIBURAN.'
+                      : 'Tidak ada santri yang sedang izin keluar saat ini.'}
                   </div>
                 ) : (
                   <ul className="divide-y divide-[#13382C] max-h-60 overflow-y-auto">
-                    {activeKeluarPermits.map((permit) => {
+                    {displayedActivePermits.map((permit) => {
                       const overdueMin = computeOverdueMinutesNow(permit.batasKembali);
                       const isReturning = manualReturningId === permit.id;
+                      const isLibPermit = permit.jenisIzin === 'Liburan Resmi';
                       const matchedSantri = santriById.get(permit.santriId);
                       return (
                         <li
@@ -1517,7 +2016,7 @@ export function PosGerbangTerminal({
                               <div className="text-[11px] font-mono tabular-nums text-emerald-100/75">
                                 NIS {permit.nisSantri} · {permit.asrama} · {permit.kodeIzin}
                               </div>
-                              <div className="text-[11px] text-emerald-100/90 leading-snug">
+                              <div className="text-[11px] text-emerald-100/90 leading-snug truncate">
                                 {permit.alasan}
                               </div>
                               <div className="text-[10px] text-emerald-100/65 tabular-nums">
@@ -1526,8 +2025,14 @@ export function PosGerbangTerminal({
                               </div>
                             </div>
                             <div className="flex flex-col items-end gap-1 shrink-0">
-                              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#D4AF37]/20 text-[#F4D87A] border border-[#D4AF37]/50">
-                                KELUAR
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                  isLibPermit
+                                    ? 'bg-sky-500/20 text-sky-200 border-sky-400/50'
+                                    : 'bg-[#D4AF37]/20 text-[#F4D87A] border-[#D4AF37]/50'
+                                }`}
+                              >
+                                {isLibPermit ? 'LIBURAN' : 'KELUAR'}
                               </span>
                               {overdueMin > 0 && (
                                 <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-950/80 text-rose-200 border border-rose-600/60 tabular-nums whitespace-nowrap">

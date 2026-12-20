@@ -481,7 +481,12 @@ export interface PerizinanRecord {
   namaSantri: string;
   nisSantri: string;
   asrama: string;
-  jenisIzin: 'Izin Pulang' | 'Izin Berobat' | 'Izin Urusan Keluarga' | 'Izin Kegiatan Luar';
+  jenisIzin:
+    | 'Izin Pulang'
+    | 'Izin Berobat'
+    | 'Izin Urusan Keluarga'
+    | 'Izin Kegiatan Luar'
+    | 'Liburan Resmi';
   tujuan: string;
   alasan: string;
   penjemput: string;
