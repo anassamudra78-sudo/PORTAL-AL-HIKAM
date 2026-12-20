@@ -466,10 +466,14 @@ export function SantriComprehensiveReport({
                 <div className="rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-center">
                   <div className="text-[10px] text-[#D6ECE2]">Capaian Tahfidz</div>
                   <div className="font-mono text-sm sm:text-base font-bold text-[#F6DF8F] tabular-nums">
-                    {formatCapaianHafalanShort(
-                      selectedSantri.capaianJuz,
-                      resolveSantriTargetJuz(selectedSantri, kelasList).targetJuz
-                    )}
+                    {(() => {
+                      const targetInfo = resolveSantriTargetJuz(selectedSantri, kelasList);
+                      return formatCapaianHafalanShort(
+                        selectedSantri.capaianJuz,
+                        targetInfo.targetJuz,
+                        targetInfo.status
+                      );
+                    })()}
                   </div>
                 </div>
                 <div className="rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-center">
@@ -699,10 +703,14 @@ export function SantriComprehensiveReport({
                   <div className="p-3 rounded-xl bg-purple-50/80 dark:bg-purple-950/50 border border-purple-200/70 dark:border-purple-800/60">
                     <div className="text-[11px] font-medium text-purple-900 dark:text-purple-200">Progres Tahfidz</div>
                     <div className="font-display text-lg font-bold text-purple-950 dark:text-purple-100 tabular-nums mt-0.5">
-                      {formatCapaianHafalanText(
-                        selectedSantri.capaianJuz,
-                        resolveSantriTargetJuz(selectedSantri, kelasList).targetJuz
-                      )}
+                      {(() => {
+                        const targetInfo = resolveSantriTargetJuz(selectedSantri, kelasList);
+                        return formatCapaianHafalanText(
+                          selectedSantri.capaianJuz,
+                          targetInfo.targetJuz,
+                          targetInfo.status
+                        );
+                      })()}
                     </div>
                     <div className="text-[11px] text-purple-700 dark:text-purple-300">
                       {santriHafalanPeriode.length} setoran pada periode ini

@@ -2299,10 +2299,14 @@ export function AsatidzPortal({
                                 {avg ?? '—'}
                               </td>
                               <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
-                                {formatCapaianHafalanShort(
-                                  s.capaianJuz,
-                                  resolveSantriTargetJuz(s, kelas, jenjangList).targetJuz
-                                )}
+                                {(() => {
+                                  const targetInfo = resolveSantriTargetJuz(s, kelas, jenjangList);
+                                  return formatCapaianHafalanShort(
+                                    s.capaianJuz,
+                                    targetInfo.targetJuz,
+                                    targetInfo.status
+                                  );
+                                })()}
                               </td>
                               <td className="py-3 px-4 whitespace-nowrap">
                                 <StatusIndicator

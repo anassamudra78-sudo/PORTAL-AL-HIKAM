@@ -1042,10 +1042,14 @@ export function WaliSantriPortal({
                         Capaian Hafalan Ananda
                       </div>
                       <div className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums mt-0.5">
-                        {formatCapaianHafalanText(
-                          activeChild.capaianJuz,
-                          resolveSantriTargetJuz(activeChild, kelasList, jenjangList).targetJuz
-                        )}
+                        {(() => {
+                          const targetInfo = resolveSantriTargetJuz(activeChild, kelasList, jenjangList);
+                          return formatCapaianHafalanText(
+                            activeChild.capaianJuz,
+                            targetInfo.targetJuz,
+                            targetInfo.status
+                          );
+                        })()}
                       </div>
                     </div>
                     <div className="sm:border-l sm:border-slate-200 sm:pl-6">
@@ -1160,9 +1164,15 @@ export function WaliSantriPortal({
                   return (
                     <MetricTile
                       label="Capaian Hafalan"
-                      value={formatCapaianHafalanShort(activeChild.capaianJuz, targetInfo.targetJuz)}
+                      value={formatCapaianHafalanShort(
+                        activeChild.capaianJuz,
+                        targetInfo.targetJuz,
+                        targetInfo.status
+                      )}
                       detail={
-                        targetInfo.targetJuz !== null
+                        targetInfo.status === 'non_tahfidz'
+                          ? 'Tidak mengikuti program Tahfidz'
+                          : targetInfo.targetJuz !== null
                           ? `Target ${targetInfo.targetJuz} Juz`
                           : 'Target belum diatur'
                       }
@@ -1425,7 +1435,9 @@ export function WaliSantriPortal({
                           jenjangList
                         );
                         const pct =
-                          targetInfo.targetJuz !== null && targetInfo.targetJuz > 0
+                          targetInfo.status !== 'non_tahfidz' &&
+                          targetInfo.targetJuz !== null &&
+                          targetInfo.targetJuz > 0
                             ? Math.min(
                                 100,
                                 Math.round((activeChild.capaianJuz / targetInfo.targetJuz) * 100)
@@ -1434,11 +1446,17 @@ export function WaliSantriPortal({
                         return (
                           <HorizontalBarStat
                             label={
-                              targetInfo.targetJuz !== null
+                              targetInfo.status === 'non_tahfidz'
+                                ? 'Status Tahfidz: Non-Tahfidz'
+                                : targetInfo.targetJuz !== null
                                 ? `Progres Hafalan (${activeChild.capaianJuz} dari ${targetInfo.targetJuz} Juz)`
                                 : `Progres Hafalan (${activeChild.capaianJuz} Juz · Target belum diatur)`
                             }
-                            valueLabel={targetInfo.targetJuz !== null ? `${pct}%` : '-'}
+                            valueLabel={
+                              targetInfo.status !== 'non_tahfidz' && targetInfo.targetJuz !== null
+                                ? `${pct}%`
+                                : '-'
+                            }
                             percentage={pct}
                             tone="emerald"
                           />

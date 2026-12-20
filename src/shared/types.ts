@@ -436,6 +436,8 @@ export interface SantriRecord {
   qrCodeToken: string;
   poinKedisiplinan: number;
   targetJuz?: number | null;
+  targetJuzExplicit?: boolean;
+  tahfidzStatus?: TahfidzStatus;
   capaianJuz: number;
   kotaAsal: string;
 }
@@ -672,6 +674,8 @@ export interface KelasRecord {
   jadwal?: string;
   ruang?: string;
   targetJuz?: number | null;
+  targetJuzExplicit?: boolean;
+  tahfidzStatus?: TahfidzStatus;
 }
 export interface DaerahAsramaRecord {
   id: string;
@@ -695,6 +699,8 @@ export interface JenjangRecord {
   urutan: number;
   aktif: boolean;
   targetJuz?: number | null;
+  targetJuzExplicit?: boolean;
+  tahfidzStatus?: TahfidzStatus;
 }
 
 export interface MataPelajaranRecord {
@@ -945,6 +951,7 @@ export const PORTAL_ROLES: PortalRoleMeta[] = [
   },
 ];
 
+export type TahfidzStatus = 'aktif' | 'non_tahfidz' | 'belum_diatur';
 export type TargetJuzSource = 'santri' | 'kelas' | 'jenjang' | 'none';
 
 export function normalizeTargetJuzValue(raw: unknown): number | null {
@@ -963,16 +970,30 @@ export function normalizeTargetJuzValue(raw: unknown): number | null {
   return null;
 }
 
+export function normalizeTahfidzStatus(raw: unknown): TahfidzStatus | undefined {
+  if (raw === 'aktif' || raw === 'non_tahfidz' || raw === 'belum_diatur') {
+    return raw;
+  }
+  return undefined;
+}
+
 export function resolveSantriTargetJuz(
-  santri: Pick<SantriRecord, 'targetJuz' | 'kelasId' | 'namaKelas' | 'jenjang'> | null | undefined,
-  kelasList?: Array<Pick<KelasRecord, 'id' | 'namaKelas' | 'targetJuz'>>,
-  jenjangList?: Array<Pick<JenjangRecord, 'id' | 'namaJenjang' | 'kode' | 'targetJuz'>>
-): { targetJuz: number | null; source: TargetJuzSource } {
-  if (!santri) return { targetJuz: null, source: 'none' };
+  santri:
+    | Pick<SantriRecord, 'targetJuz' | 'targetJuzExplicit' | 'tahfidzStatus' | 'kelasId' | 'namaKelas' | 'jenjang'>
+    | null
+    | undefined,
+  kelasList?: Array<Pick<KelasRecord, 'id' | 'namaKelas' | 'targetJuz' | 'targetJuzExplicit' | 'tahfidzStatus'>>,
+  jenjangList?: Array<Pick<JenjangRecord, 'id' | 'namaJenjang' | 'kode' | 'targetJuz' | 'targetJuzExplicit' | 'tahfidzStatus'>>
+): { targetJuz: number | null; status: TahfidzStatus; source: TargetJuzSource } {
+  if (!santri) return { targetJuz: null, status: 'belum_diatur', source: 'none' };
+
+  if (santri.tahfidzStatus === 'non_tahfidz') {
+    return { targetJuz: null, status: 'non_tahfidz', source: 'santri' };
+  }
 
   const directTarget = normalizeTargetJuzValue(santri.targetJuz);
-  if (directTarget !== null) {
-    return { targetJuz: directTarget, source: 'santri' };
+  if (directTarget !== null && !(directTarget === 10 && santri.targetJuzExplicit !== true)) {
+    return { targetJuz: directTarget, status: 'aktif', source: 'santri' };
   }
 
   if (Array.isArray(kelasList) && kelasList.length > 0) {
@@ -983,9 +1004,12 @@ export function resolveSantriTargetJuz(
         (santriKelasId && k.id === santriKelasId) ||
         (santriKelasNama && (k.namaKelas ?? '').trim().toLowerCase() === santriKelasNama)
     );
+    if (matchedKelas?.tahfidzStatus === 'non_tahfidz') {
+      return { targetJuz: null, status: 'non_tahfidz', source: 'kelas' };
+    }
     const kelasTarget = normalizeTargetJuzValue(matchedKelas?.targetJuz);
-    if (kelasTarget !== null) {
-      return { targetJuz: kelasTarget, source: 'kelas' };
+    if (kelasTarget !== null && !(kelasTarget === 10 && matchedKelas?.targetJuzExplicit !== true)) {
+      return { targetJuz: kelasTarget, status: 'aktif', source: 'kelas' };
     }
   }
 
@@ -997,35 +1021,46 @@ export function resolveSantriTargetJuz(
         ((j.namaJenjang ?? '').trim().toLowerCase() === santriJenjangKey ||
           (j.kode ?? '').trim().toLowerCase() === santriJenjangKey)
     );
+    if (matchedJenjang?.tahfidzStatus === 'non_tahfidz') {
+      return { targetJuz: null, status: 'non_tahfidz', source: 'jenjang' };
+    }
     const jenjangTarget = normalizeTargetJuzValue(matchedJenjang?.targetJuz);
-    if (jenjangTarget !== null) {
-      return { targetJuz: jenjangTarget, source: 'jenjang' };
+    if (jenjangTarget !== null && !(jenjangTarget === 10 && matchedJenjang?.targetJuzExplicit !== true)) {
+      return { targetJuz: jenjangTarget, status: 'aktif', source: 'jenjang' };
     }
   }
 
-  return { targetJuz: null, source: 'none' };
+  return { targetJuz: null, status: 'belum_diatur', source: 'none' };
 }
 
 export function formatCapaianHafalanText(
   capaianJuz: number,
-  targetJuz: number | null | undefined
+  targetJuz: number | null | undefined,
+  tahfidzStatus?: TahfidzStatus
 ): string {
+  if (tahfidzStatus === 'non_tahfidz') {
+    return 'Non-Tahfidz';
+  }
   const capaian = Number.isFinite(capaianJuz) ? capaianJuz : 0;
   const target = normalizeTargetJuzValue(targetJuz);
   if (target === null) {
-    return `${capaian} Juz · Target belum diatur`;
+    return capaian > 0 ? `${capaian} Juz · Belum diatur` : 'Belum diatur';
   }
   return `${capaian} / ${target} Juz`;
 }
 
 export function formatCapaianHafalanShort(
   capaianJuz: number,
-  targetJuz: number | null | undefined
+  targetJuz: number | null | undefined,
+  tahfidzStatus?: TahfidzStatus
 ): string {
+  if (tahfidzStatus === 'non_tahfidz') {
+    return 'Non-Tahfidz';
+  }
   const capaian = Number.isFinite(capaianJuz) ? capaianJuz : 0;
   const target = normalizeTargetJuzValue(targetJuz);
   if (target === null) {
-    return `${capaian} Juz`;
+    return capaian > 0 ? `${capaian} Juz` : '-';
   }
   return `${capaian}/${target} Juz`;
 }

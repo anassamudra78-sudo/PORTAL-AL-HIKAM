@@ -24,6 +24,7 @@ import {
   extractValidPengurusTasks,
   formatCapaianHafalanShort,
   getUserRoles,
+  resolveSantriTargetJuz,
   type AbsensiRecord,
   type HafalanRecord,
   type MataPelajaranRecord,
@@ -701,10 +702,14 @@ export function AkunModule({
                       <span>Capaian Hafalan</span>
                     </div>
                     <div className="font-display text-xl font-bold text-[#9A721A] dark:text-[#E8C55A] mt-1.5 tabular-nums">
-                      {formatCapaianHafalanShort(
-                        santriProfile.capaianJuz,
-                        santriProfile.targetJuz
-                      )}
+                      {(() => {
+                        const targetInfo = resolveSantriTargetJuz(santriProfile);
+                        return formatCapaianHafalanShort(
+                          santriProfile.capaianJuz,
+                          targetInfo.targetJuz,
+                          targetInfo.status
+                        );
+                      })()}
                     </div>
                     <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
                       {hafalanList.filter((h) => h.statusVerifikasi === 'terverifikasi').length}{' '}

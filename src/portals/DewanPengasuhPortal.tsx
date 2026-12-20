@@ -1356,10 +1356,14 @@ export function DewanPengasuhPortal({
                               <div className="text-[11px] text-[#647D73] dark:text-slate-400">{s.kontakWali}</div>
                             </td>
                             <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#0C3B2E] dark:text-emerald-200 font-semibold whitespace-nowrap">
-                              {formatCapaianHafalanText(
-                                s.capaianJuz,
-                                resolveSantriTargetJuz(s, kelas, jenjangList).targetJuz
-                              )}
+                              {(() => {
+                                const targetInfo = resolveSantriTargetJuz(s, kelas, jenjangList);
+                                return formatCapaianHafalanText(
+                                  s.capaianJuz,
+                                  targetInfo.targetJuz,
+                                  targetInfo.status
+                                );
+                              })()}
                             </td>
                             <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold whitespace-nowrap">
                               {s.poinKedisiplinan}

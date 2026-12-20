@@ -47,9 +47,11 @@ import {
   isAdminPembantuActor,
   isStaffRanah,
   isTrueSuperadminAccount,
+  normalizeTahfidzStatus,
   normalizeTargetJuzValue,
   resolveStaffGolongan,
   userHasRole,
+  type TahfidzStatus,
   type AbsensiRecord,
   type AdminAccountView,
   type AuditLogRecord,
@@ -516,6 +518,7 @@ function readStateFromLocalStorage(): PortalStoreState | null {
       }
     }
     normalizeLegacyUsers(merged);
+    sanitizeLegacyDefaultTargetJuz(merged);
     return merged;
   } catch {
     return null;
@@ -828,6 +831,38 @@ function normalizeLegacyUsers(state: PortalStoreState): boolean {
   return migratedAny;
 }
 
+function sanitizeLegacyDefaultTargetJuz(state: PortalStoreState): boolean {
+  let cleaned = false;
+  if (Array.isArray(state.santri)) {
+    for (const s of state.santri) {
+      if (s && s.targetJuz === 10 && s.targetJuzExplicit !== true) {
+        s.targetJuz = null;
+        if (!s.tahfidzStatus) s.tahfidzStatus = 'belum_diatur';
+        cleaned = true;
+      }
+    }
+  }
+  if (Array.isArray(state.kelas)) {
+    for (const k of state.kelas) {
+      if (k && k.targetJuz === 10 && k.targetJuzExplicit !== true) {
+        k.targetJuz = null;
+        if (!k.tahfidzStatus) k.tahfidzStatus = 'belum_diatur';
+        cleaned = true;
+      }
+    }
+  }
+  if (Array.isArray(state.jenjang)) {
+    for (const j of state.jenjang) {
+      if (j && j.targetJuz === 10 && j.targetJuzExplicit !== true) {
+        j.targetJuz = null;
+        if (!j.tahfidzStatus) j.tahfidzStatus = 'belum_diatur';
+        cleaned = true;
+      }
+    }
+  }
+  return cleaned;
+}
+
 function applyRowsToStoreState(
   state: PortalStoreState,
   rows: Array<{ key?: unknown; data?: unknown }>,
@@ -853,6 +888,7 @@ function applyRowsToStoreState(
   }
 
   let modifiedSa = normalizeLegacyUsers(state);
+  sanitizeLegacyDefaultTargetJuz(state);
   if (ensureSuperadmin) {
     modifiedSa = ensureSuperadminExists(state);
     const saRecord = state.users.find(
@@ -3869,6 +3905,10 @@ export async function dispatchPortalRequest<T>(
       qrCodeToken: generateOpaqueQrToken(),
       poinKedisiplinan: 100,
       targetJuz: normalizeTargetJuzValue(body.targetJuz),
+      targetJuzExplicit: normalizeTargetJuzValue(body.targetJuz) !== null,
+      tahfidzStatus:
+        normalizeTahfidzStatus(body.tahfidzStatus) ??
+        (normalizeTargetJuzValue(body.targetJuz) !== null ? 'aktif' : 'belum_diatur'),
       capaianJuz: 0,
       kotaAsal,
     };
@@ -4047,6 +4087,10 @@ export async function dispatchPortalRequest<T>(
         qrCodeToken: generateOpaqueQrToken(),
         poinKedisiplinan: 100,
         targetJuz: normalizeTargetJuzValue(row.targetJuz),
+        targetJuzExplicit: normalizeTargetJuzValue(row.targetJuz) !== null,
+        tahfidzStatus:
+          normalizeTahfidzStatus(row.tahfidzStatus) ??
+          (normalizeTargetJuzValue(row.targetJuz) !== null ? 'aktif' : 'belum_diatur'),
         capaianJuz: 0,
         kotaAsal,
       };
@@ -5588,18 +5632,36 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Santri tidak ditemukan.', 404);
     }
 
+    const requestedStatus = normalizeTahfidzStatus(body.tahfidzStatus);
     const rawTarget = body.targetJuz;
+    const trimmedRaw = typeof rawTarget === 'string' ? rawTarget.trim().replace(',', '.') : rawTarget;
     const isClearing =
-      rawTarget === null ||
-      rawTarget === undefined ||
-      (typeof rawTarget === 'string' && !rawTarget.trim());
-    const parsedTarget = isClearing ? null : normalizeTargetJuzValue(rawTarget);
+      requestedStatus === 'non_tahfidz' ||
+      requestedStatus === 'belum_diatur' ||
+      trimmedRaw === null ||
+      trimmedRaw === undefined ||
+      trimmedRaw === '' ||
+      trimmedRaw === 0 ||
+      trimmedRaw === '0';
+    const parsedTarget = isClearing ? null : normalizeTargetJuzValue(trimmedRaw);
     if (!isClearing && parsedTarget === null) {
-      throw new BackendHttpError('Target juz harus berupa angka antara 0,5 hingga 30.', 400);
+      throw new BackendHttpError(
+        'Target juz harus antara 0,5 hingga 30, atau kosongkan untuk menghapus target.',
+        400
+      );
     }
+
+    const finalStatus: TahfidzStatus =
+      requestedStatus === 'non_tahfidz'
+        ? 'non_tahfidz'
+        : parsedTarget !== null
+        ? 'aktif'
+        : 'belum_diatur';
 
     const snapshotSantri = captureCollectionSnapshot(store, ['santri']);
     santri.targetJuz = parsedTarget;
+    santri.targetJuzExplicit = parsedTarget !== null;
+    santri.tahfidzStatus = finalStatus;
     await persistOrThrow(store, ['santri'], snapshotSantri, 'Menyimpan target hafalan santri');
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key: 'santri' } }));
@@ -5610,15 +5672,30 @@ export async function dispatchPortalRequest<T>(
   if (method === 'PUT' && route === '/hafalan/target/bulk') {
     requireRole(user, ['asatidz', 'pengurus', 'superadmin']);
     const scope = cleanStr(body.scope, 20);
+    const requestedStatus = normalizeTahfidzStatus(body.tahfidzStatus);
     const rawTarget = body.targetJuz;
+    const trimmedRaw = typeof rawTarget === 'string' ? rawTarget.trim().replace(',', '.') : rawTarget;
     const isClearing =
-      rawTarget === null ||
-      rawTarget === undefined ||
-      (typeof rawTarget === 'string' && !rawTarget.trim());
-    const parsedTarget = isClearing ? null : normalizeTargetJuzValue(rawTarget);
+      requestedStatus === 'non_tahfidz' ||
+      requestedStatus === 'belum_diatur' ||
+      trimmedRaw === null ||
+      trimmedRaw === undefined ||
+      trimmedRaw === '' ||
+      trimmedRaw === 0 ||
+      trimmedRaw === '0';
+    const parsedTarget = isClearing ? null : normalizeTargetJuzValue(trimmedRaw);
     if (!isClearing && parsedTarget === null) {
-      throw new BackendHttpError('Target juz harus berupa angka antara 0,5 hingga 30.', 400);
+      throw new BackendHttpError(
+        'Target juz harus antara 0,5 hingga 30, atau kosongkan untuk menghapus target.',
+        400
+      );
     }
+    const finalStatus: TahfidzStatus =
+      requestedStatus === 'non_tahfidz'
+        ? 'non_tahfidz'
+        : parsedTarget !== null
+        ? 'aktif'
+        : 'belum_diatur';
     const applyToSantri = body.applyToSantri === true;
 
     if (scope === 'kelas') {
@@ -5630,6 +5707,8 @@ export async function dispatchPortalRequest<T>(
       const dirtyKeys = applyToSantri ? ['kelas', 'santri'] : ['kelas'];
       const snapshot = captureCollectionSnapshot(store, dirtyKeys);
       targetKelas.targetJuz = parsedTarget;
+      targetKelas.targetJuzExplicit = parsedTarget !== null;
+      targetKelas.tahfidzStatus = finalStatus;
       let updatedSantriCount = 0;
       if (applyToSantri) {
         const kelasNamaKey = (targetKelas.namaKelas ?? '').trim().toLowerCase();
@@ -5639,6 +5718,8 @@ export async function dispatchPortalRequest<T>(
             (kelasNamaKey && (s.namaKelas ?? '').trim().toLowerCase() === kelasNamaKey)
           ) {
             s.targetJuz = parsedTarget;
+            s.targetJuzExplicit = parsedTarget !== null;
+            s.tahfidzStatus = finalStatus;
             updatedSantriCount += 1;
           }
         }
@@ -5651,8 +5732,14 @@ export async function dispatchPortalRequest<T>(
         data: targetKelas,
         updatedSantriCount,
         message:
-          parsedTarget === null
-            ? `Target hafalan kelas ${targetKelas.namaKelas} berhasil dikosongkan.`
+          finalStatus === 'non_tahfidz'
+            ? applyToSantri
+              ? `Kelas ${targetKelas.namaKelas} diatur Non-Tahfidz (${updatedSantriCount} santri ikut diperbarui).`
+              : `Kelas ${targetKelas.namaKelas} diatur Non-Tahfidz.`
+            : parsedTarget === null
+            ? applyToSantri
+              ? `Target hafalan kelas ${targetKelas.namaKelas} dikosongkan (${updatedSantriCount} santri ikut dikosongkan).`
+              : `Target hafalan kelas ${targetKelas.namaKelas} berhasil dikosongkan.`
             : applyToSantri
             ? `Target hafalan kelas ${targetKelas.namaKelas} diatur ${parsedTarget} Juz (${updatedSantriCount} santri ikut diperbarui).`
             : `Target hafalan kelas ${targetKelas.namaKelas} diatur ${parsedTarget} Juz.`,
@@ -5668,6 +5755,8 @@ export async function dispatchPortalRequest<T>(
       const dirtyKeys = applyToSantri ? ['jenjang', 'santri'] : ['jenjang'];
       const snapshot = captureCollectionSnapshot(store, dirtyKeys);
       targetJenjang.targetJuz = parsedTarget;
+      targetJenjang.targetJuzExplicit = parsedTarget !== null;
+      targetJenjang.tahfidzStatus = finalStatus;
       let updatedSantriCount = 0;
       if (applyToSantri) {
         const namaKey = (targetJenjang.namaJenjang ?? '').trim().toLowerCase();
@@ -5676,6 +5765,8 @@ export async function dispatchPortalRequest<T>(
           const sj = (s.jenjang ?? '').trim().toLowerCase();
           if (sj && (sj === namaKey || sj === kodeKey)) {
             s.targetJuz = parsedTarget;
+            s.targetJuzExplicit = parsedTarget !== null;
+            s.tahfidzStatus = finalStatus;
             updatedSantriCount += 1;
           }
         }
@@ -5688,8 +5779,14 @@ export async function dispatchPortalRequest<T>(
         data: targetJenjang,
         updatedSantriCount,
         message:
-          parsedTarget === null
-            ? `Target hafalan jenjang ${targetJenjang.namaJenjang} berhasil dikosongkan.`
+          finalStatus === 'non_tahfidz'
+            ? applyToSantri
+              ? `Jenjang ${targetJenjang.namaJenjang} diatur Non-Tahfidz (${updatedSantriCount} santri ikut diperbarui).`
+              : `Jenjang ${targetJenjang.namaJenjang} diatur Non-Tahfidz.`
+            : parsedTarget === null
+            ? applyToSantri
+              ? `Target hafalan jenjang ${targetJenjang.namaJenjang} dikosongkan (${updatedSantriCount} santri ikut dikosongkan).`
+              : `Target hafalan jenjang ${targetJenjang.namaJenjang} berhasil dikosongkan.`
             : applyToSantri
             ? `Target hafalan jenjang ${targetJenjang.namaJenjang} diatur ${parsedTarget} Juz (${updatedSantriCount} santri ikut diperbarui).`
             : `Target hafalan jenjang ${targetJenjang.namaJenjang} diatur ${parsedTarget} Juz.`,

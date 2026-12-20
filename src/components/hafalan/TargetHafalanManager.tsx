@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { BookOpenCheck, Check, RotateCcw, Search, Users } from 'lucide-react';
+import { BookOpenCheck, Check, RotateCcw, Search, Trash2, Users } from 'lucide-react';
 import {
   normalizeTargetJuzValue,
   resolveSantriTargetJuz,
   type JenjangRecord,
   type KelasRecord,
   type SantriRecord,
+  type TahfidzStatus,
 } from '../../shared/types';
 import { apiRequest } from '../../lib/api';
 import { Modal } from '../ui/Primitives';
@@ -26,6 +27,18 @@ const SOURCE_LABELS: Record<'santri' | 'kelas' | 'jenjang' | 'none', string> = {
   none: 'Belum Diatur',
 };
 
+function getExplicitDirectTarget(record: {
+  targetJuz?: number | null;
+  targetJuzExplicit?: boolean;
+  tahfidzStatus?: TahfidzStatus;
+}): number | null {
+  if (record.tahfidzStatus === 'non_tahfidz') return null;
+  const val = normalizeTargetJuzValue(record.targetJuz);
+  if (val === null) return null;
+  if (val === 10 && record.targetJuzExplicit !== true) return null;
+  return val;
+}
+
 export function TargetHafalanManager({
   open,
   onClose,
@@ -43,6 +56,7 @@ export function TargetHafalanManager({
   // Bulk state
   const [bulkScope, setBulkScope] = useState<'kelas' | 'jenjang'>('kelas');
   const [bulkTargetId, setBulkTargetId] = useState('');
+  const [bulkStatus, setBulkStatus] = useState<TahfidzStatus>('aktif');
   const [bulkJuz, setBulkJuz] = useState('');
   const [overrideSantri, setOverrideSantri] = useState(false);
   const [savingBulk, setSavingBulk] = useState(false);
@@ -69,21 +83,39 @@ export function TargetHafalanManager({
   );
 
   const parseDraftTarget = (raw: string): { ok: true; value: number | null } | { ok: false } => {
-    const trimmed = raw.trim();
+    const trimmed = raw.trim().replace(',', '.');
     if (!trimmed) return { ok: true, value: null };
+    const numeric = Number(trimmed);
+    if (Number.isFinite(numeric) && numeric === 0) {
+      return { ok: true, value: null };
+    }
     const normalized = normalizeTargetJuzValue(trimmed);
     if (normalized === null) return { ok: false };
     return { ok: true, value: normalized };
   };
 
-  const handleSaveSantriTarget = async (s: SantriRecord, rawValue: string) => {
-    const parsed = parseDraftTarget(rawValue);
-    if (!parsed.ok) {
-      setFeedback({
-        type: 'err',
-        text: `Target Juz untuk ${s.nama} harus angka antara 0,5 hingga 30 (atau kosongkan untuk menghapus target khusus).`,
-      });
-      return;
+  const handleSaveSantriTarget = async (
+    s: SantriRecord,
+    rawValue: string,
+    explicitStatus?: TahfidzStatus
+  ) => {
+    let finalTarget: number | null = null;
+    let finalStatus: TahfidzStatus = explicitStatus ?? 'belum_diatur';
+
+    if (explicitStatus === 'non_tahfidz' || explicitStatus === 'belum_diatur') {
+      finalTarget = null;
+      finalStatus = explicitStatus;
+    } else {
+      const parsed = parseDraftTarget(rawValue);
+      if (!parsed.ok) {
+        setFeedback({
+          type: 'err',
+          text: `Target Juz untuk ${s.nama} harus angka antara 0,5 hingga 30 (kosongkan atau isi 0 untuk menghapus target).`,
+        });
+        return;
+      }
+      finalTarget = parsed.value;
+      finalStatus = parsed.value === null ? 'belum_diatur' : 'aktif';
     }
 
     setSavingId(s.id);
@@ -91,7 +123,10 @@ export function TargetHafalanManager({
     try {
       await apiRequest(`/api/hafalan/target/santri/${encodeURIComponent(s.id)}`, {
         method: 'PATCH',
-        body: { targetJuz: parsed.value },
+        body: {
+          targetJuz: finalTarget,
+          tahfidzStatus: finalStatus,
+        },
       });
       setDrafts((prev) => {
         const next = { ...prev };
@@ -102,9 +137,11 @@ export function TargetHafalanManager({
       setFeedback({
         type: 'ok',
         text:
-          parsed.value === null
-            ? `Target khusus ${s.nama} dikosongkan (akan mengikuti target kelas/jenjang jika diatur).`
-            : `Target hafalan ${s.nama} disimpan menjadi ${parsed.value} Juz.`,
+          finalStatus === 'non_tahfidz'
+            ? `${s.nama} ditandai sebagai Non-Tahfidz.`
+            : finalTarget === null
+            ? `Target hafalan khusus ${s.nama} dikosongkan.`
+            : `Target hafalan ${s.nama} disimpan menjadi ${finalTarget} Juz.`,
       });
     } catch (err) {
       setFeedback({
@@ -116,8 +153,10 @@ export function TargetHafalanManager({
     }
   };
 
-  const handleSaveBulkTarget = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeBulkSave = async (targetOverride?: {
+    targetJuz: number | null;
+    tahfidzStatus: TahfidzStatus;
+  }) => {
     if (!bulkTargetId) {
       setFeedback({
         type: 'err',
@@ -128,13 +167,27 @@ export function TargetHafalanManager({
       });
       return;
     }
-    const parsed = parseDraftTarget(bulkJuz);
-    if (!parsed.ok) {
-      setFeedback({
-        type: 'err',
-        text: 'Masukkan angka target juz antara 0,5 hingga 30 (atau kosongkan untuk menghapus target).',
-      });
-      return;
+
+    let finalTarget: number | null = null;
+    let finalStatus: TahfidzStatus = bulkStatus;
+
+    if (targetOverride) {
+      finalTarget = targetOverride.targetJuz;
+      finalStatus = targetOverride.tahfidzStatus;
+    } else if (bulkStatus === 'non_tahfidz' || bulkStatus === 'belum_diatur') {
+      finalTarget = null;
+      finalStatus = bulkStatus;
+    } else {
+      const parsed = parseDraftTarget(bulkJuz);
+      if (!parsed.ok) {
+        setFeedback({
+          type: 'err',
+          text: 'Masukkan angka target juz antara 0,5 hingga 30 (kosongkan atau isi 0 untuk menghapus target).',
+        });
+        return;
+      }
+      finalTarget = parsed.value;
+      finalStatus = parsed.value === null ? 'belum_diatur' : 'aktif';
     }
 
     setSavingBulk(true);
@@ -145,13 +198,15 @@ export function TargetHafalanManager({
           ? {
               scope: 'kelas',
               kelasId: bulkTargetId,
-              targetJuz: parsed.value,
+              targetJuz: finalTarget,
+              tahfidzStatus: finalStatus,
               applyToSantri: overrideSantri,
             }
           : {
               scope: 'jenjang',
               jenjangId: bulkTargetId,
-              targetJuz: parsed.value,
+              targetJuz: finalTarget,
+              tahfidzStatus: finalStatus,
               applyToSantri: overrideSantri,
             };
 
@@ -162,14 +217,22 @@ export function TargetHafalanManager({
           body: payload,
         }
       );
+
+      if (finalStatus !== 'aktif') {
+        setBulkJuz('');
+        setBulkStatus(finalStatus);
+      }
+
       await onSaved();
       setFeedback({
         type: 'ok',
         text:
           res?.message ||
-          (parsed.value === null
+          (finalStatus === 'non_tahfidz'
+            ? `Status Non-Tahfidz berhasil diterapkan ke ${bulkScope}.`
+            : finalTarget === null
             ? 'Target hafalan massal berhasil dikosongkan.'
-            : `Target hafalan massal berhasil disimpan (${parsed.value} Juz).`),
+            : `Target hafalan massal berhasil disimpan (${finalTarget} Juz).`),
       });
     } catch (err) {
       setFeedback({
@@ -179,6 +242,11 @@ export function TargetHafalanManager({
     } finally {
       setSavingBulk(false);
     }
+  };
+
+  const handleSaveBulkTarget = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await executeBulkSave();
   };
 
   return (
@@ -220,9 +288,10 @@ export function TargetHafalanManager({
         <p className="text-[11px] text-[#597067] dark:text-slate-300 leading-relaxed">
           Prioritas target hafalan yang tampil di Portal Santri &amp; Wali:{' '}
           <span className="font-semibold text-[#0C3B2E] dark:text-[#E8C55A]">
-            Target khusus santri → Target kelas/halaqah → Target jenjang → Target belum diatur
+            Status/Target khusus santri → Kelas/Halaqah → Jenjang → Belum diatur
           </span>
-          . Tidak ada angka bawaan yang dipaksakan.
+          . Tidak ada angka target bawaan; Anda dapat mengosongkan target atau menandai Non-Tahfidz
+          kapan saja.
         </p>
 
         {feedback && (
@@ -273,70 +342,107 @@ export function TargetHafalanManager({
               ) : (
                 activeSantri.map((s) => {
                   const resolved = resolveSantriTargetJuz(s, kelasList, jenjangList);
+                  const directTarget = getExplicitDirectTarget(s);
+                  const isNonTahfidzDirect = s.tahfidzStatus === 'non_tahfidz';
                   const draftVal =
                     drafts[s.id] !== undefined
                       ? drafts[s.id]
-                      : s.targetJuz && s.targetJuz > 0
-                      ? String(s.targetJuz)
+                      : directTarget !== null
+                      ? String(directTarget)
                       : '';
                   const isSaving = savingId === s.id;
                   return (
                     <div
                       key={s.id}
-                      className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white dark:bg-[#0D201A]"
+                      className="p-3 flex flex-col gap-2 bg-white dark:bg-[#0D201A]"
                     >
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200 truncate">
-                          {s.nama}
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200 truncate">
+                            {s.nama}
+                          </div>
+                          <div className="text-[11px] text-[#597067] dark:text-slate-300 flex flex-wrap items-center gap-1.5 mt-0.5">
+                            <span>
+                              NIS {s.nis} · {s.namaKelas || s.jenjang}
+                            </span>
+                            <span>· Capaian {s.capaianJuz} Juz</span>
+                            <span
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                resolved.status === 'non_tahfidz'
+                                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                  : resolved.targetJuz !== null
+                                  ? 'bg-[#EDF5F0] dark:bg-[#132B23] text-[#0C3B2E] dark:text-[#E8C55A]'
+                                  : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
+                              }`}
+                            >
+                              {resolved.status === 'non_tahfidz'
+                                ? 'Non-Tahfidz'
+                                : resolved.targetJuz !== null
+                                ? `${resolved.targetJuz} Juz (${SOURCE_LABELS[resolved.source]})`
+                                : SOURCE_LABELS.none}
+                            </span>
+                          </div>
                         </div>
-                        <div className="text-[11px] text-[#597067] dark:text-slate-300 flex flex-wrap items-center gap-1.5 mt-0.5">
-                          <span>
-                            NIS {s.nis} · {s.namaKelas || s.jenjang}
-                          </span>
-                          <span>· Capaian {s.capaianJuz} Juz</span>
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#EDF5F0] dark:bg-[#132B23] text-[#0C3B2E] dark:text-[#E8C55A] text-[10px] font-semibold">
-                            {resolved.targetJuz !== null
-                              ? `${resolved.targetJuz} Juz (${SOURCE_LABELS[resolved.source]})`
-                              : SOURCE_LABELS.none}
-                          </span>
-                        </div>
-                      </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <input
-                          type="number"
-                          step="0.5"
-                          min="0.5"
-                          max="30"
-                          placeholder="Juz"
-                          aria-label={`Target juz ${s.nama}`}
-                          value={draftVal}
-                          onChange={(e) =>
-                            setDrafts((prev) => ({ ...prev, [s.id]: e.target.value }))
-                          }
-                          className="w-20 px-2 py-1.5 text-xs font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
-                        />
-                        <button
-                          type="button"
-                          disabled={isSaving}
-                          onClick={() => void handleSaveSantriTarget(s, draftVal)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-60"
-                        >
-                          <Check className="w-3 h-3" />
-                          <span>{isSaving ? '...' : 'Simpan'}</span>
-                        </button>
-                        {s.targetJuz != null && s.targetJuz > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            placeholder="Juz"
+                            aria-label={`Target juz ${s.nama}`}
+                            value={draftVal}
+                            onChange={(e) =>
+                              setDrafts((prev) => ({ ...prev, [s.id]: e.target.value }))
+                            }
+                            className="w-16 px-2 py-1.5 text-xs font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
+                          />
                           <button
                             type="button"
                             disabled={isSaving}
-                            title="Hapus target khusus santri"
-                            aria-label={`Hapus target khusus ${s.nama}`}
-                            onClick={() => void handleSaveSantriTarget(s, '')}
-                            className="inline-flex items-center justify-center p-1.5 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-[#597067] dark:text-slate-300 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer disabled:opacity-60"
+                            onClick={() => void handleSaveSantriTarget(s, draftVal)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-60"
                           >
-                            <RotateCcw className="w-3 h-3" />
+                            <Check className="w-3 h-3" />
+                            <span>{isSaving ? '...' : 'Simpan'}</span>
                           </button>
-                        )}
+                          <button
+                            type="button"
+                            disabled={isSaving}
+                            title={
+                              isNonTahfidzDirect
+                                ? 'Kembalikan dari Non-Tahfidz ke Belum Diatur'
+                                : 'Tandai sebagai Non-Tahfidz'
+                            }
+                            onClick={() =>
+                              void handleSaveSantriTarget(
+                                s,
+                                '',
+                                isNonTahfidzDirect ? 'belum_diatur' : 'non_tahfidz'
+                              )
+                            }
+                            className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer disabled:opacity-60 ${
+                              isNonTahfidzDirect
+                                ? 'border-slate-500 bg-slate-700 text-white dark:bg-slate-200 dark:text-slate-900'
+                                : 'border-[#CBD7D1] dark:border-[#214237] text-[#384E45] dark:text-slate-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23]'
+                            }`}
+                          >
+                            <span>Non-Tahfidz</span>
+                          </button>
+                          {(directTarget !== null || isNonTahfidzDirect) && (
+                            <button
+                              type="button"
+                              disabled={isSaving}
+                              title="Kosongkan / Hapus Target"
+                              aria-label={`Kosongkan target ${s.nama}`}
+                              onClick={() =>
+                                void handleSaveSantriTarget(s, '', 'belum_diatur')
+                              }
+                              className="inline-flex items-center justify-center p-1.5 rounded-lg border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer disabled:opacity-60"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );
@@ -345,7 +451,7 @@ export function TargetHafalanManager({
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSaveBulkTarget} className="space-y-4">
+          <form onSubmit={handleSaveBulkTarget} noValidate className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
@@ -356,6 +462,7 @@ export function TargetHafalanManager({
                   onChange={(e) => {
                     setBulkScope(e.target.value as 'kelas' | 'jenjang');
                     setBulkTargetId('');
+                    setBulkStatus('aktif');
                     setBulkJuz('');
                   }}
                   className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
@@ -369,17 +476,31 @@ export function TargetHafalanManager({
                   {bulkScope === 'kelas' ? 'Pilih Kelas / Halaqah' : 'Pilih Jenjang'}
                 </label>
                 <select
-                  required
                   value={bulkTargetId}
                   onChange={(e) => {
                     const id = e.target.value;
                     setBulkTargetId(id);
-                    if (bulkScope === 'kelas') {
-                      const found = kelasList.find((k) => k.id === id);
-                      setBulkJuz(found?.targetJuz && found.targetJuz > 0 ? String(found.targetJuz) : '');
+                    const found =
+                      bulkScope === 'kelas'
+                        ? kelasList.find((k) => k.id === id)
+                        : jenjangList.find((j) => j.id === id);
+                    if (!found) {
+                      setBulkStatus('aktif');
+                      setBulkJuz('');
+                      return;
+                    }
+                    if (found.tahfidzStatus === 'non_tahfidz') {
+                      setBulkStatus('non_tahfidz');
+                      setBulkJuz('');
+                      return;
+                    }
+                    const directTarget = getExplicitDirectTarget(found);
+                    if (directTarget !== null) {
+                      setBulkStatus('aktif');
+                      setBulkJuz(String(directTarget));
                     } else {
-                      const found = jenjangList.find((j) => j.id === id);
-                      setBulkJuz(found?.targetJuz && found.targetJuz > 0 ? String(found.targetJuz) : '');
+                      setBulkStatus('belum_diatur');
+                      setBulkJuz('');
                     }
                   }}
                   className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
@@ -388,37 +509,76 @@ export function TargetHafalanManager({
                     {bulkScope === 'kelas' ? '-- Pilih kelas --' : '-- Pilih jenjang --'}
                   </option>
                   {bulkScope === 'kelas'
-                    ? kelasList.map((k) => (
-                        <option key={k.id} value={k.id}>
-                          {k.namaKelas}
-                          {k.targetJuz && k.targetJuz > 0 ? ` (Saat ini: ${k.targetJuz} Juz)` : ' (Belum diatur)'}
-                        </option>
-                      ))
-                    : jenjangList.map((j) => (
-                        <option key={j.id} value={j.id}>
-                          {j.namaJenjang}
-                          {j.targetJuz && j.targetJuz > 0 ? ` (Saat ini: ${j.targetJuz} Juz)` : ' (Belum diatur)'}
-                        </option>
-                      ))}
+                    ? kelasList.map((k) => {
+                        const direct = getExplicitDirectTarget(k);
+                        const suffix =
+                          k.tahfidzStatus === 'non_tahfidz'
+                            ? ' (Non-Tahfidz)'
+                            : direct !== null
+                            ? ` (Saat ini: ${direct} Juz)`
+                            : ' (Belum diatur)';
+                        return (
+                          <option key={k.id} value={k.id}>
+                            {k.namaKelas}
+                            {suffix}
+                          </option>
+                        );
+                      })
+                    : jenjangList.map((j) => {
+                        const direct = getExplicitDirectTarget(j);
+                        const suffix =
+                          j.tahfidzStatus === 'non_tahfidz'
+                            ? ' (Non-Tahfidz)'
+                            : direct !== null
+                            ? ` (Saat ini: ${direct} Juz)`
+                            : ' (Belum diatur)';
+                        return (
+                          <option key={j.id} value={j.id}>
+                            {j.namaJenjang}
+                            {suffix}
+                          </option>
+                        );
+                      })}
                 </select>
               </div>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-                Target Juz (0,5 – 30, kosongkan untuk menghapus target)
+                Status Kepesertaan Tahfidz
               </label>
-              <input
-                type="number"
-                step="0.5"
-                min="0.5"
-                max="30"
-                value={bulkJuz}
-                onChange={(e) => setBulkJuz(e.target.value)}
-                placeholder="Contoh: 5 atau 30"
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
-              />
+              <select
+                value={bulkStatus}
+                onChange={(e) => {
+                  const next = e.target.value as TahfidzStatus;
+                  setBulkStatus(next);
+                  if (next !== 'aktif') {
+                    setBulkJuz('');
+                  }
+                }}
+                className="w-full px-3 py-2 text-xs rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
+              >
+                <option value="aktif">Aktif Tahfidz (Isi target Juz)</option>
+                <option value="belum_diatur">Belum Diatur (Kosongkan / Hapus Target)</option>
+                <option value="non_tahfidz">Non-Tahfidz (Tidak mengikuti program Tahfidz)</option>
+              </select>
             </div>
+
+            {bulkStatus === 'aktif' && (
+              <div>
+                <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
+                  Target Juz (0,5 – 30, kosongkan atau isi 0 untuk menghapus target)
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={bulkJuz}
+                  onChange={(e) => setBulkJuz(e.target.value)}
+                  placeholder="Contoh: 5 atau 30 (kosongkan untuk hapus)"
+                  className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
+                />
+              </div>
+            )}
 
             <label className="flex items-start gap-2.5 p-3 rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-[#F7FAF8] dark:bg-[#0B1C16] cursor-pointer">
               <input
@@ -428,30 +588,47 @@ export function TargetHafalanManager({
                 className="mt-0.5 w-4 h-4 rounded accent-[#0C3B2E] cursor-pointer"
               />
               <span className="text-[11px] text-[#384E45] dark:text-slate-200 leading-snug">
-                Timpa juga target khusus santri yang berada di dalam{' '}
+                Timpa juga status &amp; target khusus santri yang berada di dalam{' '}
                 {bulkScope === 'kelas' ? 'kelas/halaqah' : 'jenjang'} ini.
                 <span className="block text-[#597067] dark:text-slate-400 mt-0.5">
-                  Jika tidak dicentang, target khusus per santri tetap dipertahankan dan santri tanpa
-                  target khusus akan otomatis mengikuti target {bulkScope}.
+                  Jika tidak dicentang, status/target khusus per santri tetap dipertahankan dan
+                  santri tanpa pengaturan khusus akan otomatis mengikuti {bulkScope}.
                 </span>
               </span>
             </label>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               <button
                 type="button"
-                onClick={onClose}
-                className="px-4 py-2 text-xs font-semibold rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-[#384E45] dark:text-slate-200 cursor-pointer"
-              >
-                Tutup
-              </button>
-              <button
-                type="submit"
                 disabled={savingBulk}
-                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white cursor-pointer disabled:opacity-60"
+                onClick={() =>
+                  void executeBulkSave({
+                    targetJuz: null,
+                    tahfidzStatus: 'belum_diatur',
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer disabled:opacity-60"
               >
-                {savingBulk ? 'Menyimpan...' : 'Terapkan Target Massal'}
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Kosongkan / Hapus Target</span>
               </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 text-xs font-semibold rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-[#384E45] dark:text-slate-200 cursor-pointer"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingBulk}
+                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white cursor-pointer disabled:opacity-60"
+                >
+                  {savingBulk ? 'Menyimpan...' : 'Terapkan Target Massal'}
+                </button>
+              </div>
             </div>
           </form>
         )}

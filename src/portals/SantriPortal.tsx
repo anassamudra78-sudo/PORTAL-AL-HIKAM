@@ -616,10 +616,14 @@ export function SantriPortal({
                       <div className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums mt-0.5">
                         {isModeLiburanAktif && myLiburanReport
                           ? `${myLiburanReport.sudahSelesai}/${myLiburanReport.totalKegiatan} Selesai (${myLiburanReport.persentase}%)`
-                          : formatCapaianHafalanText(
-                              profil.capaianJuz,
-                              resolveSantriTargetJuz(profil, kelasList, jenjangList).targetJuz
-                            )}
+                          : (() => {
+                              const targetInfo = resolveSantriTargetJuz(profil, kelasList, jenjangList);
+                              return formatCapaianHafalanText(
+                                profil.capaianJuz,
+                                targetInfo.targetJuz,
+                                targetInfo.status
+                              );
+                            })()}
                       </div>
                     </div>
                     <div className="sm:border-l sm:border-slate-200 sm:pl-6">
@@ -765,9 +769,15 @@ export function SantriPortal({
                   return (
                     <MetricTile
                       label="Capaian Hafalan"
-                      value={formatCapaianHafalanShort(profil.capaianJuz, targetInfo.targetJuz)}
+                      value={formatCapaianHafalanShort(
+                        profil.capaianJuz,
+                        targetInfo.targetJuz,
+                        targetInfo.status
+                      )}
                       detail={
-                        targetInfo.targetJuz !== null
+                        targetInfo.status === 'non_tahfidz'
+                          ? 'Tidak mengikuti program Tahfidz'
+                          : targetInfo.targetJuz !== null
                           ? `Target ${targetInfo.targetJuz} Juz · ${pendingUji} menunggu uji`
                           : `Target belum diatur · ${pendingUji} menunggu uji`
                       }

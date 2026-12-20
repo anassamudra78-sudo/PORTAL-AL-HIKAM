@@ -10,16 +10,19 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import type {
-  AbsensiRecord,
-  JadwalHarianItem,
-  KasRecord,
-  KedisiplinanRecord,
-  NilaiRecord,
-  PerizinanRecord,
-  SantriRecord,
-  TagihanRecord,
-  UserAccount,
+import {
+  formatCapaianHafalanShort,
+  formatCapaianHafalanText,
+  resolveSantriTargetJuz,
+  type AbsensiRecord,
+  type JadwalHarianItem,
+  type KasRecord,
+  type KedisiplinanRecord,
+  type NilaiRecord,
+  type PerizinanRecord,
+  type SantriRecord,
+  type TagihanRecord,
+  type UserAccount,
 } from '../../shared/types';
 import { apiRequest } from '../../lib/api';
 import { formatDateId, formatRupiah } from '../../lib/format';
@@ -198,7 +201,10 @@ export function LaporanJadwalTerpaduModule({
           s.jenisKelamin,
           `${s.asrama} Km. ${s.kamar}`,
           s.namaKelas,
-          `${s.capaianJuz}/${s.targetJuz} Juz`,
+          (() => {
+            const targetInfo = resolveSantriTargetJuz(s);
+            return formatCapaianHafalanShort(s.capaianJuz, targetInfo.targetJuz, targetInfo.status);
+          })(),
           s.poinKedisiplinan,
           adaTunggakan ? 'Ada Tagihan Belum Lunas' : 'Lunas',
         ];
@@ -586,7 +592,14 @@ export function LaporanJadwalTerpaduModule({
                         </td>
                         <td className="py-3 px-4">{s.namaKelas}</td>
                         <td className="py-3 px-4 font-mono font-semibold text-[#0C3B2E] dark:text-emerald-200">
-                          {s.capaianJuz} / {s.targetJuz} Juz
+                          {(() => {
+                            const targetInfo = resolveSantriTargetJuz(s);
+                            return formatCapaianHafalanText(
+                              s.capaianJuz,
+                              targetInfo.targetJuz,
+                              targetInfo.status
+                            );
+                          })()}
                         </td>
                         <td className="py-3 px-4 font-mono font-bold">
                           {s.poinKedisiplinan} / 100

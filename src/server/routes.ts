@@ -12,8 +12,10 @@ import {
   isAdminPembantuActor,
   isStaffRanah,
   isTrueSuperadminAccount,
+  normalizeTahfidzStatus,
   normalizeTargetJuzValue,
   resolveStaffGolongan,
+  type TahfidzStatus,
   userHasRole,
   type AbsensiRecord,
   type HafalanRecord,
@@ -2354,6 +2356,10 @@ export function createApiRouter(): Router {
         qrCodeToken: store.generateOpaqueQrToken(),
         poinKedisiplinan: 100,
         targetJuz: normalizeTargetJuzValue(req.body?.targetJuz),
+        targetJuzExplicit: normalizeTargetJuzValue(req.body?.targetJuz) !== null,
+        tahfidzStatus:
+          normalizeTahfidzStatus(req.body?.tahfidzStatus) ??
+          (normalizeTargetJuzValue(req.body?.targetJuz) !== null ? 'aktif' : 'belum_diatur'),
         capaianJuz: 0,
         kotaAsal,
       };
@@ -2517,6 +2523,10 @@ export function createApiRouter(): Router {
           qrCodeToken: store.generateOpaqueQrToken(),
           poinKedisiplinan: 100,
           targetJuz: normalizeTargetJuzValue(row.targetJuz),
+          targetJuzExplicit: normalizeTargetJuzValue(row.targetJuz) !== null,
+          tahfidzStatus:
+            normalizeTahfidzStatus(row.tahfidzStatus) ??
+            (normalizeTargetJuzValue(row.targetJuz) !== null ? 'aktif' : 'belum_diatur'),
           capaianJuz: 0,
           kotaAsal,
         };
@@ -3943,17 +3953,34 @@ export function createApiRouter(): Router {
         res.status(404).json({ error: 'Santri tidak ditemukan.' });
         return;
       }
+      const requestedStatus = normalizeTahfidzStatus(req.body?.tahfidzStatus);
       const rawTarget = req.body?.targetJuz;
+      const trimmedRaw =
+        typeof rawTarget === 'string' ? rawTarget.trim().replace(',', '.') : rawTarget;
       const isClearing =
-        rawTarget === null ||
-        rawTarget === undefined ||
-        (typeof rawTarget === 'string' && !rawTarget.trim());
-      const parsedTarget = isClearing ? null : normalizeTargetJuzValue(rawTarget);
+        requestedStatus === 'non_tahfidz' ||
+        requestedStatus === 'belum_diatur' ||
+        trimmedRaw === null ||
+        trimmedRaw === undefined ||
+        trimmedRaw === '' ||
+        trimmedRaw === 0 ||
+        trimmedRaw === '0';
+      const parsedTarget = isClearing ? null : normalizeTargetJuzValue(trimmedRaw);
       if (!isClearing && parsedTarget === null) {
-        res.status(400).json({ error: 'Target juz harus berupa angka antara 0,5 hingga 30.' });
+        res.status(400).json({
+          error: 'Target juz harus antara 0,5 hingga 30, atau kosongkan untuk menghapus target.',
+        });
         return;
       }
+      const finalStatus: TahfidzStatus =
+        requestedStatus === 'non_tahfidz'
+          ? 'non_tahfidz'
+          : parsedTarget !== null
+          ? 'aktif'
+          : 'belum_diatur';
       santri.targetJuz = parsedTarget;
+      santri.targetJuzExplicit = parsedTarget !== null;
+      santri.tahfidzStatus = finalStatus;
       res.json({ data: santri });
     }
   );
@@ -3964,16 +3991,31 @@ export function createApiRouter(): Router {
     requireRole(['asatidz', 'pengurus', 'superadmin']),
     (req: AuthenticatedRequest, res) => {
       const scope = cleanStr(req.body?.scope, 20);
+      const requestedStatus = normalizeTahfidzStatus(req.body?.tahfidzStatus);
       const rawTarget = req.body?.targetJuz;
+      const trimmedRaw =
+        typeof rawTarget === 'string' ? rawTarget.trim().replace(',', '.') : rawTarget;
       const isClearing =
-        rawTarget === null ||
-        rawTarget === undefined ||
-        (typeof rawTarget === 'string' && !rawTarget.trim());
-      const parsedTarget = isClearing ? null : normalizeTargetJuzValue(rawTarget);
+        requestedStatus === 'non_tahfidz' ||
+        requestedStatus === 'belum_diatur' ||
+        trimmedRaw === null ||
+        trimmedRaw === undefined ||
+        trimmedRaw === '' ||
+        trimmedRaw === 0 ||
+        trimmedRaw === '0';
+      const parsedTarget = isClearing ? null : normalizeTargetJuzValue(trimmedRaw);
       if (!isClearing && parsedTarget === null) {
-        res.status(400).json({ error: 'Target juz harus berupa angka antara 0,5 hingga 30.' });
+        res.status(400).json({
+          error: 'Target juz harus antara 0,5 hingga 30, atau kosongkan untuk menghapus target.',
+        });
         return;
       }
+      const finalStatus: TahfidzStatus =
+        requestedStatus === 'non_tahfidz'
+          ? 'non_tahfidz'
+          : parsedTarget !== null
+          ? 'aktif'
+          : 'belum_diatur';
       const applyToSantri = req.body?.applyToSantri === true;
 
       if (scope === 'kelas') {
@@ -3984,6 +4026,8 @@ export function createApiRouter(): Router {
           return;
         }
         targetKelas.targetJuz = parsedTarget;
+        targetKelas.targetJuzExplicit = parsedTarget !== null;
+        targetKelas.tahfidzStatus = finalStatus;
         let updatedSantriCount = 0;
         if (applyToSantri) {
           const kelasNamaKey = (targetKelas.namaKelas ?? '').trim().toLowerCase();
@@ -3993,6 +4037,8 @@ export function createApiRouter(): Router {
               (kelasNamaKey && (s.namaKelas ?? '').trim().toLowerCase() === kelasNamaKey)
             ) {
               s.targetJuz = parsedTarget;
+              s.targetJuzExplicit = parsedTarget !== null;
+              s.tahfidzStatus = finalStatus;
               updatedSantriCount += 1;
             }
           }
@@ -4001,8 +4047,14 @@ export function createApiRouter(): Router {
           data: targetKelas,
           updatedSantriCount,
           message:
-            parsedTarget === null
-              ? `Target hafalan kelas ${targetKelas.namaKelas} berhasil dikosongkan.`
+            finalStatus === 'non_tahfidz'
+              ? applyToSantri
+                ? `Kelas ${targetKelas.namaKelas} diatur Non-Tahfidz (${updatedSantriCount} santri ikut diperbarui).`
+                : `Kelas ${targetKelas.namaKelas} diatur Non-Tahfidz.`
+              : parsedTarget === null
+              ? applyToSantri
+                ? `Target hafalan kelas ${targetKelas.namaKelas} dikosongkan (${updatedSantriCount} santri ikut dikosongkan).`
+                : `Target hafalan kelas ${targetKelas.namaKelas} berhasil dikosongkan.`
               : applyToSantri
               ? `Target hafalan kelas ${targetKelas.namaKelas} diatur ${parsedTarget} Juz (${updatedSantriCount} santri ikut diperbarui).`
               : `Target hafalan kelas ${targetKelas.namaKelas} diatur ${parsedTarget} Juz.`,
@@ -4018,6 +4070,8 @@ export function createApiRouter(): Router {
           return;
         }
         targetJenjang.targetJuz = parsedTarget;
+        targetJenjang.targetJuzExplicit = parsedTarget !== null;
+        targetJenjang.tahfidzStatus = finalStatus;
         let updatedSantriCount = 0;
         if (applyToSantri) {
           const namaKey = (targetJenjang.namaJenjang ?? '').trim().toLowerCase();
@@ -4026,6 +4080,8 @@ export function createApiRouter(): Router {
             const sj = (s.jenjang ?? '').trim().toLowerCase();
             if (sj && (sj === namaKey || sj === kodeKey)) {
               s.targetJuz = parsedTarget;
+              s.targetJuzExplicit = parsedTarget !== null;
+              s.tahfidzStatus = finalStatus;
               updatedSantriCount += 1;
             }
           }
@@ -4034,8 +4090,14 @@ export function createApiRouter(): Router {
           data: targetJenjang,
           updatedSantriCount,
           message:
-            parsedTarget === null
-              ? `Target hafalan jenjang ${targetJenjang.namaJenjang} berhasil dikosongkan.`
+            finalStatus === 'non_tahfidz'
+              ? applyToSantri
+                ? `Jenjang ${targetJenjang.namaJenjang} diatur Non-Tahfidz (${updatedSantriCount} santri ikut diperbarui).`
+                : `Jenjang ${targetJenjang.namaJenjang} diatur Non-Tahfidz.`
+              : parsedTarget === null
+              ? applyToSantri
+                ? `Target hafalan jenjang ${targetJenjang.namaJenjang} dikosongkan (${updatedSantriCount} santri ikut dikosongkan).`
+                : `Target hafalan jenjang ${targetJenjang.namaJenjang} berhasil dikosongkan.`
               : applyToSantri
               ? `Target hafalan jenjang ${targetJenjang.namaJenjang} diatur ${parsedTarget} Juz (${updatedSantriCount} santri ikut diperbarui).`
               : `Target hafalan jenjang ${targetJenjang.namaJenjang} diatur ${parsedTarget} Juz.`,
