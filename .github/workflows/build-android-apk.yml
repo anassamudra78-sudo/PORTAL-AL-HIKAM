@@ -83,6 +83,140 @@ jobs:
                       f.write("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n    <color name=\"ic_launcher_background\">#FFFFFF</color>\n</resources>\n")
           '
 
+      - name: Configure Camera Permission & Bump APK Version
+        run: |
+          python3 - <<'PY'
+          import glob, os, re
+
+          # 1. AndroidManifest.xml: declare CAMERA permission & optional hardware features
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          if not os.path.exists(manifest_path):
+              raise SystemExit(f"Missing {manifest_path}")
+          with open(manifest_path, "r", encoding="utf-8") as f:
+              manifest = f.read()
+
+          camera_entries = [
+              ('android.permission.CAMERA', '    <uses-permission android:name="android.permission.CAMERA" />'),
+              ('android.hardware.camera"', '    <uses-feature android:name="android.hardware.camera" android:required="false" />'),
+              ('android.hardware.camera.autofocus', '    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />'),
+          ]
+          missing = [line for marker, line in camera_entries if marker not in manifest]
+          if missing:
+              if "</manifest>" not in manifest:
+                  raise SystemExit("Closing </manifest> tag not found in AndroidManifest.xml")
+              manifest = manifest.replace("</manifest>", "\n".join(missing) + "\n</manifest>", 1)
+              with open(manifest_path, "w", encoding="utf-8") as f:
+                  f.write(manifest)
+          print("=== Patched AndroidManifest.xml (camera lines) ===")
+          for line in manifest.splitlines():
+              if "CAMERA" in line or "hardware.camera" in line:
+                  print(line)
+
+          # 2. MainActivity.java: ensure WebView RESOURCE_VIDEO_CAPTURE grants cleanly
+          #    after Android runtime CAMERA permission check (preserving Capacitor's
+          #    BridgeWebChromeClient runtime permission prompt & EdgeToEdge).
+          main_candidates = glob.glob("android/app/src/main/java/**/MainActivity.java", recursive=True)
+          if not main_candidates:
+              raise SystemExit("MainActivity.java not found under android/app/src/main/java")
+          main_path = main_candidates[0]
+          with open(main_path, "r", encoding="utf-8") as f:
+              main_src = f.read()
+          pkg_match = re.search(r"^\s*package\s+([\w.]+)\s*;", main_src, flags=re.MULTILINE)
+          if not pkg_match:
+              raise SystemExit(f"Could not detect package name in {main_path}")
+          pkg_name = pkg_match.group(1)
+
+          new_main_src = f"""
+          package {pkg_name};
+
+          import android.Manifest;
+          import android.content.pm.PackageManager;
+          import android.os.Bundle;
+          import android.webkit.PermissionRequest;
+          import androidx.activity.EdgeToEdge;
+          import androidx.core.content.ContextCompat;
+          import com.getcapacitor.BridgeActivity;
+          import com.getcapacitor.BridgeWebChromeClient;
+          import java.util.Arrays;
+          import java.util.List;
+
+          public class MainActivity extends BridgeActivity {{
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {{
+                  super.onCreate(savedInstanceState);
+                  EdgeToEdge.enable(this);
+
+                  if (getBridge() != null && getBridge().getWebView() != null) {{
+                      getBridge().getWebView().setWebChromeClient(new BridgeWebChromeClient(getBridge()) {{
+                          @Override
+                          public void onPermissionRequest(final PermissionRequest request) {{
+                              final String[] resources = request != null ? request.getResources() : null;
+                              if (resources == null || resources.length == 0) {{
+                                  super.onPermissionRequest(request);
+                                  return;
+                              }}
+                              final List<String> resourceList = Arrays.asList(resources);
+                              final boolean wantsVideo = resourceList.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE);
+                              final boolean wantsAudio = resourceList.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE);
+
+                              if (wantsVideo && !wantsAudio) {{
+                                  boolean cameraGranted = ContextCompat.checkSelfPermission(
+                                      MainActivity.this,
+                                      Manifest.permission.CAMERA
+                                  ) == PackageManager.PERMISSION_GRANTED;
+                                  if (cameraGranted) {{
+                                      runOnUiThread(() -> request.grant(resources));
+                                      return;
+                                  }}
+                              }}
+                              super.onPermissionRequest(request);
+                          }}
+                      }});
+                  }}
+              }}
+          }}
+          """
+          # Dedent the generated Java source cleanly
+          import textwrap
+          with open(main_path, "w", encoding="utf-8") as f:
+              f.write(textwrap.dedent(new_main_src).lstrip())
+          print(f"=== Patched {main_path} (package {pkg_name}) ===")
+
+          # 3. android/app/build.gradle: bump versionCode (1 -> 2) and versionName (1.0 -> 1.0.1)
+          gradle_path = "android/app/build.gradle"
+          if not os.path.exists(gradle_path):
+              raise SystemExit(f"Missing {gradle_path}")
+          with open(gradle_path, "r", encoding="utf-8") as f:
+              gradle = f.read()
+
+          def bump_code(m):
+              current = int(m.group(2))
+              target = max(2, current + 1)
+              return f"{m.group(1)}{target}"
+
+          gradle_new, code_count = re.subn(
+              r"(versionCode\s*=?\s*)(\d+)",
+              bump_code,
+              gradle,
+              count=1,
+          )
+          gradle_new, name_count = re.subn(
+              r'(versionName\s*=?\s*")([^"]+)(")',
+              r'\g<1>1.0.1\g<3>',
+              gradle_new,
+              count=1,
+          )
+          if code_count == 0 or name_count == 0:
+              raise SystemExit(f"Failed to bump version in {gradle_path} (code={code_count}, name={name_count})")
+
+          with open(gradle_path, "w", encoding="utf-8") as f:
+              f.write(gradle_new)
+          print("=== Patched android/app/build.gradle (version lines) ===")
+          for line in gradle_new.splitlines():
+              if "versionCode" in line or "versionName" in line:
+                  print(line)
+          PY
+
       - name: Accept Android SDK Licenses & Build APK
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
