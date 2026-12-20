@@ -291,7 +291,7 @@ export function AsatidzPortal({
         apiRequest<{ data: KedisiplinanRecord[] }>('/api/kedisiplinan'),
         apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang'),
         apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring'),
-        apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman').catch(() => ({
+        apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman?portalRole=asatidz').catch(() => ({
           data: [] as PengumumanRecord[],
         })),
         apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({

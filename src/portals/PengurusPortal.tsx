@@ -62,6 +62,7 @@ import {
   type PemantauanPulangSummary,
   type PengumumanRecord,
   type PengumumanTargetRole,
+  type PengumumanTtlOption,
   type PengurusTask,
   type PerizinanRecord,
   type RaporConfig,
@@ -86,7 +87,13 @@ import {
 } from '../lib/portalSwrCache';
 import {
   ANNOUNCEMENT_TARGET_LINE_OPTIONS,
+  ANNOUNCEMENT_TTL_OPTIONS,
   formatAnnouncementTargetLabel,
+  formatAnnouncementTtlLabel,
+  isAnnouncementExpired,
+  isAnnouncementExpiringSoon,
+  pruneExpiredAnnouncements,
+  resolveAnnouncementTargetRoles,
   useNotificationInbox,
 } from '../lib/notificationsRead';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
@@ -625,6 +632,19 @@ export function PengurusPortal({
   const [pgmTargetRoles, setPgmTargetRoles] = useState<PengumumanTargetRole[]>(['ALL']);
   const [pgmIsi, setPgmIsi] = useState('');
   const [pgmShowInTicker, setPgmShowInTicker] = useState(false);
+  const [pgmPinned, setPgmPinned] = useState(false);
+  const [pgmExpiryPreset, setPgmExpiryPreset] = useState<PengumumanTtlOption>('7d');
+  const [confirmDeletePgmId, setConfirmDeletePgmId] = useState<string | null>(null);
+  const [deletingPgmId, setDeletingPgmId] = useState<string | null>(null);
+  const [pgmAudienceFilter, setPgmAudienceFilter] = useState<
+    'all' | 'umum' | 'dewan_pengasuh' | 'pengurus' | 'asatidz' | 'santri' | 'wali_santri'
+  >('all');
+  const [pgmTtlFilter, setPgmTtlFilter] = useState<'all' | PengumumanTtlOption>('all');
+  const [pgmStatusFilter, setPgmStatusFilter] = useState<
+    'all' | 'aktif' | 'penting' | 'tersemat' | 'segera_berakhir' | 'ticker'
+  >('all');
+  const [pgmQueryItems, setPgmQueryItems] = useState<PengumumanRecord[] | null>(null);
+  const [pgmQueryLoading, setPgmQueryLoading] = useState(false);
 
   const [saving, setSaving] = useState(false);
 
@@ -695,7 +715,7 @@ export function PengurusPortal({
         apiRequest<KasSantriApiResponse>(
           `/api/kas-santri?periode=${encodeURIComponent(kasSantriPeriode)}`
         ),
-        apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman'),
+        apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman?portalRole=pengurus'),
         apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang'),
         apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring'),
         apiRequest<{ data: AdminAccountView[] }>('/api/admin/accounts'),
@@ -883,6 +903,75 @@ export function PengurusPortal({
     markAsRead,
     markAllAsRead,
   } = useNotificationInbox(user, pengumuman);
+
+  // Hubungkan filter audiens, durasi (TTL), dan status langsung ke query API Pengumuman
+  useEffect(() => {
+    if (section !== 'pengumuman') return;
+    let active = true;
+    const params = new URLSearchParams();
+    params.set('portalRole', 'pengurus');
+    if (pgmAudienceFilter !== 'all') params.set('audience', pgmAudienceFilter);
+    if (pgmTtlFilter !== 'all') params.set('ttl', pgmTtlFilter);
+    if (pgmStatusFilter !== 'all') params.set('status', pgmStatusFilter);
+    setPgmQueryLoading(true);
+    apiRequest<{ data: PengumumanRecord[] }>(`/api/pengumuman?${params.toString()}`)
+      .then((res) => {
+        if (!active) return;
+        const raw = Array.isArray(res?.data) ? res.data : [];
+        setPgmQueryItems(pruneExpiredAnnouncements(raw));
+      })
+      .catch(() => {
+        if (!active) return;
+        setPgmQueryItems(null);
+      })
+      .finally(() => {
+        if (active) setPgmQueryLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [section, pgmAudienceFilter, pgmTtlFilter, pgmStatusFilter, pengumuman]);
+
+  const filteredPengumuman = useMemo(() => {
+    const nowMs = Date.now();
+    const visibleIdSet = new Set(visiblePengumuman.map((item) => item.id));
+    const source = pgmQueryItems
+      ? pruneExpiredAnnouncements(pgmQueryItems, nowMs).filter((item) =>
+          visibleIdSet.has(item.id)
+        )
+      : visiblePengumuman;
+    return source.filter((p) => {
+      if (isAnnouncementExpired(p, nowMs)) return false;
+
+      if (pgmAudienceFilter !== 'all') {
+        const resolved = resolveAnnouncementTargetRoles(p);
+        if (pgmAudienceFilter === 'umum') {
+          if (resolved !== 'ALL') return false;
+        } else {
+          if (resolved !== 'ALL' && !resolved.includes(pgmAudienceFilter)) {
+            return false;
+          }
+        }
+      }
+
+      if (pgmTtlFilter !== 'all') {
+        const itemTtl: PengumumanTtlOption =
+          p.ttlOption === '24h' || p.ttlOption === '3d' || p.ttlOption === '7d'
+            ? p.ttlOption
+            : '7d';
+        if (itemTtl !== pgmTtlFilter) return false;
+      }
+
+      if (pgmStatusFilter === 'penting' && p.prioritas !== 'penting') return false;
+      if (pgmStatusFilter === 'tersemat' && p.pinned !== true) return false;
+      if (pgmStatusFilter === 'segera_berakhir' && !isAnnouncementExpiringSoon(p, nowMs)) {
+        return false;
+      }
+      if (pgmStatusFilter === 'ticker' && p.showInTicker !== true) return false;
+
+      return true;
+    });
+  }, [visiblePengumuman, pgmQueryItems, pgmAudienceFilter, pgmTtlFilter, pgmStatusFilter]);
 
   const allNavItems: NavItem[] = [
     { id: 'ringkasan', label: 'Ringkasan Operasional', shortLabel: 'Beranda', icon: LayoutDashboard },
@@ -1779,6 +1868,8 @@ export function PengurusPortal({
     setPgmTargetRoles(['ALL']);
     setPgmIsi('');
     setPgmShowInTicker(false);
+    setPgmPinned(false);
+    setPgmExpiryPreset('7d');
     setPgmModal(true);
   };
 
@@ -1798,6 +1889,12 @@ export function PengurusPortal({
     );
     setPgmIsi(p.isi);
     setPgmShowInTicker(p.showInTicker === true);
+    setPgmPinned(p.pinned === true);
+    const validTtl: PengumumanTtlOption =
+      p.ttlOption === '24h' || p.ttlOption === '3d' || p.ttlOption === '7d'
+        ? p.ttlOption
+        : '7d';
+    setPgmExpiryPreset(validTtl);
     setPgmModal(true);
   };
 
@@ -1809,32 +1906,29 @@ export function PengurusPortal({
       targetRoles: targetPayload,
       targetPeran: targetPayload.includes('ALL') ? 'semua' : (targetPayload as UserAccount['role'][]),
     });
+    const sentOutsidePengurus =
+      !targetPayload.includes('ALL') && !targetPayload.includes(user.role);
     try {
+      const bodyPayload = {
+        judul: pgmJudul,
+        kategori: pgmKategori,
+        prioritas: pgmPrioritas,
+        isi: pgmIsi,
+        targetRoles: targetPayload,
+        targetPeran: targetPayload.includes('ALL') ? 'semua' : targetPayload,
+        showInTicker: pgmShowInTicker,
+        pinned: pgmPinned,
+        ttlOption: pgmExpiryPreset,
+      };
       if (editingPgmId) {
         await apiRequest(`/api/pengumuman/${editingPgmId}`, {
           method: 'PATCH',
-          body: {
-            judul: pgmJudul,
-            kategori: pgmKategori,
-            prioritas: pgmPrioritas,
-            isi: pgmIsi,
-            targetRoles: targetPayload,
-            targetPeran: targetPayload.includes('ALL') ? 'semua' : targetPayload,
-            showInTicker: pgmShowInTicker,
-          },
+          body: bodyPayload,
         });
       } else {
         await apiRequest('/api/pengumuman', {
           method: 'POST',
-          body: {
-            judul: pgmJudul,
-            kategori: pgmKategori,
-            prioritas: pgmPrioritas,
-            isi: pgmIsi,
-            targetRoles: targetPayload,
-            targetPeran: targetPayload.includes('ALL') ? 'semua' : targetPayload,
-            showInTicker: pgmShowInTicker,
-          },
+          body: bodyPayload,
         });
       }
       setPgmModal(false);
@@ -1843,14 +1937,44 @@ export function PengurusPortal({
       setPgmIsi('');
       setPgmTargetRoles(['ALL']);
       setPgmShowInTicker(false);
+      setPgmPinned(false);
+      setPgmExpiryPreset('7d');
       await loadData();
       setNotice(
         editingPgmId
           ? `Pengumuman resmi telah diperbarui (Sasaran: ${targetLabel}).`
+          : sentOutsidePengurus
+          ? `Pengumuman resmi telah dikirim khusus ke portal: ${targetLabel}.`
           : `Pengumuman resmi telah dipublikasikan (Sasaran: ${targetLabel}).`
+      );
+    } catch (err) {
+      setNotice(
+        err instanceof Error ? err.message : 'Gagal menyimpan pengumuman.'
       );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeletePengumuman = async (id: string) => {
+    if (!isTrueSuperadminAccount(user)) {
+      setNotice('Hanya Superadmin yang dapat menghapus pengumuman secara permanen.');
+      return;
+    }
+    setDeletingPgmId(id);
+    try {
+      await apiRequest(`/api/pengumuman/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      setConfirmDeletePgmId(null);
+      setPengumuman((prev) => prev.filter((item) => item.id !== id));
+      setPgmQueryItems((prev) => (prev ? prev.filter((item) => item.id !== id) : prev));
+      await loadData();
+      setNotice('Pengumuman berhasil dihapus permanen.');
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Gagal menghapus pengumuman.');
+    } finally {
+      setDeletingPgmId(null);
     }
   };
 
@@ -4180,51 +4304,243 @@ export function PengurusPortal({
                 }
               />
 
+              {/* Bar Filter Audiens & Status (terhubung langsung ke daftar yang dirender) */}
+              <DataPanel>
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-[#4C635A] dark:text-slate-300">
+                      Filter Audiens
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { id: 'all', label: 'Semua' },
+                          { id: 'umum', label: 'Umum' },
+                          { id: 'dewan_pengasuh', label: 'Dewan Pengasuh' },
+                          { id: 'pengurus', label: 'Pengurus' },
+                          { id: 'asatidz', label: 'Asatidz' },
+                          { id: 'santri', label: 'Santri' },
+                          { id: 'wali_santri', label: 'Wali Santri' },
+                        ] as const
+                      ).map((chip) => (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          onClick={() => setPgmAudienceFilter(chip.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                            pgmAudienceFilter === chip.id
+                              ? 'bg-[#0C3B2E] dark:bg-[#14533E] text-[#F5DC87] border-[#D4AF37]/70'
+                              : 'bg-white dark:bg-[#0D201A] text-[#384E45] dark:text-slate-300 border-[#CBD7D1] dark:border-[#214237] hover:border-[#0C3B2E]/50'
+                          }`}
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 pt-2 border-t border-[#EDF3F0] dark:border-[#19332A]">
+                    <div className="text-[11px] font-semibold text-[#4C635A] dark:text-slate-300">
+                      Filter Durasi Hapus Otomatis
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setPgmTtlFilter('all')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                          pgmTtlFilter === 'all'
+                            ? 'bg-[#0C3B2E] dark:bg-[#14533E] text-[#F5DC87] border-[#D4AF37]/70'
+                            : 'bg-white dark:bg-[#0D201A] text-[#384E45] dark:text-slate-300 border-[#CBD7D1] dark:border-[#214237] hover:border-[#0C3B2E]/50'
+                        }`}
+                      >
+                        Semua Durasi
+                      </button>
+                      {ANNOUNCEMENT_TTL_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setPgmTtlFilter(opt.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                            pgmTtlFilter === opt.id
+                              ? 'bg-[#0C3B2E] dark:bg-[#14533E] text-[#F5DC87] border-[#D4AF37]/70'
+                              : 'bg-white dark:bg-[#0D201A] text-[#384E45] dark:text-slate-300 border-[#CBD7D1] dark:border-[#214237] hover:border-[#0C3B2E]/50'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 pt-2 border-t border-[#EDF3F0] dark:border-[#19332A]">
+                    <div className="text-[11px] font-semibold text-[#4C635A] dark:text-slate-300">
+                      Filter Status
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            { id: 'all', label: 'Semua Status' },
+                            { id: 'aktif', label: 'Aktif' },
+                            { id: 'penting', label: 'Penting' },
+                            { id: 'tersemat', label: 'Tersemat' },
+                            { id: 'segera_berakhir', label: 'Segera Berakhir' },
+                            { id: 'ticker', label: 'Ticker' },
+                          ] as const
+                        ).map((chip) => (
+                          <button
+                            key={chip.id}
+                            type="button"
+                            onClick={() => setPgmStatusFilter(chip.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                              pgmStatusFilter === chip.id
+                                ? 'bg-[#D4AF37] text-[#071F18] border-[#D4AF37]'
+                                : 'bg-white dark:bg-[#0D201A] text-[#384E45] dark:text-slate-300 border-[#CBD7D1] dark:border-[#214237] hover:border-[#0C3B2E]/50'
+                            }`}
+                          >
+                            {chip.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-2 text-[11px] text-[#597067] dark:text-slate-300 tabular-nums">
+                        <span>
+                          {pgmQueryLoading
+                            ? 'Memuat filter...'
+                            : `Menampilkan ${filteredPengumuman.length} dari ${visiblePengumuman.length}`}
+                        </span>
+                        {(pgmAudienceFilter !== 'all' ||
+                          pgmTtlFilter !== 'all' ||
+                          pgmStatusFilter !== 'all') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPgmAudienceFilter('all');
+                              setPgmTtlFilter('all');
+                              setPgmStatusFilter('all');
+                            }}
+                            className="font-semibold text-[#0C3B2E] dark:text-[#E3BA54] underline cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </DataPanel>
+
               <div className="space-y-4">
-                {visiblePengumuman.length === 0 ? (
+                {filteredPengumuman.length === 0 ? (
                   <DataPanel>
                     <p className="text-sm text-[#597067] dark:text-slate-300">
-                      Belum ada pengumuman untuk peran akun Anda saat ini.
+                      {visiblePengumuman.length === 0
+                        ? 'Belum ada pengumuman aktif untuk peran akun Anda saat ini.'
+                        : 'Tidak ada pengumuman yang cocok dengan filter audiens, durasi, atau status yang dipilih.'}
                     </p>
                   </DataPanel>
                 ) : (
-                  visiblePengumuman.map((p) => (
-                    <DataPanel key={p.id}>
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#597067] dark:text-slate-300 mb-1.5">
-                        <span>
-                          {p.kategori} · {formatDateId(p.tanggalPublikasi)}
-                        </span>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {p.showInTicker === true && (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-[#9A721A] dark:text-[#E8C55A] border border-[#D4AF37]/50 text-[11px] font-semibold">
-                              Tayang di Ticker
-                            </span>
-                          )}
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#0C3B2E]/10 dark:bg-[#14533E]/60 text-[#0C3B2E] dark:text-[#E3BA54] border border-[#0C3B2E]/20 dark:border-[#D4AF37]/30 text-[11px] font-semibold">
-                            Sasaran: {formatAnnouncementTargetLabel(p)}
+                  filteredPengumuman.map((p) => {
+                    const expiringSoon = isAnnouncementExpiringSoon(p);
+                    const isConfirmingDelete = confirmDeletePgmId === p.id;
+                    const isDeleting = deletingPgmId === p.id;
+                    return (
+                      <DataPanel key={p.id}>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#597067] dark:text-slate-300 mb-1.5">
+                          <span>
+                            {p.kategori} · {formatDateId(p.tanggalPublikasi)}
                           </span>
-                          {p.prioritas === 'penting' && (
-                            <StatusIndicator label="Prioritas Penting" tone="warning" />
-                          )}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {p.pinned === true && (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-[#0C3B2E] dark:text-emerald-200 border border-[#1C6B54]/30 text-[11px] font-semibold">
+                                Tersemat
+                              </span>
+                            )}
+                            {p.showInTicker === true && (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-[#9A721A] dark:text-[#E8C55A] border border-[#D4AF37]/50 text-[11px] font-semibold">
+                                Tayang di Ticker
+                              </span>
+                            )}
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#0C3B2E]/10 dark:bg-[#14533E]/60 text-[#0C3B2E] dark:text-[#E3BA54] border border-[#0C3B2E]/20 dark:border-[#D4AF37]/30 text-[11px] font-semibold">
+                              Sasaran: {formatAnnouncementTargetLabel(p)}
+                            </span>
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-50 dark:bg-[#0D201A] text-[#526B61] dark:text-slate-300 border border-[#CBD7D1] dark:border-[#214237] text-[11px] font-semibold">
+                              Durasi: {formatAnnouncementTtlLabel(p.ttlOption)}
+                            </span>
+                            {p.expiresAt && (
+                              <span
+                                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                                  expiringSoon
+                                    ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-200 border-rose-300 dark:border-rose-700/60'
+                                    : 'bg-slate-50 dark:bg-[#0D201A] text-[#526B61] dark:text-slate-300 border-[#CBD7D1] dark:border-[#214237]'
+                                }`}
+                              >
+                                {expiringSoon
+                                  ? `Segera berakhir (${formatDateId(p.expiresAt.slice(0, 10))})`
+                                  : `Berakhir ${formatDateId(p.expiresAt.slice(0, 10))}`}
+                              </span>
+                            )}
+                            {p.prioritas === 'penting' && (
+                              <StatusIndicator label="Prioritas Penting" tone="warning" />
+                            )}
+                          </div>
                         </div>
-                      </div>
-                      <h3 className="font-display text-base font-bold text-[#0C3B2E] dark:text-emerald-200">{p.judul}</h3>
-                      <p className="mt-2 text-sm text-[#384E45] dark:text-slate-200 leading-relaxed">{p.isi}</p>
-                      <div className="mt-3 pt-3 border-t border-[#EDF3F0] dark:border-[#19332A] flex flex-wrap items-center justify-between gap-2 text-xs text-[#647D73] dark:text-slate-400">
-                        <span>
-                          {p.penulis} · {p.jabatanPenulis}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => openEditPengumumanModal(p)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#CBD7D1] dark:border-[#214237] hover:bg-[#EDF5F0] dark:hover:bg-[#132B23] text-[#0C3B2E] dark:text-emerald-200 text-[11px] font-semibold cursor-pointer"
-                        >
-                          <Pencil className="w-3 h-3" />
-                          <span>Edit / Atur Ticker</span>
-                        </button>
-                      </div>
-                    </DataPanel>
-                  ))
+                        <h3 className="font-display text-base font-bold text-[#0C3B2E] dark:text-emerald-200">
+                          {p.judul}
+                        </h3>
+                        <p className="mt-2 text-sm text-[#384E45] dark:text-slate-200 leading-relaxed">
+                          {p.isi}
+                        </p>
+                        <div className="mt-3 pt-3 border-t border-[#EDF3F0] dark:border-[#19332A] flex flex-wrap items-center justify-between gap-2 text-xs text-[#647D73] dark:text-slate-400">
+                          <span>
+                            {p.penulis} · {p.jabatanPenulis}
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditPengumumanModal(p)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#CBD7D1] dark:border-[#214237] hover:bg-[#EDF5F0] dark:hover:bg-[#132B23] text-[#0C3B2E] dark:text-emerald-200 text-[11px] font-semibold cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>Edit / Atur</span>
+                            </button>
+
+                            {isTrueSuperadminAccount(user) &&
+                              (isConfirmingDelete ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={isDeleting}
+                                    onClick={() => setConfirmDeletePgmId(null)}
+                                    className="px-2.5 py-1 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-[#597067] dark:text-slate-300 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                                  >
+                                    Batal
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isDeleting}
+                                    onClick={() => void handleDeletePengumuman(p.id)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                    <span>{isDeleting ? 'Menghapus...' : 'Ya, Hapus'}</span>
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeletePgmId(p.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-800/70 hover:bg-rose-50 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>Hapus</span>
+                                </button>
+                              ))}
+                          </div>
+                        </div>
+                      </DataPanel>
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -4845,6 +5161,59 @@ export function PengurusPortal({
                 placeholder="Tuliskan isi pengumuman atau edaran secara lengkap..."
                 className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0B2E22] text-[#14241E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/50 dark:caret-amber-400 focus:outline-none focus:border-[#0C3B2E] dark:focus:border-[#D4AF37]"
               />
+            </div>
+
+            <div className="space-y-2 p-3 rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-[#F7FAF8] dark:bg-[#0B1C16]">
+              <div className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                Hapus Otomatis (Kedaluwarsa)
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {ANNOUNCEMENT_TTL_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setPgmExpiryPreset(opt.id)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
+                      pgmExpiryPreset === opt.id
+                        ? 'bg-[#0C3B2E] dark:bg-[#14533E] text-[#F5DC87] border-[#D4AF37]/70'
+                        : 'bg-white dark:bg-[#0D201A] text-[#1F352D] dark:text-slate-200 border-[#CBD7D1] dark:border-[#214237]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-[#597067] dark:text-slate-300 leading-snug">
+                Pilih 1 dari 3 durasi. Pengumuman akan disembunyikan dan dihapus otomatis setelah melewati batas waktu.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-[#F7FAF8] dark:bg-[#0B1C16]">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                  Sematkan untuk Semua (Termasuk Akun Baru)
+                </div>
+                <p className="text-[11px] text-[#597067] dark:text-slate-300 mt-0.5 leading-snug">
+                  Akun yang baru terdaftar tetap melihat pengumuman aktif ini sesuai sasaran perannya.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={pgmPinned}
+                onClick={() => setPgmPinned((prev) => !prev)}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                  pgmPinned
+                    ? 'bg-[#0C3B2E] dark:bg-[#D4AF37]'
+                    : 'bg-slate-300 dark:bg-[#214237]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                    pgmPinned ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
             </div>
 
             <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-[#CBD7D1] dark:border-[#214237] bg-[#F7FAF8] dark:bg-[#0B1C16]">

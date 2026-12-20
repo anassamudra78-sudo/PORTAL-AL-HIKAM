@@ -25,7 +25,11 @@ import {
   parseJadwalTimeRange,
   sortJadwalByJenjangKelas,
 } from '../../lib/jadwalUtils';
-import { resolveAnnouncementTargetRoles } from '../../lib/notificationsRead';
+import {
+  isAnnouncementExpired,
+  isAnnouncementOutsideActiveWindow,
+  resolveAnnouncementTargetRoles,
+} from '../../lib/notificationsRead';
 import { usePrayerSchedule } from '../../lib/prayerTimes';
 import {
   getTickerFontClass,
@@ -58,10 +62,13 @@ const STAFF_ROLES: UserRole[] = ['dewan_pengasuh', 'pengurus', 'asatidz', 'super
 
 function isAnnouncementVisibleInPortal(
   item: PengumumanRecord,
-  portalRole?: UserRole
+  portalRole: UserRole | undefined,
+  nowMs: number
 ): boolean {
   if (!portalRole) return false;
+  if (isAnnouncementExpired(item, nowMs)) return false;
   if (portalRole === 'dewan_pengasuh' || portalRole === 'superadmin') return true;
+  if (isAnnouncementOutsideActiveWindow(item, nowMs)) return false;
   const resolved = resolveAnnouncementTargetRoles(item);
   if (resolved === 'ALL') return true;
   return resolved.includes(portalRole);
@@ -192,7 +199,7 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
 
     // 5. Pengumuman & Edaran (Khusus yang ditayangkan manual via sakelar showInTicker === true & sesuai portal)
     const optedInAnnouncements = safePengumumanList.filter(
-      (p) => p && p.showInTicker === true && isAnnouncementVisibleInPortal(p, portalRole)
+      (p) => p && p.showInTicker === true && isAnnouncementVisibleInPortal(p, portalRole, now.getTime())
     );
     for (const pgm of optedInAnnouncements) {
       const cleanBody = (pgm.isi || '').replace(/\s+/g, ' ').trim();
@@ -235,6 +242,7 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
     liburanData,
     safePengumumanList,
     tickerConfig,
+    now,
   ]);
 
   // Ukur lebar set pertama agar animasi CSS translate3d(-50%) seamless di layar HP maupun tablet

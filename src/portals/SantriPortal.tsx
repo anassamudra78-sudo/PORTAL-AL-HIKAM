@@ -264,7 +264,7 @@ export function SantriPortal({
         apiRequest<{ data: AbsensiRecord[] }>('/api/absensi'),
         apiRequest<{ data: NilaiRecord[] }>('/api/nilai'),
         apiRequest<{ data: HafalanRecord[] }>('/api/hafalan'),
-        apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman'),
+        apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman?portalRole=santri'),
         apiRequest<{ data: KedisiplinanRecord[] }>('/api/kedisiplinan'),
         apiRequest<{ data: PerizinanRecord[] }>('/api/perizinan'),
         apiRequest<{ tagihan: TagihanRecord[] }>('/api/keuangan').catch(() => ({

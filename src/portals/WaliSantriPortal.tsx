@@ -376,7 +376,7 @@ export function WaliSantriPortal({
         apiRequest<{ data: NilaiRecord[] }>('/api/nilai'),
         apiRequest<{ tagihan: TagihanRecord[] }>('/api/keuangan'),
         apiRequest<{ data: PerizinanRecord[] }>('/api/perizinan'),
-        apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman'),
+        apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman?portalRole=wali_santri'),
         apiRequest<{ data: KedisiplinanRecord[] }>('/api/kedisiplinan'),
         apiRequest<{ data: KelasRecord[] }>('/api/kelas').catch(() => ({
           data: [] as KelasRecord[],

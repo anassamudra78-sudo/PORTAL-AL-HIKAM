@@ -155,42 +155,214 @@ export function formatAnnouncementTargetLabel(
   return resolved.map((r) => ROLE_DISPLAY_SHORT[r] || r).join(', ');
 }
 
+const LEGACY_ACTIVE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+export const ANNOUNCEMENT_TTL_OPTIONS: Array<{
+  id: '24h' | '3d' | '7d';
+  label: string;
+  durationMs: number;
+}> = [
+  { id: '24h', label: '24 Jam', durationMs: 24 * 60 * 60 * 1000 },
+  { id: '3d', label: '3 Hari', durationMs: 3 * 24 * 60 * 60 * 1000 },
+  { id: '7d', label: '1 Minggu', durationMs: 7 * 24 * 60 * 60 * 1000 },
+];
+
+export function formatAnnouncementTtlLabel(ttl?: string | null): string {
+  if (ttl === '24h') return '24 Jam';
+  if (ttl === '3d') return '3 Hari';
+  if (ttl === '7d') return '1 Minggu';
+  return '1 Minggu';
+}
+
+export function getNotifCutoffStorageKey(userId: string): string {
+  const safeUserId = (userId || 'anon').trim() || 'anon';
+  return `alhikam_notif_cutoff_${safeUserId}`;
+}
+
+export function getAnnouncementPublishedMs(
+  item: Pick<PengumumanRecord, 'createdAt' | 'tanggalPublikasi'>
+): number | null {
+  const raw = item.createdAt || item.tanggalPublikasi;
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+    ? `${trimmed}T00:00:00`
+    : trimmed;
+  const ms = new Date(normalized).getTime();
+  return Number.isNaN(ms) ? null : ms;
+}
+
+export function getAnnouncementExpiresMs(
+  item: Pick<PengumumanRecord, 'expiresAt'>
+): number | null {
+  if (!item.expiresAt || typeof item.expiresAt !== 'string') return null;
+  const trimmed = item.expiresAt.trim();
+  if (!trimmed) return null;
+  const ms = new Date(trimmed).getTime();
+  return Number.isNaN(ms) ? null : ms;
+}
+
+export function isAnnouncementExpired(
+  item: Pick<PengumumanRecord, 'expiresAt'>,
+  nowMs: number = Date.now()
+): boolean {
+  const expMs = getAnnouncementExpiresMs(item);
+  return expMs !== null && expMs <= nowMs;
+}
+
+export function pruneExpiredAnnouncements(
+  items: PengumumanRecord[],
+  nowMs: number = Date.now()
+): PengumumanRecord[] {
+  return items.filter((item) => item && !isAnnouncementExpired(item, nowMs));
+}
+
+export function isAnnouncementExpiringSoon(
+  item: Pick<PengumumanRecord, 'expiresAt'>,
+  nowMs: number = Date.now()
+): boolean {
+  const expMs = getAnnouncementExpiresMs(item);
+  if (expMs === null || expMs <= nowMs) return false;
+  return expMs - nowMs <= 24 * 60 * 60 * 1000;
+}
+
+export function isAnnouncementOutsideActiveWindow(
+  item: Pick<PengumumanRecord, 'createdAt' | 'tanggalPublikasi' | 'expiresAt' | 'pinned'>,
+  nowMs: number = Date.now()
+): boolean {
+  if (item.pinned === true) return false;
+  if (getAnnouncementExpiresMs(item) !== null) return false;
+  const pubMs = getAnnouncementPublishedMs(item);
+  if (pubMs === null) return false;
+  return nowMs - pubMs > LEGACY_ACTIVE_WINDOW_MS;
+}
+
+export function isAnnouncementVisibleForRole(
+  item: Pick<PengumumanRecord, 'targetPeran' | 'targetRoles'>,
+  effectiveRole: UserRole
+): boolean {
+  if (effectiveRole === 'superadmin' || effectiveRole === 'dewan_pengasuh') {
+    return true;
+  }
+  const resolved = resolveAnnouncementTargetRoles(item);
+  if (resolved === 'ALL') {
+    return true;
+  }
+  return resolved.includes(effectiveRole);
+}
+
+function getOrInitNewUserNotifCutoffMs(userId: string, nowMs: number = Date.now()): number | null {
+  if (typeof window === 'undefined' || !userId) return null;
+  try {
+    const cutoffKey = getNotifCutoffStorageKey(userId);
+    const existing = window.localStorage.getItem(cutoffKey);
+    if (existing) {
+      const parsed = Number(existing);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    }
+    // Jika pengguna sudah pernah memiliki riwayat baca, jangan memotong pengumuman lama secara retroaktif
+    const hasReadHistory = Boolean(window.localStorage.getItem(getReadNotificationStorageKey(userId)));
+    if (hasReadHistory) {
+      return null;
+    }
+    // Akun baru: sembunyikan pengumuman non-pin yang terbit sebelum waktu login/daftar pertama kali
+    window.localStorage.setItem(cutoffKey, String(nowMs));
+    return nowMs;
+  } catch {
+    return null;
+  }
+}
+
 export function filterPengumumanForUser(
   items: PengumumanRecord[],
   user: Pick<UserAccount, 'role' | 'roles' | 'authenticatedRole'> & {
     id?: string;
     nama?: string;
+    createdAt?: string;
+  },
+  options?: {
+    nowMs?: number;
+    cutoffMs?: number | null;
   }
 ): PengumumanRecord[] {
-  const userRoles = getUserRoles(user);
-  const activeRole = user.authenticatedRole ?? user.role;
-  const isSuperadminOrPengasuh =
-    activeRole === 'superadmin' ||
-    activeRole === 'dewan_pengasuh' ||
-    user.role === 'dewan_pengasuh' ||
-    userRoles.includes('superadmin') ||
-    userRoles.includes('dewan_pengasuh');
+  const nowMs = options?.nowMs ?? Date.now();
+  // Gunakan role portal aktif (effectiveRole), BUKAN authenticatedRole / union user.roles
+  const effectiveRole: UserRole = user.role;
+  const isOversightMode =
+    effectiveRole === 'superadmin' || effectiveRole === 'dewan_pengasuh';
+  const isSuperadminPreviewing =
+    (user.authenticatedRole === 'superadmin' || getUserRoles(user).includes('superadmin')) &&
+    effectiveRole !== 'superadmin';
+
+  const accountCreatedMs =
+    typeof user.createdAt === 'string' && user.createdAt.trim()
+      ? new Date(user.createdAt).getTime()
+      : NaN;
+  const baseCutoffMs =
+    isOversightMode || isSuperadminPreviewing
+      ? null
+      : Number.isFinite(accountCreatedMs)
+      ? Math.max(accountCreatedMs, options?.cutoffMs ?? 0)
+      : options?.cutoffMs ?? null;
 
   return items.filter((item) => {
-    if (isSuperadminOrPengasuh) return true;
-    if (user.id && item.penulisId && item.penulisId === user.id) {
-      return true;
+    if (!item) return false;
+    // 1. Selalu buang pengumuman yang sudah melewati expiresAt
+    if (isAnnouncementExpired(item, nowMs)) return false;
+
+    // 2. Isolasi audiens ketat berdasarkan effectiveRole portal aktif
+    if (!isAnnouncementVisibleForRole(item, effectiveRole)) return false;
+
+    // 3. Mode oversight (Superadmin / Dewan Pengasuh) tetap melihat semua pengumuman aktif
+    if (isOversightMode) return true;
+
+    // 4. Pengumuman aktif yang di-pin untuk umum (ALL) tetap terlihat oleh akun baru
+    if (item.pinned === true && resolveAnnouncementTargetRoles(item) === 'ALL') return true;
+
+    // 5. Sembunyikan pengumuman lama tanpa expiresAt yang melewati batas aktif 30 hari
+    if (isAnnouncementOutsideActiveWindow(item, nowMs)) return false;
+
+    // 6. Sembunyikan pengumuman yang terbit sebelum waktu pembuatan/aktivasi akun baru
+    if (baseCutoffMs !== null) {
+      const pubMs = getAnnouncementPublishedMs(item);
+      if (pubMs !== null && pubMs < baseCutoffMs) {
+        return false;
+      }
     }
-    const resolved = resolveAnnouncementTargetRoles(item);
-    if (resolved === 'ALL') {
-      return true;
-    }
-    return resolved.includes(user.role) || userRoles.some((role) => resolved.includes(role));
+
+    return true;
   });
 }
 
 export function useNotificationInbox(
-  user: Pick<UserAccount, 'id' | 'nama' | 'role' | 'roles' | 'authenticatedRole'>,
+  user: Pick<UserAccount, 'id' | 'nama' | 'role' | 'roles' | 'authenticatedRole'> & {
+    createdAt?: string;
+  },
   rawPengumuman: PengumumanRecord[]
 ) {
   const [storedReadIds, setStoredReadIds] = useState<string[]>(() =>
     loadReadNotificationIds(user.id)
   );
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+
+  const userCutoffMs = useMemo(() => {
+    const isOversight = user.role === 'superadmin' || user.role === 'dewan_pengasuh';
+    const isSuperadminPreview =
+      (user.authenticatedRole === 'superadmin' || getUserRoles(user).includes('superadmin')) &&
+      user.role !== 'superadmin';
+    if (isOversight || isSuperadminPreview) return null;
+    return getOrInitNewUserNotifCutoffMs(user.id);
+  }, [user.id, user.role, user.authenticatedRole, user.roles]);
+
+  // Perbarui ticker kedaluwarsa tiap 30 detik agar item yang habis masa berlakunya langsung terbuang
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const timer = window.setInterval(() => {
+      setNowTick(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     setStoredReadIds(loadReadNotificationIds(user.id));
@@ -224,8 +396,12 @@ export function useNotificationInbox(
   }, [user.id]);
 
   const notifications = useMemo(
-    () => filterPengumumanForUser(rawPengumuman, user),
-    [rawPengumuman, user]
+    () =>
+      filterPengumumanForUser(rawPengumuman, user, {
+        nowMs: nowTick,
+        cutoffMs: userCutoffMs,
+      }),
+    [rawPengumuman, user, nowTick, userCutoffMs]
   );
 
   // Sinkronkan field readBy dari item pengumuman jika tersedia

@@ -5232,39 +5232,130 @@ export function createApiRouter(): Router {
   // =========================================================================
 
   router.get('/pengumuman', requireAuth, (req: AuthenticatedRequest, res) => {
+    const nowMs = Date.now();
+    store.pengumuman = store.pengumuman.filter((p) => {
+      if (!p?.expiresAt || typeof p.expiresAt !== 'string') return true;
+      const expMs = new Date(p.expiresAt).getTime();
+      return Number.isNaN(expMs) || expMs > nowMs;
+    });
+
     const user = req.user!;
     const userRoles = getUserRoles(user);
-    const activeRole = user.authenticatedRole ?? user.role;
-    const isSuperadminOrPengasuh =
-      activeRole === 'superadmin' ||
-      activeRole === 'dewan_pengasuh' ||
-      user.role === 'dewan_pengasuh' ||
-      userRoles.includes('superadmin') ||
-      userRoles.includes('dewan_pengasuh');
+    const validPortalRoles: UserRole[] = [
+      'superadmin',
+      'dewan_pengasuh',
+      'pengurus',
+      'asatidz',
+      'santri',
+      'wali_santri',
+    ];
+    const requestedPortalRoleRaw = cleanStr(req.query?.portalRole, 30) as UserRole;
+    const isRealSuperadmin =
+      user.role === 'superadmin' ||
+      user.authenticatedRole === 'superadmin' ||
+      userRoles.includes('superadmin');
+    const effectiveRole: UserRole = validPortalRoles.includes(requestedPortalRoleRaw)
+      ? isRealSuperadmin || userRoles.includes(requestedPortalRoleRaw)
+        ? requestedPortalRoleRaw
+        : user.role
+      : user.role;
+    const isOversightMode =
+      effectiveRole === 'superadmin' || effectiveRole === 'dewan_pengasuh';
+    const isSuperadminPreviewing = isRealSuperadmin && effectiveRole !== 'superadmin';
+    const legacyActiveWindowMs = 30 * 24 * 60 * 60 * 1000;
+
+    const audienceFilter = cleanStr(req.query?.audience, 30);
+    const ttlFilter = cleanStr(req.query?.ttl, 10);
+    const statusFilter = cleanStr(req.query?.status, 24);
+
+    const storedUser = store.users.find((u) => u.id === user.id) as
+      | (typeof store.users[number] & { createdAt?: string })
+      | undefined;
+    const accountCreatedMs =
+      !isOversightMode &&
+      !isSuperadminPreviewing &&
+      typeof storedUser?.createdAt === 'string' &&
+      storedUser.createdAt.trim()
+        ? new Date(storedUser.createdAt).getTime()
+        : NaN;
 
     const list = store.pengumuman.filter((p) => {
-      if (isSuperadminOrPengasuh) return true;
-      if (p.penulisId && p.penulisId === user.id) return true;
+      if (!p) return false;
+
+      let targetsAll = false;
+      let resolvedTargetList: UserRole[] = [];
       if (Array.isArray(p.targetRoles) && p.targetRoles.length > 0) {
         if (
           p.targetRoles.some(
             (r) => typeof r === 'string' && (r.toUpperCase() === 'ALL' || r.toLowerCase() === 'semua')
           )
         ) {
-          return true;
+          targetsAll = true;
+        } else {
+          resolvedTargetList = p.targetRoles.filter((r): r is UserRole =>
+            validPortalRoles.includes(r as UserRole)
+          );
         }
-        return (
-          p.targetRoles.includes(user.role) ||
-          userRoles.some((r) => p.targetRoles?.includes(r))
+      } else if (
+        p.targetPeran === 'semua' ||
+        (Array.isArray(p.targetPeran) && p.targetPeran.length === 0)
+      ) {
+        targetsAll = true;
+      } else if (Array.isArray(p.targetPeran)) {
+        resolvedTargetList = p.targetPeran.filter((r): r is UserRole =>
+          validPortalRoles.includes(r as UserRole)
         );
       }
-      return (
-        p.targetPeran === 'semua' ||
-        (Array.isArray(p.targetPeran) &&
-          (p.targetPeran.length === 0 ||
-            p.targetPeran.includes(user.role) ||
-            userRoles.some((r) => p.targetPeran.includes(r))))
-      );
+
+      if (!isOversightMode) {
+        const allowedByAudience = targetsAll || resolvedTargetList.includes(effectiveRole);
+        if (!allowedByAudience) return false;
+
+        const isPinnedForGeneral = p.pinned === true && targetsAll;
+        if (!isPinnedForGeneral) {
+          const pubRaw = p.createdAt || p.tanggalPublikasi;
+          const pubNormalized =
+            typeof pubRaw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(pubRaw.trim())
+              ? `${pubRaw.trim()}T00:00:00`
+              : pubRaw;
+          const pubMs = pubNormalized ? new Date(pubNormalized).getTime() : NaN;
+          if (!p.expiresAt && !Number.isNaN(pubMs) && nowMs - pubMs > legacyActiveWindowMs) {
+            return false;
+          }
+          if (Number.isFinite(accountCreatedMs) && !Number.isNaN(pubMs) && pubMs < accountCreatedMs) {
+            return false;
+          }
+        }
+      }
+
+      if (audienceFilter && audienceFilter !== 'all') {
+        if (audienceFilter === 'umum') {
+          if (!targetsAll) return false;
+        } else if (validPortalRoles.includes(audienceFilter as UserRole)) {
+          if (!targetsAll && !resolvedTargetList.includes(audienceFilter as UserRole)) {
+            return false;
+          }
+        }
+      }
+
+      if (ttlFilter && ttlFilter !== 'all' && ['24h', '3d', '7d'].includes(ttlFilter)) {
+        if ((p.ttlOption ?? '7d') !== ttlFilter) return false;
+      }
+
+      if (statusFilter && statusFilter !== 'all' && statusFilter !== 'aktif') {
+        if (statusFilter === 'penting' && p.prioritas !== 'penting') return false;
+        if (statusFilter === 'tersemat' && p.pinned !== true) return false;
+        if (statusFilter === 'ticker' && p.showInTicker !== true) return false;
+        if (statusFilter === 'segera_berakhir') {
+          if (!p.expiresAt) return false;
+          const expMs = new Date(p.expiresAt).getTime();
+          if (Number.isNaN(expMs) || expMs <= nowMs || expMs - nowMs > 24 * 60 * 60 * 1000) {
+            return false;
+          }
+        }
+      }
+
+      return true;
     });
     res.json({ data: list });
   });
@@ -5284,6 +5375,20 @@ export function createApiRouter(): Router {
         res.status(400).json({ error: 'Judul dan isi pengumuman wajib diisi.' });
         return;
       }
+
+      const ttlDurationMap: Record<'24h' | '3d' | '7d', number> = {
+        '24h': 24 * 60 * 60 * 1000,
+        '3d': 3 * 24 * 60 * 60 * 1000,
+        '7d': 7 * 24 * 60 * 60 * 1000,
+      };
+      const requestedTtl = cleanStr(req.body?.ttlOption, 10);
+      const ttlOption: '24h' | '3d' | '7d' =
+        requestedTtl === '24h' || requestedTtl === '3d' || requestedTtl === '7d'
+          ? requestedTtl
+          : '7d';
+      const createdAtMs = Date.now();
+      const nowIso = new Date(createdAtMs).toISOString();
+      const expiresAt = new Date(createdAtMs + ttlDurationMap[ttlOption]).toISOString();
 
       const validKat: PengumumanRecord['kategori'][] = [
         'Akademik',
@@ -5337,7 +5442,11 @@ export function createApiRouter(): Router {
         penulisId: req.user!.id,
         penulis: req.user!.nama,
         jabatanPenulis: req.user!.jabatan,
-        tanggalPublikasi: new Date().toISOString().slice(0, 10),
+        tanggalPublikasi: nowIso.slice(0, 10),
+        createdAt: nowIso,
+        ttlOption,
+        expiresAt,
+        pinned: req.body?.pinned === true,
         prioritas,
         showInTicker: req.body?.showInTicker === true,
       };
@@ -5363,13 +5472,109 @@ export function createApiRouter(): Router {
       if (typeof req.body?.isi === 'string' && req.body.isi.trim()) {
         target.isi = cleanStr(req.body.isi, 800);
       }
+      if (typeof req.body?.kategori === 'string') {
+        const validKat: PengumumanRecord['kategori'][] = [
+          'Akademik',
+          'Keamanan',
+          'Keuangan',
+          'Kegiatan',
+          'Kebijakan',
+        ];
+        if (validKat.includes(req.body.kategori as PengumumanRecord['kategori'])) {
+          target.kategori = req.body.kategori as PengumumanRecord['kategori'];
+        }
+      }
       if (typeof req.body?.showInTicker === 'boolean') {
         target.showInTicker = req.body.showInTicker;
+      }
+      if (typeof req.body?.pinned === 'boolean') {
+        target.pinned = req.body.pinned;
       }
       if (req.body?.prioritas === 'penting' || req.body?.prioritas === 'normal') {
         target.prioritas = req.body.prioritas;
       }
+      if (req.body?.ttlOption !== undefined) {
+        const ttlDurationMap: Record<'24h' | '3d' | '7d', number> = {
+          '24h': 24 * 60 * 60 * 1000,
+          '3d': 3 * 24 * 60 * 60 * 1000,
+          '7d': 7 * 24 * 60 * 60 * 1000,
+        };
+        const nextTtl = cleanStr(req.body.ttlOption, 10);
+        if (nextTtl !== '24h' && nextTtl !== '3d' && nextTtl !== '7d') {
+          res.status(400).json({
+            error: 'Pilihan durasi kedaluwarsa harus 24 Jam, 3 Hari, atau 1 Minggu.',
+          });
+          return;
+        }
+        target.ttlOption = nextTtl;
+        target.expiresAt = new Date(Date.now() + ttlDurationMap[nextTtl]).toISOString();
+      } else if (
+        req.body?.expiresAt !== undefined &&
+        req.body?.expiresAt !== null &&
+        req.body?.expiresAt !== ''
+      ) {
+        const expStr = cleanStr(req.body.expiresAt, 50);
+        const expMs = new Date(expStr).getTime();
+        if (Number.isNaN(expMs)) {
+          res.status(400).json({ error: 'Tanggal/waktu kedaluwarsa tidak valid.' });
+          return;
+        }
+        target.expiresAt = new Date(expMs).toISOString();
+      }
+      if (req.body?.targetRoles !== undefined || req.body?.targetPeran !== undefined) {
+        const validRoles: UserRole[] = [
+          'dewan_pengasuh',
+          'wali_santri',
+          'santri',
+          'pengurus',
+          'asatidz',
+        ];
+        const targetRaw = req.body?.targetRoles ?? req.body?.targetPeran;
+        const targetRawArr = Array.isArray(targetRaw)
+          ? targetRaw
+          : typeof targetRaw === 'string' && targetRaw.trim()
+          ? [targetRaw.trim()]
+          : [];
+        const requestsAll =
+          targetRawArr.length === 0 ||
+          targetRawArr.some(
+            (r) =>
+              typeof r === 'string' &&
+              (r.trim().toUpperCase() === 'ALL' || r.trim().toLowerCase() === 'semua')
+          );
+        const filteredTargets = requestsAll
+          ? []
+          : Array.from(
+              new Set(
+                targetRawArr.filter((r): r is UserRole => validRoles.includes(r as UserRole))
+              )
+            );
+        target.targetPeran = filteredTargets.length > 0 ? filteredTargets : 'semua';
+        target.targetRoles = filteredTargets.length > 0 ? filteredTargets : ['ALL'];
+      }
       res.json({ data: target });
+    }
+  );
+
+  router.delete(
+    '/pengumuman/:id',
+    requireAuth,
+    requireRole(['superadmin']),
+    (req: AuthenticatedRequest, res) => {
+      const user = req.user!;
+      if (!isTrueSuperadminAccount(user)) {
+        res.status(403).json({
+          error: 'Hanya Superadmin yang dapat menghapus pengumuman secara permanen.',
+        });
+        return;
+      }
+      const idx = store.pengumuman.findIndex((p) => p.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Data pengumuman tidak ditemukan.' });
+        return;
+      }
+      store.pengumuman.splice(idx, 1);
+      res.json({ deletedId: req.params.id });
     }
   );
 

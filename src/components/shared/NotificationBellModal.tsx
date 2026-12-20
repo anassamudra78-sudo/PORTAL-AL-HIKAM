@@ -9,13 +9,17 @@ import {
   ChevronDown,
   ChevronUp,
   RefreshCw,
+  Trash2,
 } from 'lucide-react';
 import {
   extractUserLinkedSantriIds,
   getUserRoles,
+  isTrueSuperadminAccount,
   type PengumumanRecord,
   type UserAccount,
 } from '../../shared/types';
+import { apiRequest } from '../../lib/api';
+import { REALTIME_SYNC_EVENT } from '../../lib/portalBackend';
 import { formatDateId } from '../../lib/format';
 import { formatAnnouncementTargetLabel } from '../../lib/notificationsRead';
 import {
@@ -74,6 +78,39 @@ export function NotificationBellModal({
     type: 'ok' | 'err';
     text: string;
   } | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [hiddenDeletedIds, setHiddenDeletedIds] = useState<string[]>([]);
+  const isSuperadmin = isTrueSuperadminAccount(user);
+
+  const handleDeleteNotification = async (id: string) => {
+    if (!isSuperadmin) return;
+    setDeletingId(id);
+    try {
+      await apiRequest(`/api/pengumuman/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      setHiddenDeletedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+      setConfirmDeleteId(null);
+      if (expandedId === id) setExpandedId(null);
+      setPushFeedback({
+        type: 'ok',
+        text: 'Pengumuman berhasil dihapus permanen dari semua portal.',
+      });
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key: 'pengumuman' } })
+        );
+      }
+    } catch (err) {
+      setPushFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Gagal menghapus pengumuman.',
+      });
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   const syncTokenStatus = useCallback(() => {
     if (typeof window !== 'undefined' && 'Notification' in window) {
@@ -87,6 +124,8 @@ export function NotificationBellModal({
     if (!open) {
       setExpandedId(null);
       setPushFeedback(null);
+      setConfirmDeleteId(null);
+      setHiddenDeletedIds([]);
       return;
     }
     syncTokenStatus();
@@ -282,22 +321,29 @@ export function NotificationBellModal({
           />
         ) : (
           <div className="space-y-2.5">
-            {notifications.map((item) => {
+            {notifications
+              .filter((item) => !hiddenDeletedIds.includes(item.id))
+              .map((item) => {
               const read = isRead(item.id);
               const expanded = expandedId === item.id;
+              const isConfirmingDelete = confirmDeleteId === item.id;
+              const isDeleting = deletingId === item.id;
 
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  onClick={() => handleItemClick(item)}
-                  aria-expanded={expanded}
-                  className={`w-full text-left rounded-2xl border p-3.5 sm:p-4 transition-all cursor-pointer ${
+                  className={`w-full rounded-2xl border p-3.5 sm:p-4 transition-all ${
                     read
                       ? 'bg-slate-50/75 dark:bg-[#0A1914] border-slate-200/80 dark:border-[#19332A] hover:bg-slate-100/70 dark:hover:bg-[#0F241D]'
                       : 'bg-[#F1FAF5] dark:bg-[#122D23] border-[#1C6B54]/35 dark:border-[#D4AF37]/50 shadow-xs hover:bg-[#E8F6EE] dark:hover:bg-[#16362B]'
                   }`}
                 >
+                  <button
+                    type="button"
+                    onClick={() => handleItemClick(item)}
+                    aria-expanded={expanded}
+                    className="w-full text-left cursor-pointer"
+                  >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-2.5 min-w-0 flex-1">
                       <span
@@ -325,8 +371,18 @@ export function NotificationBellModal({
                               Dibaca
                             </span>
                           )}
+                          {item.pinned === true && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#0B3D2E]/10 dark:bg-[#14533E]/60 text-[#0B3D2E] dark:text-[#E8C55A] font-semibold text-[10px]">
+                              Tersemat
+                            </span>
+                          )}
                           {item.prioritas === 'penting' && (
                             <StatusIndicator label="Penting" tone="warning" />
+                          )}
+                          {item.expiresAt && (
+                            <span className="text-[10px] text-[#647D73] dark:text-slate-400">
+                              Berakhir {formatDateId(item.expiresAt.slice(0, 10))}
+                            </span>
                           )}
                         </div>
 
@@ -375,6 +431,45 @@ export function NotificationBellModal({
                     </span>
                   </div>
                 </button>
+
+                {isSuperadmin && (
+                  <div className="mt-2.5 pt-2 border-t border-[#DCEAE2]/80 dark:border-[#19332A] flex items-center justify-end gap-1.5">
+                    {isConfirmingDelete ? (
+                      <>
+                        <span className="text-[11px] text-rose-700 dark:text-rose-300 font-medium mr-auto">
+                          Hapus permanen dari semua portal?
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2.5 py-1 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-[#597067] dark:text-slate-300 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={() => void handleDeleteNotification(item.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>{isDeleting ? 'Menghapus...' : 'Ya, Hapus'}</span>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(item.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-800/70 hover:bg-rose-50 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Hapus</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
               );
             })}
           </div>

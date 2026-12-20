@@ -432,7 +432,7 @@ export function DewanPengasuhPortal({
           apiRequest<{ data: AdminAccountView[] }>('/api/admin/accounts'),
           apiRequest<{ data: AuditLogRecord[] }>('/api/admin/audit-logs'),
           apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian'),
-          apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman').catch(() => ({
+          apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman?portalRole=dewan_pengasuh').catch(() => ({
             data: [] as PengumumanRecord[],
           })),
           apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({

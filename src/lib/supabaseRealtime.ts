@@ -57,15 +57,21 @@ export function startPortalRealtimeSubscription(
   };
 
   const evaluatePengumumanDiff = (list: PengumumanRecord[], emitNotifications: boolean) => {
+    const nowMs = Date.now();
+    const activeList = list.filter((item) => {
+      if (!item || typeof item.id !== 'string' || !item.id) return false;
+      if (!item.expiresAt || typeof item.expiresAt !== 'string') return true;
+      const expMs = new Date(item.expiresAt).getTime();
+      return Number.isNaN(expMs) || expMs > nowMs;
+    });
     if (!snapshotReady) {
-      for (const item of list) {
-        if (item?.id) knownPengumumanIds.add(item.id);
+      for (const item of activeList) {
+        knownPengumumanIds.add(item.id);
       }
       return;
     }
     const added: PengumumanRecord[] = [];
-    for (const item of list) {
-      if (!item || typeof item.id !== 'string' || !item.id) continue;
+    for (const item of activeList) {
       if (!knownPengumumanIds.has(item.id)) {
         knownPengumumanIds.add(item.id);
         added.push(item);

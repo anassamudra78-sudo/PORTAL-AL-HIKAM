@@ -597,6 +597,7 @@ export interface KasSantriRecord {
 }
 
 export type PengumumanTargetRole = UserRole | 'ALL';
+export type PengumumanTtlOption = '24h' | '3d' | '7d';
 
 export interface PengumumanRecord {
   id: string;
@@ -609,6 +610,10 @@ export interface PengumumanRecord {
   penulis: string;
   jabatanPenulis: string;
   tanggalPublikasi: string;
+  createdAt?: string;
+  ttlOption?: PengumumanTtlOption;
+  expiresAt?: string | null;
+  pinned?: boolean;
   prioritas: 'normal' | 'penting';
   showInTicker?: boolean;
   readBy?: string[];
