@@ -40,6 +40,7 @@ import {
 } from '../shared/types';
 import { apiAddWaliChild, apiRequest, lookupSantriByNisForWali } from '../lib/api';
 import { formatDateId, formatDateTimeId, formatRupiah } from '../lib/format';
+import { getJakartaNowParts } from '../lib/jadwalUtils';
 import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
 import { usePortalSwrCache } from '../lib/portalSwrCache';
 import {
@@ -63,109 +64,44 @@ import {
   StatusIndicator,
 } from '../components/ui/Primitives';
 
-const DEFAULT_JADWAL_HARIAN: JadwalHarianItem[] = [
-  {
-    id: 'jh-1',
-    waktuMulai: '04:00',
-    waktuSelesai: '05:30',
-    kegiatan: 'Shalat Subuh Berjamaah & Halaqah Tahfidz Pagi',
-    bagian: 'Pagi',
-    lokasi: 'Masjid Al-Hikam',
-    penanggungJawab: 'Musyrif Tahfidz',
-  },
-  {
-    id: 'jh-2',
-    waktuMulai: '05:30',
-    waktuSelesai: '06:55',
-    kegiatan: 'Jam Makan Pagi & Persiapan Sekolah',
-    bagian: 'Pagi',
-    lokasi: 'Ruang Makan & Asrama',
-    penanggungJawab: 'Pengurus Asrama',
-  },
-  {
-    id: 'jh-3',
-    waktuMulai: '07:00',
-    waktuSelesai: '12:00',
-    kegiatan: 'Sedang Bersekolah Formal',
-    bagian: 'Pagi',
-    lokasi: 'Gedung Sekolah / Madrasah',
-    penanggungJawab: 'Dewan Guru',
-  },
-  {
-    id: 'jh-4',
-    waktuMulai: '12:00',
-    waktuSelesai: '13:30',
-    kegiatan: 'Shalat Dzuhur, Jam Makan Siang & Istirahat',
-    bagian: 'Siang',
-    lokasi: 'Masjid & Ruang Makan',
-    penanggungJawab: 'Pengurus Harian',
-  },
-  {
-    id: 'jh-5',
-    waktuMulai: '13:30',
-    waktuSelesai: '15:00',
-    kegiatan: 'KBM Madrasah Diniyah & Kajian Kitab',
-    bagian: 'Siang',
-    lokasi: 'Ruang Kelas Diniyah',
-    penanggungJawab: 'Asatidz Diniyah',
-  },
-  {
-    id: 'jh-6',
-    waktuMulai: '15:00',
-    waktuSelesai: '16:00',
-    kegiatan: 'Shalat Ashar Berjamaah & Istirahat Sore',
-    bagian: 'Sore',
-    lokasi: 'Masjid & Komplek Pondok',
-    penanggungJawab: 'Pengurus Keamanan',
-  },
-  {
-    id: 'jh-7',
-    waktuMulai: '16:00',
-    waktuSelesai: '17:15',
-    kegiatan: 'Muhadatsah Bahasa & Murajaah Sore',
-    bagian: 'Sore',
-    lokasi: 'Aula & Halaqah',
-    penanggungJawab: 'Asatidz Pembina',
-  },
-  {
-    id: 'jh-8',
-    waktuMulai: '17:15',
-    waktuSelesai: '18:30',
-    kegiatan: 'Jam Makan Sore & Persiapan Shalat Maghrib',
-    bagian: 'Sore',
-    lokasi: 'Ruang Makan & Masjid',
-    penanggungJawab: 'Pengurus Dapur & Ibadah',
-  },
-  {
-    id: 'jh-9',
-    waktuMulai: '18:30',
-    waktuSelesai: '20:00',
-    kegiatan: 'Shalat Maghrib, Tadarus Al-Qur’an & Ngaji Kitab',
-    bagian: 'Malam',
-    lokasi: 'Masjid Al-Hikam',
-    penanggungJawab: 'Dewan Asatidz',
-  },
-  {
-    id: 'jh-10',
-    waktuMulai: '20:00',
-    waktuSelesai: '21:30',
-    kegiatan: 'Shalat Isya & Belajar Mandiri / Takrar Malam',
-    bagian: 'Malam',
-    lokasi: 'Ruang Belajar',
-    penanggungJawab: 'Musyrif Kamar',
-  },
-  {
-    id: 'jh-11',
-    waktuMulai: '21:30',
-    waktuSelesai: '23:59',
-    kegiatan: 'Jam Istirahat Malam di Kamar Asrama',
-    bagian: 'Malam',
-    lokasi: 'Asrama Santri',
-    penanggungJawab: 'Pengurus Keamanan',
-  },
-];
+const VALID_BAGIAN_JADWAL = new Set<JadwalHarianItem['bagian']>([
+  'Pagi',
+  'Siang',
+  'Sore',
+  'Malam',
+]);
 
-const HARI_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'] as const;
+function isMinuteInScheduleRange(
+  currentMinutes: number,
+  startMinutes: number,
+  endMinutes: number
+): boolean {
+  if (startMinutes === endMinutes) return false;
+  if (endMinutes > startMinutes) {
+    if (endMinutes === 1439) {
+      return currentMinutes >= startMinutes && currentMinutes <= endMinutes;
+    }
+    return currentMinutes >= startMinutes && currentMinutes < endMinutes;
+  }
+  // Rentang lintas tengah malam (contoh: 22:00 - 03:30)
+  return currentMinutes >= startMinutes || currentMinutes < endMinutes;
+}
+
+function getWibBagianFallback(currentMinutes: number): JadwalHarianItem['bagian'] {
+  if (currentMinutes >= 240 && currentMinutes < 660) return 'Pagi'; // 04:00 - 10:59
+  if (currentMinutes >= 660 && currentMinutes < 900) return 'Siang'; // 11:00 - 14:59
+  if (currentMinutes >= 900 && currentMinutes < 1080) return 'Sore'; // 15:00 - 17:59
+  return 'Malam'; // 18:00 - 03:59
+}
+
+function resolveBagianLabel(
+  raw: string | undefined,
+  currentMinutes: number
+): JadwalHarianItem['bagian'] {
+  const normalized = (raw ?? '').trim() as JadwalHarianItem['bagian'];
+  if (VALID_BAGIAN_JADWAL.has(normalized)) return normalized;
+  return getWibBagianFallback(currentMinutes);
+}
 
 function toMinutes(hhmm: string): number | null {
   const m = hhmm.trim().match(/^(\d{1,2})[.:](\d{2})$/);
@@ -282,9 +218,11 @@ export function WaliSantriPortal({
   const [jadwalPelajaran, setJadwalPelajaran] = useState<JadwalPelajaranItem[]>(
     () => initialCache?.data.jadwalPelajaran ?? []
   );
-  const [jadwalHarian, setJadwalHarian] = useState<JadwalHarianItem[]>(
-    () => initialCache?.data.jadwalHarian ?? DEFAULT_JADWAL_HARIAN
+  const [jadwalHarian, setJadwalHarian] = useState<JadwalHarianItem[]>(() =>
+    Array.isArray(initialCache?.data.jadwalHarian) ? initialCache.data.jadwalHarian : []
   );
+  const jadwalHarianRef = useRef<JadwalHarianItem[]>(jadwalHarian);
+  jadwalHarianRef.current = jadwalHarian;
   const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(
     () => initialCache?.data.pemantauanPulang ?? null
   );
@@ -392,9 +330,7 @@ export function WaliSantriPortal({
         apiRequest<{ data: JadwalPelajaranItem[] }>('/api/jadwal-pelajaran').catch(() => ({
           data: [] as JadwalPelajaranItem[],
         })),
-        apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian').catch(() => ({
-          data: [] as JadwalHarianItem[],
-        })),
+        apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian').catch(() => null),
         apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang').catch(() => null),
         apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring').catch(() => null),
         apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({
@@ -412,8 +348,8 @@ export function WaliSantriPortal({
       const nextKelas = Array.isArray(kls?.data) ? kls.data : [];
       const nextJenjang = Array.isArray(jnj?.data) ? jnj.data : [];
       const nextJadwalPelajaran = Array.isArray(jpl?.data) ? jpl.data : [];
-      const nextJadwalHarian =
-        Array.isArray(jhr?.data) && jhr.data.length > 0 ? jhr.data : DEFAULT_JADWAL_HARIAN;
+      const hasValidJadwalHarian = Array.isArray(jhr?.data);
+      const nextJadwalHarian = hasValidJadwalHarian ? jhr.data : jadwalHarianRef.current;
       const nextTickerConfig = tck?.data ?? null;
 
       setAnakList(nextAnakList);
@@ -427,7 +363,7 @@ export function WaliSantriPortal({
       setKelasList(nextKelas);
       setJenjangList(nextJenjang);
       setJadwalPelajaran(nextJadwalPelajaran);
-      if (Array.isArray(jhr?.data) && jhr.data.length > 0) {
+      if (hasValidJadwalHarian) {
         setJadwalHarian(jhr.data);
       }
       setPemantauanPulang(pem ?? null);
@@ -471,8 +407,20 @@ export function WaliSantriPortal({
       if (key === 'deviceTokens') return;
       void loadData();
     };
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        setNow(new Date());
+        void loadData();
+      }
+    };
     window.addEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
-    return () => window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
   }, [loadData]);
 
   const {
@@ -501,6 +449,7 @@ export function WaliSantriPortal({
     setChildImgFailed(false);
     setPayNotice(null);
     setPayError(null);
+    setNow(new Date());
   }, [selectedChildId]);
 
   useEffect(() => {
@@ -581,13 +530,14 @@ export function WaliSantriPortal({
     (t) => t.status === 'menunggu_verifikasi'
   );
 
-  // Hitung aktivitas aktual anak saat ini berdasarkan jam & status keberadaan
+  // Hitung aktivitas aktual anak saat ini berdasarkan jam WIB & status keberadaan
   const liveActivity = useMemo(() => {
-    const hariIni = HARI_ID[now.getDay()];
+    const jakartaNow = getJakartaNowParts(now);
+    const hariIni = jakartaNow.hari;
     const currentMinutes =
       simTime === 'LIVE'
-        ? now.getHours() * 60 + now.getMinutes()
-        : (toMinutes(simTime) ?? now.getHours() * 60 + now.getMinutes());
+        ? jakartaNow.minutesOfDay
+        : (toMinutes(simTime) ?? jakartaNow.minutesOfDay);
 
     if (!activeChild) {
       return null;
@@ -667,31 +617,34 @@ export function WaliSantriPortal({
     const sedangKbm = kandidatPelajaran.find((jp) => {
       const range = parseRangeMinutes(jp.waktu);
       if (!range) return false;
-      return currentMinutes >= range[0] && currentMinutes < range[1];
+      return isMinuteInScheduleRange(currentMinutes, range[0], range[1]);
     });
 
-    // Cari jadwal rutin pesantren yang cocok dengan jam saat ini
-    const rutinSorted = [...jadwalHarian]
-      .map((item) => ({
-        item,
-        start: toMinutes(item.waktuMulai) ?? 0,
-        end: toMinutes(item.waktuSelesai) ?? 0,
-      }))
-      .sort((a, b) => a.start - b.start);
+    // Cari jadwal rutin pesantren dari data Pengurus (single source of truth), termasuk lintas tengah malam
+    const rutinSorted = jadwalHarian
+      .map((item) => {
+        const start = toMinutes(item.waktuMulai);
+        const end = toMinutes(item.waktuSelesai);
+        if (start === null || end === null) return null;
+        return { item, start, end };
+      })
+      .filter((entry): entry is { item: JadwalHarianItem; start: number; end: number } => entry !== null)
+      .sort((a, b) => (a.start !== b.start ? a.start - b.start : a.item.id.localeCompare(b.item.id)));
 
     const sedangRutin =
-      rutinSorted.find((r) => currentMinutes >= r.start && currentMinutes < r.end) ??
-      rutinSorted[0];
+      rutinSorted.find((r) => isMinuteInScheduleRange(currentMinutes, r.start, r.end)) ?? null;
 
-    const berikutnyaRutin = rutinSorted.find((r) => r.start > currentMinutes);
+    const berikutnyaRutin =
+      rutinSorted.find((r) => r.start > currentMinutes) ??
+      rutinSorted.find((r) => r.item.id !== sedangRutin?.item.id) ??
+      null;
 
-    // Cek apakah mendekati jam makan (dalam 30 menit sebelum jadwal makan)
-    const jadwalMakanBerikutnya = rutinSorted.find(
-      (r) =>
-        r.start > currentMinutes &&
-        r.start - currentMinutes <= 30 &&
-        r.item.kegiatan.toLowerCase().includes('makan')
-    );
+    // Cek apakah mendekati jam makan (dalam 30 menit sebelum jadwal makan, mendukung lintas tengah malam)
+    const jadwalMakanBerikutnya = rutinSorted.find((r) => {
+      if (!r.item.kegiatan.toLowerCase().includes('makan')) return false;
+      const delta = (r.start - currentMinutes + 1440) % 1440;
+      return delta > 0 && delta <= 30;
+    });
 
     if (sedangKbm) {
       return {
@@ -714,22 +667,29 @@ export function WaliSantriPortal({
     const isSedangMakanAtauIstirahat = sedangRutin
       ? /makan|istirahat/i.test(sedangRutin.item.kegiatan)
       : false;
+    const activeBagian = resolveBagianLabel(sedangRutin?.item.bagian, currentMinutes);
 
     return {
       mode: 'rutin' as const,
       badge: isSedangMakanAtauIstirahat
         ? 'Jam Makan / Istirahat Pondok'
-        : `Kegiatan ${sedangRutin?.item.bagian ?? 'Harian'}`,
+        : `Kegiatan ${activeBagian}`,
       tone: isSedangMakanAtauIstirahat ? ('gold' as const) : ('success' as const),
       title: sedangRutin
         ? `${sedangRutin.item.kegiatan}`
-        : 'Berada di Pondok Pesantren Al-Hikam Kemayoran',
+        : jadwalHarian.length === 0
+        ? loading && !hasLoadedRef.current
+          ? 'Memuat jadwal harian pondok...'
+          : 'Jadwal harian belum diatur Pengurus'
+        : 'Di antara jadwal harian pondok',
       detail: sedangRutin
         ? `Lokasi: ${sedangRutin.item.lokasi} · Penanggung jawab: ${sedangRutin.item.penanggungJawab}`
-        : 'Mengikuti agenda rutin pesantren.',
+        : jadwalHarian.length === 0
+        ? 'Aktivitas rutin akan tampil otomatis mengikuti Jadwal Harian dari Portal Pengurus.'
+        : `Belum ada agenda terjadwal pada pukul ${formatClock(currentMinutes)}.`,
       timeRange: sedangRutin
         ? `Dari pukul ${sedangRutin.item.waktuMulai} s.d. ${sedangRutin.item.waktuSelesai} WIB (${hariIni})`
-        : hariIni,
+        : `${hariIni}, ${formatClock(currentMinutes)}`,
       nextInfo: jadwalMakanBerikutnya
         ? `Persiapan menjelang ${jadwalMakanBerikutnya.item.kegiatan} pukul ${jadwalMakanBerikutnya.item.waktuMulai} WIB`
         : berikutnyaRutin
@@ -745,6 +705,7 @@ export function WaliSantriPortal({
     liburanData,
     jadwalPelajaran,
     jadwalHarian,
+    loading,
     now,
     simTime,
   ]);

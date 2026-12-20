@@ -8518,6 +8518,9 @@ export async function dispatchPortalRequest<T>(
     store.jadwalHarian.push(created);
     store.jadwalHarian.sort((a, b) => a.waktuMulai.localeCompare(b.waktuMulai));
     await persistOrThrow(store, ['jadwalHarian'], snapshotJadwalHarian, 'Menyimpan jadwal harian');
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key: 'jadwalHarian' } }));
+    }
     return { data: created } as T;
   }
 
@@ -8579,6 +8582,9 @@ export async function dispatchPortalRequest<T>(
       snapshotJadwalHarianEdit,
       'Memperbarui jadwal harian'
     );
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key: 'jadwalHarian' } }));
+    }
     return { data: updated } as T;
   }
 
@@ -8597,6 +8603,9 @@ export async function dispatchPortalRequest<T>(
       snapshotJadwalHarianDel,
       'Menghapus jadwal harian'
     );
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key: 'jadwalHarian' } }));
+    }
     return { deleted: removed } as T;
   }
 
