@@ -907,7 +907,7 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
                           >
                             {row.nilaiAngka !== null ? row.nilaiAngka : '—'}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums text-[#4C635A] dark:text-slate-300">
+                          <td className="py-3 px-4 text-right font-mono tabular-nums !text-[#4C635A] dark:!text-slate-300">
                             {mapelAvg !== null && mapelAvg !== undefined ? mapelAvg : '—'}
                           </td>
                           <td className="py-3 px-4 text-center whitespace-nowrap">
@@ -1487,7 +1487,7 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
                                     >
                                       {row.nilaiAngka !== null ? row.nilaiAngka : '—'}
                                     </td>
-                                    <td className="border-r border-[#E6DFC8] px-2.5 py-2 text-center font-mono font-semibold text-[#33463D] tabular-nums">
+                                    <td className="border-r border-[#E6DFC8] px-2.5 py-2 text-center font-mono font-semibold !text-[#33463D] print:!text-[#33463D] tabular-nums">
                                       {mapelAvg !== null && mapelAvg !== undefined ? mapelAvg : '—'}
                                     </td>
                                     <td className="px-3 py-2 text-center">
