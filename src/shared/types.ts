@@ -435,7 +435,7 @@ export interface SantriRecord {
   faceEnrolledAt?: string;
   qrCodeToken: string;
   poinKedisiplinan: number;
-  targetJuz: number;
+  targetJuz?: number | null;
   capaianJuz: number;
   kotaAsal: string;
 }
@@ -671,6 +671,7 @@ export interface KelasRecord {
   mapelIds?: string[];
   jadwal?: string;
   ruang?: string;
+  targetJuz?: number | null;
 }
 export interface DaerahAsramaRecord {
   id: string;
@@ -693,6 +694,7 @@ export interface JenjangRecord {
   kode: string;
   urutan: number;
   aktif: boolean;
+  targetJuz?: number | null;
 }
 
 export interface MataPelajaranRecord {
@@ -942,3 +944,89 @@ export const PORTAL_ROLES: PortalRoleMeta[] = [
     description: 'Pengelolaan kelas, absensi santri, input nilai, verifikasi hafalan, dan laporan belajar.',
   },
 ];
+
+export type TargetJuzSource = 'santri' | 'kelas' | 'jenjang' | 'none';
+
+export function normalizeTargetJuzValue(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim().replace(',', '.');
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 30) return null;
+    return Math.round(parsed * 2) / 2;
+  }
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw <= 0 || raw > 30) return null;
+    return Math.round(raw * 2) / 2;
+  }
+  return null;
+}
+
+export function resolveSantriTargetJuz(
+  santri: Pick<SantriRecord, 'targetJuz' | 'kelasId' | 'namaKelas' | 'jenjang'> | null | undefined,
+  kelasList?: Array<Pick<KelasRecord, 'id' | 'namaKelas' | 'targetJuz'>>,
+  jenjangList?: Array<Pick<JenjangRecord, 'id' | 'namaJenjang' | 'kode' | 'targetJuz'>>
+): { targetJuz: number | null; source: TargetJuzSource } {
+  if (!santri) return { targetJuz: null, source: 'none' };
+
+  const directTarget = normalizeTargetJuzValue(santri.targetJuz);
+  if (directTarget !== null) {
+    return { targetJuz: directTarget, source: 'santri' };
+  }
+
+  if (Array.isArray(kelasList) && kelasList.length > 0) {
+    const santriKelasId = (santri.kelasId ?? '').trim();
+    const santriKelasNama = (santri.namaKelas ?? '').trim().toLowerCase();
+    const matchedKelas = kelasList.find(
+      (k) =>
+        (santriKelasId && k.id === santriKelasId) ||
+        (santriKelasNama && (k.namaKelas ?? '').trim().toLowerCase() === santriKelasNama)
+    );
+    const kelasTarget = normalizeTargetJuzValue(matchedKelas?.targetJuz);
+    if (kelasTarget !== null) {
+      return { targetJuz: kelasTarget, source: 'kelas' };
+    }
+  }
+
+  if (Array.isArray(jenjangList) && jenjangList.length > 0) {
+    const santriJenjangKey = (santri.jenjang ?? '').trim().toLowerCase();
+    const matchedJenjang = jenjangList.find(
+      (j) =>
+        santriJenjangKey &&
+        ((j.namaJenjang ?? '').trim().toLowerCase() === santriJenjangKey ||
+          (j.kode ?? '').trim().toLowerCase() === santriJenjangKey)
+    );
+    const jenjangTarget = normalizeTargetJuzValue(matchedJenjang?.targetJuz);
+    if (jenjangTarget !== null) {
+      return { targetJuz: jenjangTarget, source: 'jenjang' };
+    }
+  }
+
+  return { targetJuz: null, source: 'none' };
+}
+
+export function formatCapaianHafalanText(
+  capaianJuz: number,
+  targetJuz: number | null | undefined
+): string {
+  const capaian = Number.isFinite(capaianJuz) ? capaianJuz : 0;
+  const target = normalizeTargetJuzValue(targetJuz);
+  if (target === null) {
+    return `${capaian} Juz · Target belum diatur`;
+  }
+  return `${capaian} / ${target} Juz`;
+}
+
+export function formatCapaianHafalanShort(
+  capaianJuz: number,
+  targetJuz: number | null | undefined
+): string {
+  const capaian = Number.isFinite(capaianJuz) ? capaianJuz : 0;
+  const target = normalizeTargetJuzValue(targetJuz);
+  if (target === null) {
+    return `${capaian} Juz`;
+  }
+  return `${capaian}/${target} Juz`;
+}
+

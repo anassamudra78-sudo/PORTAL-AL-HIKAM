@@ -32,7 +32,12 @@ import type {
   TickerConfig,
   UserAccount,
 } from '../shared/types';
-import { extractUserLinkedSantriIds } from '../shared/types';
+import {
+  extractUserLinkedSantriIds,
+  formatCapaianHafalanShort,
+  formatCapaianHafalanText,
+  resolveSantriTargetJuz,
+} from '../shared/types';
 import { apiAddWaliChild, apiRequest, lookupSantriByNisForWali } from '../lib/api';
 import { formatDateId, formatDateTimeId, formatRupiah } from '../lib/format';
 import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
@@ -1037,7 +1042,10 @@ export function WaliSantriPortal({
                         Capaian Hafalan Ananda
                       </div>
                       <div className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums mt-0.5">
-                        {activeChild.capaianJuz} / {activeChild.targetJuz} Juz
+                        {formatCapaianHafalanText(
+                          activeChild.capaianJuz,
+                          resolveSantriTargetJuz(activeChild, kelasList, jenjangList).targetJuz
+                        )}
                       </div>
                     </div>
                     <div className="sm:border-l sm:border-slate-200 sm:pl-6">
@@ -1147,14 +1155,23 @@ export function WaliSantriPortal({
               </div>
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <MetricTile
-                  label="Capaian Hafalan"
-                  value={`${activeChild.capaianJuz}/${activeChild.targetJuz} Juz`}
-                  detail={`Target ${activeChild.targetJuz} Juz`}
-                  accent="emerald"
-                  icon={BookOpenCheck}
-                  onClick={() => setSection('hafalan_nilai')}
-                />
+                {(() => {
+                  const targetInfo = resolveSantriTargetJuz(activeChild, kelasList, jenjangList);
+                  return (
+                    <MetricTile
+                      label="Capaian Hafalan"
+                      value={formatCapaianHafalanShort(activeChild.capaianJuz, targetInfo.targetJuz)}
+                      detail={
+                        targetInfo.targetJuz !== null
+                          ? `Target ${targetInfo.targetJuz} Juz`
+                          : 'Target belum diatur'
+                      }
+                      accent="emerald"
+                      icon={BookOpenCheck}
+                      onClick={() => setSection('hafalan_nilai')}
+                    />
+                  );
+                })()}
                 <MetricTile
                   label="Rata Nilai"
                   value={rataNilaiAnak || '—'}
@@ -1401,12 +1418,32 @@ export function WaliSantriPortal({
                     subtitle="Ringkasan capaian belajar ananda semester berjalan."
                   >
                     <div className="space-y-4">
-                      <HorizontalBarStat
-                        label={`Progres Hafalan (${activeChild.capaianJuz} dari ${activeChild.targetJuz} Juz)`}
-                        valueLabel={`${Math.round((activeChild.capaianJuz / activeChild.targetJuz) * 100)}%`}
-                        percentage={(activeChild.capaianJuz / activeChild.targetJuz) * 100}
-                        tone="emerald"
-                      />
+                      {(() => {
+                        const targetInfo = resolveSantriTargetJuz(
+                          activeChild,
+                          kelasList,
+                          jenjangList
+                        );
+                        const pct =
+                          targetInfo.targetJuz !== null && targetInfo.targetJuz > 0
+                            ? Math.min(
+                                100,
+                                Math.round((activeChild.capaianJuz / targetInfo.targetJuz) * 100)
+                              )
+                            : 0;
+                        return (
+                          <HorizontalBarStat
+                            label={
+                              targetInfo.targetJuz !== null
+                                ? `Progres Hafalan (${activeChild.capaianJuz} dari ${targetInfo.targetJuz} Juz)`
+                                : `Progres Hafalan (${activeChild.capaianJuz} Juz · Target belum diatur)`
+                            }
+                            valueLabel={targetInfo.targetJuz !== null ? `${pct}%` : '-'}
+                            percentage={pct}
+                            tone="emerald"
+                          />
+                        );
+                      })()}
                       <HorizontalBarStat
                         label="Indeks Kedisiplinan & Akhlak Asrama"
                         valueLabel={`${activeChild.poinKedisiplinan} / 100`}

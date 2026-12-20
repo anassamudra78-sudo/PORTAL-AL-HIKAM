@@ -13,25 +13,27 @@ import {
   Home,
   Plus,
 } from 'lucide-react';
-import type {
-  AbsensiRecord,
-  HafalanRecord,
-  JadwalPelajaranItem,
-  JenjangRecord,
-  KedisiplinanRecord,
-  KelasRecord,
-  LaporanPembelajaranRecord,
-  MataPelajaranRecord,
-  MonitoringLiburanResponse,
-  NilaiRecord,
-  PemantauanPulangSummary,
-  PengumumanRecord,
-  PerizinanRecord,
-  RaporConfig,
-  RaporSantriRecord,
-  SantriRecord,
-  TickerConfig,
-  UserAccount,
+import {
+  formatCapaianHafalanShort,
+  resolveSantriTargetJuz,
+  type AbsensiRecord,
+  type HafalanRecord,
+  type JadwalPelajaranItem,
+  type JenjangRecord,
+  type KedisiplinanRecord,
+  type KelasRecord,
+  type LaporanPembelajaranRecord,
+  type MataPelajaranRecord,
+  type MonitoringLiburanResponse,
+  type NilaiRecord,
+  type PemantauanPulangSummary,
+  type PengumumanRecord,
+  type PerizinanRecord,
+  type RaporConfig,
+  type RaporSantriRecord,
+  type SantriRecord,
+  type TickerConfig,
+  type UserAccount,
 } from '../shared/types';
 import { apiRequest } from '../lib/api';
 import { formatDateId } from '../lib/format';
@@ -43,6 +45,7 @@ import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
 import { AkunModule, type StaffActivityStat } from '../components/account/AkunModule';
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
+import { TargetHafalanManager } from '../components/hafalan/TargetHafalanManager';
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
 import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
 import { RaporSantriModule } from '../components/reports/RaporSantriModule';
@@ -253,6 +256,7 @@ export function AsatidzPortal({
   const [hflPredikat, setHflPredikat] =
     useState<HafalanRecord['predikat']>('Mumtaz');
   const [hflCatatan, setHflCatatan] = useState('');
+  const [targetModalOpen, setTargetModalOpen] = useState(false);
 
   // Laporan pembelajaran modal
   const [lprModal, setLprModal] = useState(false);
@@ -2295,7 +2299,10 @@ export function AsatidzPortal({
                                 {avg ?? '—'}
                               </td>
                               <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
-                                {s.capaianJuz}/{s.targetJuz} Juz
+                                {formatCapaianHafalanShort(
+                                  s.capaianJuz,
+                                  resolveSantriTargetJuz(s, kelas, jenjangList).targetJuz
+                                )}
                               </td>
                               <td className="py-3 px-4 whitespace-nowrap">
                                 <StatusIndicator
@@ -2341,14 +2348,24 @@ export function AsatidzPortal({
                 title="Pengelolaan & Verifikasi Hafalan Al-Qur'an"
                 subtitle="Berikan predikat pada setoran hafalan santri atau catat setoran langsung dari sesi halaqah."
                 action={
-                  <button
-                    type="button"
-                    onClick={() => setHflModal(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
-                    <span>Catat Setoran Halaqah</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTargetModalOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] text-[#0C3B2E] dark:text-[#E8C55A] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      <BookOpenCheck className="w-3.5 h-3.5" />
+                      <span>Atur Target Juz</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHflModal(true)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[#E3BA54]" />
+                      <span>Catat Setoran Halaqah</span>
+                    </button>
+                  </div>
                 }
               />
 
@@ -2922,6 +2939,14 @@ export function AsatidzPortal({
           onSaved={(next) => setTickerConfig(next)}
         />
       )}
+      <TargetHafalanManager
+        open={targetModalOpen}
+        onClose={() => setTargetModalOpen(false)}
+        santriList={scopedSantri}
+        kelasList={kelas}
+        jenjangList={jenjangList}
+        onSaved={loadData}
+      />
     </PortalShell>
   );
 }

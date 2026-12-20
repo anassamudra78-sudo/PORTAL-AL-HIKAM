@@ -22,6 +22,7 @@ import {
   PENGURUS_TASK_DESCRIPTIONS,
   PENGURUS_TASK_LABELS,
   extractValidPengurusTasks,
+  formatCapaianHafalanShort,
   getUserRoles,
   type AbsensiRecord,
   type HafalanRecord,
@@ -700,7 +701,10 @@ export function AkunModule({
                       <span>Capaian Hafalan</span>
                     </div>
                     <div className="font-display text-xl font-bold text-[#9A721A] dark:text-[#E8C55A] mt-1.5 tabular-nums">
-                      {santriProfile.capaianJuz}/{santriProfile.targetJuz} Juz
+                      {formatCapaianHafalanShort(
+                        santriProfile.capaianJuz,
+                        santriProfile.targetJuz
+                      )}
                     </div>
                     <div className="text-[11px] text-[#647D73] dark:text-slate-400 mt-0.5">
                       {hafalanList.filter((h) => h.statusVerifikasi === 'terverifikasi').length}{' '}

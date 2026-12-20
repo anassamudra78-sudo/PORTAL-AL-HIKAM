@@ -47,6 +47,7 @@ import {
   isAdminPembantuActor,
   isStaffRanah,
   isTrueSuperadminAccount,
+  normalizeTargetJuzValue,
   resolveStaffGolongan,
   userHasRole,
   type AbsensiRecord,
@@ -3867,7 +3868,7 @@ export async function dispatchPortalRequest<T>(
       fotoUrl,
       qrCodeToken: generateOpaqueQrToken(),
       poinKedisiplinan: 100,
-      targetJuz: 10,
+      targetJuz: normalizeTargetJuzValue(body.targetJuz),
       capaianJuz: 0,
       kotaAsal,
     };
@@ -4045,7 +4046,7 @@ export async function dispatchPortalRequest<T>(
         tahunMasuk: new Date().getFullYear(),
         qrCodeToken: generateOpaqueQrToken(),
         poinKedisiplinan: 100,
-        targetJuz: 10,
+        targetJuz: normalizeTargetJuzValue(row.targetJuz),
         capaianJuz: 0,
         kotaAsal,
       };
@@ -5576,6 +5577,126 @@ export async function dispatchPortalRequest<T>(
       'Menyimpan verifikasi hafalan'
     );
     return { data: target } as T;
+  }
+
+  const hafalanTargetSantriMatch = route.match(/^\/hafalan\/target\/santri\/([^/]+)$/);
+  if (method === 'PATCH' && hafalanTargetSantriMatch) {
+    requireRole(user, ['asatidz', 'pengurus', 'superadmin']);
+    const id = decodeURIComponent(hafalanTargetSantriMatch[1]);
+    const santri = store.santri.find((s) => s.id === id);
+    if (!santri) {
+      throw new BackendHttpError('Santri tidak ditemukan.', 404);
+    }
+
+    const rawTarget = body.targetJuz;
+    const isClearing =
+      rawTarget === null ||
+      rawTarget === undefined ||
+      (typeof rawTarget === 'string' && !rawTarget.trim());
+    const parsedTarget = isClearing ? null : normalizeTargetJuzValue(rawTarget);
+    if (!isClearing && parsedTarget === null) {
+      throw new BackendHttpError('Target juz harus berupa angka antara 0,5 hingga 30.', 400);
+    }
+
+    const snapshotSantri = captureCollectionSnapshot(store, ['santri']);
+    santri.targetJuz = parsedTarget;
+    await persistOrThrow(store, ['santri'], snapshotSantri, 'Menyimpan target hafalan santri');
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key: 'santri' } }));
+    }
+    return { data: santri } as T;
+  }
+
+  if (method === 'PUT' && route === '/hafalan/target/bulk') {
+    requireRole(user, ['asatidz', 'pengurus', 'superadmin']);
+    const scope = cleanStr(body.scope, 20);
+    const rawTarget = body.targetJuz;
+    const isClearing =
+      rawTarget === null ||
+      rawTarget === undefined ||
+      (typeof rawTarget === 'string' && !rawTarget.trim());
+    const parsedTarget = isClearing ? null : normalizeTargetJuzValue(rawTarget);
+    if (!isClearing && parsedTarget === null) {
+      throw new BackendHttpError('Target juz harus berupa angka antara 0,5 hingga 30.', 400);
+    }
+    const applyToSantri = body.applyToSantri === true;
+
+    if (scope === 'kelas') {
+      const kelasId = cleanStr(body.kelasId, 80);
+      const targetKelas = store.kelas.find((k) => k.id === kelasId);
+      if (!targetKelas) {
+        throw new BackendHttpError('Kelas/halaqah tidak ditemukan.', 404);
+      }
+      const dirtyKeys = applyToSantri ? ['kelas', 'santri'] : ['kelas'];
+      const snapshot = captureCollectionSnapshot(store, dirtyKeys);
+      targetKelas.targetJuz = parsedTarget;
+      let updatedSantriCount = 0;
+      if (applyToSantri) {
+        const kelasNamaKey = (targetKelas.namaKelas ?? '').trim().toLowerCase();
+        for (const s of store.santri) {
+          if (
+            s.kelasId === targetKelas.id ||
+            (kelasNamaKey && (s.namaKelas ?? '').trim().toLowerCase() === kelasNamaKey)
+          ) {
+            s.targetJuz = parsedTarget;
+            updatedSantriCount += 1;
+          }
+        }
+      }
+      await persistOrThrow(store, dirtyKeys, snapshot, 'Menyimpan target hafalan kelas');
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key: 'kelas' } }));
+      }
+      return {
+        data: targetKelas,
+        updatedSantriCount,
+        message:
+          parsedTarget === null
+            ? `Target hafalan kelas ${targetKelas.namaKelas} berhasil dikosongkan.`
+            : applyToSantri
+            ? `Target hafalan kelas ${targetKelas.namaKelas} diatur ${parsedTarget} Juz (${updatedSantriCount} santri ikut diperbarui).`
+            : `Target hafalan kelas ${targetKelas.namaKelas} diatur ${parsedTarget} Juz.`,
+      } as T;
+    }
+
+    if (scope === 'jenjang') {
+      const jenjangId = cleanStr(body.jenjangId, 80);
+      const targetJenjang = store.jenjang.find((j) => j.id === jenjangId);
+      if (!targetJenjang) {
+        throw new BackendHttpError('Jenjang tidak ditemukan.', 404);
+      }
+      const dirtyKeys = applyToSantri ? ['jenjang', 'santri'] : ['jenjang'];
+      const snapshot = captureCollectionSnapshot(store, dirtyKeys);
+      targetJenjang.targetJuz = parsedTarget;
+      let updatedSantriCount = 0;
+      if (applyToSantri) {
+        const namaKey = (targetJenjang.namaJenjang ?? '').trim().toLowerCase();
+        const kodeKey = (targetJenjang.kode ?? '').trim().toLowerCase();
+        for (const s of store.santri) {
+          const sj = (s.jenjang ?? '').trim().toLowerCase();
+          if (sj && (sj === namaKey || sj === kodeKey)) {
+            s.targetJuz = parsedTarget;
+            updatedSantriCount += 1;
+          }
+        }
+      }
+      await persistOrThrow(store, dirtyKeys, snapshot, 'Menyimpan target hafalan jenjang');
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key: 'jenjang' } }));
+      }
+      return {
+        data: targetJenjang,
+        updatedSantriCount,
+        message:
+          parsedTarget === null
+            ? `Target hafalan jenjang ${targetJenjang.namaJenjang} berhasil dikosongkan.`
+            : applyToSantri
+            ? `Target hafalan jenjang ${targetJenjang.namaJenjang} diatur ${parsedTarget} Juz (${updatedSantriCount} santri ikut diperbarui).`
+            : `Target hafalan jenjang ${targetJenjang.namaJenjang} diatur ${parsedTarget} Juz.`,
+      } as T;
+    }
+
+    throw new BackendHttpError('Cakupan pengaturan target massal tidak valid.', 400);
   }
 
   // -------------------------------------------------------------------------

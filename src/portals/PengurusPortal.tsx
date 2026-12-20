@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
 import {
   AlertTriangle,
   Bell,
+  BookOpenCheck,
   CalendarRange,
   Check,
   CheckCircle2,
@@ -101,6 +102,7 @@ import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
 import { AkunModule, type StaffActivityStat } from '../components/account/AkunModule';
 import { PerizinanSecurityModule } from '../components/security/PerizinanSecurityModule';
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
+import { TargetHafalanManager } from '../components/hafalan/TargetHafalanManager';
 import type { BulkImportSummary, MasterManagerTab } from '../components/master/KelasAsramaManager';
 
 const MonitoringLiburanModule = lazy(() =>
@@ -543,6 +545,7 @@ export function PengurusPortal({
   const [confirmDeleteSantri, setConfirmDeleteSantri] = useState<SantriRecord | null>(null);
   const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = useState(false);
   const [deletingSantri, setDeletingSantri] = useState(false);
+  const [targetHafalanModalOpen, setTargetHafalanModalOpen] = useState(false);
   const canViewGeneralAdminTabs =
     rbac.canPsbAdmin || rbac.isDefaultFullAccess || rbac.isSuperadminPreview;
   const [adminTab, setAdminTab] = useState<'santri' | 'staf' | 'wali' | 'kelas_kamar'>(() =>
@@ -2728,6 +2731,16 @@ export function PengurusPortal({
                         <Download className="w-3.5 h-3.5" />
                         <span>CSV</span>
                       </button>
+                      {(canViewGeneralAdminTabs || rbac.canKesantrian || rbac.isSuperadminPreview) && (
+                        <button
+                          type="button"
+                          onClick={() => setTargetHafalanModalOpen(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#D4AF37]/60 bg-[#FBF6E6] dark:bg-[#232010] text-xs font-semibold text-[#7A5908] dark:text-[#F5DC87] hover:bg-[#F5EBD0] dark:hover:bg-[#2E2914] cursor-pointer"
+                        >
+                          <BookOpenCheck className="w-3.5 h-3.5" />
+                          <span>Target Hafalan Juz</span>
+                        </button>
+                      )}
                       {rbac.canPsbAdmin && (
                         <>
                           <button
@@ -5781,6 +5794,16 @@ export function PengurusPortal({
           onClose={() => setTickerManagerOpen(false)}
           config={tickerConfig}
           onSaved={(next) => setTickerConfig(next)}
+        />
+      )}
+      {(canViewGeneralAdminTabs || rbac.canKesantrian || rbac.isSuperadminPreview) && (
+        <TargetHafalanManager
+          open={targetHafalanModalOpen}
+          onClose={() => setTargetHafalanModalOpen(false)}
+          santriList={scopedSantri}
+          kelasList={kelas}
+          jenjangList={jenjangList}
+          onSaved={loadData}
         />
       )}
     </PortalShell>

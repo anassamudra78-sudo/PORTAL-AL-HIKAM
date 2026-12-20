@@ -48,7 +48,11 @@ import type {
   TickerConfig,
   UserAccount,
 } from '../shared/types';
-import { getStaffRanahList } from '../shared/types';
+import {
+  formatCapaianHafalanText,
+  getStaffRanahList,
+  resolveSantriTargetJuz,
+} from '../shared/types';
 import { apiRequest } from '../lib/api';
 import { formatDateId, formatRupiah } from '../lib/format';
 import { useNotificationInbox } from '../lib/notificationsRead';
@@ -1352,7 +1356,10 @@ export function DewanPengasuhPortal({
                               <div className="text-[11px] text-[#647D73] dark:text-slate-400">{s.kontakWali}</div>
                             </td>
                             <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#0C3B2E] dark:text-emerald-200 font-semibold whitespace-nowrap">
-                              {s.capaianJuz} / {s.targetJuz} Juz
+                              {formatCapaianHafalanText(
+                                s.capaianJuz,
+                                resolveSantriTargetJuz(s, kelas, jenjangList).targetJuz
+                              )}
                             </td>
                             <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold whitespace-nowrap">
                               {s.poinKedisiplinan}

@@ -12,6 +12,7 @@ import {
   isAdminPembantuActor,
   isStaffRanah,
   isTrueSuperadminAccount,
+  normalizeTargetJuzValue,
   resolveStaffGolongan,
   userHasRole,
   type AbsensiRecord,
@@ -2352,7 +2353,7 @@ export function createApiRouter(): Router {
         fotoUrl,
         qrCodeToken: store.generateOpaqueQrToken(),
         poinKedisiplinan: 100,
-        targetJuz: 10,
+        targetJuz: normalizeTargetJuzValue(req.body?.targetJuz),
         capaianJuz: 0,
         kotaAsal,
       };
@@ -2515,7 +2516,7 @@ export function createApiRouter(): Router {
           tahunMasuk: new Date().getFullYear(),
           qrCodeToken: store.generateOpaqueQrToken(),
           poinKedisiplinan: 100,
-          targetJuz: 10,
+          targetJuz: normalizeTargetJuzValue(row.targetJuz),
           capaianJuz: 0,
           kotaAsal,
         };
@@ -3929,6 +3930,120 @@ export function createApiRouter(): Router {
       }
 
       res.json({ data: target });
+    }
+  );
+
+  router.patch(
+    '/hafalan/target/santri/:id',
+    requireAuth,
+    requireRole(['asatidz', 'pengurus', 'superadmin']),
+    (req: AuthenticatedRequest, res) => {
+      const santri = store.santri.find((s) => s.id === req.params.id);
+      if (!santri) {
+        res.status(404).json({ error: 'Santri tidak ditemukan.' });
+        return;
+      }
+      const rawTarget = req.body?.targetJuz;
+      const isClearing =
+        rawTarget === null ||
+        rawTarget === undefined ||
+        (typeof rawTarget === 'string' && !rawTarget.trim());
+      const parsedTarget = isClearing ? null : normalizeTargetJuzValue(rawTarget);
+      if (!isClearing && parsedTarget === null) {
+        res.status(400).json({ error: 'Target juz harus berupa angka antara 0,5 hingga 30.' });
+        return;
+      }
+      santri.targetJuz = parsedTarget;
+      res.json({ data: santri });
+    }
+  );
+
+  router.put(
+    '/hafalan/target/bulk',
+    requireAuth,
+    requireRole(['asatidz', 'pengurus', 'superadmin']),
+    (req: AuthenticatedRequest, res) => {
+      const scope = cleanStr(req.body?.scope, 20);
+      const rawTarget = req.body?.targetJuz;
+      const isClearing =
+        rawTarget === null ||
+        rawTarget === undefined ||
+        (typeof rawTarget === 'string' && !rawTarget.trim());
+      const parsedTarget = isClearing ? null : normalizeTargetJuzValue(rawTarget);
+      if (!isClearing && parsedTarget === null) {
+        res.status(400).json({ error: 'Target juz harus berupa angka antara 0,5 hingga 30.' });
+        return;
+      }
+      const applyToSantri = req.body?.applyToSantri === true;
+
+      if (scope === 'kelas') {
+        const kelasId = cleanStr(req.body?.kelasId, 80);
+        const targetKelas = store.kelas.find((k) => k.id === kelasId);
+        if (!targetKelas) {
+          res.status(404).json({ error: 'Kelas/halaqah tidak ditemukan.' });
+          return;
+        }
+        targetKelas.targetJuz = parsedTarget;
+        let updatedSantriCount = 0;
+        if (applyToSantri) {
+          const kelasNamaKey = (targetKelas.namaKelas ?? '').trim().toLowerCase();
+          for (const s of store.santri) {
+            if (
+              s.kelasId === targetKelas.id ||
+              (kelasNamaKey && (s.namaKelas ?? '').trim().toLowerCase() === kelasNamaKey)
+            ) {
+              s.targetJuz = parsedTarget;
+              updatedSantriCount += 1;
+            }
+          }
+        }
+        res.json({
+          data: targetKelas,
+          updatedSantriCount,
+          message:
+            parsedTarget === null
+              ? `Target hafalan kelas ${targetKelas.namaKelas} berhasil dikosongkan.`
+              : applyToSantri
+              ? `Target hafalan kelas ${targetKelas.namaKelas} diatur ${parsedTarget} Juz (${updatedSantriCount} santri ikut diperbarui).`
+              : `Target hafalan kelas ${targetKelas.namaKelas} diatur ${parsedTarget} Juz.`,
+        });
+        return;
+      }
+
+      if (scope === 'jenjang') {
+        const jenjangId = cleanStr(req.body?.jenjangId, 80);
+        const targetJenjang = store.jenjang.find((j) => j.id === jenjangId);
+        if (!targetJenjang) {
+          res.status(404).json({ error: 'Jenjang tidak ditemukan.' });
+          return;
+        }
+        targetJenjang.targetJuz = parsedTarget;
+        let updatedSantriCount = 0;
+        if (applyToSantri) {
+          const namaKey = (targetJenjang.namaJenjang ?? '').trim().toLowerCase();
+          const kodeKey = (targetJenjang.kode ?? '').trim().toLowerCase();
+          for (const s of store.santri) {
+            const sj = (s.jenjang ?? '').trim().toLowerCase();
+            if (sj && (sj === namaKey || sj === kodeKey)) {
+              s.targetJuz = parsedTarget;
+              updatedSantriCount += 1;
+            }
+          }
+        }
+        res.json({
+          data: targetJenjang,
+          updatedSantriCount,
+          message:
+            parsedTarget === null
+              ? `Target hafalan jenjang ${targetJenjang.namaJenjang} berhasil dikosongkan.`
+              : applyToSantri
+              ? `Target hafalan jenjang ${targetJenjang.namaJenjang} diatur ${parsedTarget} Juz (${updatedSantriCount} santri ikut diperbarui).`
+              : `Target hafalan jenjang ${targetJenjang.namaJenjang} diatur ${parsedTarget} Juz.`,
+        });
+        return;
+      }
+
+      res.status(400).json({ error: 'Cakupan pengaturan target massal tidak valid.' });
     }
   );
 

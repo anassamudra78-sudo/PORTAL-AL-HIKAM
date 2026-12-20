@@ -16,20 +16,25 @@ import {
   ScanFace,
   User,
 } from 'lucide-react';
-import type {
-  AbsensiRecord,
-  HafalanRecord,
-  JadwalHarianItem,
-  JadwalPelajaranItem,
-  KedisiplinanRecord,
-  MonitoringLiburanResponse,
-  NilaiRecord,
-  PengumumanRecord,
-  PerizinanRecord,
-  SantriRecord,
-  TagihanRecord,
-  TickerConfig,
-  UserAccount,
+import {
+  formatCapaianHafalanShort,
+  formatCapaianHafalanText,
+  resolveSantriTargetJuz,
+  type AbsensiRecord,
+  type HafalanRecord,
+  type JadwalHarianItem,
+  type JadwalPelajaranItem,
+  type JenjangRecord,
+  type KedisiplinanRecord,
+  type KelasRecord,
+  type MonitoringLiburanResponse,
+  type NilaiRecord,
+  type PengumumanRecord,
+  type PerizinanRecord,
+  type SantriRecord,
+  type TagihanRecord,
+  type TickerConfig,
+  type UserAccount,
 } from '../shared/types';
 import { apiRequest, updateMySantriBiodata, updateMySantriPhoto } from '../lib/api';
 import { uploadSantriPhoto } from '../lib/storage';
@@ -87,6 +92,8 @@ interface SantriCacheSnapshot {
   tagihan: TagihanRecord[];
   liburanData: MonitoringLiburanResponse | null;
   tickerConfig: TickerConfig | null;
+  kelasList?: KelasRecord[];
+  jenjangList?: JenjangRecord[];
   selectedDate: string;
 }
 
@@ -171,6 +178,12 @@ export function SantriPortal({
     () => initialCache?.data.perizinan ?? []
   );
   const [tagihan, setTagihan] = useState<TagihanRecord[]>(() => initialCache?.data.tagihan ?? []);
+  const [kelasList, setKelasList] = useState<KelasRecord[]>(
+    () => initialCache?.data.kelasList ?? []
+  );
+  const [jenjangList, setJenjangList] = useState<JenjangRecord[]>(
+    () => initialCache?.data.jenjangList ?? []
+  );
 
   const absensi = useMemo(
     () => (currentSantri ? rawAbsensi.filter((a) => a.santriId === currentSantri.id) : rawAbsensi),
@@ -257,7 +270,7 @@ export function SantriPortal({
       setLoading(true);
     }
     try {
-      const [snt, jdw, jpl, abs, nil, hfl, pgm, dsp, izn, keu, lib, tck] = await Promise.all([
+      const [snt, jdw, jpl, abs, nil, hfl, pgm, dsp, izn, keu, lib, tck, kls, jnj] = await Promise.all([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
         apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian'),
         apiRequest<{ data: JadwalPelajaranItem[] }>('/api/jadwal-pelajaran'),
@@ -274,6 +287,12 @@ export function SantriPortal({
         apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({
           data: null as TickerConfig | null,
         })),
+        apiRequest<{ data: KelasRecord[] }>('/api/kelas').catch(() => ({
+          data: [] as KelasRecord[],
+        })),
+        apiRequest<{ data: JenjangRecord[] }>('/api/jenjang').catch(() => ({
+          data: [] as JenjangRecord[],
+        })),
       ]);
       const nextSantriList = Array.isArray(snt?.data) ? snt.data : [];
       const nextJadwal = Array.isArray(jdw?.data) ? jdw.data : [];
@@ -286,6 +305,8 @@ export function SantriPortal({
       const nextPerizinan = Array.isArray(izn?.data) ? izn.data : [];
       const nextTagihan = Array.isArray(keu?.tagihan) ? keu.tagihan : [];
       const nextTickerConfig = tck?.data ?? null;
+      const nextKelasList = Array.isArray(kls?.data) ? kls.data : [];
+      const nextJenjangList = Array.isArray(jnj?.data) ? jnj.data : [];
       const nextSelectedDate = lib?.tanggalTerpilih ?? '';
 
       setSantriList(nextSantriList);
@@ -300,6 +321,8 @@ export function SantriPortal({
       setTagihan(nextTagihan);
       setLiburanData(lib ?? null);
       setTickerConfig(nextTickerConfig);
+      setKelasList(nextKelasList);
+      setJenjangList(nextJenjangList);
       setSelectedDate(nextSelectedDate);
       hasLoadedRef.current = true;
       swrCache.setSnapshot<SantriCacheSnapshot>(cacheKey, {
@@ -315,6 +338,8 @@ export function SantriPortal({
         tagihan: nextTagihan,
         liburanData: lib ?? null,
         tickerConfig: nextTickerConfig,
+        kelasList: nextKelasList,
+        jenjangList: nextJenjangList,
         selectedDate: nextSelectedDate,
       });
     } catch (err) {
@@ -591,7 +616,10 @@ export function SantriPortal({
                       <div className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] dark:text-emerald-200 tabular-nums mt-0.5">
                         {isModeLiburanAktif && myLiburanReport
                           ? `${myLiburanReport.sudahSelesai}/${myLiburanReport.totalKegiatan} Selesai (${myLiburanReport.persentase}%)`
-                          : `${profil.capaianJuz} / ${profil.targetJuz} Juz`}
+                          : formatCapaianHafalanText(
+                              profil.capaianJuz,
+                              resolveSantriTargetJuz(profil, kelasList, jenjangList).targetJuz
+                            )}
                       </div>
                     </div>
                     <div className="sm:border-l sm:border-slate-200 sm:pl-6">
@@ -731,17 +759,27 @@ export function SantriPortal({
                     setSection('kegiatan_rumah');
                   }}
                 />
-                <MetricTile
-                  label="Capaian Hafalan"
-                  value={`${profil.capaianJuz}/${profil.targetJuz} Juz`}
-                  detail={`${hafalan.filter((h) => h.statusVerifikasi === 'menunggu').length} menunggu uji`}
-                  accent="blue"
-                  icon={BookOpenCheck}
-                  onClick={() => {
-                    setRiwayatTab('hafalan');
-                    setSection('riwayat');
-                  }}
-                />
+                {(() => {
+                  const targetInfo = resolveSantriTargetJuz(profil, kelasList, jenjangList);
+                  const pendingUji = hafalan.filter((h) => h.statusVerifikasi === 'menunggu').length;
+                  return (
+                    <MetricTile
+                      label="Capaian Hafalan"
+                      value={formatCapaianHafalanShort(profil.capaianJuz, targetInfo.targetJuz)}
+                      detail={
+                        targetInfo.targetJuz !== null
+                          ? `Target ${targetInfo.targetJuz} Juz · ${pendingUji} menunggu uji`
+                          : `Target belum diatur · ${pendingUji} menunggu uji`
+                      }
+                      accent="blue"
+                      icon={BookOpenCheck}
+                      onClick={() => {
+                        setRiwayatTab('hafalan');
+                        setSection('riwayat');
+                      }}
+                    />
+                  );
+                })()}
                 <MetricTile
                   label="Rata-Rata Raport"
                   value={rataNilai || '—'}
