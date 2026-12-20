@@ -9638,6 +9638,8 @@ export async function dispatchPortalRequest<T>(
     const namaPeriode = cleanStr(body.namaPeriode, 160);
     const tanggalMulai = cleanStr(body.tanggalMulai, 10);
     const tanggalBerakhir = cleanStr(body.tanggalBerakhir, 10);
+    const jamBerangkatRaw = cleanStr(body.jamBerangkat, 5);
+    const jamKembaliRaw = cleanStr(body.jamKembali, 5);
     const kelompokRaw = cleanStr(body.kelompokTipe, 30) as KelompokLiburanTipe;
     const asramaTarget = cleanStr(body.asramaTarget, 80) || null;
     const targetHarianPersen = Number(body.targetHarianPersen);
@@ -9650,12 +9652,31 @@ export async function dispatchPortalRequest<T>(
     if (tanggalBerakhir && !/^\d{4}-\d{2}-\d{2}$/.test(tanggalBerakhir)) {
       throw new BackendHttpError('Format tanggal berakhir tidak valid (YYYY-MM-DD).', 400);
     }
+    if (jamBerangkatRaw && !/^\d{2}:\d{2}$/.test(jamBerangkatRaw)) {
+      throw new BackendHttpError('Format jam berangkat tidak valid (JJ:MM).', 400);
+    }
+    if (jamKembaliRaw && !/^\d{2}:\d{2}$/.test(jamKembaliRaw)) {
+      throw new BackendHttpError('Format jam kembali tidak valid (JJ:MM).', 400);
+    }
 
     const nextStart = tanggalMulai || store.modeLiburan.tanggalMulai;
     const nextEnd = tanggalBerakhir || store.modeLiburan.tanggalBerakhir;
     if (nextEnd < nextStart) {
       throw new BackendHttpError(
         'Tanggal berakhir liburan harus sama atau setelah tanggal mulai.',
+        400
+      );
+    }
+    const nextJamBerangkat = jamBerangkatRaw || store.modeLiburan.jamBerangkat;
+    const nextJamKembali = jamKembaliRaw || store.modeLiburan.jamKembali;
+    if (
+      nextEnd === nextStart &&
+      nextJamBerangkat &&
+      nextJamKembali &&
+      nextJamKembali < nextJamBerangkat
+    ) {
+      throw new BackendHttpError(
+        'Batas jam kembali harus sama atau setelah jam berangkat.',
         400
       );
     }
@@ -9685,6 +9706,8 @@ export async function dispatchPortalRequest<T>(
       namaPeriode: namaPeriode || store.modeLiburan.namaPeriode,
       tanggalMulai: nextStart,
       tanggalBerakhir: nextEnd,
+      ...(nextJamBerangkat ? { jamBerangkat: nextJamBerangkat } : {}),
+      ...(nextJamKembali ? { jamKembali: nextJamKembali } : {}),
       kelompokTipe: nextKelompok,
       asramaTarget: nextKelompok === 'asrama' ? asramaTarget : null,
       santriIdsPilihan:
@@ -9701,6 +9724,10 @@ export async function dispatchPortalRequest<T>(
     };
 
     const { config: evaluated } = getEvaluatedModeLiburan(store);
+    const jamInfo =
+      evaluated.jamBerangkat || evaluated.jamKembali
+        ? ` (${evaluated.jamBerangkat || '--:--'} s.d. ${evaluated.jamKembali || '--:--'})`
+        : '';
     addAuditLog(store, {
       aksi: 'UBAH_MODE_LIBURAN',
       kategori: 'Mode Liburan',
@@ -9708,7 +9735,7 @@ export async function dispatchPortalRequest<T>(
       aktorNama: user.nama,
       aktorRole: user.role,
       target: evaluated.namaPeriode,
-      detail: `Status: ${evaluated.statusEfektif}, Periode: ${evaluated.tanggalMulai} s.d. ${evaluated.tanggalBerakhir}, Kelompok: ${evaluated.kelompokTipe}.`,
+      detail: `Status: ${evaluated.statusEfektif}, Periode: ${evaluated.tanggalMulai} s.d. ${evaluated.tanggalBerakhir}${jamInfo}, Kelompok: ${evaluated.kelompokTipe}.`,
       status: 'berhasil',
     });
     await persistOrThrow(

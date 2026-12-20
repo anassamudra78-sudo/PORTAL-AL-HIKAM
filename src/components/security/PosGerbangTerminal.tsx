@@ -12,6 +12,7 @@ import {
   RefreshCw,
   ScanFace,
   Search,
+  Settings2,
   ShieldCheck,
   SwitchCamera,
   VideoOff,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import type {
   AuditLogRecord,
+  ModeLiburanConfig,
   MonitoringLiburanResponse,
   PerizinanRecord,
   SantriRecord,
@@ -64,14 +66,80 @@ interface PendingCheckoutDraft {
   existingApprovedPermit?: PerizinanRecord | null;
 }
 
-interface PendingLiburanDraft {
-  phase: 'berangkat' | 'kembali';
+interface PendingLiburanReturnDraft {
   santri: SantriRecord;
   methodLabel: GateVerifyMethodLabel;
   metodeApi: 'qr_code' | 'face_recognition';
   confidence?: number;
   waktuAktual: string;
-  activeLiburanPermit?: PerizinanRecord | null;
+  activeLiburanPermit: PerizinanRecord;
+}
+
+interface LiburanScheduleState {
+  configured: boolean;
+  judulPeriode: string;
+  tanggalBerangkat: string; // YYYY-MM-DD
+  jamBerangkat: string; // HH:mm
+  batasTanggalKembali: string; // YYYY-MM-DD
+  batasJamKembali: string; // HH:mm
+}
+
+type LiburanScheduleStatus = 'unset' | 'before_start' | 'active' | 'after_deadline';
+
+const EMPTY_LIBURAN_SCHEDULE: LiburanScheduleState = {
+  configured: false,
+  judulPeriode: '',
+  tanggalBerangkat: '',
+  jamBerangkat: '',
+  batasTanggalKembali: '',
+  batasJamKembali: '',
+};
+
+function isValidDateStr(v: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(v);
+}
+
+function isValidTimeStr(v: string): boolean {
+  return /^\d{2}:\d{2}$/.test(v);
+}
+
+function evaluateLiburanScheduleStatus(
+  schedule: LiburanScheduleState,
+  nowMs: number
+): LiburanScheduleStatus {
+  if (
+    !schedule.configured ||
+    !schedule.judulPeriode.trim() ||
+    !isValidDateStr(schedule.tanggalBerangkat) ||
+    !isValidTimeStr(schedule.jamBerangkat) ||
+    !isValidDateStr(schedule.batasTanggalKembali) ||
+    !isValidTimeStr(schedule.batasJamKembali)
+  ) {
+    return 'unset';
+  }
+  const startMs = new Date(`${schedule.tanggalBerangkat}T${schedule.jamBerangkat}:00`).getTime();
+  const deadlineMs = new Date(
+    `${schedule.batasTanggalKembali}T${schedule.batasJamKembali}:00`
+  ).getTime();
+  if (Number.isNaN(startMs) || Number.isNaN(deadlineMs) || deadlineMs < startMs) {
+    return 'unset';
+  }
+  if (nowMs < startMs) return 'before_start';
+  if (nowMs > deadlineMs) return 'after_deadline';
+  return 'active';
+}
+
+function formatScheduleDateTimeId(tanggal: string, jam: string): string {
+  if (!isValidDateStr(tanggal)) return '-';
+  const iso = isValidTimeStr(jam) ? `${tanggal}T${jam}:00` : `${tanggal}T00:00:00`;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return `${tanggal} ${jam}`.trim();
+  const datePart = d.toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  return isValidTimeStr(jam) ? `${datePart}, ${jam}` : datePart;
 }
 
 interface GateScanResult {
@@ -249,13 +317,22 @@ export function PosGerbangTerminal({
   );
   const [submittingCheckout, setSubmittingCheckout] = useState(false);
 
-  // Mode Liburan state (terpisah dari izin insidental)
+  // Mode Liburan state (berbasis jadwal, auto-catat, & terpisah dari izin insidental)
   const [liburanMonitoring, setLiburanMonitoring] = useState<MonitoringLiburanResponse | null>(null);
-  const [pendingLiburan, setPendingLiburan] = useState<PendingLiburanDraft | null>(null);
-  const [liburanBatasInput, setLiburanBatasInput] = useState(() =>
-    formatDateTimeLocalInput(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000))
-  );
-  const [liburanPeriodeInput, setLiburanPeriodeInput] = useState('');
+  const [pendingLiburan, setPendingLiburan] = useState<PendingLiburanReturnDraft | null>(null);
+  const [liburanSchedule, setLiburanSchedule] =
+    useState<LiburanScheduleState>(EMPTY_LIBURAN_SCHEDULE);
+  const [liburanFormOpen, setLiburanFormOpen] = useState(false);
+  const [liburanFormDraft, setLiburanFormDraft] = useState<Omit<LiburanScheduleState, 'configured'>>({
+    judulPeriode: '',
+    tanggalBerangkat: '',
+    jamBerangkat: '',
+    batasTanggalKembali: '',
+    batasJamKembali: '',
+  });
+  const [liburanFormError, setLiburanFormError] = useState<string | null>(null);
+  const [savingLiburanSchedule, setSavingLiburanSchedule] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const [submittingLiburan, setSubmittingLiburan] = useState(false);
 
   // Active KELUAR optimistic sync state (avoids stale prop flicker between API write and onReload)
@@ -281,6 +358,9 @@ export function PosGerbangTerminal({
   const pendingCheckoutRef = useRef(pendingCheckout);
   const pendingLiburanRef = useRef(pendingLiburan);
   const liburanMonitoringRef = useRef(liburanMonitoring);
+  const liburanScheduleRef = useRef(liburanSchedule);
+  const liburanScheduleStatusRef = useRef<LiburanScheduleStatus>('unset');
+  const activeLiburanPermitsRef = useRef<PerizinanRecord[]>([]);
   const optimisticActivePermitsRef = useRef(optimisticActivePermits);
   const closedPermitIdsRef = useRef<Set<string>>(new Set());
   const inFlightSantriRef = useRef<Set<string>>(new Set());
@@ -299,6 +379,7 @@ export function PosGerbangTerminal({
   pendingCheckoutRef.current = pendingCheckout;
   pendingLiburanRef.current = pendingLiburan;
   liburanMonitoringRef.current = liburanMonitoring;
+  liburanScheduleRef.current = liburanSchedule;
   optimisticActivePermitsRef.current = optimisticActivePermits;
 
   // Prune optimistic entries once parent perizinanList reflects them
@@ -344,6 +425,14 @@ export function PosGerbangTerminal({
     () => activeKeluarPermits.filter((p) => p.jenisIzin === 'Liburan Resmi'),
     [activeKeluarPermits]
   );
+
+  const liburanScheduleStatus = useMemo(
+    () => evaluateLiburanScheduleStatus(liburanSchedule, nowTick),
+    [liburanSchedule, nowTick]
+  );
+
+  liburanScheduleStatusRef.current = liburanScheduleStatus;
+  activeLiburanPermitsRef.current = activeLiburanPermits;
 
   const displayedActivePermits = useMemo(
     () => (gateMode === 'liburan' ? activeLiburanPermits : activeKeluarPermits),
@@ -499,11 +588,38 @@ export function PosGerbangTerminal({
       .then((res) => {
         if (cancelled) return;
         setLiburanMonitoring(res);
-        if (res?.config?.namaPeriode) {
-          setLiburanPeriodeInput((prev) => prev || res.config.namaPeriode);
-        }
-        if (res?.config?.tanggalBerakhir) {
-          setLiburanBatasInput(`${res.config.tanggalBerakhir}T23:59`);
+        const cfg = res?.config;
+        if (cfg) {
+          const judul = (cfg.namaPeriode || '').trim();
+          const tglBerangkat = isValidDateStr(cfg.tanggalMulai || '') ? cfg.tanggalMulai : '';
+          const jamBerangkat = isValidTimeStr(cfg.jamBerangkat || '') ? cfg.jamBerangkat! : '';
+          const tglKembali = isValidDateStr(cfg.tanggalBerakhir || '') ? cfg.tanggalBerakhir : '';
+          const jamKembali = isValidTimeStr(cfg.jamKembali || '') ? cfg.jamKembali! : '';
+
+          setLiburanFormDraft({
+            judulPeriode: judul,
+            tanggalBerangkat: tglBerangkat,
+            jamBerangkat,
+            batasTanggalKembali: tglKembali,
+            batasJamKembali: jamKembali,
+          });
+
+          const isFullyConfigured =
+            Boolean(cfg.aktif) &&
+            Boolean(judul) &&
+            Boolean(tglBerangkat) &&
+            Boolean(jamBerangkat) &&
+            Boolean(tglKembali) &&
+            Boolean(jamKembali);
+
+          setLiburanSchedule({
+            configured: isFullyConfigured,
+            judulPeriode: judul,
+            tanggalBerangkat: tglBerangkat,
+            jamBerangkat,
+            batasTanggalKembali: tglKembali,
+            batasJamKembali: jamKembali,
+          });
         }
       })
       .catch(() => undefined);
@@ -534,15 +650,21 @@ export function PosGerbangTerminal({
     };
   }, [open, onClose, startCamera, stopCamera]);
 
-  // Cooldown 1-second display ticker
+  // Cooldown 1-second display ticker + live schedule clock tick
   useEffect(() => {
     if (!open) return;
+    let lastClockUpdate = Date.now();
     const timer = window.setInterval(() => {
-      const remainingMs = cooldownUntilRef.current - Date.now();
+      const now = Date.now();
+      const remainingMs = cooldownUntilRef.current - now;
       if (remainingMs <= 0) {
         setCooldownSeconds(0);
       } else {
         setCooldownSeconds(Math.ceil(remainingMs / 1000));
+      }
+      if (now - lastClockUpdate >= 10000) {
+        lastClockUpdate = now;
+        setNowTick(now);
       }
     }, 200);
     return () => window.clearInterval(timer);
@@ -859,139 +981,236 @@ export function PosGerbangTerminal({
     }
   };
 
-  const handleConfirmLiburanAction = async () => {
-    if (!pendingLiburan || submittingLiburan) return;
-    const draft = pendingLiburan;
+  const handleSaveLiburanSchedule = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (savingLiburanSchedule) return;
 
-    if (draft.phase === 'kembali' && draft.activeLiburanPermit) {
-      setSubmittingLiburan(true);
-      try {
-        await executeReturnCheckin(
-          draft.activeLiburanPermit,
-          draft.santri,
-          draft.metodeApi,
-          draft.methodLabel,
-          draft.confidence
-        );
-        setPendingLiburan(null);
-      } finally {
-        setSubmittingLiburan(false);
-      }
+    const judulPeriode = liburanFormDraft.judulPeriode.trim();
+    const { tanggalBerangkat, jamBerangkat, batasTanggalKembali, batasJamKembali } =
+      liburanFormDraft;
+
+    if (!judulPeriode) {
+      setLiburanFormError('Judul Periode Liburan wajib diisi.');
+      return;
+    }
+    if (!isValidDateStr(tanggalBerangkat) || !isValidTimeStr(jamBerangkat)) {
+      setLiburanFormError('Tanggal & Jam Berangkat wajib diisi lengkap.');
+      return;
+    }
+    if (!isValidDateStr(batasTanggalKembali)) {
+      setLiburanFormError('Batas Tanggal Kembali wajib diisi.');
+      return;
+    }
+    if (!isValidTimeStr(batasJamKembali)) {
+      setLiburanFormError('Batas Jam Kembali wajib diisi.');
       return;
     }
 
-    // Phase: berangkat (status LIBURAN)
-    if (!liburanBatasInput) {
-      setScanBanner({
-        tone: 'error',
-        text: 'Tentukan batas tanggal kembali liburan terlebih dahulu.',
-      });
+    const startMs = new Date(`${tanggalBerangkat}T${jamBerangkat}:00`).getTime();
+    const deadlineMs = new Date(`${batasTanggalKembali}T${batasJamKembali}:00`).getTime();
+    if (Number.isNaN(startMs) || Number.isNaN(deadlineMs) || deadlineMs < startMs) {
+      setLiburanFormError('Batas Tanggal & Jam Kembali harus sama atau setelah jadwal berangkat.');
       return;
     }
 
-    const batasIso =
-      liburanBatasInput.length === 16 ? `${liburanBatasInput}:00` : liburanBatasInput;
-    const tOut = new Date(draft.waktuAktual).getTime();
-    const tDue = new Date(batasIso).getTime();
-    if (Number.isNaN(tDue) || (!Number.isNaN(tOut) && tDue < tOut)) {
-      setScanBanner({
-        tone: 'error',
-        text: 'Batas tanggal kembali liburan harus sama atau setelah waktu berangkat.',
-      });
-      return;
-    }
-
-    const existingActive = findActiveKeluarPermitForSantri(draft.santri.id);
-    if (existingActive) {
-      setPendingLiburan(null);
-      setScanBanner({
-        tone: 'info',
-        text:
-          existingActive.jenisIzin === 'Liburan Resmi'
-            ? `${draft.santri.nama} sudah tercatat berstatus LIBURAN (${existingActive.kodeIzin}) — tidak dibuat data ganda.`
-            : `${draft.santri.nama} masih memiliki izin aktif (${existingActive.kodeIzin} · ${existingActive.jenisIzin}). Selesaikan di Mode Kembali terlebih dahulu.`,
-      });
-      return;
-    }
-
-    setSubmittingLiburan(true);
+    setSavingLiburanSchedule(true);
+    setLiburanFormError(null);
     setScanBanner(null);
-    const petugasIdentitas = `${user.nama} (${user.kodeIdentitas})`;
-    const periodeLabel =
-      liburanPeriodeInput.trim() ||
-      liburanMonitoringRef.current?.config?.namaPeriode ||
-      'Liburan Resmi Pondok Pesantren';
 
     try {
-      const res = await apiRequest<{ data: PerizinanRecord }>(
-        '/api/perizinan/gate-checkout',
-        {
-          method: 'POST',
-          body: {
-            santriId: draft.santri.id,
-            metode: draft.metodeApi,
-            qrToken: draft.santri.qrCodeToken,
-            petugasIdentitas,
-            waktuAktual: draft.waktuAktual,
-            batasKembali: batasIso,
-            alasan: periodeLabel,
-            tujuan: 'Kepulangan Liburan Resmi Pondok',
-            jenisIzin: 'Liburan Resmi',
-          },
-        }
-      );
-      const created = res.data;
-
-      setOptimisticActivePermits((prev) => [
-        created,
-        ...prev.filter((p) => p.id !== created.id),
-      ]);
-      santriCooldownUntilRef.current.set(draft.santri.id, Date.now() + 10000);
-      cooldownUntilRef.current = Date.now() + 2500;
-      setCooldownSeconds(3);
-
-      const timeLabel = formatTimeOnly(created.waktuKeluarAktual || draft.waktuAktual);
+      const res = await apiRequest<{ data: ModeLiburanConfig }>('/api/liburan/config', {
+        method: 'PATCH',
+        body: {
+          aktif: true,
+          namaPeriode: judulPeriode,
+          tanggalMulai: tanggalBerangkat,
+          tanggalBerakhir: batasTanggalKembali,
+          jamBerangkat,
+          jamKembali: batasJamKembali,
+        },
+      });
+      const savedCfg = res.data;
+      const nextSchedule: LiburanScheduleState = {
+        configured: true,
+        judulPeriode: savedCfg.namaPeriode || judulPeriode,
+        tanggalBerangkat: savedCfg.tanggalMulai || tanggalBerangkat,
+        jamBerangkat: savedCfg.jamBerangkat || jamBerangkat,
+        batasTanggalKembali: savedCfg.tanggalBerakhir || batasTanggalKembali,
+        batasJamKembali: savedCfg.jamKembali || batasJamKembali,
+      };
+      setLiburanSchedule(nextSchedule);
+      setLiburanMonitoring((prev) => (prev ? { ...prev, config: savedCfg } : prev));
+      setNowTick(Date.now());
+      setLiburanFormOpen(false);
       playGateTone('success');
-      setLastResult({
-        santri: draft.santri,
-        methodLabel: draft.methodLabel,
-        confidence: draft.confidence,
-        statusIzin: `${periodeLabel} (${created.kodeIzin}) · Batas kembali ${formatCompactDateTime(
-          created.batasKembali
-        )}`,
-        phaseLabel: 'LIBURAN — Berangkat Tercatat',
-        badgeLabel: 'LIBURAN',
-        tone: 'info',
-        scannedAt: timeLabel,
-      });
+
+      const nextStatus = evaluateLiburanScheduleStatus(nextSchedule, Date.now());
       setScanBanner({
-        tone: 'success',
-        text: `${draft.santri.nama} tercatat berstatus LIBURAN (${created.kodeIzin}).`,
+        tone: nextStatus === 'active' ? 'success' : 'info',
+        text:
+          nextStatus === 'active'
+            ? `Jadwal "${nextSchedule.judulPeriode}" disimpan & aktif. Pemindaian otomatis Mode Liburan siap berjalan.`
+            : nextStatus === 'before_start'
+            ? `Jadwal "${nextSchedule.judulPeriode}" disimpan. Pemindaian otomatis berangkat aktif pada ${formatScheduleDateTimeId(
+                nextSchedule.tanggalBerangkat,
+                nextSchedule.jamBerangkat
+              )}.`
+            : `Jadwal "${nextSchedule.judulPeriode}" disimpan, namun sudah melewati batas kembali.`,
       });
-      setRecentLogs((prev) => {
-        const nextEntry: GateActivityEntry = {
-          id: `live-lib-${Date.now()}-${created.id}`,
-          santriName: `${draft.santri.nama} (${draft.santri.nis})`,
-          methodLabel:
-            draft.confidence !== undefined
-              ? `${draft.methodLabel} · ${draft.confidence}%`
-              : draft.methodLabel,
-          outcomeLabel: `LIBURAN · Berangkat`,
-          timeLabel,
-        };
-        return [nextEntry, ...prev].slice(0, 5);
-      });
-      setPendingLiburan(null);
-      void onReload().catch(() => undefined);
     } catch (err) {
       playGateTone('error');
-      setScanBanner({
-        tone: 'error',
-        text: err instanceof Error ? err.message : 'Gagal mencatat keberangkatan liburan.',
-      });
+      setLiburanFormError(
+        err instanceof Error ? err.message : 'Gagal menyimpan jadwal liburan.'
+      );
+    } finally {
+      setSavingLiburanSchedule(false);
+    }
+  };
+
+  const executeLiburanAutoCheckout = useCallback(
+    async (
+      santri: SantriRecord,
+      metodeApi: 'qr_code' | 'face_recognition',
+      methodLabel: GateVerifyMethodLabel,
+      confidence?: number
+    ) => {
+      if (processingRef.current || inFlightSantriRef.current.has(santri.id)) return;
+
+      const schedule = liburanScheduleRef.current;
+      const statusNow = evaluateLiburanScheduleStatus(schedule, Date.now());
+      if (statusNow !== 'active') {
+        setScanBanner({
+          tone: 'info',
+          text:
+            statusNow === 'unset'
+              ? 'Jadwal liburan belum diatur. Buka Atur Jadwal Liburan terlebih dahulu.'
+              : 'Di luar jadwal berangkat aktif. Pemindaian otomatis keberangkatan dijeda.',
+        });
+        return;
+      }
+
+      const existingActive = findActiveKeluarPermitForSantri(santri.id);
+      if (existingActive) return;
+
+      inFlightSantriRef.current.add(santri.id);
+      processingRef.current = true;
+      setProcessing(true);
+      setScanBanner(null);
+
+      const waktuAktual = formatNowLocalIso();
+      const batasIso = `${schedule.batasTanggalKembali}T${schedule.batasJamKembali}:00`;
+      const periodeLabel = schedule.judulPeriode.trim();
+      const petugasIdentitas = `${user.nama} (${user.kodeIdentitas})`;
+
+      try {
+        const res = await apiRequest<{ data: PerizinanRecord }>(
+          '/api/perizinan/gate-checkout',
+          {
+            method: 'POST',
+            body: {
+              santriId: santri.id,
+              metode: metodeApi,
+              qrToken: santri.qrCodeToken,
+              petugasIdentitas,
+              waktuAktual,
+              batasKembali: batasIso,
+              alasan: periodeLabel,
+              tujuan: 'Kepulangan Liburan Resmi Pondok',
+              jenisIzin: 'Liburan Resmi',
+            },
+          }
+        );
+        const created = res.data;
+
+        setOptimisticActivePermits((prev) => [
+          created,
+          ...prev.filter((p) => p.id !== created.id),
+        ]);
+        santriCooldownUntilRef.current.set(santri.id, Date.now() + 8000);
+        cooldownUntilRef.current = Date.now() + 2500;
+        setCooldownSeconds(3);
+
+        const timeLabel = formatTimeOnly(created.waktuKeluarAktual || waktuAktual);
+        playGateTone('success');
+        setLastResult({
+          santri,
+          methodLabel,
+          confidence,
+          statusIzin: `${periodeLabel} (${created.kodeIzin}) · Batas kembali ${formatCompactDateTime(
+            created.batasKembali
+          )}`,
+          phaseLabel: 'LIBURAN — Berangkat Tercatat Otomatis',
+          badgeLabel: 'LIBURAN',
+          tone: 'info',
+          scannedAt: timeLabel,
+        });
+        setScanBanner({
+          tone: 'success',
+          text: `${santri.nama} otomatis tercatat LIBURAN (${created.kodeIzin}) via ${methodLabel}.`,
+        });
+        setRecentLogs((prev) => {
+          const nextEntry: GateActivityEntry = {
+            id: `live-lib-${Date.now()}-${created.id}`,
+            santriName: `${santri.nama} (${santri.nis})`,
+            methodLabel: confidence !== undefined ? `${methodLabel} · ${confidence}%` : methodLabel,
+            outcomeLabel: 'LIBURAN · Auto-Catat Berangkat',
+            timeLabel,
+          };
+          return [nextEntry, ...prev].slice(0, 5);
+        });
+        void onReload().catch(() => undefined);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal mencatat keberangkatan liburan.';
+        santriCooldownUntilRef.current.set(santri.id, Date.now() + 8000);
+        if (
+          msg.toLowerCase().includes('sudah tercatat') ||
+          msg.toLowerCase().includes('tidak dibuat catatan ganda')
+        ) {
+          setScanBanner({ tone: 'info', text: msg });
+          void onReload().catch(() => undefined);
+        } else {
+          playGateTone('error');
+          setScanBanner({ tone: 'error', text: msg });
+        }
+      } finally {
+        inFlightSantriRef.current.delete(santri.id);
+        processingRef.current = false;
+        setProcessing(false);
+      }
+    },
+    [findActiveKeluarPermitForSantri, onReload, user.kodeIdentitas, user.nama]
+  );
+
+  const handleConfirmLiburanReturn = async () => {
+    if (!pendingLiburan || submittingLiburan) return;
+    const draft = pendingLiburan;
+    setSubmittingLiburan(true);
+    try {
+      await executeReturnCheckin(
+        draft.activeLiburanPermit,
+        draft.santri,
+        draft.metodeApi,
+        draft.methodLabel,
+        draft.confidence
+      );
+      setPendingLiburan(null);
     } finally {
       setSubmittingLiburan(false);
     }
+  };
+
+  const handleDismissLiburanReturn = () => {
+    if (pendingLiburan) {
+      // Debounce 8 detik agar kamera tidak langsung memicu dialog ulang untuk santri yang sama
+      santriCooldownUntilRef.current.set(pendingLiburan.santri.id, Date.now() + 8000);
+    }
+    setPendingLiburan(null);
+    cooldownUntilRef.current = Date.now() + 2000;
+    setCooldownSeconds(2);
+    setScanBanner({
+      tone: 'info',
+      text: 'Deteksi diabaikan. Status santri tetap LIBURAN (tidak ada perubahan log).',
+    });
   };
 
   const processGateVerification = useCallback(
@@ -1070,10 +1289,10 @@ export function PosGerbangTerminal({
         const nowLocal = formatNowLocalIso();
         if (activeTicket) {
           if (activeTicket.jenisIzin === 'Liburan Resmi') {
+            // Jangan auto-catat ganda atau langsung check-in; tampilkan dialog konfirmasi kembali
             playGateTone('lock');
             setScanBanner(null);
             setPendingLiburan({
-              phase: 'kembali',
               santri,
               methodLabel,
               metodeApi,
@@ -1082,7 +1301,7 @@ export function PosGerbangTerminal({
               activeLiburanPermit: activeTicket,
             });
           } else {
-            santriCooldownUntilRef.current.set(santri.id, now + 6000);
+            santriCooldownUntilRef.current.set(santri.id, now + 8000);
             cooldownUntilRef.current = now + 2000;
             setCooldownSeconds(2);
             setScanBanner({
@@ -1093,25 +1312,36 @@ export function PosGerbangTerminal({
           return;
         }
 
-        // Berangkat liburan resmi: siapkan kartu konfirmasi 1-klik
-        const cfg = liburanMonitoringRef.current?.config;
-        if (cfg?.namaPeriode) {
-          setLiburanPeriodeInput((prev) => prev || cfg.namaPeriode);
+        // Guard jadwal: keberangkatan otomatis hanya jalan jika jadwal sudah diatur & sedang aktif
+        const schedStatus = liburanScheduleStatusRef.current;
+        if (schedStatus !== 'active') {
+          const lastWarn = neutralNoticeAtRef.current.get(`sched-${santri.id}`) ?? 0;
+          if (now - lastWarn > 4000) {
+            neutralNoticeAtRef.current.set(`sched-${santri.id}`, now);
+            cooldownUntilRef.current = now + 2000;
+            setCooldownSeconds(2);
+            const sched = liburanScheduleRef.current;
+            setScanBanner({
+              tone: 'info',
+              text:
+                schedStatus === 'unset'
+                  ? 'Pemindaian otomatis Mode Liburan dijeda karena jadwal belum diatur. Klik Atur Jadwal Liburan.'
+                  : schedStatus === 'before_start'
+                  ? `Pemindaian otomatis Mode Liburan dijeda (dimulai ${formatScheduleDateTimeId(
+                      sched.tanggalBerangkat,
+                      sched.jamBerangkat
+                    )}).`
+                  : `Periode keberangkatan sudah melewati batas kembali (${formatScheduleDateTimeId(
+                      sched.batasTanggalKembali,
+                      sched.batasJamKembali
+                    )}).`,
+            });
+          }
+          return;
         }
-        if (cfg?.tanggalBerakhir) {
-          setLiburanBatasInput(`${cfg.tanggalBerakhir}T23:59`);
-        }
-        playGateTone('lock');
-        setScanBanner(null);
-        setPendingLiburan({
-          phase: 'berangkat',
-          santri,
-          methodLabel,
-          metodeApi,
-          confidence,
-          waktuAktual: nowLocal,
-          activeLiburanPermit: null,
-        });
+
+        // Dalam jadwal berangkat aktif -> auto-catat LIBURAN tanpa konfirmasi satu per satu
+        await executeLiburanAutoCheckout(santri, metodeApi, methodLabel, confidence);
         return;
       }
 
@@ -1133,7 +1363,7 @@ export function PosGerbangTerminal({
         });
       }
     },
-    [executeReturnCheckin, findActiveKeluarPermitForSantri]
+    [executeLiburanAutoCheckout, executeReturnCheckin, findActiveKeluarPermitForSantri]
   );
 
   // Hybrid simultaneous scanning loop (Wajah + QR Code bersamaan)
@@ -1157,6 +1387,14 @@ export function PosGerbangTerminal({
           return;
         }
         if (gateModeRef.current === 'liburan' && pendingLiburanRef.current) {
+          return;
+        }
+        // Jeda pemindaian otomatis Mode Liburan saat jadwal belum diatur/di luar jadwal & belum ada santri berstatus LIBURAN
+        if (
+          gateModeRef.current === 'liburan' &&
+          liburanScheduleStatusRef.current !== 'active' &&
+          activeLiburanPermitsRef.current.length === 0
+        ) {
           return;
         }
 
@@ -1395,6 +1633,14 @@ export function PosGerbangTerminal({
                   {activeTab === 'verifikasi'
                     ? gateMode === 'keluar'
                       ? 'Mode Keluar · Arahkan Wajah atau Kartu QR santri'
+                      : gateMode === 'liburan'
+                      ? liburanScheduleStatus === 'active'
+                        ? 'Mode Liburan · Auto-catat QR & Wajah aktif'
+                        : liburanScheduleStatus === 'unset'
+                        ? 'Mode Liburan · Dijeda (jadwal belum diatur)'
+                        : liburanScheduleStatus === 'before_start'
+                        ? 'Mode Liburan · Dijeda (belum waktu berangkat)'
+                        : 'Mode Liburan · Keberangkatan dijeda (batas kembali lewat)'
                       : 'Mode Kembali · Auto-catat khusus izin KELUAR aktif'
                     : 'Arahkan Kartu QR Santri untuk mengunci profil'}
                 </p>
@@ -1434,6 +1680,12 @@ export function PosGerbangTerminal({
                   ? activeTab === 'verifikasi'
                     ? gateMode === 'keluar'
                       ? 'Mode Keluar · Wajah + QR'
+                      : gateMode === 'liburan'
+                      ? liburanScheduleStatus === 'active'
+                        ? 'Mode Liburan · Auto-Catat'
+                        : liburanScheduleStatus === 'unset'
+                        ? 'Mode Liburan · Jadwal Belum Diatur'
+                        : 'Mode Liburan · Dijeda'
                       : 'Mode Kembali · Auto-Catat'
                     : 'Pindai QR + Rekam Wajah'
                   : 'Kamera Nonaktif'}
@@ -1586,9 +1838,9 @@ export function PosGerbangTerminal({
                 </button>
               </div>
 
-              {/* Counter Inti Sinkron Menu Liburan (muncul di Mode Liburan) */}
+              {/* Counter Inti & Pengaturan Jadwal Mode Liburan */}
               {gateMode === 'liburan' && (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   <div className="grid grid-cols-3 gap-2">
                     <div className="p-2.5 rounded-xl bg-[#07262E] border border-sky-500/40 text-center">
                       <div className="text-[10px] font-semibold uppercase tracking-wide text-sky-200/80">
@@ -1615,19 +1867,272 @@ export function PosGerbangTerminal({
                       </div>
                     </div>
                   </div>
-                  <div className="px-3 py-1.5 rounded-lg bg-[#061A14] border border-[#1E5643] flex flex-wrap items-center justify-between gap-1 text-[11px] text-emerald-100/80">
-                    <span className="truncate font-medium">
-                      {liburanMonitoring?.config?.namaPeriode || 'Kepulangan Liburan Resmi'}
-                    </span>
-                    <span className="font-mono tabular-nums text-sky-200 shrink-0">
-                      {liburanCounters.pesertaCount > 0
-                        ? `Periode: ${liburanCounters.pesertaCount} santri`
-                        : 'Log Liburan Resmi'}
-                      {liburanCounters.terlambatCount > 0
-                        ? ` · ${liburanCounters.terlambatCount} terlambat`
-                        : ''}
-                    </span>
+
+                  {/* Ringkasan Jadwal Liburan & Tombol Atur */}
+                  <div className="p-3 rounded-xl bg-[#061A14] border border-[#1E5643] space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-[11px] font-bold text-white truncate">
+                          {liburanSchedule.configured
+                            ? liburanSchedule.judulPeriode
+                            : 'Jadwal Liburan Belum Diatur'}
+                        </div>
+                        {liburanSchedule.configured ? (
+                          <div className="text-[10px] text-emerald-100/75 leading-snug tabular-nums">
+                            <div>
+                              Berangkat:{' '}
+                              <span className="text-sky-200 font-medium">
+                                {formatScheduleDateTimeId(
+                                  liburanSchedule.tanggalBerangkat,
+                                  liburanSchedule.jamBerangkat
+                                )}
+                              </span>
+                            </div>
+                            <div>
+                              Batas kembali:{' '}
+                              <span className="text-[#F4D87A] font-medium">
+                                {formatScheduleDateTimeId(
+                                  liburanSchedule.batasTanggalKembali,
+                                  liburanSchedule.batasJamKembali
+                                )}
+                              </span>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="text-[10px] text-amber-200/90 leading-snug">
+                            Wajib atur judul periode, jadwal berangkat, serta batas tanggal &amp; jam
+                            kembali sebelum scan otomatis aktif.
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLiburanFormError(null);
+                          setLiburanFormOpen((prev) => !prev);
+                        }}
+                        className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#0B3D2E] hover:bg-[#12523E] border border-sky-400/50 text-sky-100 text-[10px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <Settings2 className="w-3 h-3 shrink-0" />
+                        <span>{liburanSchedule.configured ? 'Ubah Jadwal' : 'Atur Jadwal'}</span>
+                      </button>
+                    </div>
+
+                    {liburanCounters.terlambatCount > 0 && (
+                      <div className="text-[10px] font-semibold text-rose-200 tabular-nums">
+                        {liburanCounters.terlambatCount} santri melewati batas tanggal/jam kembali
+                      </div>
+                    )}
                   </div>
+
+                  {/* Peringatan Guard jika jadwal belum diatur / di luar jadwal berangkat */}
+                  {liburanScheduleStatus !== 'active' && !liburanFormOpen && (
+                    <div
+                      role="alert"
+                      className="p-3 rounded-xl bg-amber-950/60 border border-amber-500/60 text-amber-100 text-xs space-y-2"
+                    >
+                      <div className="flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
+                        <p className="leading-relaxed">
+                          {liburanScheduleStatus === 'unset'
+                            ? 'Pemindaian otomatis Mode Liburan dijeda karena jadwal belum lengkap. Atur Judul Periode Liburan, Tanggal & Jam Berangkat, Batas Tanggal Kembali, dan Batas Jam Kembali terlebih dahulu.'
+                            : liburanScheduleStatus === 'before_start'
+                            ? `Di luar jadwal berangkat. Pemindaian otomatis keberangkatan dijeda sampai ${formatScheduleDateTimeId(
+                                liburanSchedule.tanggalBerangkat,
+                                liburanSchedule.jamBerangkat
+                              )}.`
+                            : `Periode keberangkatan sudah melewati batas kembali (${formatScheduleDateTimeId(
+                                liburanSchedule.batasTanggalKembali,
+                                liburanSchedule.batasJamKembali
+                              )}). Pemindaian otomatis keberangkatan dijeda; santri yang masih berstatus LIBURAN tetap dapat dikonfirmasi kembali.`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLiburanFormError(null);
+                          setLiburanFormOpen(true);
+                        }}
+                        className="min-h-[36px] w-full px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#231904] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Settings2 className="w-3.5 h-3.5" />
+                        <span>
+                          {liburanScheduleStatus === 'unset'
+                            ? 'Atur Jadwal Liburan'
+                            : 'Ubah Jadwal Liburan'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Form Pengaturan Jadwal Liburan Inline */}
+                  {liburanFormOpen && (
+                    <form
+                      onSubmit={(e) => void handleSaveLiburanSchedule(e)}
+                      className="p-3.5 rounded-xl bg-[#07262E] border-2 border-sky-400/80 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
+                        <div className="text-[11px] font-bold uppercase tracking-wide text-sky-300">
+                          Pengaturan Jadwal Liburan
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLiburanFormOpen(false);
+                            setLiburanFormError(null);
+                          }}
+                          className="text-sky-200 hover:text-white cursor-pointer"
+                          aria-label="Tutup form jadwal liburan"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="pos-liburan-judul"
+                          className="block text-[11px] font-semibold text-sky-100"
+                        >
+                          Judul Periode Liburan
+                        </label>
+                        <input
+                          id="pos-liburan-judul"
+                          type="text"
+                          required
+                          maxLength={160}
+                          value={liburanFormDraft.judulPeriode}
+                          onChange={(e) =>
+                            setLiburanFormDraft((prev) => ({
+                              ...prev,
+                              judulPeriode: e.target.value,
+                            }))
+                          }
+                          placeholder="Tulis judul periode liburan"
+                          className="w-full min-h-[36px] px-2.5 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white placeholder:text-sky-100/40 focus:outline-none focus:border-sky-300"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <label
+                            htmlFor="pos-liburan-tgl-berangkat"
+                            className="block text-[11px] font-semibold text-sky-100"
+                          >
+                            Tanggal Berangkat
+                          </label>
+                          <input
+                            id="pos-liburan-tgl-berangkat"
+                            type="date"
+                            required
+                            value={liburanFormDraft.tanggalBerangkat}
+                            onChange={(e) =>
+                              setLiburanFormDraft((prev) => ({
+                                ...prev,
+                                tanggalBerangkat: e.target.value,
+                              }))
+                            }
+                            className="w-full min-h-[36px] px-2 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white focus:outline-none focus:border-sky-300"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label
+                            htmlFor="pos-liburan-jam-berangkat"
+                            className="block text-[11px] font-semibold text-sky-100"
+                          >
+                            Jam Berangkat
+                          </label>
+                          <input
+                            id="pos-liburan-jam-berangkat"
+                            type="time"
+                            required
+                            value={liburanFormDraft.jamBerangkat}
+                            onChange={(e) =>
+                              setLiburanFormDraft((prev) => ({
+                                ...prev,
+                                jamBerangkat: e.target.value,
+                              }))
+                            }
+                            className="w-full min-h-[36px] px-2 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white focus:outline-none focus:border-sky-300"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <label
+                            htmlFor="pos-liburan-tgl-kembali"
+                            className="block text-[11px] font-semibold text-sky-100"
+                          >
+                            Batas Tanggal Kembali
+                          </label>
+                          <input
+                            id="pos-liburan-tgl-kembali"
+                            type="date"
+                            required
+                            value={liburanFormDraft.batasTanggalKembali}
+                            onChange={(e) =>
+                              setLiburanFormDraft((prev) => ({
+                                ...prev,
+                                batasTanggalKembali: e.target.value,
+                              }))
+                            }
+                            className="w-full min-h-[36px] px-2 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white focus:outline-none focus:border-sky-300"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label
+                            htmlFor="pos-liburan-jam-kembali"
+                            className="block text-[11px] font-semibold text-sky-100"
+                          >
+                            Batas Jam Kembali
+                          </label>
+                          <input
+                            id="pos-liburan-jam-kembali"
+                            type="time"
+                            required
+                            value={liburanFormDraft.batasJamKembali}
+                            onChange={(e) =>
+                              setLiburanFormDraft((prev) => ({
+                                ...prev,
+                                batasJamKembali: e.target.value,
+                              }))
+                            }
+                            className="w-full min-h-[36px] px-2 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white focus:outline-none focus:border-sky-300"
+                          />
+                        </div>
+                      </div>
+
+                      {liburanFormError && (
+                        <div
+                          role="alert"
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-950/80 border border-rose-600/60 text-rose-200 text-[11px]"
+                        >
+                          {liburanFormError}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          disabled={savingLiburanSchedule}
+                          onClick={() => {
+                            setLiburanFormOpen(false);
+                            setLiburanFormError(null);
+                          }}
+                          className="min-h-[38px] px-3 py-1.5 rounded-lg border border-sky-500/40 bg-[#051B21] hover:bg-[#0A2C36] text-sky-100 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingLiburanSchedule}
+                          className="min-h-[38px] px-3 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-[#041824] text-xs font-bold cursor-pointer disabled:opacity-60"
+                        >
+                          {savingLiburanSchedule ? 'Menyimpan...' : 'Simpan Jadwal'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               )}
 
@@ -1757,20 +2262,21 @@ export function PosGerbangTerminal({
                 </div>
               )}
 
-              {/* PANEL RINGKAS 1-KLIK: MODE LIBURAN (BERANGKAT & KEMBALI) */}
+              {/* DIALOG KONFIRMASI KEMBALI SAAT SANTRI SUDAH BERSTATUS LIBURAN */}
               {gateMode === 'liburan' && pendingLiburan && (() => {
-                const isReturn = pendingLiburan.phase === 'kembali';
                 const activeLib = pendingLiburan.activeLiburanPermit;
-                const overdueMin =
-                  isReturn && activeLib ? computeOverdueMinutesNow(activeLib.batasKembali) : 0;
+                const overdueMin = computeOverdueMinutesNow(activeLib.batasKembali);
                 return (
-                  <div className="p-3.5 sm:p-4 rounded-xl bg-[#07262E] border-2 border-sky-400 space-y-3">
+                  <div
+                    role="alertdialog"
+                    aria-modal="false"
+                    aria-label="Konfirmasi Kembali dari Liburan"
+                    className="p-3.5 sm:p-4 rounded-xl bg-[#07262E] border-2 border-sky-400 space-y-3"
+                  >
                     <div className="flex items-start justify-between gap-2 pb-2 border-b border-white/10">
                       <div className="min-w-0">
                         <div className="text-[11px] font-bold uppercase tracking-wide text-sky-300">
-                          {isReturn
-                            ? 'Konfirmasi Kembali dari Liburan'
-                            : 'Konfirmasi Berangkat Liburan Resmi'}
+                          Santri Sudah Berstatus LIBURAN
                         </div>
                         <div className="text-sm sm:text-base font-bold text-white leading-snug">
                           {pendingLiburan.santri.nama}
@@ -1788,83 +2294,43 @@ export function PosGerbangTerminal({
                       </span>
                     </div>
 
-                    {isReturn && activeLib ? (
-                      <div className="space-y-1.5 text-[11px] text-sky-100/90">
-                        <div className="px-2.5 py-2 rounded-lg bg-[#051B21] border border-sky-500/30 space-y-0.5">
-                          <div>Kode: <span className="font-mono font-bold">{activeLib.kodeIzin}</span></div>
-                          <div>Berangkat: {formatCompactDateTime(activeLib.waktuKeluarAktual)}</div>
-                          <div>Batas Kembali: {formatCompactDateTime(activeLib.batasKembali)}</div>
+                    <p className="text-xs font-semibold text-white leading-relaxed">
+                      Apakah santri ini memang sudah kembali ke pondok, atau hanya kena tangkap
+                      kamera?
+                    </p>
+
+                    <div className="space-y-1.5 text-[11px] text-sky-100/90">
+                      <div className="px-2.5 py-2 rounded-lg bg-[#051B21] border border-sky-500/30 space-y-0.5 tabular-nums">
+                        <div>
+                          Kode: <span className="font-mono font-bold">{activeLib.kodeIzin}</span>
                         </div>
-                        {overdueMin > 0 && (
-                          <div className="px-2.5 py-1.5 rounded-lg bg-rose-950/80 border border-rose-600/60 text-rose-200 font-semibold">
-                            Melewati batas kembali ({overdueMin} menit terlambat). Akan ditandai terlambat di log.
-                          </div>
-                        )}
+                        <div>Berangkat: {formatCompactDateTime(activeLib.waktuKeluarAktual)}</div>
+                        <div>Batas Kembali: {formatCompactDateTime(activeLib.batasKembali)}</div>
                       </div>
-                    ) : (
-                      <div className="space-y-2">
-                        <div className="space-y-1">
-                          <label
-                            htmlFor="pos-gerbang-liburan-periode"
-                            className="block text-[11px] font-semibold text-sky-100"
-                          >
-                            Periode Liburan Resmi
-                          </label>
-                          <input
-                            id="pos-gerbang-liburan-periode"
-                            type="text"
-                            value={liburanPeriodeInput}
-                            onChange={(e) => setLiburanPeriodeInput(e.target.value)}
-                            placeholder="Contoh: Liburan Resmi Pondok Pesantren"
-                            maxLength={120}
-                            className="w-full min-h-[38px] px-3 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white placeholder:text-sky-100/40 focus:outline-none focus:border-sky-300"
-                          />
+                      {overdueMin > 0 && (
+                        <div className="px-2.5 py-1.5 rounded-lg bg-rose-950/80 border border-rose-600/60 text-rose-200 font-semibold">
+                          Melewati batas kembali ({overdueMin} menit terlambat). Jika dikonfirmasi,
+                          status akan ditandai terlambat.
                         </div>
-                        <div className="space-y-1">
-                          <label
-                            htmlFor="pos-gerbang-liburan-batas"
-                            className="block text-[11px] font-semibold text-sky-100"
-                          >
-                            Batas Tanggal Kembali ke Pondok
-                          </label>
-                          <input
-                            id="pos-gerbang-liburan-batas"
-                            type="datetime-local"
-                            value={liburanBatasInput}
-                            onChange={(e) => setLiburanBatasInput(e.target.value)}
-                            className="w-full min-h-[38px] px-3 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white focus:outline-none focus:border-sky-300"
-                          />
-                        </div>
-                      </div>
-                    )}
+                      )}
+                    </div>
 
                     <div className="grid grid-cols-2 gap-2 pt-0.5">
                       <button
                         type="button"
                         disabled={submittingLiburan}
-                        onClick={() => {
-                          setPendingLiburan(null);
-                          cooldownUntilRef.current = Date.now() + 1500;
-                        }}
+                        onClick={handleDismissLiburanReturn}
                         className="min-h-[40px] px-3 py-2 rounded-lg border border-sky-500/40 bg-[#051B21] hover:bg-[#0A2C36] text-sky-100 text-xs font-semibold cursor-pointer disabled:opacity-50"
                       >
-                        Batal
+                        Bukan / Kena tangkap
                       </button>
                       <button
                         type="button"
                         disabled={submittingLiburan}
-                        onClick={() => void handleConfirmLiburanAction()}
-                        className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-60 ${
-                          isReturn
-                            ? 'bg-emerald-400 hover:bg-emerald-300 text-[#041811]'
-                            : 'bg-sky-400 hover:bg-sky-300 text-[#041824]'
-                        }`}
+                        onClick={() => void handleConfirmLiburanReturn()}
+                        className="min-h-[40px] px-3 py-2 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-[#041811] text-xs font-bold cursor-pointer disabled:opacity-60"
                       >
-                        {submittingLiburan
-                          ? 'Menyimpan...'
-                          : isReturn
-                          ? 'Konfirmasi Kembali'
-                          : 'Konfirmasi Liburan'}
+                        {submittingLiburan ? 'Menyimpan...' : 'Ya, sudah kembali'}
                       </button>
                     </div>
                   </div>
@@ -1956,7 +2422,9 @@ export function PosGerbangTerminal({
                       {gateMode === 'keluar'
                         ? 'Siap Scan Keluar (1-Klik Konfirmasi)'
                         : gateMode === 'liburan'
-                        ? 'Siap Scan Liburan Resmi (Berangkat / Kembali)'
+                        ? liburanScheduleStatus === 'active'
+                          ? 'Mode Liburan Aktif (Auto-Catat QR & Wajah)'
+                          : 'Mode Liburan Menunggu Jadwal Aktif'
                         : 'Siap Scan Kembali (Auto-Catat Berkunci)'}
                     </span>
                   </div>
@@ -1964,7 +2432,9 @@ export function PosGerbangTerminal({
                     {gateMode === 'keluar'
                       ? 'Arahkan wajah atau kartu QR santri. Panel alasan & batas kembali langsung muncul untuk dicatat dalam 1 klik.'
                       : gateMode === 'liburan'
-                      ? 'Arahkan QR atau wajah santri: santri di pondok dicatat LIBURAN, santri sedang liburan dicatat KEMBALI dalam 1 klik (anti-ganda).'
+                      ? liburanScheduleStatus === 'active'
+                        ? 'Arahkan wajah atau kartu QR santri untuk otomatis tercatat LIBURAN. Jika santri yang sudah LIBURAN tertangkap kamera lagi, sistem akan meminta konfirmasi kembali.'
+                        : 'Atur jadwal liburan (judul periode, tanggal & jam berangkat, serta batas tanggal & jam kembali) agar pemindaian otomatis aktif.'
                       : 'Arahkan wajah atau kartu QR santri yang sedang KELUAR untuk menutup izin otomatis dengan stempel waktu pertama.'}
                   </p>
                 </div>

@@ -7472,6 +7472,8 @@ export function createApiRouter(): Router {
       const namaPeriode = cleanStr(req.body?.namaPeriode, 160);
       const tanggalMulai = cleanStr(req.body?.tanggalMulai, 10);
       const tanggalBerakhir = cleanStr(req.body?.tanggalBerakhir, 10);
+      const jamBerangkatRaw = cleanStr(req.body?.jamBerangkat, 5);
+      const jamKembaliRaw = cleanStr(req.body?.jamKembali, 5);
       const kelompokRaw = cleanStr(req.body?.kelompokTipe, 30) as KelompokLiburanTipe;
       const asramaTarget = cleanStr(req.body?.asramaTarget, 80) || null;
       const targetHarianPersen = Number(req.body?.targetHarianPersen);
@@ -7486,12 +7488,33 @@ export function createApiRouter(): Router {
         res.status(400).json({ error: 'Format tanggal berakhir tidak valid (YYYY-MM-DD).' });
         return;
       }
+      if (jamBerangkatRaw && !/^\d{2}:\d{2}$/.test(jamBerangkatRaw)) {
+        res.status(400).json({ error: 'Format jam berangkat tidak valid (JJ:MM).' });
+        return;
+      }
+      if (jamKembaliRaw && !/^\d{2}:\d{2}$/.test(jamKembaliRaw)) {
+        res.status(400).json({ error: 'Format jam kembali tidak valid (JJ:MM).' });
+        return;
+      }
 
       const nextStart = tanggalMulai || store.modeLiburan.tanggalMulai;
       const nextEnd = tanggalBerakhir || store.modeLiburan.tanggalBerakhir;
       if (nextEnd < nextStart) {
         res.status(400).json({
           error: 'Tanggal berakhir liburan harus sama atau setelah tanggal mulai.',
+        });
+        return;
+      }
+      const nextJamBerangkat = jamBerangkatRaw || store.modeLiburan.jamBerangkat;
+      const nextJamKembali = jamKembaliRaw || store.modeLiburan.jamKembali;
+      if (
+        nextEnd === nextStart &&
+        nextJamBerangkat &&
+        nextJamKembali &&
+        nextJamKembali < nextJamBerangkat
+      ) {
+        res.status(400).json({
+          error: 'Batas jam kembali harus sama atau setelah jam berangkat.',
         });
         return;
       }
@@ -7520,6 +7543,8 @@ export function createApiRouter(): Router {
         namaPeriode: namaPeriode || store.modeLiburan.namaPeriode,
         tanggalMulai: nextStart,
         tanggalBerakhir: nextEnd,
+        ...(nextJamBerangkat ? { jamBerangkat: nextJamBerangkat } : {}),
+        ...(nextJamKembali ? { jamKembali: nextJamKembali } : {}),
         kelompokTipe: nextKelompok,
         asramaTarget: nextKelompok === 'asrama' ? asramaTarget : null,
         santriIdsPilihan: nextKelompok === 'pilihan' ? nextPilihan : store.modeLiburan.santriIdsPilihan,
@@ -7535,6 +7560,10 @@ export function createApiRouter(): Router {
       };
 
       const evaluated = store.getEvaluatedModeLiburan();
+      const jamInfo =
+        evaluated.jamBerangkat || evaluated.jamKembali
+          ? ` (${evaluated.jamBerangkat || '--:--'} s.d. ${evaluated.jamKembali || '--:--'})`
+          : '';
       store.addAuditLog({
         aksi: 'UBAH_MODE_LIBURAN',
         kategori: 'Mode Liburan',
@@ -7542,7 +7571,7 @@ export function createApiRouter(): Router {
         aktorNama: req.user!.nama,
         aktorRole: req.user!.role,
         target: evaluated.namaPeriode,
-        detail: `Status: ${evaluated.statusEfektif}, Periode: ${evaluated.tanggalMulai} s.d. ${evaluated.tanggalBerakhir}, Kelompok: ${evaluated.kelompokTipe}.`,
+        detail: `Status: ${evaluated.statusEfektif}, Periode: ${evaluated.tanggalMulai} s.d. ${evaluated.tanggalBerakhir}${jamInfo}, Kelompok: ${evaluated.kelompokTipe}.`,
         status: 'berhasil',
       });
       res.json({ data: evaluated });

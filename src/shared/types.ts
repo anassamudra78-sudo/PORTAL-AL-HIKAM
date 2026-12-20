@@ -798,6 +798,8 @@ export interface ModeLiburanConfig {
   namaPeriode: string;
   tanggalMulai: string; // YYYY-MM-DD
   tanggalBerakhir: string; // YYYY-MM-DD
+  jamBerangkat?: string; // HH:mm (opsional jadwal Pos Gerbang Mode Liburan)
+  jamKembali?: string; // HH:mm (opsional batas jam kembali Pos Gerbang Mode Liburan)
   kelompokTipe: KelompokLiburanTipe;
   asramaTarget: string | null;
   santriIdsPilihan: string[];
