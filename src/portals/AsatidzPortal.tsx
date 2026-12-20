@@ -83,6 +83,10 @@ function computePredikatClient(nilaiAkhir: number): NilaiRecord['predikat'] {
   return 'C';
 }
 
+function isScoreBelowKkm(value: number | null | undefined, kkm: number): boolean {
+  return value !== null && value !== undefined && Number.isFinite(value) && value < kkm;
+}
+
 const QUICK_CATATAN_BY_BIDANG: Record<NilaiBidang, string[]> = {
   Tahfidz: [
     'Lancar & mutqin',
@@ -424,6 +428,17 @@ export function AsatidzPortal({
       return aIn - bIn;
     });
   }, [mataPelajaranList, diampuKitabSet]);
+
+  const kkmByMapelName = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const m of mataPelajaranList) {
+      const key = (m.namaPelajaran ?? '').trim().toLowerCase();
+      if (key && !map.has(key)) {
+        map.set(key, m.kkm ?? 75);
+      }
+    }
+    return map;
+  }, [mataPelajaranList]);
 
   useEffect(() => {
     if (kelas.length > 0 && (!absKelasId || !kelas.some((k) => k.id === absKelasId))) {
@@ -1951,6 +1966,10 @@ export function AsatidzPortal({
                                 typeof entry.catatan === 'string' ? entry.catatan : '';
                               const hasScore = entryNilai.trim() !== '';
                               const numericScore = hasScore ? Number(entryNilai) : null;
+                              const activeNilKkm =
+                                kkmByMapelName.get(resolvedNilMapel.toLowerCase()) ?? 75;
+                              const isInputBelowKkm =
+                                hasScore && isScoreBelowKkm(numericScore, activeNilKkm);
                               const predikat =
                                 numericScore !== null && !Number.isNaN(numericScore)
                                   ? computePredikatClient(numericScore)
@@ -2023,7 +2042,11 @@ export function AsatidzPortal({
                                       onChange={(e) =>
                                         handleBatchNilaiValueChange(s.id, e.target.value)
                                       }
-                                      className="w-20 px-3 py-2 text-center text-sm font-mono font-bold rounded-lg border border-[#C6D8CE] dark:border-[#214237] bg-[#F2F7F4] dark:bg-[#0A1914] text-[#0C3B2E] dark:text-white placeholder:text-slate-400 dark:placeholder:text-emerald-200/40 focus:outline-none focus:ring-2 focus:ring-[#0B3D2E]/30 dark:focus:ring-[#D4AF37]/40 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37]"
+                                      className={`w-20 px-3 py-2 text-center text-sm font-mono font-bold rounded-lg border border-[#C6D8CE] dark:border-[#214237] bg-[#F2F7F4] dark:bg-[#0A1914] ${
+                                        isInputBelowKkm
+                                          ? 'text-red-500 dark:text-red-400'
+                                          : 'text-[#0C3B2E] dark:text-white'
+                                      } placeholder:text-slate-400 dark:placeholder:text-emerald-200/40 focus:outline-none focus:ring-2 focus:ring-[#0B3D2E]/30 dark:focus:ring-[#D4AF37]/40 focus:border-[#0B3D2E] dark:focus:border-[#D4AF37]`}
                                     />
                                   </td>
 
@@ -2222,7 +2245,10 @@ export function AsatidzPortal({
                               ? true
                               : normalizeNilaiBidang(n.kategori) === nilaiFilter
                           )
-                          .map((n) => (
+                          .map((n) => {
+                            const rowKkm =
+                              kkmByMapelName.get((n.mataPelajaran ?? '').trim().toLowerCase()) ?? 75;
+                            return (
                             <tr key={n.id}>
                               <td className="py-3.5 px-4 font-semibold text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
                                 {n.namaSantri}
@@ -2233,13 +2259,31 @@ export function AsatidzPortal({
                                   {normalizeNilaiBidang(n.kategori)}
                                 </div>
                               </td>
-                              <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                              <td
+                                className={`py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap ${
+                                  isScoreBelowKkm(n.nilaiTugas, rowKkm)
+                                    ? 'text-red-500 dark:text-red-400 font-semibold'
+                                    : ''
+                                }`}
+                              >
                                 {n.nilaiTugas}
                               </td>
-                              <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                              <td
+                                className={`py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap ${
+                                  isScoreBelowKkm(n.nilaiUjian, rowKkm)
+                                    ? 'text-red-500 dark:text-red-400 font-semibold'
+                                    : ''
+                                }`}
+                              >
                                 {n.nilaiUjian}
                               </td>
-                              <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap">
+                              <td
+                                className={`py-3.5 px-4 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
+                                  isScoreBelowKkm(n.nilaiAkhir, rowKkm)
+                                    ? 'text-red-500 dark:text-red-400'
+                                    : 'text-[#0C3B2E] dark:text-emerald-200'
+                                }`}
+                              >
                                 {n.nilaiAkhir}
                               </td>
                               <td className="py-3.5 px-4 font-bold text-[#9A721A] dark:text-[#E8C55A] whitespace-nowrap">
@@ -2249,7 +2293,8 @@ export function AsatidzPortal({
                                 {n.catatan}
                               </td>
                             </tr>
-                          ))}
+                            );
+                          })}
                       </tbody>
                     </table>
                   </div>

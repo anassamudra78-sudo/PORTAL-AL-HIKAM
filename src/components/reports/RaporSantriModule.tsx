@@ -100,6 +100,10 @@ function norm(val: string | undefined | null): string {
   return (val ?? '').trim().toLowerCase();
 }
 
+function isBelowKkm(value: number | null | undefined, kkm: number): boolean {
+  return value !== null && value !== undefined && Number.isFinite(value) && value < kkm;
+}
+
 function computePredikatFromScore(score: number): string {
   if (score >= 90) return 'A';
   if (score >= 82) return 'B+';
@@ -894,10 +898,22 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
                           <td className="py-3 px-4 text-center font-mono tabular-nums text-[#647D73] dark:text-slate-400">
                             {row.kkm}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#0B3D2E] dark:text-emerald-200">
+                          <td
+                            className={`py-3 px-4 text-right font-mono font-bold tabular-nums ${
+                              isBelowKkm(row.nilaiAngka, row.kkm)
+                                ? 'text-red-500 dark:text-red-400'
+                                : 'text-[#0B3D2E] dark:text-emerald-200'
+                            }`}
+                          >
                             {row.nilaiAngka !== null ? row.nilaiAngka : '—'}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums text-[#4C635A] dark:text-slate-300">
+                          <td
+                            className={`py-3 px-4 text-right font-mono tabular-nums ${
+                              isBelowKkm(mapelAvg, row.kkm)
+                                ? 'text-red-500 dark:text-red-400 font-semibold'
+                                : 'text-[#4C635A] dark:text-slate-300'
+                            }`}
+                          >
                             {mapelAvg !== null && mapelAvg !== undefined ? mapelAvg : '—'}
                           </td>
                           <td className="py-3 px-4 text-center whitespace-nowrap">
@@ -1468,10 +1484,22 @@ export const RaporSantriModule: React.FC<RaporSantriModuleProps> = ({
                                     <td className="border-r border-[#E6DFC8] px-2.5 py-2 text-center font-mono text-[#526B61] tabular-nums">
                                       {row.kkm}
                                     </td>
-                                    <td className="border-r border-[#E6DFC8] px-2.5 py-2 text-center font-mono text-sm font-bold text-[#14452F] tabular-nums">
+                                    <td
+                                      className={`border-r border-[#E6DFC8] px-2.5 py-2 text-center font-mono text-sm font-bold tabular-nums ${
+                                        isBelowKkm(row.nilaiAngka, row.kkm)
+                                          ? 'text-red-500 print:text-red-600'
+                                          : 'text-[#14452F]'
+                                      }`}
+                                    >
                                       {row.nilaiAngka !== null ? row.nilaiAngka : '—'}
                                     </td>
-                                    <td className="border-r border-[#E6DFC8] px-2.5 py-2 text-center font-mono font-semibold text-[#33463D] tabular-nums">
+                                    <td
+                                      className={`border-r border-[#E6DFC8] px-2.5 py-2 text-center font-mono font-semibold tabular-nums ${
+                                        isBelowKkm(mapelAvg, row.kkm)
+                                          ? 'text-red-500 print:text-red-600'
+                                          : 'text-[#33463D]'
+                                      }`}
+                                    >
                                       {mapelAvg !== null && mapelAvg !== undefined ? mapelAvg : '—'}
                                     </td>
                                     <td className="px-3 py-2 text-center">
