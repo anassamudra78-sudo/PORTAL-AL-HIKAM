@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
@@ -141,6 +141,328 @@ function formatScheduleDateTimeId(tanggal: string, jam: string): string {
   });
   return isValidTimeStr(jam) ? `${datePart}, ${jam}` : datePart;
 }
+
+type LiburanScheduleDraftFields = Omit<LiburanScheduleState, 'configured'>;
+
+interface StoredLiburanScheduleDraft {
+  periodeId: string;
+  draft: LiburanScheduleDraftFields;
+  updatedAt: string;
+}
+
+const LIBURAN_DRAFT_STORAGE_PREFIX = 'pos_gerbang_liburan_schedule_draft_v1';
+
+function buildLiburanDraftStorageKey(userId: string): string {
+  return `${LIBURAN_DRAFT_STORAGE_PREFIX}:${userId || 'default'}`;
+}
+
+function readLiburanScheduleDraft(storageKey: string): StoredLiburanScheduleDraft | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredLiburanScheduleDraft>;
+    if (!parsed || typeof parsed !== 'object' || !parsed.draft) return null;
+    const d = parsed.draft;
+    return {
+      periodeId: typeof parsed.periodeId === 'string' ? parsed.periodeId : '',
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
+      draft: {
+        judulPeriode: typeof d.judulPeriode === 'string' ? d.judulPeriode : '',
+        tanggalBerangkat: typeof d.tanggalBerangkat === 'string' ? d.tanggalBerangkat : '',
+        jamBerangkat: typeof d.jamBerangkat === 'string' ? d.jamBerangkat : '',
+        batasTanggalKembali:
+          typeof d.batasTanggalKembali === 'string' ? d.batasTanggalKembali : '',
+        batasJamKembali: typeof d.batasJamKembali === 'string' ? d.batasJamKembali : '',
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeLiburanScheduleDraft(
+  storageKey: string,
+  periodeId: string,
+  draft: LiburanScheduleDraftFields
+): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const payload: StoredLiburanScheduleDraft = {
+      periodeId,
+      draft,
+      updatedAt: new Date().toISOString(),
+    };
+    window.localStorage.setItem(storageKey, JSON.stringify(payload));
+  } catch {
+    // Abaikan jika penyimpanan lokal dibatasi browser
+  }
+}
+
+function clearLiburanScheduleDraft(storageKey: string): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.removeItem(storageKey);
+  } catch {
+    // Abaikan jika penyimpanan lokal dibatasi browser
+  }
+}
+
+interface LiburanScheduleEditorProps {
+  draftStorageKey: string;
+  periodeId: string;
+  seedValues: LiburanScheduleDraftFields;
+  onClose: () => void;
+  onSaved: (savedConfig: ModeLiburanConfig, nextSchedule: LiburanScheduleState) => void;
+}
+
+/**
+ * Form pengaturan jadwal liburan yang diisolasi dengan React.memo + auto-save draft lokal.
+ * Terpisah sepenuhnya dari lifecycle kamera, timer cooldown, retry, dan re-render terminal
+ * agar native date/time picker di HP tidak pernah ter-reset saat kamera berkedip.
+ */
+const LiburanScheduleEditor = memo(function LiburanScheduleEditor({
+  draftStorageKey,
+  periodeId,
+  seedValues,
+  onClose,
+  onSaved,
+}: LiburanScheduleEditorProps) {
+  const [draft, setDraft] = useState<LiburanScheduleDraftFields>(() => {
+    const stored = readLiburanScheduleDraft(draftStorageKey);
+    if (
+      stored &&
+      (!stored.periodeId || !periodeId || stored.periodeId === periodeId)
+    ) {
+      return stored.draft;
+    }
+    return { ...seedValues };
+  });
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  // Simpan periodeId terbaru di ref agar auto-save tetap memakai konteks periode terkini
+  const periodeIdRef = useRef(periodeId);
+  periodeIdRef.current = periodeId;
+
+  const updateField = useCallback(
+    <K extends keyof LiburanScheduleDraftFields>(
+      field: K,
+      value: LiburanScheduleDraftFields[K]
+    ) => {
+      setDraft((prev) => {
+        if (prev[field] === value) return prev;
+        const next: LiburanScheduleDraftFields = { ...prev, [field]: value };
+        writeLiburanScheduleDraft(draftStorageKey, periodeIdRef.current, next);
+        return next;
+      });
+    },
+    [draftStorageKey]
+  );
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+
+    const judulPeriode = draft.judulPeriode.trim();
+    const { tanggalBerangkat, jamBerangkat, batasTanggalKembali, batasJamKembali } = draft;
+
+    if (!judulPeriode) {
+      setFormError('Judul Periode Liburan wajib diisi.');
+      return;
+    }
+    if (!isValidDateStr(tanggalBerangkat) || !isValidTimeStr(jamBerangkat)) {
+      setFormError('Tanggal & Jam Berangkat wajib diisi lengkap.');
+      return;
+    }
+    if (!isValidDateStr(batasTanggalKembali)) {
+      setFormError('Batas Tanggal Kembali wajib diisi.');
+      return;
+    }
+    if (!isValidTimeStr(batasJamKembali)) {
+      setFormError('Batas Jam Kembali wajib diisi.');
+      return;
+    }
+
+    const startMs = new Date(`${tanggalBerangkat}T${jamBerangkat}:00`).getTime();
+    const deadlineMs = new Date(`${batasTanggalKembali}T${batasJamKembali}:00`).getTime();
+    if (Number.isNaN(startMs) || Number.isNaN(deadlineMs) || deadlineMs < startMs) {
+      setFormError('Batas Tanggal & Jam Kembali harus sama atau setelah jadwal berangkat.');
+      return;
+    }
+
+    setSaving(true);
+    setFormError(null);
+
+    try {
+      const res = await apiRequest<{ data: ModeLiburanConfig }>('/api/liburan/config', {
+        method: 'PATCH',
+        body: {
+          aktif: true,
+          namaPeriode: judulPeriode,
+          tanggalMulai: tanggalBerangkat,
+          tanggalBerakhir: batasTanggalKembali,
+          jamBerangkat,
+          jamKembali: batasJamKembali,
+        },
+      });
+      const savedCfg = res.data;
+      const nextSchedule: LiburanScheduleState = {
+        configured: true,
+        judulPeriode: savedCfg.namaPeriode || judulPeriode,
+        tanggalBerangkat: savedCfg.tanggalMulai || tanggalBerangkat,
+        jamBerangkat: savedCfg.jamBerangkat || jamBerangkat,
+        batasTanggalKembali: savedCfg.tanggalBerakhir || batasTanggalKembali,
+        batasJamKembali: savedCfg.jamKembali || batasJamKembali,
+      };
+      // Draft lokal HANYA dibersihkan setelah server mengonfirmasi Simpan Jadwal berhasil
+      clearLiburanScheduleDraft(draftStorageKey);
+      onSaved(savedCfg, nextSchedule);
+    } catch (err) {
+      playGateTone('error');
+      setFormError(err instanceof Error ? err.message : 'Gagal menyimpan jadwal liburan.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={(e) => void handleSubmit(e)}
+      className="p-3.5 rounded-xl bg-[#07262E] border-2 border-sky-400/80 space-y-2.5"
+    >
+      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
+        <div className="text-[11px] font-bold uppercase tracking-wide text-sky-300">
+          Pengaturan Jadwal Liburan
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-sky-200 hover:text-white cursor-pointer"
+          aria-label="Tutup form jadwal liburan"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="space-y-1">
+        <label
+          htmlFor="pos-liburan-judul"
+          className="block text-[11px] font-semibold text-sky-100"
+        >
+          Judul Periode Liburan
+        </label>
+        <input
+          id="pos-liburan-judul"
+          type="text"
+          required
+          maxLength={160}
+          value={draft.judulPeriode}
+          onChange={(e) => updateField('judulPeriode', e.target.value)}
+          placeholder="Tulis judul periode liburan"
+          className="w-full min-h-[36px] px-2.5 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white placeholder:text-sky-100/40 focus:outline-none focus:border-sky-300"
+        />
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-1">
+          <label
+            htmlFor="pos-liburan-tgl-berangkat"
+            className="block text-[11px] font-semibold text-sky-100"
+          >
+            Tanggal Berangkat
+          </label>
+          <input
+            id="pos-liburan-tgl-berangkat"
+            type="date"
+            required
+            value={draft.tanggalBerangkat}
+            onChange={(e) => updateField('tanggalBerangkat', e.target.value)}
+            className="w-full min-h-[36px] px-2 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white focus:outline-none focus:border-sky-300"
+          />
+        </div>
+        <div className="space-y-1">
+          <label
+            htmlFor="pos-liburan-jam-berangkat"
+            className="block text-[11px] font-semibold text-sky-100"
+          >
+            Jam Berangkat
+          </label>
+          <input
+            id="pos-liburan-jam-berangkat"
+            type="time"
+            required
+            value={draft.jamBerangkat}
+            onChange={(e) => updateField('jamBerangkat', e.target.value)}
+            className="w-full min-h-[36px] px-2 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white focus:outline-none focus:border-sky-300"
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-1">
+          <label
+            htmlFor="pos-liburan-tgl-kembali"
+            className="block text-[11px] font-semibold text-sky-100"
+          >
+            Batas Tanggal Kembali
+          </label>
+          <input
+            id="pos-liburan-tgl-kembali"
+            type="date"
+            required
+            value={draft.batasTanggalKembali}
+            onChange={(e) => updateField('batasTanggalKembali', e.target.value)}
+            className="w-full min-h-[36px] px-2 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white focus:outline-none focus:border-sky-300"
+          />
+        </div>
+        <div className="space-y-1">
+          <label
+            htmlFor="pos-liburan-jam-kembali"
+            className="block text-[11px] font-semibold text-sky-100"
+          >
+            Batas Jam Kembali
+          </label>
+          <input
+            id="pos-liburan-jam-kembali"
+            type="time"
+            required
+            value={draft.batasJamKembali}
+            onChange={(e) => updateField('batasJamKembali', e.target.value)}
+            className="w-full min-h-[36px] px-2 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white focus:outline-none focus:border-sky-300"
+          />
+        </div>
+      </div>
+
+      {formError && (
+        <div
+          role="alert"
+          className="px-2.5 py-1.5 rounded-lg bg-rose-950/80 border border-rose-600/60 text-rose-200 text-[11px]"
+        >
+          {formError}
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-2 pt-0.5">
+        <button
+          type="button"
+          disabled={saving}
+          onClick={onClose}
+          className="min-h-[38px] px-3 py-1.5 rounded-lg border border-sky-500/40 bg-[#051B21] hover:bg-[#0A2C36] text-sky-100 text-xs font-semibold cursor-pointer disabled:opacity-50"
+        >
+          Batal
+        </button>
+        <button
+          type="submit"
+          disabled={saving}
+          className="min-h-[38px] px-3 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-[#041824] text-xs font-bold cursor-pointer disabled:opacity-60"
+        >
+          {saving ? 'Menyimpan...' : 'Simpan Jadwal'}
+        </button>
+      </div>
+    </form>
+  );
+});
 
 interface GateScanResult {
   santri: SantriRecord;
@@ -323,17 +645,25 @@ export function PosGerbangTerminal({
   const [liburanSchedule, setLiburanSchedule] =
     useState<LiburanScheduleState>(EMPTY_LIBURAN_SCHEDULE);
   const [liburanFormOpen, setLiburanFormOpen] = useState(false);
-  const [liburanFormDraft, setLiburanFormDraft] = useState<Omit<LiburanScheduleState, 'configured'>>({
-    judulPeriode: '',
-    tanggalBerangkat: '',
-    jamBerangkat: '',
-    batasTanggalKembali: '',
-    batasJamKembali: '',
-  });
-  const [liburanFormError, setLiburanFormError] = useState<string | null>(null);
-  const [savingLiburanSchedule, setSavingLiburanSchedule] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [submittingLiburan, setSubmittingLiburan] = useState(false);
+  const liburanDraftStorageKey = useMemo(() => buildLiburanDraftStorageKey(user.id), [user.id]);
+  const liburanSeedValues = useMemo<LiburanScheduleDraftFields>(
+    () => ({
+      judulPeriode: liburanSchedule.judulPeriode,
+      tanggalBerangkat: liburanSchedule.tanggalBerangkat,
+      jamBerangkat: liburanSchedule.jamBerangkat,
+      batasTanggalKembali: liburanSchedule.batasTanggalKembali,
+      batasJamKembali: liburanSchedule.batasJamKembali,
+    }),
+    [
+      liburanSchedule.judulPeriode,
+      liburanSchedule.tanggalBerangkat,
+      liburanSchedule.jamBerangkat,
+      liburanSchedule.batasTanggalKembali,
+      liburanSchedule.batasJamKembali,
+    ]
+  );
 
   // Active KELUAR optimistic sync state (avoids stale prop flicker between API write and onReload)
   const [optimisticActivePermits, setOptimisticActivePermits] = useState<PerizinanRecord[]>([]);
@@ -360,6 +690,7 @@ export function PosGerbangTerminal({
   const liburanMonitoringRef = useRef(liburanMonitoring);
   const liburanScheduleRef = useRef(liburanSchedule);
   const liburanScheduleStatusRef = useRef<LiburanScheduleStatus>('unset');
+  const liburanFormOpenRef = useRef(liburanFormOpen);
   const activeLiburanPermitsRef = useRef<PerizinanRecord[]>([]);
   const optimisticActivePermitsRef = useRef(optimisticActivePermits);
   const closedPermitIdsRef = useRef<Set<string>>(new Set());
@@ -367,6 +698,8 @@ export function PosGerbangTerminal({
   const santriCooldownUntilRef = useRef<Map<string, number>>(new Map());
   const neutralNoticeAtRef = useRef<Map<string, number>>(new Map());
   const cooldownUntilRef = useRef(0);
+  const lastDisplayedCooldownRef = useRef(0);
+  const onCloseRef = useRef(onClose);
   const faceStreakRef = useRef<{ santriId: string; count: number } | null>(null);
   const lastQrNoticeRef = useRef<{ raw: string; at: number } | null>(null);
   const lastEnrollLockQrRef = useRef<{ santriId: string; at: number } | null>(null);
@@ -380,7 +713,16 @@ export function PosGerbangTerminal({
   pendingLiburanRef.current = pendingLiburan;
   liburanMonitoringRef.current = liburanMonitoring;
   liburanScheduleRef.current = liburanSchedule;
+  liburanFormOpenRef.current = liburanFormOpen;
   optimisticActivePermitsRef.current = optimisticActivePermits;
+  onCloseRef.current = onClose;
+
+  const setCooldownDisplay = useCallback((nextSec: number) => {
+    if (lastDisplayedCooldownRef.current !== nextSec) {
+      lastDisplayedCooldownRef.current = nextSec;
+      setCooldownSeconds(nextSec);
+    }
+  }, []);
 
   // Prune optimistic entries once parent perizinanList reflects them
   useEffect(() => {
@@ -566,6 +908,12 @@ export function PosGerbangTerminal({
     [facingMode, stopCamera]
   );
 
+  // Simpan referensi stabil startCamera/stopCamera agar effect lifecycle open tidak ter-reset saat ganti facingMode/onClose
+  const startCameraRef = useRef(startCamera);
+  const stopCameraRef = useRef(stopCamera);
+  startCameraRef.current = startCamera;
+  stopCameraRef.current = stopCamera;
+
   // Sync video element when stream mounts
   useEffect(() => {
     if (cameraActive && videoRef.current && streamRef.current) {
@@ -574,15 +922,34 @@ export function PosGerbangTerminal({
     }
   }, [cameraActive]);
 
-  // Auto-load recent gate logs and start camera when opened
+  // Lifecycle kamera & tombol Escape: hanya bergantung pada [open] agar retry/facingMode/re-render parent tidak me-reset form
   useEffect(() => {
     if (!open) {
-      stopCamera();
+      stopCameraRef.current();
       return;
     }
 
+    void startCameraRef.current();
+
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        stopCameraRef.current();
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      stopCameraRef.current();
+    };
+  }, [open]);
+
+  // Muat awal konfigurasi liburan & log gerbang sekali per pembukaan modal (tidak pernah menimpa draft pengguna)
+  useEffect(() => {
+    if (!open) return;
+
     let cancelled = false;
-    void startCamera();
 
     void apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring')
       .then((res) => {
@@ -595,14 +962,6 @@ export function PosGerbangTerminal({
           const jamBerangkat = isValidTimeStr(cfg.jamBerangkat || '') ? cfg.jamBerangkat! : '';
           const tglKembali = isValidDateStr(cfg.tanggalBerakhir || '') ? cfg.tanggalBerakhir : '';
           const jamKembali = isValidTimeStr(cfg.jamKembali || '') ? cfg.jamKembali! : '';
-
-          setLiburanFormDraft({
-            judulPeriode: judul,
-            tanggalBerangkat: tglBerangkat,
-            jamBerangkat,
-            batasTanggalKembali: tglKembali,
-            batasJamKembali: jamKembali,
-          });
 
           const isFullyConfigured =
             Boolean(cfg.aktif) &&
@@ -635,40 +994,31 @@ export function PosGerbangTerminal({
       })
       .catch(() => undefined);
 
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        stopCamera();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-
     return () => {
       cancelled = true;
-      window.removeEventListener('keydown', handleKey);
-      stopCamera();
     };
-  }, [open, onClose, startCamera, stopCamera]);
+  }, [open]);
 
-  // Cooldown 1-second display ticker + live schedule clock tick
+  // Cooldown ticker berkunci ref (0 re-render saat diam) + clock tick dijeda ketika form jadwal sedang dibuka
   useEffect(() => {
     if (!open) return;
     let lastClockUpdate = Date.now();
     const timer = window.setInterval(() => {
       const now = Date.now();
       const remainingMs = cooldownUntilRef.current - now;
-      if (remainingMs <= 0) {
-        setCooldownSeconds(0);
-      } else {
-        setCooldownSeconds(Math.ceil(remainingMs / 1000));
-      }
-      if (now - lastClockUpdate >= 10000) {
+      const nextSec = remainingMs <= 0 ? 0 : Math.ceil(remainingMs / 1000);
+      setCooldownDisplay(nextSec);
+
+      if (!liburanFormOpenRef.current && now - lastClockUpdate >= 10000) {
         lastClockUpdate = now;
-        setNowTick(now);
+        const nextStatus = evaluateLiburanScheduleStatus(liburanScheduleRef.current, now);
+        if (nextStatus !== liburanScheduleStatusRef.current) {
+          setNowTick(now);
+        }
       }
     }, 200);
     return () => window.clearInterval(timer);
-  }, [open]);
+  }, [open, setCooldownDisplay]);
 
   const handleToggleFacing = async () => {
     const next = facingMode === 'user' ? 'environment' : 'user';
@@ -742,7 +1092,7 @@ export function PosGerbangTerminal({
         setOptimisticActivePermits((prev) => prev.filter((opt) => opt.id !== permit.id));
         santriCooldownUntilRef.current.set(permit.santriId, Date.now() + 10000);
         cooldownUntilRef.current = Date.now() + 2500;
-        setCooldownSeconds(3);
+        setCooldownDisplay(3);
 
         const late = updated.keterlambatanMenit ?? 0;
         const recordedTime = formatTimeOnly(updated.waktuKembaliAktual || nowLocal);
@@ -933,7 +1283,7 @@ export function PosGerbangTerminal({
       ]);
       santriCooldownUntilRef.current.set(targetSantri.id, Date.now() + 10000);
       cooldownUntilRef.current = Date.now() + 2500;
-      setCooldownSeconds(3);
+      setCooldownDisplay(3);
 
       const timeLabel = formatTimeOnly(created.waktuKeluarAktual || pendingCheckout.waktuKeluar);
       playGateTone('success');
@@ -981,63 +1331,12 @@ export function PosGerbangTerminal({
     }
   };
 
-  const handleSaveLiburanSchedule = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (savingLiburanSchedule) return;
+  const handleCloseLiburanForm = useCallback(() => {
+    setLiburanFormOpen(false);
+  }, []);
 
-    const judulPeriode = liburanFormDraft.judulPeriode.trim();
-    const { tanggalBerangkat, jamBerangkat, batasTanggalKembali, batasJamKembali } =
-      liburanFormDraft;
-
-    if (!judulPeriode) {
-      setLiburanFormError('Judul Periode Liburan wajib diisi.');
-      return;
-    }
-    if (!isValidDateStr(tanggalBerangkat) || !isValidTimeStr(jamBerangkat)) {
-      setLiburanFormError('Tanggal & Jam Berangkat wajib diisi lengkap.');
-      return;
-    }
-    if (!isValidDateStr(batasTanggalKembali)) {
-      setLiburanFormError('Batas Tanggal Kembali wajib diisi.');
-      return;
-    }
-    if (!isValidTimeStr(batasJamKembali)) {
-      setLiburanFormError('Batas Jam Kembali wajib diisi.');
-      return;
-    }
-
-    const startMs = new Date(`${tanggalBerangkat}T${jamBerangkat}:00`).getTime();
-    const deadlineMs = new Date(`${batasTanggalKembali}T${batasJamKembali}:00`).getTime();
-    if (Number.isNaN(startMs) || Number.isNaN(deadlineMs) || deadlineMs < startMs) {
-      setLiburanFormError('Batas Tanggal & Jam Kembali harus sama atau setelah jadwal berangkat.');
-      return;
-    }
-
-    setSavingLiburanSchedule(true);
-    setLiburanFormError(null);
-    setScanBanner(null);
-
-    try {
-      const res = await apiRequest<{ data: ModeLiburanConfig }>('/api/liburan/config', {
-        method: 'PATCH',
-        body: {
-          aktif: true,
-          namaPeriode: judulPeriode,
-          tanggalMulai: tanggalBerangkat,
-          tanggalBerakhir: batasTanggalKembali,
-          jamBerangkat,
-          jamKembali: batasJamKembali,
-        },
-      });
-      const savedCfg = res.data;
-      const nextSchedule: LiburanScheduleState = {
-        configured: true,
-        judulPeriode: savedCfg.namaPeriode || judulPeriode,
-        tanggalBerangkat: savedCfg.tanggalMulai || tanggalBerangkat,
-        jamBerangkat: savedCfg.jamBerangkat || jamBerangkat,
-        batasTanggalKembali: savedCfg.tanggalBerakhir || batasTanggalKembali,
-        batasJamKembali: savedCfg.jamKembali || batasJamKembali,
-      };
+  const handleLiburanScheduleSaved = useCallback(
+    (savedCfg: ModeLiburanConfig, nextSchedule: LiburanScheduleState) => {
       setLiburanSchedule(nextSchedule);
       setLiburanMonitoring((prev) => (prev ? { ...prev, config: savedCfg } : prev));
       setNowTick(Date.now());
@@ -1057,15 +1356,9 @@ export function PosGerbangTerminal({
               )}.`
             : `Jadwal "${nextSchedule.judulPeriode}" disimpan, namun sudah melewati batas kembali.`,
       });
-    } catch (err) {
-      playGateTone('error');
-      setLiburanFormError(
-        err instanceof Error ? err.message : 'Gagal menyimpan jadwal liburan.'
-      );
-    } finally {
-      setSavingLiburanSchedule(false);
-    }
-  };
+    },
+    []
+  );
 
   const executeLiburanAutoCheckout = useCallback(
     async (
@@ -1128,7 +1421,7 @@ export function PosGerbangTerminal({
         ]);
         santriCooldownUntilRef.current.set(santri.id, Date.now() + 8000);
         cooldownUntilRef.current = Date.now() + 2500;
-        setCooldownSeconds(3);
+        setCooldownDisplay(3);
 
         const timeLabel = formatTimeOnly(created.waktuKeluarAktual || waktuAktual);
         playGateTone('success');
@@ -1206,7 +1499,7 @@ export function PosGerbangTerminal({
     }
     setPendingLiburan(null);
     cooldownUntilRef.current = Date.now() + 2000;
-    setCooldownSeconds(2);
+    setCooldownDisplay(2);
     setScanBanner({
       tone: 'info',
       text: 'Deteksi diabaikan. Status santri tetap LIBURAN (tidak ada perubahan log).',
@@ -1236,7 +1529,7 @@ export function PosGerbangTerminal({
         if (activeTicket) {
           santriCooldownUntilRef.current.set(santri.id, now + 6000);
           cooldownUntilRef.current = now + 2000;
-          setCooldownSeconds(2);
+          setCooldownDisplay(2);
           setScanBanner({
             tone: 'info',
             text: `${santri.nama} masih berstatus KELUAR (${activeTicket.kodeIzin}) — tidak dibuat izin ganda.`,
@@ -1303,7 +1596,7 @@ export function PosGerbangTerminal({
           } else {
             santriCooldownUntilRef.current.set(santri.id, now + 8000);
             cooldownUntilRef.current = now + 2000;
-            setCooldownSeconds(2);
+            setCooldownDisplay(2);
             setScanBanner({
               tone: 'info',
               text: `${santri.nama} masih memiliki izin insidental aktif (${activeTicket.kodeIzin} · ${activeTicket.jenisIzin}). Selesaikan di Mode Kembali terlebih dahulu.`,
@@ -1319,7 +1612,7 @@ export function PosGerbangTerminal({
           if (now - lastWarn > 4000) {
             neutralNoticeAtRef.current.set(`sched-${santri.id}`, now);
             cooldownUntilRef.current = now + 2000;
-            setCooldownSeconds(2);
+            setCooldownDisplay(2);
             const sched = liburanScheduleRef.current;
             setScanBanner({
               tone: 'info',
@@ -1356,7 +1649,7 @@ export function PosGerbangTerminal({
       if (now - lastNeutral > 4000) {
         neutralNoticeAtRef.current.set(santri.id, now);
         cooldownUntilRef.current = now + 2000;
-        setCooldownSeconds(2);
+        setCooldownDisplay(2);
         setScanBanner({
           tone: 'info',
           text: `Tidak ada izin keluar aktif untuk ${santri.nama}.`,
@@ -1386,7 +1679,10 @@ export function PosGerbangTerminal({
         if (gateModeRef.current === 'keluar' && pendingCheckoutRef.current) {
           return;
         }
-        if (gateModeRef.current === 'liburan' && pendingLiburanRef.current) {
+        if (
+          gateModeRef.current === 'liburan' &&
+          (pendingLiburanRef.current || liburanFormOpenRef.current)
+        ) {
           return;
         }
         // Jeda pemindaian otomatis Mode Liburan saat jadwal belum diatur/di luar jadwal & belum ada santri berstatus LIBURAN
@@ -1907,10 +2203,7 @@ export function PosGerbangTerminal({
                       </div>
                       <button
                         type="button"
-                        onClick={() => {
-                          setLiburanFormError(null);
-                          setLiburanFormOpen((prev) => !prev);
-                        }}
+                        onClick={() => setLiburanFormOpen((prev) => !prev)}
                         className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#0B3D2E] hover:bg-[#12523E] border border-sky-400/50 text-sky-100 text-[10px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <Settings2 className="w-3 h-3 shrink-0" />
@@ -1949,10 +2242,7 @@ export function PosGerbangTerminal({
                       </div>
                       <button
                         type="button"
-                        onClick={() => {
-                          setLiburanFormError(null);
-                          setLiburanFormOpen(true);
-                        }}
+                        onClick={() => setLiburanFormOpen(true)}
                         className="min-h-[36px] w-full px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#231904] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <Settings2 className="w-3.5 h-3.5" />
@@ -1965,173 +2255,15 @@ export function PosGerbangTerminal({
                     </div>
                   )}
 
-                  {/* Form Pengaturan Jadwal Liburan Inline */}
+                  {/* Form Pengaturan Jadwal Liburan Inline Terisolasi (React.memo + Auto-Save Draft) */}
                   {liburanFormOpen && (
-                    <form
-                      onSubmit={(e) => void handleSaveLiburanSchedule(e)}
-                      className="p-3.5 rounded-xl bg-[#07262E] border-2 border-sky-400/80 space-y-2.5"
-                    >
-                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
-                        <div className="text-[11px] font-bold uppercase tracking-wide text-sky-300">
-                          Pengaturan Jadwal Liburan
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setLiburanFormOpen(false);
-                            setLiburanFormError(null);
-                          }}
-                          className="text-sky-200 hover:text-white cursor-pointer"
-                          aria-label="Tutup form jadwal liburan"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-
-                      <div className="space-y-1">
-                        <label
-                          htmlFor="pos-liburan-judul"
-                          className="block text-[11px] font-semibold text-sky-100"
-                        >
-                          Judul Periode Liburan
-                        </label>
-                        <input
-                          id="pos-liburan-judul"
-                          type="text"
-                          required
-                          maxLength={160}
-                          value={liburanFormDraft.judulPeriode}
-                          onChange={(e) =>
-                            setLiburanFormDraft((prev) => ({
-                              ...prev,
-                              judulPeriode: e.target.value,
-                            }))
-                          }
-                          placeholder="Tulis judul periode liburan"
-                          className="w-full min-h-[36px] px-2.5 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white placeholder:text-sky-100/40 focus:outline-none focus:border-sky-300"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="space-y-1">
-                          <label
-                            htmlFor="pos-liburan-tgl-berangkat"
-                            className="block text-[11px] font-semibold text-sky-100"
-                          >
-                            Tanggal Berangkat
-                          </label>
-                          <input
-                            id="pos-liburan-tgl-berangkat"
-                            type="date"
-                            required
-                            value={liburanFormDraft.tanggalBerangkat}
-                            onChange={(e) =>
-                              setLiburanFormDraft((prev) => ({
-                                ...prev,
-                                tanggalBerangkat: e.target.value,
-                              }))
-                            }
-                            className="w-full min-h-[36px] px-2 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white focus:outline-none focus:border-sky-300"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label
-                            htmlFor="pos-liburan-jam-berangkat"
-                            className="block text-[11px] font-semibold text-sky-100"
-                          >
-                            Jam Berangkat
-                          </label>
-                          <input
-                            id="pos-liburan-jam-berangkat"
-                            type="time"
-                            required
-                            value={liburanFormDraft.jamBerangkat}
-                            onChange={(e) =>
-                              setLiburanFormDraft((prev) => ({
-                                ...prev,
-                                jamBerangkat: e.target.value,
-                              }))
-                            }
-                            className="w-full min-h-[36px] px-2 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white focus:outline-none focus:border-sky-300"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="space-y-1">
-                          <label
-                            htmlFor="pos-liburan-tgl-kembali"
-                            className="block text-[11px] font-semibold text-sky-100"
-                          >
-                            Batas Tanggal Kembali
-                          </label>
-                          <input
-                            id="pos-liburan-tgl-kembali"
-                            type="date"
-                            required
-                            value={liburanFormDraft.batasTanggalKembali}
-                            onChange={(e) =>
-                              setLiburanFormDraft((prev) => ({
-                                ...prev,
-                                batasTanggalKembali: e.target.value,
-                              }))
-                            }
-                            className="w-full min-h-[36px] px-2 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white focus:outline-none focus:border-sky-300"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label
-                            htmlFor="pos-liburan-jam-kembali"
-                            className="block text-[11px] font-semibold text-sky-100"
-                          >
-                            Batas Jam Kembali
-                          </label>
-                          <input
-                            id="pos-liburan-jam-kembali"
-                            type="time"
-                            required
-                            value={liburanFormDraft.batasJamKembali}
-                            onChange={(e) =>
-                              setLiburanFormDraft((prev) => ({
-                                ...prev,
-                                batasJamKembali: e.target.value,
-                              }))
-                            }
-                            className="w-full min-h-[36px] px-2 py-1.5 text-xs rounded-lg border border-sky-500/40 bg-[#051B21] text-white focus:outline-none focus:border-sky-300"
-                          />
-                        </div>
-                      </div>
-
-                      {liburanFormError && (
-                        <div
-                          role="alert"
-                          className="px-2.5 py-1.5 rounded-lg bg-rose-950/80 border border-rose-600/60 text-rose-200 text-[11px]"
-                        >
-                          {liburanFormError}
-                        </div>
-                      )}
-
-                      <div className="grid grid-cols-2 gap-2 pt-0.5">
-                        <button
-                          type="button"
-                          disabled={savingLiburanSchedule}
-                          onClick={() => {
-                            setLiburanFormOpen(false);
-                            setLiburanFormError(null);
-                          }}
-                          className="min-h-[38px] px-3 py-1.5 rounded-lg border border-sky-500/40 bg-[#051B21] hover:bg-[#0A2C36] text-sky-100 text-xs font-semibold cursor-pointer disabled:opacity-50"
-                        >
-                          Batal
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={savingLiburanSchedule}
-                          className="min-h-[38px] px-3 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-[#041824] text-xs font-bold cursor-pointer disabled:opacity-60"
-                        >
-                          {savingLiburanSchedule ? 'Menyimpan...' : 'Simpan Jadwal'}
-                        </button>
-                      </div>
-                    </form>
+                    <LiburanScheduleEditor
+                      draftStorageKey={liburanDraftStorageKey}
+                      periodeId={liburanMonitoring?.config?.id || ''}
+                      seedValues={liburanSeedValues}
+                      onClose={handleCloseLiburanForm}
+                      onSaved={handleLiburanScheduleSaved}
+                    />
                   )}
                 </div>
               )}
