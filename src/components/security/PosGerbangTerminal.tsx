@@ -1568,7 +1568,7 @@ export function PosGerbangTerminal({
               src="/logo-alhikam.png"
               alt="Logo Pondok Pesantren Al-Hikam"
               onError={() => setLogoFailed(true)}
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-contain bg-white/95 p-0.5 border border-[#D4AF37]/60 shrink-0"
+              className="w-8 h-8 sm:w-9 sm:h-9 object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)] shrink-0"
             />
           ) : (
             <AlHikamEmblem size={34} variant="gold-on-dark" />
