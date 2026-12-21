@@ -291,11 +291,20 @@ export async function enrollSantriFaceByStaff(
   santriId: string,
   payload: { faceDescriptor: number[]; faceThumbnail: string }
 ) {
-  return apiRequest<{ data: import('../shared/types').SantriRecord }>(
+  return apiRequest<{ ok?: boolean; data: import('../shared/types').SantriRecord }>(
     `/api/santri/${encodeURIComponent(santriId)}/face`,
     {
       method: 'PATCH',
       body: payload,
+    }
+  );
+}
+
+export async function deleteSantriFaceByStaff(santriId: string) {
+  return apiRequest<{ ok?: boolean; data: import('../shared/types').SantriRecord }>(
+    `/api/santri/${encodeURIComponent(santriId)}/face`,
+    {
+      method: 'DELETE',
     }
   );
 }

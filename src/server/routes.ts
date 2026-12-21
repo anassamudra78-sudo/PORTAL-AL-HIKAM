@@ -453,8 +453,39 @@ function isValidFaceThumbnail(value: unknown): value is string {
 }
 
 function isValidFaceDescriptor(value: unknown): value is number[] {
-  if (!Array.isArray(value) || value.length < 16 || value.length > 256) return false;
-  return value.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 10);
+  if (!Array.isArray(value) || value.length !== 64) return false;
+  let sumSq = 0;
+  for (let i = 0; i < value.length; i++) {
+    const n = value[i];
+    if (typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 2) return false;
+    sumSq += n * n;
+  }
+  return Math.sqrt(sumSq) >= 0.2;
+}
+
+function formatVerificationMetaDetail(rawMeta: unknown): string {
+  if (!rawMeta || typeof rawMeta !== 'object') return '';
+  const meta = rawMeta as Record<string, unknown>;
+  const methodRaw = cleanStr(meta.method, 20);
+  const allowedMethod = ['qr', 'nis', 'face', 'manual'];
+  const parts: string[] = [];
+  if (methodRaw && allowedMethod.includes(methodRaw)) {
+    parts.push(`MetaMetode: ${methodRaw}`);
+  }
+  if (typeof meta.score === 'number' && Number.isFinite(meta.score)) {
+    parts.push(`Skor: ${Math.round(Math.max(0, Math.min(100, meta.score)))}%`);
+  }
+  if (typeof meta.distance === 'number' && Number.isFinite(meta.distance)) {
+    parts.push(`Jarak: ${meta.distance.toFixed(4)}`);
+  }
+  if (typeof meta.margin === 'number' && Number.isFinite(meta.margin)) {
+    parts.push(`Margin: ${Math.round(meta.margin)}`);
+  }
+  const verifiedAt = cleanStr(meta.verifiedAt, 40);
+  if (verifiedAt) {
+    parts.push(`VerifTs: ${verifiedAt}`);
+  }
+  return parts.length > 0 ? ` | ${parts.join(' | ')}` : '';
 }
 
 export function createApiRouter(): Router {
@@ -2663,7 +2694,7 @@ export function createApiRouter(): Router {
         status: 'berhasil',
       });
 
-      res.json({ data: target });
+      res.json({ ok: true, data: target });
     }
   );
 
@@ -2777,7 +2808,51 @@ export function createApiRouter(): Router {
         status: 'berhasil',
       });
 
-      res.json({ data: target });
+      res.json({ ok: true, data: target });
+    }
+  );
+
+  router.delete(
+    '/santri/:id/face',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      const target = store.santri.find((s) => s.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Data santri tidak ditemukan.' });
+        return;
+      }
+
+      if (
+        !isTrueSuperadminAccount(req.user!) &&
+        !userHasRole(req.user!, 'dewan_pengasuh') &&
+        userHasRole(req.user!, 'pengurus') &&
+        (req.user!.komplek === 'Putra' || req.user!.komplek === 'Putri') &&
+        target.jenisKelamin !== req.user!.komplek
+      ) {
+        res.status(403).json({
+          error: `Akses ditolak. Akun pengurus hanya berwenang pada komplek santri ${req.user!.komplek}.`,
+        });
+        return;
+      }
+
+      target.faceEnrolled = false;
+      delete target.faceDescriptor;
+      delete target.faceThumbnail;
+      delete target.faceEnrolledAt;
+
+      store.addAuditLog({
+        aksi: 'HAPUS_WAJAH_SANTRI_GERBANG',
+        kategori: 'Perizinan',
+        aktorId: req.user!.id,
+        aktorNama: req.user!.nama,
+        aktorRole: req.user!.role,
+        target: `${target.nama} (NIS ${target.nis})`,
+        detail: 'Petugas gerbang menghapus profil wajah santri.',
+        status: 'berhasil',
+      });
+
+      res.json({ ok: true, data: target });
     }
   );
 
@@ -3556,9 +3631,11 @@ export function createApiRouter(): Router {
         aktorNama: petugasNama,
         aktorRole: user.role,
         target: `${record.kodeIzin} · ${record.namaSantri} (NIS ${record.nisSantri})`,
-        detail: isLiburanMode
-          ? `Transaksi: Check-Out Liburan Resmi | Status: LIBURAN | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Batas Kembali: ${batasKembali} | Periode: ${alasan}`
-          : `Transaksi: Check-Out Keluar Pos Gerbang | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Batas Kembali: ${batasKembali} | Alasan: ${alasan}`,
+        detail: `${
+          isLiburanMode
+            ? `Transaksi: Check-Out Liburan Resmi | Status: LIBURAN | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Batas Kembali: ${batasKembali} | Periode: ${alasan}`
+            : `Transaksi: Check-Out Keluar Pos Gerbang | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Batas Kembali: ${batasKembali} | Alasan: ${alasan}`
+        }${formatVerificationMetaDetail(req.body?.verificationMeta)}`,
         status: metode === 'manual' ? 'peringatan' : 'berhasil',
       });
 
@@ -3661,10 +3738,11 @@ export function createApiRouter(): Router {
         aktorNama: petugasNama,
         aktorRole: req.user!.role,
         target: `${izin.kodeIzin} · ${izin.namaSantri} (NIS ${izin.nisSantri})`,
-        detail:
+        detail: `${
           metode === 'manual'
             ? `Transaksi: Check-Out Keluar | Waktu: ${waktuAktual} | Alasan manual: ${alasanManual}`
-            : `Transaksi: Check-Out Keluar | Metode: ${methodLabel} | Waktu: ${waktuAktual}`,
+            : `Transaksi: Check-Out Keluar | Metode: ${methodLabel} | Waktu: ${waktuAktual}`
+        }${formatVerificationMetaDetail(req.body?.verificationMeta)}`,
         status: metode === 'manual' ? 'peringatan' : 'berhasil',
       });
 
@@ -3796,13 +3874,15 @@ export function createApiRouter(): Router {
         aktorNama: petugasNama,
         aktorRole: req.user!.role,
         target: `${izin.kodeIzin} · ${izin.namaSantri} (NIS ${izin.nisSantri})`,
-        detail: isLiburanReturn
-          ? `Transaksi: Check-In Kembali Liburan | Status: KEMBALI | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit${
-              metode === 'manual' ? ` | Alasan manual: ${alasanManual}` : ''
-            }`
-          : metode === 'manual'
-          ? `Transaksi: Check-In Kembali | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit | Alasan manual: ${alasanManual}`
-          : `Transaksi: Check-In Kembali | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit`,
+        detail: `${
+          isLiburanReturn
+            ? `Transaksi: Check-In Kembali Liburan | Status: KEMBALI | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit${
+                metode === 'manual' ? ` | Alasan manual: ${alasanManual}` : ''
+              }`
+            : metode === 'manual'
+            ? `Transaksi: Check-In Kembali | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit | Alasan manual: ${alasanManual}`
+            : `Transaksi: Check-In Kembali | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit`
+        }${formatVerificationMetaDetail(req.body?.verificationMeta)}`,
         status: lateMinutes > 0 || metode === 'manual' ? 'peringatan' : 'berhasil',
       });
 

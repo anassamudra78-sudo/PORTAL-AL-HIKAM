@@ -1,6 +1,11 @@
 import jsQR from 'jsqr';
 import type { SantriRecord } from '../shared/types';
-import { compareFaceDescriptors } from './faceBiometric';
+import {
+  compareFaceDescriptors,
+  FACE_MATCH_MIN_MARGIN,
+  FACE_MATCH_MIN_SCORE,
+  isValidFaceDescriptorStrict,
+} from './faceBiometric';
 
 export type GateToneKind = 'success' | 'lock' | 'error';
 
@@ -88,11 +93,21 @@ function normalizeLookupKey(value: string): string {
   return value.trim().toLowerCase();
 }
 
+export interface IdentifierMatchResult {
+  santri: SantriRecord;
+  source: 'qr' | 'nis';
+}
+
 /**
- * Mencocokkan string hasil pindai QR dengan profil santri (mendukung qrCodeToken, NIS, ID, atau JSON/URL).
+ * Mencocokkan string QR/NIS secara deterministik (tanpa menebak dari indeks/substring):
+ * 1) kecocokan persis qrCodeToken -> 'qr'
+ * 2) kecocokan persis NIS atau ID -> 'nis'
  */
-export function matchQrToSantri(rawQr: string, santriList: SantriRecord[]): SantriRecord | null {
-  const cleaned = rawQr.trim();
+export function matchIdentifierToSantri(
+  rawIdentifier: string,
+  santriList: SantriRecord[]
+): IdentifierMatchResult | null {
+  const cleaned = rawIdentifier.trim();
   if (!cleaned) return null;
 
   const candidates = new Set<string>([cleaned]);
@@ -131,28 +146,134 @@ export function matchQrToSantri(rawQr: string, santriList: SantriRecord[]): Sant
   // 1. Prioritas kecocokan persis qrCodeToken
   for (const s of santriList) {
     if (s.qrCodeToken && normalizedSet.has(normalizeLookupKey(s.qrCodeToken))) {
-      return s;
+      return { santri: s, source: 'qr' };
     }
   }
   // 2. Kecocokan NIS
   for (const s of santriList) {
     if (s.nis && normalizedSet.has(normalizeLookupKey(s.nis))) {
-      return s;
+      return { santri: s, source: 'nis' };
     }
   }
   // 3. Kecocokan ID santri
   for (const s of santriList) {
     if (s.id && normalizedSet.has(normalizeLookupKey(s.id))) {
-      return s;
+      return { santri: s, source: 'nis' };
     }
   }
 
   return null;
 }
 
+/**
+ * Mencocokkan string hasil pindai QR dengan profil santri (mendukung qrCodeToken, NIS, ID, atau JSON/URL).
+ */
+export function matchQrToSantri(rawQr: string, santriList: SantriRecord[]): SantriRecord | null {
+  return matchIdentifierToSantri(rawQr, santriList)?.santri ?? null;
+}
+
 export interface MultiFaceMatchResult {
   santri: SantriRecord;
   score: number;
+  distance: number;
+  margin: number;
+}
+
+export type FaceMatchOutcomeStatus = 'matched' | 'ambiguous' | 'unrecognized' | 'no_enrolled';
+
+export interface FaceMatchEvaluation {
+  status: FaceMatchOutcomeStatus;
+  best: MultiFaceMatchResult | null;
+  bestScore: number;
+  secondScore: number;
+  margin: number;
+  distance: number;
+}
+
+/**
+ * Evaluasi ketat kecocokan wajah terhadap seluruh santri terdaftar:
+ * - Memvalidasi format/panjang descriptor sebelum perbandingan.
+ * - Menerapkan ambang skor ketat (FACE_MATCH_MIN_SCORE).
+ * - Wajib lolos margin pemisah kandidat #1 vs #2 (FACE_MATCH_MIN_MARGIN) bila kandidat >= 2.
+ */
+export function evaluateBestFaceMatch(
+  descriptor: number[],
+  santriList: SantriRecord[]
+): FaceMatchEvaluation {
+  if (!isValidFaceDescriptorStrict(descriptor)) {
+    return {
+      status: 'unrecognized',
+      best: null,
+      bestScore: 0,
+      secondScore: 0,
+      margin: 0,
+      distance: 1,
+    };
+  }
+
+  const enrolled = santriList.filter(
+    (s) => s.faceEnrolled && isValidFaceDescriptorStrict(s.faceDescriptor)
+  );
+  if (enrolled.length === 0) {
+    return {
+      status: 'no_enrolled',
+      best: null,
+      bestScore: 0,
+      secondScore: 0,
+      margin: 0,
+      distance: 1,
+    };
+  }
+
+  let bestCandidate: { santri: SantriRecord; score: number; distance: number } | null = null;
+  let secondScore = 0;
+
+  for (const s of enrolled) {
+    const res = compareFaceDescriptors(descriptor, s.faceDescriptor!);
+    if (!bestCandidate || res.score > bestCandidate.score) {
+      secondScore = bestCandidate?.score ?? 0;
+      bestCandidate = { santri: s, score: res.score, distance: res.distance };
+    } else if (res.score > secondScore) {
+      secondScore = res.score;
+    }
+  }
+
+  if (!bestCandidate || bestCandidate.score < FACE_MATCH_MIN_SCORE) {
+    return {
+      status: 'unrecognized',
+      best: null,
+      bestScore: bestCandidate?.score ?? 0,
+      secondScore,
+      margin: bestCandidate ? bestCandidate.score - secondScore : 0,
+      distance: bestCandidate?.distance ?? 1,
+    };
+  }
+
+  const margin = enrolled.length > 1 ? bestCandidate.score - secondScore : bestCandidate.score;
+  if (enrolled.length > 1 && margin < FACE_MATCH_MIN_MARGIN) {
+    return {
+      status: 'ambiguous',
+      best: null,
+      bestScore: bestCandidate.score,
+      secondScore,
+      margin,
+      distance: bestCandidate.distance,
+    };
+  }
+
+  return {
+    status: 'matched',
+    best: {
+      santri: bestCandidate.santri,
+      score: bestCandidate.score,
+      distance: bestCandidate.distance,
+      margin,
+    },
+    bestScore: bestCandidate.score,
+    secondScore,
+    margin,
+    distance: bestCandidate.distance,
+  };
 }
 
 /**
@@ -162,27 +283,6 @@ export function findBestFaceMatch(
   descriptor: number[],
   santriList: SantriRecord[]
 ): MultiFaceMatchResult | null {
-  const enrolled = santriList.filter(
-    (s) => s.faceEnrolled && Array.isArray(s.faceDescriptor) && s.faceDescriptor.length > 0
-  );
-  if (enrolled.length === 0) return null;
-
-  let best: MultiFaceMatchResult | null = null;
-  let secondScore = 0;
-
-  for (const s of enrolled) {
-    const res = compareFaceDescriptors(descriptor, s.faceDescriptor!);
-    if (!best || res.score > best.score) {
-      secondScore = best?.score ?? 0;
-      best = { santri: s, score: res.score };
-    } else if (res.score > secondScore) {
-      secondScore = res.score;
-    }
-  }
-
-  if (!best || best.score < 77) return null;
-  if (enrolled.length > 1 && best.score < 84 && best.score - secondScore < 3) {
-    return null;
-  }
-  return best;
+  const outcome = evaluateBestFaceMatch(descriptor, santriList);
+  return outcome.status === 'matched' ? outcome.best : null;
 }

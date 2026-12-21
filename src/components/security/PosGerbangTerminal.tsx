@@ -26,12 +26,16 @@ import type {
   SantriRecord,
   UserAccount,
 } from '../../shared/types';
-import { apiRequest, enrollSantriFaceByStaff } from '../../lib/api';
-import { extractFaceCaptureFromVideo, stopMediaStream } from '../../lib/faceBiometric';
+import { apiRequest, deleteSantriFaceByStaff, enrollSantriFaceByStaff } from '../../lib/api';
+import {
+  extractFaceCaptureFromVideo,
+  isValidFaceDescriptorStrict,
+  stopMediaStream,
+} from '../../lib/faceBiometric';
 import {
   decodeQrFromVideo,
-  findBestFaceMatch,
-  matchQrToSantri,
+  evaluateBestFaceMatch,
+  matchIdentifierToSantri,
   playGateTone,
 } from '../../lib/gateScanner';
 import { AlHikamEmblem } from '../ornaments/IslamicPattern';
@@ -40,7 +44,128 @@ import { useBackLayer } from '../../lib/backNavigation';
 
 type TerminalTab = 'verifikasi' | 'daftar';
 type GateMode = 'keluar' | 'kembali' | 'liburan';
-type GateVerifyMethodLabel = 'Verifikasi Wajah' | 'Verifikasi QR';
+type GateVerifyMethodLabel = 'Verifikasi Wajah' | 'Verifikasi QR' | 'Verifikasi NIS';
+type VerificationMetaMethod = 'qr' | 'nis' | 'face' | 'manual';
+
+interface VerificationMetaPayload {
+  method: VerificationMetaMethod;
+  score?: number;
+  distance?: number;
+  margin?: number;
+  verifiedAt: string;
+}
+
+const REQUIRED_FACE_STABILITY_FRAMES = 3;
+const REQUIRED_UNRECOGNIZED_FRAMES = 3;
+const FACE_UNRECOGNIZED_MESSAGE = 'Tidak Dikenali — Scan QR/NIS atau ulangi';
+const GATE_STORAGE_NAMESPACE = 'alhikam_pos_gerbang_v1';
+
+interface GateQueueItem {
+  id: string;
+  endpoint: string;
+  body: Record<string, unknown>;
+  santriId: string;
+  santriName: string;
+  dedupKey: string;
+  createdAt: string;
+  attempts: number;
+}
+
+function getLocalDateKey(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+function buildDailyDedupStorageKey(userId: string): string {
+  return `${GATE_STORAGE_NAMESPACE}:dedup:${userId || 'default'}:${getLocalDateKey()}`;
+}
+
+function buildRetryQueueStorageKey(userId: string): string {
+  return `${GATE_STORAGE_NAMESPACE}:queue:${userId || 'default'}`;
+}
+
+function readDailyDedupSet(storageKey: string): Set<string> {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return new Set();
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.filter((v): v is string => typeof v === 'string')) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function recordDailyDedupKey(storageKey: string, dedupKey: string): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const set = readDailyDedupSet(storageKey);
+    set.add(dedupKey);
+    const trimmed = Array.from(set).slice(-300);
+    window.localStorage.setItem(storageKey, JSON.stringify(trimmed));
+  } catch {
+    // Abaikan jika penyimpanan lokal dibatasi browser
+  }
+}
+
+function readRetryQueue(storageKey: string): GateQueueItem[] {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is GateQueueItem =>
+        Boolean(item) &&
+        typeof item.id === 'string' &&
+        typeof item.endpoint === 'string' &&
+        Boolean(item.body) &&
+        typeof item.body === 'object'
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeRetryQueue(storageKey: string, items: GateQueueItem[]): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (items.length === 0) {
+      window.localStorage.removeItem(storageKey);
+    } else {
+      window.localStorage.setItem(storageKey, JSON.stringify(items.slice(-50)));
+    }
+  } catch {
+    // Abaikan jika penyimpanan lokal dibatasi browser
+  }
+}
+
+function isRetryableNetworkError(err: unknown): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  if (err && typeof err === 'object' && 'status' in err) {
+    const status = Number((err as { status?: unknown }).status);
+    if (status === 0 || status >= 500) return true;
+    return false;
+  }
+  const msg = err instanceof Error ? err.message.toLowerCase() : '';
+  return msg.includes('network') || msg.includes('fetch') || msg.includes('timeout') || msg.includes('offline');
+}
+
+function resetScratchCanvas(canvas: HTMLCanvasElement | null): void {
+  if (!canvas) return;
+  try {
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    canvas.width = 0;
+    canvas.height = 0;
+  } catch {
+    // Abaikan error reset canvas
+  }
+}
 
 interface QuickReasonOption {
   id: string;
@@ -62,6 +187,7 @@ interface PendingCheckoutDraft {
   methodLabel: GateVerifyMethodLabel;
   metodeApi: 'qr_code' | 'face_recognition';
   confidence?: number;
+  verificationMeta: VerificationMetaPayload;
   waktuKeluar: string;
   existingApprovedPermit?: PerizinanRecord | null;
 }
@@ -71,6 +197,7 @@ interface PendingLiburanReturnDraft {
   methodLabel: GateVerifyMethodLabel;
   metodeApi: 'qr_code' | 'face_recognition';
   confidence?: number;
+  verificationMeta: VerificationMetaPayload;
   waktuAktual: string;
   activeLiburanPermit: PerizinanRecord;
 }
@@ -615,6 +742,8 @@ export function PosGerbangTerminal({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const faceThumbCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const faceRoiCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraLoading, setCameraLoading] = useState(false);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
@@ -623,6 +752,8 @@ export function PosGerbangTerminal({
   // Verifikasi Gerbang state
   const [processing, setProcessing] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [identifierInput, setIdentifierInput] = useState('');
+  const [queuedCount, setQueuedCount] = useState(0);
   const [lastResult, setLastResult] = useState<GateScanResult | null>(null);
   const [scanBanner, setScanBanner] = useState<{
     tone: 'error' | 'info' | 'success';
@@ -674,6 +805,8 @@ export function PosGerbangTerminal({
   const [lockedEnrollSantriId, setLockedEnrollSantriId] = useState<string>('');
   const [manualSearch, setManualSearch] = useState('');
   const [enrolling, setEnrolling] = useState(false);
+  const [deletingFace, setDeletingFace] = useState(false);
+  const [confirmDeleteFaceId, setConfirmDeleteFaceId] = useState<string | null>(null);
   const [enrollBanner, setEnrollBanner] = useState<{
     tone: 'error' | 'info' | 'success';
     text: string;
@@ -700,9 +833,14 @@ export function PosGerbangTerminal({
   const cooldownUntilRef = useRef(0);
   const lastDisplayedCooldownRef = useRef(0);
   const onCloseRef = useRef(onClose);
-  const faceStreakRef = useRef<{ santriId: string; count: number } | null>(null);
+  const faceStreakRef = useRef<{ santriId: string; count: number; lastScore: number; lastDistance: number; lastMargin: number } | null>(null);
+  const unrecognizedStreakRef = useRef(0);
+  const lastUnrecognizedNoticeAtRef = useRef(0);
   const lastQrNoticeRef = useRef<{ raw: string; at: number } | null>(null);
   const lastEnrollLockQrRef = useRef<{ santriId: string; at: number } | null>(null);
+  const retryFlushInFlightRef = useRef(false);
+  const retryQueueKey = useMemo(() => buildRetryQueueStorageKey(user.id), [user.id]);
+  const dedupStorageKey = useMemo(() => buildDailyDedupStorageKey(user.id), [user.id]);
 
   santriListRef.current = santriList;
   perizinanListRef.current = perizinanList;
@@ -854,15 +992,24 @@ export function PosGerbangTerminal({
     [santriList]
   );
 
+  const clearScannerTransientState = useCallback(() => {
+    faceStreakRef.current = null;
+    unrecognizedStreakRef.current = 0;
+    resetScratchCanvas(qrCanvasRef.current);
+    resetScratchCanvas(faceThumbCanvasRef.current);
+    resetScratchCanvas(faceRoiCanvasRef.current);
+  }, []);
+
   const stopCamera = useCallback(() => {
     stopMediaStream(streamRef.current);
     streamRef.current = null;
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    clearScannerTransientState();
     setCameraActive(false);
     setCameraLoading(false);
-  }, []);
+  }, [clearScannerTransientState]);
 
   const startCamera = useCallback(
     async (modeOverride?: 'user' | 'environment') => {
@@ -999,15 +1146,62 @@ export function PosGerbangTerminal({
     };
   }, [open]);
 
-  // Cooldown ticker berkunci ref (0 re-render saat diam) + clock tick dijeda ketika form jadwal sedang dibuka
+  // Antrean retry lokal (namespace alhikam_pos_gerbang_v1) + sinkronisasi otomatis saat online
+  const flushRetryQueue = useCallback(async () => {
+    if (retryFlushInFlightRef.current) return;
+    const queue = readRetryQueue(retryQueueKey);
+    setQueuedCount(queue.length);
+    if (queue.length === 0) return;
+
+    retryFlushInFlightRef.current = true;
+    const remaining: GateQueueItem[] = [];
+    let syncedCount = 0;
+    try {
+      for (const item of queue) {
+        try {
+          await apiRequest(item.endpoint, {
+            method: 'POST',
+            body: item.body,
+          });
+          recordDailyDedupKey(dedupStorageKey, item.dedupKey);
+          syncedCount += 1;
+        } catch (err) {
+          if (isRetryableNetworkError(err) && item.attempts < 10) {
+            remaining.push({ ...item, attempts: item.attempts + 1 });
+          } else {
+            // Hapus item permanen jika ditolak server (409 sudah tercatat / validasi gagal)
+            const msg = err instanceof Error ? err.message.toLowerCase() : '';
+            if (msg.includes('sudah tercatat') || msg.includes('sudah selesai') || msg.includes('terkunci')) {
+              recordDailyDedupKey(dedupStorageKey, item.dedupKey);
+            }
+          }
+        }
+      }
+      writeRetryQueue(retryQueueKey, remaining);
+      setQueuedCount(remaining.length);
+      if (syncedCount > 0) {
+        void onReload().catch(() => undefined);
+      }
+    } finally {
+      retryFlushInFlightRef.current = false;
+    }
+  }, [dedupStorageKey, onReload, retryQueueKey]);
+
+  // Cooldown ticker berkunci ref (0 re-render saat diam) + clock tick dijeda ketika form jadwal dibuka + retry queue berkala
   useEffect(() => {
     if (!open) return;
     let lastClockUpdate = Date.now();
+    let lastQueueFlush = 0;
+    setQueuedCount(readRetryQueue(retryQueueKey).length);
     const timer = window.setInterval(() => {
       const now = Date.now();
       const remainingMs = cooldownUntilRef.current - now;
       const nextSec = remainingMs <= 0 ? 0 : Math.ceil(remainingMs / 1000);
       setCooldownDisplay(nextSec);
+
+      if (nextSec > 0 && faceStreakRef.current) {
+        clearScannerTransientState();
+      }
 
       if (!liburanFormOpenRef.current && now - lastClockUpdate >= 10000) {
         lastClockUpdate = now;
@@ -1016,9 +1210,23 @@ export function PosGerbangTerminal({
           setNowTick(now);
         }
       }
+
+      if (now - lastQueueFlush >= 15000 && readRetryQueue(retryQueueKey).length > 0) {
+        lastQueueFlush = now;
+        void flushRetryQueue();
+      }
     }, 200);
-    return () => window.clearInterval(timer);
-  }, [open, setCooldownDisplay]);
+
+    const handleOnline = () => {
+      void flushRetryQueue();
+    };
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [clearScannerTransientState, flushRetryQueue, open, retryQueueKey, setCooldownDisplay]);
 
   const handleToggleFacing = async () => {
     const next = facingMode === 'user' ? 'environment' : 'user';
@@ -1050,7 +1258,8 @@ export function PosGerbangTerminal({
       santri: SantriRecord | undefined,
       metodeApi: 'face_recognition' | 'qr_code' | 'manual',
       methodLabel: GateVerifyMethodLabel | 'Konfirmasi Manual',
-      confidence?: number
+      confidence?: number,
+      verificationMeta?: VerificationMetaPayload
     ) => {
       if (closedPermitIdsRef.current.has(permit.id)) return;
       if (inFlightSantriRef.current.has(permit.santriId)) return;
@@ -1066,31 +1275,48 @@ export function PosGerbangTerminal({
 
       const nowLocal = formatNowLocalIso();
       const petugasIdentitas = `${user.nama} (${user.kodeIdentitas})`;
+      const metaPayload: VerificationMetaPayload = verificationMeta ?? {
+        method:
+          metodeApi === 'face_recognition'
+            ? 'face'
+            : methodLabel === 'Verifikasi NIS'
+            ? 'nis'
+            : metodeApi === 'qr_code'
+            ? 'qr'
+            : 'manual',
+        score: confidence,
+        verifiedAt: nowLocal,
+      };
+      const reqBody: Record<string, unknown> = {
+        metode: metodeApi,
+        qrToken: santri?.qrCodeToken,
+        petugasIdentitas,
+        alasanManual:
+          metodeApi === 'manual'
+            ? 'Konfirmasi kembali manual petugas Pos Perizinan'
+            : undefined,
+        waktuAktual: nowLocal,
+        verificationMeta: metaPayload,
+      };
+      const dedupKey = `checkin:${permit.id}`;
 
       try {
         const res = await apiRequest<{ data: PerizinanRecord }>(
           `/api/perizinan/${permit.id}/verify-checkin`,
           {
             method: 'POST',
-            body: {
-              metode: metodeApi,
-              qrToken: santri?.qrCodeToken,
-              petugasIdentitas,
-              alasanManual:
-                metodeApi === 'manual'
-                  ? 'Konfirmasi kembali manual petugas Pos Perizinan'
-                  : undefined,
-              waktuAktual: nowLocal,
-            },
+            body: reqBody,
           }
         );
 
         const updated = res.data;
         // Kunci tiket & santri seketika agar wajah/QR yang masih di depan kamera tidak memproses ulang
         closedPermitIdsRef.current.add(permit.id);
+        recordDailyDedupKey(dedupStorageKey, dedupKey);
         setClosedPermitIds((prev) => (prev.includes(permit.id) ? prev : [...prev, permit.id]));
         setOptimisticActivePermits((prev) => prev.filter((opt) => opt.id !== permit.id));
         santriCooldownUntilRef.current.set(permit.santriId, Date.now() + 10000);
+        clearScannerTransientState();
         cooldownUntilRef.current = Date.now() + 2500;
         setCooldownDisplay(3);
 
@@ -1165,9 +1391,34 @@ export function PosGerbangTerminal({
         // Jika tiket sudah selesai di server, kunci lokal supaya tidak memicu ulang terus-menerus
         if (msg.toLowerCase().includes('sudah selesai') || msg.toLowerCase().includes('terkunci')) {
           closedPermitIdsRef.current.add(permit.id);
+          recordDailyDedupKey(dedupStorageKey, dedupKey);
           setClosedPermitIds((prev) => (prev.includes(permit.id) ? prev : [...prev, permit.id]));
           santriCooldownUntilRef.current.set(permit.santriId, Date.now() + 10000);
           void onReload().catch(() => undefined);
+        } else if (isRetryableNetworkError(err)) {
+          const currentQueue = readRetryQueue(retryQueueKey);
+          if (!currentQueue.some((q) => q.dedupKey === dedupKey)) {
+            const nextQueue = [
+              ...currentQueue,
+              {
+                id: `q-${Date.now()}-${permit.id}`,
+                endpoint: `/api/perizinan/${permit.id}/verify-checkin`,
+                body: reqBody,
+                santriId: permit.santriId,
+                santriName: permit.namaSantri,
+                dedupKey,
+                createdAt: nowLocal,
+                attempts: 1,
+              },
+            ];
+            writeRetryQueue(retryQueueKey, nextQueue);
+            setQueuedCount(nextQueue.length);
+          }
+          playGateTone('error');
+          setScanBanner({
+            tone: 'info',
+            text: `Koneksi terganggu. Pencatatan kembali ${permit.namaSantri} masuk antrean kirim lokal dan akan dicoba ulang otomatis.`,
+          });
         } else {
           playGateTone('error');
           setScanBanner({ tone: 'error', text: msg });
@@ -1182,7 +1433,7 @@ export function PosGerbangTerminal({
         }
       }
     },
-    [onReload, user.kodeIdentitas, user.nama]
+    [clearScannerTransientState, dedupStorageKey, onReload, retryQueueKey, setCooldownDisplay, user.kodeIdentitas, user.nama]
   );
 
   const handleConfirmGateCheckout = async () => {
@@ -1251,6 +1502,7 @@ export function PosGerbangTerminal({
               qrToken: targetSantri.qrCodeToken,
               petugasIdentitas,
               waktuAktual: pendingCheckout.waktuKeluar,
+              verificationMeta: pendingCheckout.verificationMeta,
             },
           }
         );
@@ -1270,6 +1522,7 @@ export function PosGerbangTerminal({
               alasan: alasanFinal,
               tujuan: tujuanFinal || alasanFinal,
               jenisIzin: chosenReason?.jenisIzin || 'Izin Kegiatan Luar',
+              verificationMeta: pendingCheckout.verificationMeta,
             },
           }
         );
@@ -1281,7 +1534,9 @@ export function PosGerbangTerminal({
         created,
         ...prev.filter((p) => p.id !== created.id),
       ]);
+      recordDailyDedupKey(dedupStorageKey, `checkout:${targetSantri.id}`);
       santriCooldownUntilRef.current.set(targetSantri.id, Date.now() + 10000);
+      clearScannerTransientState();
       cooldownUntilRef.current = Date.now() + 2500;
       setCooldownDisplay(3);
 
@@ -1365,7 +1620,8 @@ export function PosGerbangTerminal({
       santri: SantriRecord,
       metodeApi: 'qr_code' | 'face_recognition',
       methodLabel: GateVerifyMethodLabel,
-      confidence?: number
+      confidence?: number,
+      verificationMeta?: VerificationMetaPayload
     ) => {
       if (processingRef.current || inFlightSantriRef.current.has(santri.id)) return;
 
@@ -1385,6 +1641,7 @@ export function PosGerbangTerminal({
       const existingActive = findActiveKeluarPermitForSantri(santri.id);
       if (existingActive) return;
 
+      const dedupKey = `liburan_out:${santri.id}:${schedule.judulPeriode.trim().toLowerCase()}`;
       inFlightSantriRef.current.add(santri.id);
       processingRef.current = true;
       setProcessing(true);
@@ -1394,23 +1651,35 @@ export function PosGerbangTerminal({
       const batasIso = `${schedule.batasTanggalKembali}T${schedule.batasJamKembali}:00`;
       const periodeLabel = schedule.judulPeriode.trim();
       const petugasIdentitas = `${user.nama} (${user.kodeIdentitas})`;
+      const metaPayload: VerificationMetaPayload = verificationMeta ?? {
+        method:
+          metodeApi === 'face_recognition'
+            ? 'face'
+            : methodLabel === 'Verifikasi NIS'
+            ? 'nis'
+            : 'qr',
+        score: confidence,
+        verifiedAt: waktuAktual,
+      };
+      const reqBody: Record<string, unknown> = {
+        santriId: santri.id,
+        metode: metodeApi,
+        qrToken: santri.qrCodeToken,
+        petugasIdentitas,
+        waktuAktual,
+        batasKembali: batasIso,
+        alasan: periodeLabel,
+        tujuan: 'Kepulangan Liburan Resmi Pondok',
+        jenisIzin: 'Liburan Resmi',
+        verificationMeta: metaPayload,
+      };
 
       try {
         const res = await apiRequest<{ data: PerizinanRecord }>(
           '/api/perizinan/gate-checkout',
           {
             method: 'POST',
-            body: {
-              santriId: santri.id,
-              metode: metodeApi,
-              qrToken: santri.qrCodeToken,
-              petugasIdentitas,
-              waktuAktual,
-              batasKembali: batasIso,
-              alasan: periodeLabel,
-              tujuan: 'Kepulangan Liburan Resmi Pondok',
-              jenisIzin: 'Liburan Resmi',
-            },
+            body: reqBody,
           }
         );
         const created = res.data;
@@ -1419,7 +1688,9 @@ export function PosGerbangTerminal({
           created,
           ...prev.filter((p) => p.id !== created.id),
         ]);
+        recordDailyDedupKey(dedupStorageKey, dedupKey);
         santriCooldownUntilRef.current.set(santri.id, Date.now() + 8000);
+        clearScannerTransientState();
         cooldownUntilRef.current = Date.now() + 2500;
         setCooldownDisplay(3);
 
@@ -1459,8 +1730,33 @@ export function PosGerbangTerminal({
           msg.toLowerCase().includes('sudah tercatat') ||
           msg.toLowerCase().includes('tidak dibuat catatan ganda')
         ) {
+          recordDailyDedupKey(dedupStorageKey, dedupKey);
           setScanBanner({ tone: 'info', text: msg });
           void onReload().catch(() => undefined);
+        } else if (isRetryableNetworkError(err)) {
+          const currentQueue = readRetryQueue(retryQueueKey);
+          if (!currentQueue.some((q) => q.dedupKey === dedupKey)) {
+            const nextQueue = [
+              ...currentQueue,
+              {
+                id: `q-${Date.now()}-${santri.id}`,
+                endpoint: '/api/perizinan/gate-checkout',
+                body: reqBody,
+                santriId: santri.id,
+                santriName: santri.nama,
+                dedupKey,
+                createdAt: waktuAktual,
+                attempts: 1,
+              },
+            ];
+            writeRetryQueue(retryQueueKey, nextQueue);
+            setQueuedCount(nextQueue.length);
+          }
+          playGateTone('error');
+          setScanBanner({
+            tone: 'info',
+            text: `Koneksi terganggu. Catatan liburan ${santri.nama} disimpan ke antrean kirim lokal dan akan dicoba ulang otomatis.`,
+          });
         } else {
           playGateTone('error');
           setScanBanner({ tone: 'error', text: msg });
@@ -1471,7 +1767,7 @@ export function PosGerbangTerminal({
         setProcessing(false);
       }
     },
-    [findActiveKeluarPermitForSantri, onReload, user.kodeIdentitas, user.nama]
+    [clearScannerTransientState, dedupStorageKey, findActiveKeluarPermitForSantri, onReload, retryQueueKey, setCooldownDisplay, user.kodeIdentitas, user.nama]
   );
 
   const handleConfirmLiburanReturn = async () => {
@@ -1484,7 +1780,8 @@ export function PosGerbangTerminal({
         draft.santri,
         draft.metodeApi,
         draft.methodLabel,
-        draft.confidence
+        draft.confidence,
+        draft.verificationMeta
       );
       setPendingLiburan(null);
     } finally {
@@ -1510,7 +1807,8 @@ export function PosGerbangTerminal({
     async (
       santri: SantriRecord,
       methodLabel: GateVerifyMethodLabel,
-      confidence?: number
+      confidence?: number,
+      metaExtra?: { distance?: number; margin?: number }
     ) => {
       const now = Date.now();
       if (processingRef.current || inFlightSantriRef.current.has(santri.id)) return;
@@ -1520,6 +1818,19 @@ export function PosGerbangTerminal({
 
       const metodeApi: 'qr_code' | 'face_recognition' =
         methodLabel === 'Verifikasi Wajah' ? 'face_recognition' : 'qr_code';
+      const metaMethod: VerificationMetaMethod =
+        methodLabel === 'Verifikasi Wajah'
+          ? 'face'
+          : methodLabel === 'Verifikasi NIS'
+          ? 'nis'
+          : 'qr';
+      const verificationMeta: VerificationMetaPayload = {
+        method: metaMethod,
+        score: confidence,
+        distance: metaExtra?.distance,
+        margin: metaExtra?.margin,
+        verifiedAt: formatNowLocalIso(),
+      };
       const activeTicket = findActiveKeluarPermitForSantri(santri.id);
 
       if (gateModeRef.current === 'keluar') {
@@ -1570,6 +1881,7 @@ export function PosGerbangTerminal({
           methodLabel,
           metodeApi,
           confidence,
+          verificationMeta,
           waktuKeluar: nowLocal,
           existingApprovedPermit: readyApproved ?? null,
         });
@@ -1590,6 +1902,7 @@ export function PosGerbangTerminal({
               methodLabel,
               metodeApi,
               confidence,
+              verificationMeta,
               waktuAktual: nowLocal,
               activeLiburanPermit: activeTicket,
             });
@@ -1634,13 +1947,26 @@ export function PosGerbangTerminal({
         }
 
         // Dalam jadwal berangkat aktif -> auto-catat LIBURAN tanpa konfirmasi satu per satu
-        await executeLiburanAutoCheckout(santri, metodeApi, methodLabel, confidence);
+        await executeLiburanAutoCheckout(
+          santri,
+          metodeApi,
+          methodLabel,
+          confidence,
+          verificationMeta
+        );
         return;
       }
 
       // MODE KEMBALI: auto-catat HANYA jika cocok dengan izin KELUAR aktif
       if (activeTicket) {
-        await executeReturnCheckin(activeTicket, santri, metodeApi, methodLabel, confidence);
+        await executeReturnCheckin(
+          activeTicket,
+          santri,
+          metodeApi,
+          methodLabel,
+          confidence,
+          verificationMeta
+        );
         return;
       }
 
@@ -1656,8 +1982,29 @@ export function PosGerbangTerminal({
         });
       }
     },
-    [executeLiburanAutoCheckout, executeReturnCheckin, findActiveKeluarPermitForSantri]
+    [executeLiburanAutoCheckout, executeReturnCheckin, findActiveKeluarPermitForSantri, setCooldownDisplay]
   );
+
+  const handleIdentifierSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = identifierInput.trim();
+    if (!raw) return;
+    const match = matchIdentifierToSantri(raw, santriListRef.current);
+    if (!match) {
+      playGateTone('error');
+      setScanBanner({
+        tone: 'error',
+        text: 'NIS / QR tidak ditemukan di Data Master. Periksa kembali atau scan kartu QR resmi.',
+      });
+      return;
+    }
+    clearScannerTransientState();
+    setIdentifierInput('');
+    void processGateVerification(
+      match.santri,
+      match.source === 'qr' ? 'Verifikasi QR' : 'Verifikasi NIS'
+    );
+  };
 
   // Hybrid simultaneous scanning loop (Wajah + QR Code bersamaan)
   useEffect(() => {
@@ -1694,13 +2041,17 @@ export function PosGerbangTerminal({
           return;
         }
 
-        // 1. Cek QR Code terlebih dahulu pada frame yang sama
+        // 1. Prioritas Utama: QR Code deterministik pada frame yang sama
         const decodedQr = decodeQrFromVideo(video, qrCanvasRef.current);
         if (decodedQr) {
-          const qrMatchedSantri = matchQrToSantri(decodedQr, santriListRef.current);
-          if (qrMatchedSantri) {
+          const qrMatch = matchIdentifierToSantri(decodedQr, santriListRef.current);
+          if (qrMatch) {
             faceStreakRef.current = null;
-            void processGateVerification(qrMatchedSantri, 'Verifikasi QR');
+            unrecognizedStreakRef.current = 0;
+            void processGateVerification(
+              qrMatch.santri,
+              qrMatch.source === 'qr' ? 'Verifikasi QR' : 'Verifikasi NIS'
+            );
             return;
           }
           const now = Date.now();
@@ -1720,46 +2071,87 @@ export function PosGerbangTerminal({
           return;
         }
 
-        // 2. Cek Pengenalan Wajah secara simultan pada frame yang sama
+        // 2. Lapisan Verifikasi/Percepatan Wajah: quality gate + descriptor ketat + margin kandidat + 3 frame beruntun
         try {
-          const capture = extractFaceCaptureFromVideo(video);
-          if (capture.averageLuminance < 24 || capture.contrastSpread < 20) {
+          const capture = extractFaceCaptureFromVideo(video, {
+            thumbCanvas: faceThumbCanvasRef.current,
+            roiCanvas: faceRoiCanvasRef.current,
+          });
+          if (!capture.quality.ok) {
             faceStreakRef.current = null;
-            return;
-          }
-          const match = findBestFaceMatch(capture.descriptor, santriListRef.current);
-          if (!match) {
-            faceStreakRef.current = null;
+            unrecognizedStreakRef.current = 0;
             return;
           }
 
-          if (
-            match.score >= 83 ||
-            (faceStreakRef.current?.santriId === match.santri.id &&
-              faceStreakRef.current.count >= 1)
-          ) {
+          const evaluation = evaluateBestFaceMatch(capture.descriptor, santriListRef.current);
+          if (evaluation.status !== 'matched' || !evaluation.best) {
             faceStreakRef.current = null;
-            void processGateVerification(match.santri, 'Verifikasi Wajah', match.score);
+            if (evaluation.status === 'ambiguous' || evaluation.status === 'unrecognized') {
+              unrecognizedStreakRef.current += 1;
+              const now = Date.now();
+              if (
+                unrecognizedStreakRef.current >= REQUIRED_UNRECOGNIZED_FRAMES &&
+                now - lastUnrecognizedNoticeAtRef.current > 4000
+              ) {
+                lastUnrecognizedNoticeAtRef.current = now;
+                unrecognizedStreakRef.current = 0;
+                setScanBanner({
+                  tone: 'info',
+                  text: FACE_UNRECOGNIZED_MESSAGE,
+                });
+              }
+            }
+            return;
+          }
+
+          unrecognizedStreakRef.current = 0;
+          const best = evaluation.best;
+          const prevStreak = faceStreakRef.current;
+          if (prevStreak && prevStreak.santriId === best.santri.id) {
+            const nextCount = prevStreak.count + 1;
+            faceStreakRef.current = {
+              santriId: best.santri.id,
+              count: nextCount,
+              lastScore: best.score,
+              lastDistance: best.distance,
+              lastMargin: best.margin,
+            };
+            if (nextCount >= REQUIRED_FACE_STABILITY_FRAMES) {
+              faceStreakRef.current = null;
+              void processGateVerification(best.santri, 'Verifikasi Wajah', best.score, {
+                distance: best.distance,
+                margin: best.margin,
+              });
+            }
           } else {
-            faceStreakRef.current = { santriId: match.santri.id, count: 1 };
+            faceStreakRef.current = {
+              santriId: best.santri.id,
+              count: 1,
+              lastScore: best.score,
+              lastDistance: best.distance,
+              lastMargin: best.margin,
+            };
           }
         } catch {
           // Abaikan frame yang belum siap
+          faceStreakRef.current = null;
         }
       } else if (tab === 'daftar') {
         // Tab Daftar Wajah: pindai QR Code untuk mengunci data santri secara otomatis
         const decodedQr = decodeQrFromVideo(video, qrCanvasRef.current);
         if (!decodedQr) return;
 
-        const qrMatchedSantri = matchQrToSantri(decodedQr, santriListRef.current);
+        const qrMatch = matchIdentifierToSantri(decodedQr, santriListRef.current);
         const now = Date.now();
-        if (qrMatchedSantri) {
+        if (qrMatch) {
+          const qrMatchedSantri = qrMatch.santri;
           const recentlyLockedSame =
             lastEnrollLockQrRef.current?.santriId === qrMatchedSantri.id &&
             now - lastEnrollLockQrRef.current.at < 2500;
           if (!recentlyLockedSame) {
             lastEnrollLockQrRef.current = { santriId: qrMatchedSantri.id, at: now };
             setLockedEnrollSantriId(qrMatchedSantri.id);
+            setConfirmDeleteFaceId(null);
             setManualSearch('');
             playGateTone('lock');
             setEnrollBanner({
@@ -1784,8 +2176,9 @@ export function PosGerbangTerminal({
 
     return () => {
       window.clearInterval(intervalId);
+      clearScannerTransientState();
     };
-  }, [cameraActive, open, processGateVerification]);
+  }, [cameraActive, clearScannerTransientState, open, processGateVerification]);
 
   const handleEnrollLockedSantri = async () => {
     if (!lockedEnrollSantri) {
@@ -1803,12 +2196,15 @@ export function PosGerbangTerminal({
     setEnrolling(true);
     setEnrollBanner(null);
     try {
-      const capture = extractFaceCaptureFromVideo(videoRef.current);
-      if (capture.averageLuminance < 22 || capture.contrastSpread < 16) {
+      const capture = extractFaceCaptureFromVideo(videoRef.current, {
+        thumbCanvas: faceThumbCanvasRef.current,
+        roiCanvas: faceRoiCanvasRef.current,
+      });
+      if (!capture.quality.ok) {
         playGateTone('error');
         setEnrollBanner({
           tone: 'error',
-          text: 'Gambar terlalu gelap atau datar. Pastikan wajah terlihat jelas di tengah bingkai.',
+          text: `Kualitas gambar belum memenuhi syarat (${capture.quality.reason || 'ulangi'}). Posisikan wajah utuh di tengah bingkai dengan cahaya cukup.`,
         });
         return;
       }
@@ -1818,10 +2214,20 @@ export function PosGerbangTerminal({
         faceThumbnail: capture.thumbnail,
       });
 
+      if (
+        !res?.data?.id ||
+        res.data.id !== lockedEnrollSantri.id ||
+        res.data.faceEnrolled !== true ||
+        !isValidFaceDescriptorStrict(res.data.faceDescriptor)
+      ) {
+        throw new Error('Server belum mengonfirmasi penyimpanan profil wajah yang valid. Ulangi perekaman.');
+      }
+
       playGateTone('success');
+      setConfirmDeleteFaceId(null);
       setEnrollBanner({
         tone: 'success',
-        text: `Wajah ${res.data.nama} berhasil direkam & disimpan ke sistem Pos Gerbang.`,
+        text: `Wajah ${res.data.nama} berhasil direkam & terverifikasi tersimpan di sistem Pos Gerbang.`,
       });
       void onReload().catch(() => undefined);
     } catch (err) {
@@ -1832,6 +2238,43 @@ export function PosGerbangTerminal({
       });
     } finally {
       setEnrolling(false);
+    }
+  };
+
+  const handleDeleteLockedFace = async () => {
+    if (!lockedEnrollSantri || deletingFace) return;
+    if (confirmDeleteFaceId !== lockedEnrollSantri.id) {
+      setConfirmDeleteFaceId(lockedEnrollSantri.id);
+      return;
+    }
+
+    setDeletingFace(true);
+    setEnrollBanner(null);
+    try {
+      const res = await deleteSantriFaceByStaff(lockedEnrollSantri.id);
+      if (
+        !res?.data?.id ||
+        res.data.id !== lockedEnrollSantri.id ||
+        res.data.faceEnrolled !== false
+      ) {
+        throw new Error('Server belum mengonfirmasi penghapusan profil wajah. Silakan coba lagi.');
+      }
+      setConfirmDeleteFaceId(null);
+      clearScannerTransientState();
+      playGateTone('lock');
+      setEnrollBanner({
+        tone: 'success',
+        text: `Profil wajah ${res.data.nama} berhasil dihapus & terverifikasi.`,
+      });
+      void onReload().catch(() => undefined);
+    } catch (err) {
+      playGateTone('error');
+      setEnrollBanner({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Gagal menghapus profil wajah santri.',
+      });
+    } finally {
+      setDeletingFace(false);
     }
   };
 
@@ -1853,10 +2296,12 @@ export function PosGerbangTerminal({
       aria-modal="true"
       aria-label="Pos Gerbang Gateway Terpadu"
     >
-      {/* Hidden scratch canvas for fast jsQR frame decoding */}
+      {/* Hidden scratch canvases for fast jsQR & face frame processing */}
       <canvas ref={qrCanvasRef} className="hidden" aria-hidden="true" />
+      <canvas ref={faceThumbCanvasRef} className="hidden" aria-hidden="true" />
+      <canvas ref={faceRoiCanvasRef} className="hidden" aria-hidden="true" />
 
-      {/* Header Ringkas Smart GTW */}
+      {/* Header Ringkas Pos Gerbang Al-Hikam */}
       <header className="shrink-0 bg-[#0B3D2E] border-b border-[#1E5643] px-3 sm:px-5 py-2.5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           {!logoFailed ? (
@@ -2265,6 +2710,41 @@ export function PosGerbangTerminal({
                       onSaved={handleLiburanScheduleSaved}
                     />
                   )}
+                </div>
+              )}
+
+              {/* Input Cepat NIS / QR sebagai Kunci Identitas Utama yang Deterministik */}
+              <form onSubmit={handleIdentifierSubmit} className="flex items-center gap-2">
+                <div className="relative flex-1 min-w-0">
+                  <QrCode className="w-3.5 h-3.5 text-[#D4AF37] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={identifierInput}
+                    onChange={(e) => setIdentifierInput(e.target.value)}
+                    placeholder="Kunci Utama: Scan QR atau ketik NIS santri..."
+                    aria-label="Scan QR atau ketik NIS santri"
+                    className="w-full min-h-[38px] pl-8 pr-3 py-1.5 text-xs font-mono rounded-lg border border-[#245C4A] bg-[#061A14] text-white placeholder:text-emerald-100/45 placeholder:font-sans focus:outline-none focus:border-[#D4AF37]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={!identifierInput.trim()}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#0B3D2E] hover:bg-[#12523E] disabled:opacity-50 border border-[#D4AF37]/60 text-[#F4D87A] text-xs font-bold whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                >
+                  Cek NIS/QR
+                </button>
+              </form>
+
+              {queuedCount > 0 && (
+                <div className="px-3 py-2 rounded-lg bg-amber-950/60 border border-amber-500/50 text-[11px] text-amber-100 flex items-center justify-between gap-2">
+                  <span>{queuedCount} catatan menunggu kirim ulang otomatis</span>
+                  <button
+                    type="button"
+                    onClick={() => void flushRetryQueue()}
+                    className="font-bold text-[#F4D87A] hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    Coba Kirim
+                  </button>
                 </div>
               )}
 
@@ -2863,18 +3343,39 @@ export function PosGerbangTerminal({
                 </div>
               )}
 
-              {/* Tombol Rekam & Simpan Wajah */}
-              <button
-                type="button"
-                disabled={!lockedEnrollSantri || enrolling}
-                onClick={() => void handleEnrollLockedSantri()}
-                className="min-h-[48px] w-full px-4 py-3 rounded-xl bg-[#D4AF37] hover:bg-[#E3BA54] disabled:bg-[#194235] disabled:text-emerald-100/40 text-[#071F18] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:cursor-not-allowed transition-colors"
-              >
-                <Camera className="w-4 h-4 shrink-0" />
-                <span>
-                  {enrolling ? 'MEREKAM & MENYIMPAN...' : 'REKAM & SIMPAN WAJAH'}
-                </span>
-              </button>
+              {/* Tombol Rekam & Simpan Wajah (+ Hapus Wajah Terverifikasi) */}
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled={!lockedEnrollSantri || enrolling || deletingFace}
+                  onClick={() => void handleEnrollLockedSantri()}
+                  className="min-h-[48px] w-full px-4 py-3 rounded-xl bg-[#D4AF37] hover:bg-[#E3BA54] disabled:bg-[#194235] disabled:text-emerald-100/40 text-[#071F18] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:cursor-not-allowed transition-colors"
+                >
+                  <Camera className="w-4 h-4 shrink-0" />
+                  <span>
+                    {enrolling ? 'MEREKAM & MENYIMPAN...' : 'REKAM & SIMPAN WAJAH'}
+                  </span>
+                </button>
+
+                {lockedEnrollSantri?.faceEnrolled && (
+                  <button
+                    type="button"
+                    disabled={deletingFace || enrolling}
+                    onClick={() => void handleDeleteLockedFace()}
+                    className={`min-h-[38px] w-full px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer disabled:opacity-50 transition-colors ${
+                      confirmDeleteFaceId === lockedEnrollSantri.id
+                        ? 'bg-rose-700 hover:bg-rose-600 border-rose-400 text-white'
+                        : 'bg-[#061A14] hover:bg-rose-950/60 border-rose-700/60 text-rose-200'
+                    }`}
+                  >
+                    {deletingFace
+                      ? 'Menghapus Profil Wajah...'
+                      : confirmDeleteFaceId === lockedEnrollSantri.id
+                      ? 'Konfirmasi Hapus Profil Wajah Santri Ini'
+                      : 'Hapus Profil Wajah'}
+                  </button>
+                )}
+              </div>
 
               {enrollBanner?.tone === 'success' && (
                 <button

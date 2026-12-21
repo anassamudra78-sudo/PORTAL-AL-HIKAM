@@ -17,6 +17,7 @@ import { enrollMySantriFace, enrollSantriFaceByStaff } from '../../lib/api';
 import {
   compareFaceDescriptors,
   extractFaceCaptureFromVideo,
+  isValidFaceDescriptorStrict,
   stopMediaStream,
 } from '../../lib/faceBiometric';
 
@@ -223,10 +224,13 @@ export function FaceGatewayPanel({
       setStatusNotice({ tone: 'error', text: 'Pilih data izin santri terlebih dahulu.' });
       return;
     }
-    if (!verifyTargetSantri.faceEnrolled || !verifyTargetSantri.faceDescriptor?.length) {
+    if (
+      !verifyTargetSantri.faceEnrolled ||
+      !isValidFaceDescriptorStrict(verifyTargetSantri.faceDescriptor)
+    ) {
       setStatusNotice({
         tone: 'error',
-        text: 'Wajah santri belum terdaftar — pindah ke tab Daftar Wajah terlebih dahulu atau gunakan QR Code.',
+        text: 'Profil wajah santri belum terdaftar atau formatnya tidak valid — daftar ulang wajah atau gunakan QR/NIS.',
       });
       return;
     }
@@ -239,10 +243,10 @@ export function FaceGatewayPanel({
     setStatusNotice(null);
     try {
       const capture = extractFaceCaptureFromVideo(videoRef.current);
-      if (capture.averageLuminance < 22 || capture.contrastSpread < 16) {
+      if (!capture.quality.ok) {
         setStatusNotice({
           tone: 'error',
-          text: 'Pencahayaan terlalu gelap atau kamera tertutup. Perbaiki pencahayaan atau gunakan QR Code / Manual.',
+          text: `Tidak Dikenali — Scan QR/NIS atau ulangi (${capture.quality.reason || 'kualitas gambar kurang memadai'}).`,
         });
         return;
       }
@@ -255,7 +259,7 @@ export function FaceGatewayPanel({
       if (!match.matched) {
         setStatusNotice({
           tone: 'error',
-          text: `Wajah belum cocok (skor ${match.score}%). Posisikan wajah lurus di tengah bingkai dengan cahaya cukup, atau gunakan QR Code / Manual.`,
+          text: `Tidak Dikenali — Scan QR/NIS atau ulangi (skor ${match.score}%).`,
         });
         return;
       }
@@ -299,10 +303,10 @@ export function FaceGatewayPanel({
     setStatusNotice(null);
     try {
       const capture = extractFaceCaptureFromVideo(videoRef.current);
-      if (capture.averageLuminance < 22 || capture.contrastSpread < 16) {
+      if (!capture.quality.ok) {
         setStatusNotice({
           tone: 'error',
-          text: 'Gambar terlalu gelap/datar untuk perekaman wajah. Pastikan wajah terlihat jelas dengan pencahayaan cukup.',
+          text: `Kualitas foto wajah belum memadai (${capture.quality.reason || 'ulangi'}). Posisikan wajah utuh di tengah bingkai dengan cahaya cukup.`,
         });
         return;
       }
@@ -318,11 +322,19 @@ export function FaceGatewayPanel({
             faceThumbnail: capture.thumbnail,
           });
 
+      if (
+        !res?.data?.id ||
+        res.data.faceEnrolled !== true ||
+        !isValidFaceDescriptorStrict(res.data.faceDescriptor)
+      ) {
+        throw new Error('Server belum mengonfirmasi penyimpanan profil wajah yang valid. Ulangi perekaman.');
+      }
+
       stopCamera();
       await onSantriEnrolled(res.data);
       setStatusNotice({
         tone: 'success',
-        text: `Profil wajah ${res.data.nama} berhasil direkam & disimpan.`,
+        text: `Profil wajah ${res.data.nama} berhasil direkam & terverifikasi tersimpan.`,
       });
     } catch (err) {
       setStatusNotice({

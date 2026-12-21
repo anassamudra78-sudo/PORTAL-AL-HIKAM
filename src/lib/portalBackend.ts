@@ -1853,8 +1853,39 @@ function isValidFaceThumbnail(value: unknown): value is string {
 }
 
 function isValidFaceDescriptor(value: unknown): value is number[] {
-  if (!Array.isArray(value) || value.length < 16 || value.length > 256) return false;
-  return value.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 10);
+  if (!Array.isArray(value) || value.length !== 64) return false;
+  let sumSq = 0;
+  for (let i = 0; i < value.length; i++) {
+    const n = value[i];
+    if (typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 2) return false;
+    sumSq += n * n;
+  }
+  return Math.sqrt(sumSq) >= 0.2;
+}
+
+function formatVerificationMetaDetail(rawMeta: unknown): string {
+  if (!rawMeta || typeof rawMeta !== 'object') return '';
+  const meta = rawMeta as Record<string, unknown>;
+  const methodRaw = cleanStr(meta.method, 20);
+  const allowedMethod = ['qr', 'nis', 'face', 'manual'];
+  const parts: string[] = [];
+  if (methodRaw && allowedMethod.includes(methodRaw)) {
+    parts.push(`MetaMetode: ${methodRaw}`);
+  }
+  if (typeof meta.score === 'number' && Number.isFinite(meta.score)) {
+    parts.push(`Skor: ${Math.round(Math.max(0, Math.min(100, meta.score)))}%`);
+  }
+  if (typeof meta.distance === 'number' && Number.isFinite(meta.distance)) {
+    parts.push(`Jarak: ${meta.distance.toFixed(4)}`);
+  }
+  if (typeof meta.margin === 'number' && Number.isFinite(meta.margin)) {
+    parts.push(`Margin: ${Math.round(meta.margin)}`);
+  }
+  const verifiedAt = cleanStr(meta.verifiedAt, 40);
+  if (verifiedAt) {
+    parts.push(`VerifTs: ${verifiedAt}`);
+  }
+  return parts.length > 0 ? ` | ${parts.join(' | ')}` : '';
 }
 
 function requireAuth(state: PortalStoreState, token: string | null): UserAccount {
@@ -4238,7 +4269,7 @@ export async function dispatchPortalRequest<T>(
       snapshotMeFace,
       'Menyimpan data wajah santri'
     );
-    return { data: target } as T;
+    return { ok: true, data: target } as T;
   }
 
   if (method === 'PATCH' && route === '/santri/me/biodata') {
@@ -4387,7 +4418,54 @@ export async function dispatchPortalRequest<T>(
       snapshotFace,
       'Menyimpan data wajah gerbang'
     );
-    return { data: target } as T;
+    return { ok: true, data: target } as T;
+  }
+
+  if (method === 'DELETE' && santriFaceMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    const targetId = decodeURIComponent(santriFaceMatch[1]);
+    const target = store.santri.find((s) => s.id === targetId);
+    if (!target) {
+      throw new BackendHttpError('Data santri tidak ditemukan.', 404);
+    }
+
+    if (
+      !isTrueSuperadminAccount(user) &&
+      !userHasRole(user, 'dewan_pengasuh') &&
+      userHasRole(user, 'pengurus') &&
+      (user.komplek === 'Putra' || user.komplek === 'Putri') &&
+      target.jenisKelamin !== user.komplek
+    ) {
+      throw new BackendHttpError(
+        `Akses ditolak. Akun pengurus hanya berwenang pada komplek santri ${user.komplek}.`,
+        403
+      );
+    }
+
+    const snapshotFaceDel = captureCollectionSnapshot(store, ['santri', 'auditLogs']);
+    target.faceEnrolled = false;
+    delete target.faceDescriptor;
+    delete target.faceThumbnail;
+    delete target.faceEnrolledAt;
+
+    addAuditLog(store, {
+      aksi: 'HAPUS_WAJAH_SANTRI_GERBANG',
+      kategori: 'Perizinan',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: `${target.nama} (NIS ${target.nis})`,
+      detail: 'Petugas gerbang menghapus profil wajah santri.',
+      status: 'berhasil',
+    });
+
+    await persistOrThrow(
+      store,
+      ['santri', 'auditLogs'],
+      snapshotFaceDel,
+      'Menghapus data wajah gerbang'
+    );
+    return { ok: true, data: target } as T;
   }
 
   const santriPatchMatch = route.match(/^\/santri\/([^/]+)$/);
@@ -5207,9 +5285,11 @@ export async function dispatchPortalRequest<T>(
       aktorNama: petugasNama,
       aktorRole: user.role,
       target: `${record.kodeIzin} · ${record.namaSantri} (NIS ${record.nisSantri})`,
-      detail: isLiburanMode
-        ? `Transaksi: Check-Out Liburan Resmi | Status: LIBURAN | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Batas Kembali: ${batasKembali} | Periode: ${alasan}`
-        : `Transaksi: Check-Out Keluar Pos Gerbang | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Batas Kembali: ${batasKembali} | Alasan: ${alasan}`,
+      detail: `${
+        isLiburanMode
+          ? `Transaksi: Check-Out Liburan Resmi | Status: LIBURAN | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Batas Kembali: ${batasKembali} | Periode: ${alasan}`
+          : `Transaksi: Check-Out Keluar Pos Gerbang | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Batas Kembali: ${batasKembali} | Alasan: ${alasan}`
+      }${formatVerificationMetaDetail(body.verificationMeta)}`,
       status: metode === 'manual' ? 'peringatan' : 'berhasil',
     });
 
@@ -5315,10 +5395,11 @@ export async function dispatchPortalRequest<T>(
       aktorNama: petugasNama,
       aktorRole: user.role,
       target: `${izin.kodeIzin} · ${izin.namaSantri} (NIS ${izin.nisSantri})`,
-      detail:
+      detail: `${
         metode === 'manual'
           ? `Transaksi: Check-Out Keluar | Waktu: ${waktuAktual} | Alasan manual: ${alasanManual}`
-          : `Transaksi: Check-Out Keluar | Metode: ${methodLabel} | Waktu: ${waktuAktual}`,
+          : `Transaksi: Check-Out Keluar | Metode: ${methodLabel} | Waktu: ${waktuAktual}`
+      }${formatVerificationMetaDetail(body.verificationMeta)}`,
       status: metode === 'manual' ? 'peringatan' : 'berhasil',
     });
 
@@ -5457,13 +5538,15 @@ export async function dispatchPortalRequest<T>(
       aktorNama: petugasNama,
       aktorRole: user.role,
       target: `${izin.kodeIzin} · ${izin.namaSantri} (NIS ${izin.nisSantri})`,
-      detail: isLiburanReturn
-        ? `Transaksi: Check-In Kembali Liburan | Status: KEMBALI | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit${
-            metode === 'manual' ? ` | Alasan manual: ${alasanManual}` : ''
-          }`
-        : metode === 'manual'
-        ? `Transaksi: Check-In Kembali | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit | Alasan manual: ${alasanManual}`
-        : `Transaksi: Check-In Kembali | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit`,
+      detail: `${
+        isLiburanReturn
+          ? `Transaksi: Check-In Kembali Liburan | Status: KEMBALI | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit${
+              metode === 'manual' ? ` | Alasan manual: ${alasanManual}` : ''
+            }`
+          : metode === 'manual'
+          ? `Transaksi: Check-In Kembali | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit | Alasan manual: ${alasanManual}`
+          : `Transaksi: Check-In Kembali | Metode: ${methodLabel} | Waktu: ${waktuAktual} | Keterlambatan: ${lateMinutes} menit`
+      }${formatVerificationMetaDetail(body.verificationMeta)}`,
       status: lateMinutes > 0 || metode === 'manual' ? 'peringatan' : 'berhasil',
     });
 
