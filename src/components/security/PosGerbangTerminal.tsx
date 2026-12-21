@@ -15,6 +15,8 @@ import {
   Settings2,
   ShieldCheck,
   SwitchCamera,
+  Trash2,
+  Users,
   VideoOff,
   X,
 } from 'lucide-react';
@@ -806,7 +808,12 @@ export function PosGerbangTerminal({
   const [manualSearch, setManualSearch] = useState('');
   const [enrolling, setEnrolling] = useState(false);
   const [deletingFace, setDeletingFace] = useState(false);
+  const [deletingFaceId, setDeletingFaceId] = useState<string | null>(null);
   const [confirmDeleteFaceId, setConfirmDeleteFaceId] = useState<string | null>(null);
+  const [showFaceListPanel, setShowFaceListPanel] = useState(true);
+  const [faceListQuery, setFaceListQuery] = useState('');
+  const [faceListFilter, setFaceListFilter] = useState<'terdaftar' | 'belum' | 'semua'>('terdaftar');
+  const [faceListOverrides, setFaceListOverrides] = useState<Record<string, Partial<SantriRecord>>>({});
   const [enrollBanner, setEnrollBanner] = useState<{
     tone: 'error' | 'info' | 'success';
     text: string;
@@ -842,7 +849,16 @@ export function PosGerbangTerminal({
   const retryQueueKey = useMemo(() => buildRetryQueueStorageKey(user.id), [user.id]);
   const dedupStorageKey = useMemo(() => buildDailyDedupStorageKey(user.id), [user.id]);
 
-  santriListRef.current = santriList;
+  const effectiveSantriList = useMemo(() => {
+    const keys = Object.keys(faceListOverrides);
+    if (keys.length === 0) return santriList;
+    return santriList.map((s) => {
+      const ov = faceListOverrides[s.id];
+      return ov ? { ...s, ...ov } : s;
+    });
+  }, [santriList, faceListOverrides]);
+
+  santriListRef.current = effectiveSantriList;
   perizinanListRef.current = perizinanList;
   activeTabRef.current = activeTab;
   gateModeRef.current = gateMode;
@@ -879,6 +895,33 @@ export function PosGerbangTerminal({
       return next;
     });
   }, [perizinanList]);
+
+  // Bersihkan override lokal wajah setelah prop santriList dari server tersinkron
+  useEffect(() => {
+    setFaceListOverrides((prev) => {
+      const ids = Object.keys(prev);
+      if (ids.length === 0) return prev;
+      let changed = false;
+      const next: Record<string, Partial<SantriRecord>> = {};
+      for (const id of ids) {
+        const serverItem = santriList.find((s) => s.id === id);
+        const ov = prev[id];
+        if (!serverItem) {
+          changed = true;
+          continue;
+        }
+        const enrolledSynced = Boolean(serverItem.faceEnrolled) === Boolean(ov.faceEnrolled);
+        const enrolledAtSynced =
+          !ov.faceEnrolled || (serverItem.faceEnrolledAt ?? '') === (ov.faceEnrolledAt ?? '');
+        if (enrolledSynced && enrolledAtSynced) {
+          changed = true;
+          continue;
+        }
+        next[id] = ov;
+      }
+      return changed ? next : prev;
+    });
+  }, [santriList]);
 
   // Daftar aktif Pos Perizinan (memisahkan izin insidental & Liburan Resmi)
   const activeKeluarPermits = useMemo(() => {
@@ -965,32 +1008,57 @@ export function PosGerbangTerminal({
 
   const santriById = useMemo(() => {
     const map = new Map<string, SantriRecord>();
-    for (const s of santriList) map.set(s.id, s);
+    for (const s of effectiveSantriList) map.set(s.id, s);
     return map;
-  }, [santriList]);
+  }, [effectiveSantriList]);
 
   const lockedEnrollSantri = useMemo(() => {
     if (!lockedEnrollSantriId) return null;
-    return santriList.find((s) => s.id === lockedEnrollSantriId) ?? null;
-  }, [santriList, lockedEnrollSantriId]);
+    return effectiveSantriList.find((s) => s.id === lockedEnrollSantriId) ?? null;
+  }, [effectiveSantriList, lockedEnrollSantriId]);
 
   const manualSearchResults = useMemo(() => {
     const q = manualSearch.trim().toLowerCase();
     if (!q) return [];
-    return santriList
+    return effectiveSantriList
       .filter(
         (s) =>
           s.nama.toLowerCase().includes(q) ||
           s.nis.toLowerCase().includes(q) ||
-          s.asrama.toLowerCase().includes(q)
+          s.asrama.toLowerCase().includes(q) ||
+          (s.namaKelas || '').toLowerCase().includes(q) ||
+          (s.kamar || '').toLowerCase().includes(q)
       )
       .slice(0, 6);
-  }, [santriList, manualSearch]);
+  }, [effectiveSantriList, manualSearch]);
 
   const enrolledCount = useMemo(
-    () => santriList.filter((s) => s.faceEnrolled).length,
-    [santriList]
+    () => effectiveSantriList.filter((s) => s.faceEnrolled).length,
+    [effectiveSantriList]
   );
+
+  const notEnrolledCount = useMemo(
+    () => effectiveSantriList.length - enrolledCount,
+    [effectiveSantriList.length, enrolledCount]
+  );
+
+  const managedFaceSantriList = useMemo(() => {
+    const q = faceListQuery.trim().toLowerCase();
+    return effectiveSantriList
+      .filter((s) => {
+        if (faceListFilter === 'terdaftar' && !s.faceEnrolled) return false;
+        if (faceListFilter === 'belum' && s.faceEnrolled) return false;
+        if (!q) return true;
+        return (
+          s.nama.toLowerCase().includes(q) ||
+          s.nis.toLowerCase().includes(q) ||
+          (s.namaKelas || '').toLowerCase().includes(q) ||
+          (s.asrama || '').toLowerCase().includes(q) ||
+          (s.kamar || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+  }, [effectiveSantriList, faceListFilter, faceListQuery]);
 
   const clearScannerTransientState = useCallback(() => {
     faceStreakRef.current = null;
@@ -2225,6 +2293,16 @@ export function PosGerbangTerminal({
 
       playGateTone('success');
       setConfirmDeleteFaceId(null);
+      setFaceListOverrides((prev) => ({
+        ...prev,
+        [res.data.id]: {
+          faceEnrolled: true,
+          faceDescriptor: res.data.faceDescriptor,
+          faceThumbnail: res.data.faceThumbnail,
+          faceEnrolledAt: res.data.faceEnrolledAt,
+        },
+      }));
+      clearScannerTransientState();
       setEnrollBanner({
         tone: 'success',
         text: `Wajah ${res.data.nama} berhasil direkam & terverifikasi tersimpan di sistem Pos Gerbang.`,
@@ -2241,30 +2319,40 @@ export function PosGerbangTerminal({
     }
   };
 
-  const handleDeleteLockedFace = async () => {
-    if (!lockedEnrollSantri || deletingFace) return;
-    if (confirmDeleteFaceId !== lockedEnrollSantri.id) {
-      setConfirmDeleteFaceId(lockedEnrollSantri.id);
+  const handleDeleteFaceBySantri = async (target: SantriRecord) => {
+    if (deletingFace) return;
+    if (confirmDeleteFaceId !== target.id) {
+      setConfirmDeleteFaceId(target.id);
       return;
     }
 
     setDeletingFace(true);
+    setDeletingFaceId(target.id);
     setEnrollBanner(null);
     try {
-      const res = await deleteSantriFaceByStaff(lockedEnrollSantri.id);
+      const res = await deleteSantriFaceByStaff(target.id);
       if (
         !res?.data?.id ||
-        res.data.id !== lockedEnrollSantri.id ||
+        res.data.id !== target.id ||
         res.data.faceEnrolled !== false
       ) {
         throw new Error('Server belum mengonfirmasi penghapusan profil wajah. Silakan coba lagi.');
       }
       setConfirmDeleteFaceId(null);
+      setFaceListOverrides((prev) => ({
+        ...prev,
+        [target.id]: {
+          faceEnrolled: false,
+          faceDescriptor: undefined,
+          faceThumbnail: undefined,
+          faceEnrolledAt: undefined,
+        },
+      }));
       clearScannerTransientState();
       playGateTone('lock');
       setEnrollBanner({
         tone: 'success',
-        text: `Profil wajah ${res.data.nama} berhasil dihapus & terverifikasi.`,
+        text: `Profil wajah ${res.data.nama} berhasil dihapus & matcher lokal telah diperbarui.`,
       });
       void onReload().catch(() => undefined);
     } catch (err) {
@@ -2275,7 +2363,13 @@ export function PosGerbangTerminal({
       });
     } finally {
       setDeletingFace(false);
+      setDeletingFaceId(null);
     }
+  };
+
+  const handleDeleteLockedFace = async () => {
+    if (!lockedEnrollSantri) return;
+    await handleDeleteFaceBySantri(lockedEnrollSantri);
   };
 
   useBackLayer(
@@ -3282,9 +3376,14 @@ export function PosGerbangTerminal({
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                       {lockedEnrollSantri.faceEnrolled ? (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
                           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>Wajah Terdaftar</span>
+                          <span>
+                            Wajah Terdaftar
+                            {lockedEnrollSantri.faceEnrolledAt
+                              ? ` · ${formatCompactDateTime(lockedEnrollSantri.faceEnrolledAt)}`
+                              : ''}
+                          </span>
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F4D87A] whitespace-nowrap">
@@ -3395,6 +3494,217 @@ export function PosGerbangTerminal({
                 Tip: Pastikan pencahayaan cukup dan wajah santri menghadap lurus ke tengah bingkai
                 kamera sebelum menekan tombol Rekam &amp; Simpan Wajah.
               </p>
+
+              {/* Panel Kelola Daftar Wajah Santri Terdaftar (Lihat, Cari/Filter, & Hapus Terverifikasi) */}
+              <div className="pt-2 border-t border-[#164234] space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowFaceListPanel((prev) => !prev)}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#245C4A] bg-[#061A14] hover:bg-[#0B3D2E] text-emerald-50 text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <Users className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                    <span className="truncate">
+                      Kelola Daftar Wajah ({enrolledCount}/{effectiveSantriList.length})
+                    </span>
+                  </span>
+                  <span className="text-[11px] font-medium text-[#F4D87A] shrink-0 whitespace-nowrap">
+                    {showFaceListPanel ? 'Sembunyikan' : 'Lihat Daftar'}
+                  </span>
+                </button>
+
+                {showFaceListPanel && (
+                  <div className="rounded-xl border border-[#245C4A] bg-[#061A14] p-3 space-y-2.5">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-emerald-200/70 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="search"
+                        value={faceListQuery}
+                        onChange={(e) => setFaceListQuery(e.target.value)}
+                        aria-label="Cari daftar wajah santri"
+                        placeholder="Cari NIS, nama, kelas, atau kamar..."
+                        className="w-full min-h-[38px] pl-8 pr-3 py-1.5 text-xs rounded-lg border border-[#245C4A] bg-[#071F18] text-white placeholder:text-emerald-100/50 focus:outline-none focus:border-[#D4AF37]"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setFaceListFilter('terdaftar')}
+                        className={`min-h-[32px] px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                          faceListFilter === 'terdaftar'
+                            ? 'bg-[#0E4A36] border-emerald-400/70 text-emerald-100'
+                            : 'bg-[#071F18] border-[#1E4B3C] text-emerald-100/70 hover:text-white'
+                        }`}
+                      >
+                        Terdaftar ({enrolledCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFaceListFilter('belum')}
+                        className={`min-h-[32px] px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                          faceListFilter === 'belum'
+                            ? 'bg-[#3B3014] border-[#D4AF37]/70 text-[#F4D87A]'
+                            : 'bg-[#071F18] border-[#1E4B3C] text-emerald-100/70 hover:text-white'
+                        }`}
+                      >
+                        Belum ({notEnrolledCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFaceListFilter('semua')}
+                        className={`min-h-[32px] px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                          faceListFilter === 'semua'
+                            ? 'bg-[#0B3D2E] border-[#D4AF37]/70 text-white'
+                            : 'bg-[#071F18] border-[#1E4B3C] text-emerald-100/70 hover:text-white'
+                        }`}
+                      >
+                        Semua ({effectiveSantriList.length})
+                      </button>
+                    </div>
+
+                    {managedFaceSantriList.length === 0 ? (
+                      <div className="py-5 text-center text-[11px] text-emerald-100/65">
+                        {faceListFilter === 'terdaftar' && !faceListQuery.trim()
+                          ? 'Belum ada wajah santri yang terdaftar.'
+                          : 'Tidak ada data santri yang cocok dengan filter.'}
+                      </div>
+                    ) : (
+                      <div className="max-h-72 overflow-y-auto divide-y divide-[#143B2E] pr-0.5">
+                        {managedFaceSantriList.map((s) => {
+                          const hasValidDescriptor =
+                            Boolean(s.faceEnrolled) && isValidFaceDescriptorStrict(s.faceDescriptor);
+                          const isConfirming = confirmDeleteFaceId === s.id;
+                          const isDeletingThis = deletingFaceId === s.id;
+                          const kelasLabel = s.namaKelas?.trim() || '-';
+                          const kamarLabel = s.kamar?.trim()
+                            ? `${s.asrama} / Kamar ${s.kamar}`
+                            : s.asrama || '-';
+
+                          return (
+                            <div
+                              key={s.id}
+                              className="py-2.5 flex flex-col gap-2"
+                            >
+                              <div className="flex items-start gap-2.5">
+                                {s.faceEnrolled && s.faceThumbnail ? (
+                                  <img
+                                    src={s.faceThumbnail}
+                                    alt={`Wajah ${s.nama}`}
+                                    referrerPolicy="no-referrer"
+                                    className="w-10 h-10 rounded-lg object-cover border border-[#D4AF37]/70 shrink-0"
+                                  />
+                                ) : s.fotoUrl ? (
+                                  <img
+                                    src={s.fotoUrl}
+                                    alt={s.nama}
+                                    referrerPolicy="no-referrer"
+                                    className="w-10 h-10 rounded-lg object-cover border border-[#2C6B54] shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-10 h-10 rounded-lg bg-[#0B3D2E] border border-[#245C4A] flex items-center justify-center text-xs font-bold text-[#F4D87A] shrink-0">
+                                    {getInitials(s.nama)}
+                                  </div>
+                                )}
+
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <div className="text-xs font-bold text-white truncate">
+                                    {s.nama}
+                                  </div>
+                                  <div className="text-[11px] font-mono tabular-nums text-emerald-100/80 truncate">
+                                    NIS {s.nis}
+                                  </div>
+                                  <div className="text-[11px] text-emerald-100/70 truncate">
+                                    Kelas {kelasLabel} • {kamarLabel}
+                                  </div>
+                                  <div className="text-[11px] pt-0.5">
+                                    {s.faceEnrolled ? (
+                                      hasValidDescriptor ? (
+                                        <span className="inline-flex items-center gap-1 text-emerald-300 font-medium">
+                                          <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                          <span>
+                                            Terdaftar
+                                            {s.faceEnrolledAt
+                                              ? ` · ${formatCompactDateTime(s.faceEnrolledAt)}`
+                                              : ' · Tanggal tidak tercatat'}
+                                          </span>
+                                        </span>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1 text-amber-300 font-medium">
+                                          <AlertCircle className="w-3 h-3 shrink-0" />
+                                          <span>Data tidak valid — perlu rekam ulang</span>
+                                        </span>
+                                      )
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 text-[#F4D87A]/90 font-medium">
+                                        <AlertCircle className="w-3 h-3 shrink-0" />
+                                        <span>Belum Daftar Wajah</span>
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-end gap-1.5 pl-12">
+                                <button
+                                  type="button"
+                                  disabled={enrolling || deletingFace}
+                                  onClick={() => {
+                                    setLockedEnrollSantriId(s.id);
+                                    setConfirmDeleteFaceId(null);
+                                    playGateTone('lock');
+                                    setEnrollBanner({
+                                      tone: 'info',
+                                      text: `Data ${s.nama} dipilih. Posisikan wajah lalu tekan REKAM & SIMPAN WAJAH.`,
+                                    });
+                                  }}
+                                  className="min-h-[30px] px-2.5 py-1 rounded-lg border border-[#2C6B54] bg-[#0B3D2E] hover:bg-[#114D3A] text-emerald-100 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                                >
+                                  {s.faceEnrolled ? 'Rekam Ulang' : 'Pilih & Rekam'}
+                                </button>
+
+                                {s.faceEnrolled && (
+                                  <>
+                                    {isConfirming && (
+                                      <button
+                                        type="button"
+                                        disabled={isDeletingThis}
+                                        onClick={() => setConfirmDeleteFaceId(null)}
+                                        className="min-h-[30px] px-2 py-1 rounded-lg border border-[#245C4A] bg-[#071F18] hover:bg-[#0B3D2E] text-emerald-100/80 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                                      >
+                                        Batal
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={enrolling || (deletingFace && !isDeletingThis)}
+                                      onClick={() => void handleDeleteFaceBySantri(s)}
+                                      className={`min-h-[30px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 transition-colors ${
+                                        isConfirming
+                                          ? 'bg-rose-700 hover:bg-rose-600 border-rose-400 text-white'
+                                          : 'bg-[#071F18] hover:bg-rose-950/60 border-rose-700/60 text-rose-200'
+                                      }`}
+                                    >
+                                      <Trash2 className="w-3 h-3 shrink-0" />
+                                      <span>
+                                        {isDeletingThis
+                                          ? 'Menghapus...'
+                                          : isConfirming
+                                          ? 'Konfirmasi Hapus'
+                                          : 'Hapus'}
+                                      </span>
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
