@@ -1853,15 +1853,9 @@ function isValidFaceThumbnail(value: unknown): value is string {
 }
 
 const MAX_FACE_SAMPLES = 4;
-const NEURAL_FACE_MODEL_VERSION = 'faceapi_neural_v1';
 
-function isValidFaceDescriptor(value: unknown, expectedLength?: number): value is number[] {
-  if (!Array.isArray(value)) return false;
-  if (typeof expectedLength === 'number') {
-    if (value.length !== expectedLength) return false;
-  } else if (value.length !== 128) {
-    return false;
-  }
+function isValidFaceDescriptor(value: unknown): value is number[] {
+  if (!Array.isArray(value) || (value.length !== 128 && value.length !== 64)) return false;
   let sumSq = 0;
   for (let i = 0; i < value.length; i++) {
     const n = value[i];
@@ -1875,47 +1869,34 @@ function l2NormalizeFaceDescriptor(value: number[]): number[] {
   let sumSq = 0;
   for (let i = 0; i < value.length; i++) sumSq += value[i] * value[i];
   const norm = Math.sqrt(sumSq) || 1;
-  return value.map((n) => Number((n / norm).toFixed(5)));
+  return value.map((n) => Number((n / norm).toFixed(4)));
 }
 
 function appendSantriFaceSample(
   existingSamples: unknown,
   existingPrimary: unknown,
-  existingModelVersion: unknown,
-  nextModelVersion: string,
   nextNormalized: number[]
 ): number[][] {
-  // Jangan pernah mencampur vektor canvas lama dengan embedding neural
-  if (existingModelVersion !== nextModelVersion) {
-    return [nextNormalized];
-  }
-
   const pool: number[][] = [];
   const rawPool: unknown[] = [];
   if (Array.isArray(existingSamples)) rawPool.push(...existingSamples);
   if (existingPrimary) rawPool.push(existingPrimary);
 
   for (const item of rawPool) {
-    if (!isValidFaceDescriptor(item, nextNormalized.length)) continue;
+    if (!isValidFaceDescriptor(item) || item.length !== nextNormalized.length) continue;
     const normItem = l2NormalizeFaceDescriptor(item);
     const isDup = pool.some((p) => {
-      let distSq = 0;
-      for (let i = 0; i < p.length; i++) {
-        const d = p[i] - normItem[i];
-        distSq += d * d;
-      }
-      return Math.sqrt(distSq) < 0.02;
+      let dot = 0;
+      for (let i = 0; i < p.length; i++) dot += p[i] * normItem[i];
+      return dot >= 0.998;
     });
     if (!isDup) pool.push(normItem);
   }
 
   const isNextDup = pool.some((p) => {
-    let distSq = 0;
-    for (let i = 0; i < p.length; i++) {
-      const d = p[i] - nextNormalized[i];
-      distSq += d * d;
-    }
-    return Math.sqrt(distSq) < 0.02;
+    let dot = 0;
+    for (let i = 0; i < p.length; i++) dot += p[i] * nextNormalized[i];
+    return dot >= 0.998;
   });
   if (!isNextDup) pool.push(nextNormalized);
   return pool.slice(-MAX_FACE_SAMPLES);
@@ -4297,14 +4278,9 @@ export async function dispatchPortalRequest<T>(
 
     const rawDesc = body.faceDescriptor;
     const rawThumb = body.faceThumbnail;
-    const rawModelVersion = cleanStr(body.faceModelVersion, 60);
-    if (
-      rawModelVersion !== NEURAL_FACE_MODEL_VERSION ||
-      !isValidFaceDescriptor(rawDesc, 128) ||
-      !isValidFaceThumbnail(rawThumb)
-    ) {
+    if (!isValidFaceDescriptor(rawDesc) || !isValidFaceThumbnail(rawThumb)) {
       throw new BackendHttpError(
-        'Embedding neural 128-D, versi model, atau thumbnail wajah tidak valid. Ulangi perekaman wajah.',
+        'Data pemindaian wajah atau thumbnail tidak valid. Ulangi perekaman wajah.',
         400
       );
     }
@@ -4315,12 +4291,9 @@ export async function dispatchPortalRequest<T>(
     target.faceSamples = appendSantriFaceSample(
       target.faceSamples,
       target.faceDescriptor,
-      target.faceModelVersion,
-      NEURAL_FACE_MODEL_VERSION,
       normalizedDesc
     );
     target.faceDescriptor = normalizedDesc;
-    target.faceModelVersion = NEURAL_FACE_MODEL_VERSION;
     target.faceThumbnail = rawThumb.trim();
     target.faceEnrolledAt = new Date().toISOString();
 
@@ -4460,14 +4433,9 @@ export async function dispatchPortalRequest<T>(
 
     const rawDesc = body.faceDescriptor;
     const rawThumb = body.faceThumbnail;
-    const rawModelVersion = cleanStr(body.faceModelVersion, 60);
-    if (
-      rawModelVersion !== NEURAL_FACE_MODEL_VERSION ||
-      !isValidFaceDescriptor(rawDesc, 128) ||
-      !isValidFaceThumbnail(rawThumb)
-    ) {
+    if (!isValidFaceDescriptor(rawDesc) || !isValidFaceThumbnail(rawThumb)) {
       throw new BackendHttpError(
-        'Embedding neural 128-D, versi model, atau thumbnail wajah tidak valid. Ulangi perekaman kamera.',
+        'Data deskriptor wajah atau thumbnail tidak valid. Ulangi perekaman kamera.',
         400
       );
     }
@@ -4478,12 +4446,9 @@ export async function dispatchPortalRequest<T>(
     target.faceSamples = appendSantriFaceSample(
       target.faceSamples,
       target.faceDescriptor,
-      target.faceModelVersion,
-      NEURAL_FACE_MODEL_VERSION,
       normalizedDesc
     );
     target.faceDescriptor = normalizedDesc;
-    target.faceModelVersion = NEURAL_FACE_MODEL_VERSION;
     target.faceThumbnail = rawThumb.trim();
     target.faceEnrolledAt = new Date().toISOString();
 
@@ -4532,7 +4497,6 @@ export async function dispatchPortalRequest<T>(
     target.faceEnrolled = false;
     delete target.faceDescriptor;
     delete target.faceSamples;
-    delete target.faceModelVersion;
     delete target.faceThumbnail;
     delete target.faceEnrolledAt;
 
