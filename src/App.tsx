@@ -4,7 +4,7 @@
  */
 
 import { Component, Suspense, useCallback, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
-import { extractUserLinkedSantriIds, getUserRoles, type SantriRecord, type UserAccount, type UserRole } from './shared/types';
+import { getUserRoles, type SantriRecord, type UserAccount, type UserRole } from './shared/types';
 import {
   ApiError,
   apiRequest,
@@ -27,10 +27,7 @@ import {
   useBackNavigationActions,
   useBackRealmHandler,
 } from './lib/backNavigation';
-import {
-  initAndRegisterPushNotifications,
-  removeDeviceFcmTokenOnLogout,
-} from './utils/pushNotifications';
+import { removeDeviceFcmTokenOnLogout } from './utils/pushNotifications';
 import { getRoleDisplayLabel } from './lib/format';
 import { PortalLogin } from './components/auth/PortalLogin';
 import { WelcomeScreen } from './components/auth/WelcomeScreen';
@@ -465,16 +462,6 @@ function AppContent() {
     }
     enforceCanonicalPortalUrl(primaryRole, initialRoles);
     setUser(safeUser);
-    void initAndRegisterPushNotifications({
-      userId: safeUser.id,
-      nama: safeUser.nama,
-      role: safeUser.authenticatedRole ?? safeUser.role,
-      roles: initialRoles,
-      linkedSantriIds: extractUserLinkedSantriIds(safeUser),
-      manualUserAction: false,
-    }).catch((err) => {
-      console.warn('[FCM] Auto-sinkronisasi token pasca-login gagal:', err);
-    });
   };
 
   const handleLogout = async () => {
