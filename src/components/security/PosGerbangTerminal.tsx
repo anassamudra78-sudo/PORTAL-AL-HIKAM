@@ -755,6 +755,9 @@ export function PosGerbangTerminal({
   const [processing, setProcessing] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [identifierInput, setIdentifierInput] = useState('');
+  const [debouncedIdentifierQuery, setDebouncedIdentifierQuery] = useState('');
+  const [identifierDropdownOpen, setIdentifierDropdownOpen] = useState(false);
+  const identifierSearchWrapRef = useRef<HTMLDivElement | null>(null);
   const [queuedCount, setQueuedCount] = useState(0);
   const [lastResult, setLastResult] = useState<GateScanResult | null>(null);
   const [scanBanner, setScanBanner] = useState<{
@@ -1011,6 +1014,91 @@ export function PosGerbangTerminal({
     for (const s of effectiveSantriList) map.set(s.id, s);
     return map;
   }, [effectiveSantriList]);
+
+  const activePermitBySantriId = useMemo(() => {
+    const map = new Map<string, PerizinanRecord>();
+    for (const p of activeKeluarPermits) {
+      if (!map.has(p.santriId)) {
+        map.set(p.santriId, p);
+      }
+    }
+    return map;
+  }, [activeKeluarPermits]);
+
+  const returnedSantriIds = useMemo(() => {
+    const set = new Set<string>();
+    const closedSet = new Set(closedPermitIds);
+    for (const p of perizinanList) {
+      if (
+        closedSet.has(p.id) ||
+        p.status === 'kembali_tepat_waktu' ||
+        p.status === 'kembali_terlambat' ||
+        Boolean(p.waktuKembaliAktual)
+      ) {
+        set.add(p.santriId);
+      }
+    }
+    return set;
+  }, [perizinanList, closedPermitIds]);
+
+  const identifierSuggestions = useMemo(() => {
+    const q = debouncedIdentifierQuery.trim().toLowerCase();
+    if (!q) return [];
+    return effectiveSantriList
+      .filter((s) => {
+        return (
+          s.nama.toLowerCase().includes(q) ||
+          s.nis.toLowerCase().includes(q) ||
+          (s.asrama || '').toLowerCase().includes(q) ||
+          (s.namaKelas || '').toLowerCase().includes(q) ||
+          (s.kamar || '').toLowerCase().includes(q) ||
+          (s.qrCodeToken || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const aExact =
+          a.nis.toLowerCase() === q || (a.qrCodeToken || '').toLowerCase() === q ? 0 : 1;
+        const bExact =
+          b.nis.toLowerCase() === q || (b.qrCodeToken || '').toLowerCase() === q ? 0 : 1;
+        if (aExact !== bExact) return aExact - bExact;
+        return a.nama.localeCompare(b.nama, 'id');
+      })
+      .slice(0, 8);
+  }, [effectiveSantriList, debouncedIdentifierQuery]);
+
+  // Debounce singkat untuk pencarian Nama/NIS/QR di tab Verifikasi Gerbang
+  useEffect(() => {
+    const trimmed = identifierInput.trim();
+    if (!trimmed) {
+      setDebouncedIdentifierQuery('');
+      return;
+    }
+    const timerId = window.setTimeout(() => {
+      setDebouncedIdentifierQuery(trimmed);
+    }, 150);
+    return () => {
+      window.clearTimeout(timerId);
+    };
+  }, [identifierInput]);
+
+  // Tutup dropdown autocomplete saat klik/tap di luar kotak pencarian
+  useEffect(() => {
+    if (!identifierDropdownOpen) return;
+    const handleOutside = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (
+        identifierSearchWrapRef.current &&
+        target &&
+        !identifierSearchWrapRef.current.contains(target)
+      ) {
+        setIdentifierDropdownOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside);
+    };
+  }, [identifierDropdownOpen]);
 
   const lockedEnrollSantri = useMemo(() => {
     if (!lockedEnrollSantriId) return null;
@@ -2053,21 +2141,73 @@ export function PosGerbangTerminal({
     [executeLiburanAutoCheckout, executeReturnCheckin, findActiveKeluarPermitForSantri, setCooldownDisplay]
   );
 
+  const handleSelectVerificationSantri = (santri: SantriRecord) => {
+    // Tutup dan bersihkan dropdown tanpa mereset draft form atau cooldown kamera
+    setIdentifierInput('');
+    setDebouncedIdentifierQuery('');
+    setIdentifierDropdownOpen(false);
+
+    if (gateModeRef.current === 'keluar' && pendingCheckoutRef.current) {
+      setScanBanner({
+        tone: 'info',
+        text: `Selesaikan atau batalkan konfirmasi keluar untuk ${pendingCheckoutRef.current.santri.nama} terlebih dahulu.`,
+      });
+      return;
+    }
+    if (gateModeRef.current === 'liburan' && pendingLiburanRef.current) {
+      setScanBanner({
+        tone: 'info',
+        text: `Selesaikan atau abaikan konfirmasi kembali liburan untuk ${pendingLiburanRef.current.santri.nama} terlebih dahulu.`,
+      });
+      return;
+    }
+
+    const lockedUntil = santriCooldownUntilRef.current.get(santri.id) ?? 0;
+    const now = Date.now();
+    if (now < lockedUntil) {
+      const remainSec = Math.max(1, Math.ceil((lockedUntil - now) / 1000));
+      setScanBanner({
+        tone: 'info',
+        text: `${santri.nama} masih dalam jeda anti-duplikat (${remainSec} dtk). Tunggu sebentar sebelum memproses ulang.`,
+      });
+      return;
+    }
+
+    clearScannerTransientState();
+    void processGateVerification(santri, 'Verifikasi NIS');
+  };
+
   const handleIdentifierSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const raw = identifierInput.trim();
     if (!raw) return;
     const match = matchIdentifierToSantri(raw, santriListRef.current);
     if (!match) {
+      const q = raw.toLowerCase();
+      const hasMatches = santriListRef.current.some(
+        (s) =>
+          s.nama.toLowerCase().includes(q) ||
+          s.nis.toLowerCase().includes(q) ||
+          (s.asrama || '').toLowerCase().includes(q) ||
+          (s.namaKelas || '').toLowerCase().includes(q) ||
+          (s.kamar || '').toLowerCase().includes(q) ||
+          (s.qrCodeToken || '').toLowerCase().includes(q)
+      );
+      setDebouncedIdentifierQuery(raw);
+      setIdentifierDropdownOpen(true);
       playGateTone('error');
       setScanBanner({
         tone: 'error',
-        text: 'NIS / QR tidak ditemukan di Data Master. Periksa kembali atau scan kartu QR resmi.',
+        text: hasMatches
+          ? 'Ditemukan beberapa kecocokan nama/data. Pilih santri dari daftar saran di bawah atau ketik NIS/QR eksak.'
+          : 'Tidak ditemukan santri dengan Nama, NIS, atau QR tersebut di Data Master.',
       });
       return;
     }
-    clearScannerTransientState();
     setIdentifierInput('');
+    setDebouncedIdentifierQuery('');
+    setIdentifierDropdownOpen(false);
+    clearScannerTransientState();
     void processGateVerification(
       match.santri,
       match.source === 'qr' ? 'Verifikasi QR' : 'Verifikasi NIS'
@@ -2807,27 +2947,119 @@ export function PosGerbangTerminal({
                 </div>
               )}
 
-              {/* Input Cepat NIS / QR sebagai Kunci Identitas Utama yang Deterministik */}
-              <form onSubmit={handleIdentifierSubmit} className="flex items-center gap-2">
-                <div className="relative flex-1 min-w-0">
-                  <QrCode className="w-3.5 h-3.5 text-[#D4AF37] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={identifierInput}
-                    onChange={(e) => setIdentifierInput(e.target.value)}
-                    placeholder="Kunci Utama: Scan QR atau ketik NIS santri..."
-                    aria-label="Scan QR atau ketik NIS santri"
-                    className="w-full min-h-[38px] pl-8 pr-3 py-1.5 text-xs font-mono rounded-lg border border-[#245C4A] bg-[#061A14] text-white placeholder:text-emerald-100/45 placeholder:font-sans focus:outline-none focus:border-[#D4AF37]"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={!identifierInput.trim()}
-                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#0B3D2E] hover:bg-[#12523E] disabled:opacity-50 border border-[#D4AF37]/60 text-[#F4D87A] text-xs font-bold whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
-                >
-                  Cek NIS/QR
-                </button>
-              </form>
+              {/* Input Cepat Nama / NIS / QR dengan Live Autocomplete + Tombol Cek NIS/QR */}
+              <div ref={identifierSearchWrapRef} className="relative space-y-1.5">
+                <form onSubmit={handleIdentifierSubmit} className="flex items-center gap-2">
+                  <div className="relative flex-1 min-w-0">
+                    <Search className="w-3.5 h-3.5 text-[#D4AF37] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="pos-gerbang-verifikasi-search"
+                      type="text"
+                      value={identifierInput}
+                      onFocus={() => {
+                        if (identifierInput.trim()) setIdentifierDropdownOpen(true);
+                      }}
+                      onChange={(e) => {
+                        const nextVal = e.target.value;
+                        setIdentifierInput(nextVal);
+                        setIdentifierDropdownOpen(Boolean(nextVal.trim()));
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          setIdentifierDropdownOpen(false);
+                        }
+                      }}
+                      placeholder="Ketik Nama, NIS, atau scan QR santri..."
+                      aria-label="Ketik Nama, NIS, atau scan QR santri"
+                      aria-expanded={identifierDropdownOpen && Boolean(identifierInput.trim())}
+                      aria-autocomplete="list"
+                      autoComplete="off"
+                      className="w-full min-h-[38px] pl-8 pr-3 py-1.5 text-xs rounded-lg border border-[#245C4A] bg-[#061A14] text-white placeholder:text-emerald-100/45 focus:outline-none focus:border-[#D4AF37]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={!identifierInput.trim()}
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#0B3D2E] hover:bg-[#12523E] disabled:opacity-50 border border-[#D4AF37]/60 text-[#F4D87A] text-xs font-bold whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    Cek NIS/QR
+                  </button>
+                </form>
+
+                {identifierDropdownOpen && identifierInput.trim().length > 0 && (
+                  <div
+                    role="listbox"
+                    aria-label="Hasil pencarian santri"
+                    className="rounded-xl border border-[#245C4A] bg-[#061A14] shadow-lg max-h-60 overflow-y-auto divide-y divide-[#143B2E]"
+                  >
+                    {debouncedIdentifierQuery.trim() !== identifierInput.trim() ? (
+                      <div className="px-3 py-2.5 text-[11px] text-emerald-100/70">
+                        Mencari data santri...
+                      </div>
+                    ) : identifierSuggestions.length === 0 ? (
+                      <div className="px-3 py-3 text-[11px] text-emerald-100/70 leading-relaxed">
+                        Tidak ada santri yang cocok dengan &ldquo;{identifierInput.trim()}&rdquo;.
+                        Pastikan Nama, NIS, atau QR sesuai Data Master.
+                      </div>
+                    ) : (
+                      identifierSuggestions.map((s) => {
+                        const activePermit = activePermitBySantriId.get(s.id);
+                        const hasReturned = returnedSantriIds.has(s.id);
+                        const badge = activePermit
+                          ? activePermit.jenisIzin === 'Liburan Resmi'
+                            ? {
+                                label: 'Liburan',
+                                cls: 'bg-[#3B3014] border-[#D4AF37]/60 text-[#F4D87A]',
+                              }
+                            : {
+                                label: 'Keluar',
+                                cls: 'bg-rose-950/80 border-rose-500/60 text-rose-200',
+                              }
+                          : hasReturned
+                          ? {
+                              label: 'Kembali',
+                              cls: 'bg-[#0E4A36] border-emerald-500/60 text-emerald-200',
+                            }
+                          : null;
+
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            role="option"
+                            aria-selected={false}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => handleSelectVerificationSantri(s)}
+                            className="w-full px-3 py-2.5 text-left hover:bg-[#0B3D2E] transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-semibold text-white truncate">
+                                {s.nama}
+                              </div>
+                              <div className="text-[11px] font-mono tabular-nums text-emerald-100/75 truncate">
+                                NIS {s.nis} • {s.asrama}
+                                {s.kamar ? ` / Kmr ${s.kamar}` : ''}
+                                {s.namaKelas ? ` • ${s.namaKelas}` : ''}
+                              </div>
+                            </div>
+                            {badge ? (
+                              <span
+                                className={`px-2 py-0.5 rounded-md border text-[10px] font-bold shrink-0 whitespace-nowrap ${badge.cls}`}
+                              >
+                                {badge.label}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-semibold text-emerald-200/65 shrink-0 whitespace-nowrap">
+                                Di Pondok
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
 
               {queuedCount > 0 && (
                 <div className="px-3 py-2 rounded-lg bg-amber-950/60 border border-amber-500/50 text-[11px] text-amber-100 flex items-center justify-between gap-2">
