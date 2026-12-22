@@ -54,6 +54,11 @@ import {
   type UserRole,
   type VerificationMethod,
 } from '../shared/types.ts';
+import {
+  computeLiburanPercentage,
+  evaluateLiburanItemTimeWindow,
+  getJakartaTimePartsFromEpoch,
+} from '../components/liburan/liburanTimeValidation.ts';
 
 function normalizeServerRaporConfig(raw: unknown): RaporConfig {
   const nowIso = store.getJakartaNowIso();
@@ -7463,10 +7468,25 @@ export function createApiRouter(): Router {
   // MODE LIBURAN / PULANGAN PESANTREN & KEGIATAN SANTRI DI RUMAH
   // =========================================================================
 
+  router.get('/liburan/server-time', (_req, res) => {
+    const serverNow = getJakartaTimePartsFromEpoch(Date.now());
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      date: serverNow.date,
+      time: serverNow.time,
+      minutesOfDay: serverNow.minutesOfDay,
+      nowIso: serverNow.iso,
+      timezone: 'Asia/Jakarta',
+      offset: '+07:00',
+      source: 'server',
+    });
+  });
+
   router.get('/liburan/monitoring', requireAuth, (req: AuthenticatedRequest, res) => {
     const user = req.user!;
     const config = store.getEvaluatedModeLiburan();
-    const today = store.getJakartaTodayDate();
+    const serverNow = getJakartaTimePartsFromEpoch(Date.now());
+    const today = serverNow.date;
     const rawTanggal = cleanStr(req.query?.tanggal, 10);
     const defaultTanggal =
       today > config.tanggalBerakhir
@@ -7512,8 +7532,7 @@ export function createApiRouter(): Router {
 
       const sudahSelesai = detailHarian.filter((d) => d.status === 'sudah').length;
       const belumSelesai = Math.max(0, totalMaster - sudahSelesai);
-      const persentase =
-        totalMaster > 0 ? Math.round((sudahSelesai / totalMaster) * 100) : 0;
+      const persentase = computeLiburanPercentage(sudahSelesai, totalMaster);
 
       const filledTimes = detailHarian
         .map((d) => d.waktuPengisian)
@@ -7528,7 +7547,7 @@ export function createApiRouter(): Router {
         .sort((a, b) => b.localeCompare(a))
         .map((tgl) => {
           const dayLogs = allSantriLogs.filter((l) => l.tanggal === tgl && l.status === 'sudah');
-          const daySudah = dayLogs.length;
+          const daySudah = new Set(dayLogs.map((l) => l.kegiatanId)).size;
           const denom = Math.max(totalMaster, daySudah);
           const dayTimes = dayLogs
             .map((l) => l.waktuPengisian)
@@ -7539,7 +7558,7 @@ export function createApiRouter(): Router {
             sudah: daySudah,
             belum: Math.max(0, denom - daySudah),
             total: denom,
-            persentase: denom > 0 ? Math.round((daySudah / denom) * 100) : 0,
+            persentase: computeLiburanPercentage(daySudah, denom),
             waktuTerakhir: dayTimes.length > 0 ? dayTimes[dayTimes.length - 1] : null,
           };
         });
@@ -7565,18 +7584,20 @@ export function createApiRouter(): Router {
     const totalSantriLiburan = pesertaIds.length;
     const santriSudahMengisi = santriReports.filter((r) => r.sudahMengisiTanggalIni).length;
     const santriBelumMengisi = Math.max(0, santriReports.length - santriSudahMengisi);
-    const persentasePelaksanaan =
-      santriReports.length > 0
-        ? Math.round(
-            santriReports.reduce((acc, r) => acc + r.persentase, 0) / santriReports.length
-          )
-        : 0;
+    const totalCheckedItems = santriReports.reduce((acc, r) => acc + r.sudahSelesai, 0);
+    const totalScheduledItems = santriReports.reduce((acc, r) => acc + r.totalKegiatan, 0);
+    const persentasePelaksanaan = computeLiburanPercentage(
+      totalCheckedItems,
+      totalScheduledItems
+    );
 
     const payload: MonitoringLiburanResponse = {
       config,
       kegiatanMaster: masterSorted,
       tanggalTerpilih,
       hariIni: today,
+      serverNowIso: serverNow.iso,
+      serverTimeVerified: true,
       ringkasan: {
         totalSantriLiburan,
         santriSudahMengisi,
@@ -7586,6 +7607,7 @@ export function createApiRouter(): Router {
       santriReports,
     };
 
+    res.setHeader('Cache-Control', 'no-store');
     res.json(payload);
   });
 
@@ -7836,25 +7858,32 @@ export function createApiRouter(): Router {
       }
 
       const config = store.getEvaluatedModeLiburan();
-      const today = store.getJakartaTodayDate();
+      const serverNow = getJakartaTimePartsFromEpoch(Date.now());
+      const today = serverNow.date;
+      const isSuperadmin = user.role === 'superadmin';
+      const isExplicitOverride = isSuperadmin && req.body?.superadminOverride === true;
 
       if (config.statusEfektif === 'berakhir' || today > config.tanggalBerakhir) {
-        res.status(403).json({
-          error:
-            'Masa liburan resmi telah berakhir. Pengisian laporan kegiatan otomatis ditutup; riwayat Anda tetap tersimpan.',
-        });
-        return;
+        if (!isExplicitOverride) {
+          res.status(403).json({
+            error:
+              'Masa liburan resmi telah berakhir. Pengisian laporan kegiatan otomatis ditutup; riwayat Anda tetap tersimpan.',
+          });
+          return;
+        }
       }
 
       if (!config.aktif || config.statusEfektif !== 'aktif') {
-        res.status(403).json({
-          error:
-            'Mode Liburan / Pulangan Pesantren saat ini tidak aktif. Fitur ini hanya berlaku pada masa liburan resmi ponpes.',
-        });
-        return;
+        if (!isExplicitOverride) {
+          res.status(403).json({
+            error:
+              'Mode Liburan / Pulangan Pesantren saat ini tidak aktif. Fitur ini hanya berlaku pada masa liburan resmi ponpes.',
+          });
+          return;
+        }
       }
 
-      if (!(config.pesertaSantriIds ?? []).includes(santri.id)) {
+      if (!(config.pesertaSantriIds ?? []).includes(santri.id) && !isExplicitOverride) {
         res.status(403).json({
           error:
             'Anda tidak termasuk dalam kelompok santri masa liburan resmi saat ini. Fitur ini tidak berlaku untuk izin keluar biasa, izin berobat, atau izin singkat.',
@@ -7872,19 +7901,34 @@ export function createApiRouter(): Router {
         return;
       }
 
-      if (tanggal < config.tanggalMulai || tanggal > config.tanggalBerakhir) {
+      if (tanggal > today) {
         res.status(403).json({
-          error: `Laporan hanya dapat diisi untuk rentang masa liburan (${config.tanggalMulai} s.d. ${config.tanggalBerakhir}).`,
+          error: 'Laporan tidak dapat diisi untuk tanggal yang belum berlangsung.',
         });
         return;
       }
 
-      if (tanggal !== today) {
+      if (tanggal < config.tanggalMulai || tanggal > config.tanggalBerakhir) {
+        if (!isExplicitOverride) {
+          res.status(403).json({
+            error: `Laporan hanya dapat diisi untuk rentang masa liburan (${config.tanggalMulai} s.d. ${config.tanggalBerakhir}).`,
+          });
+          return;
+        }
+      }
+
+      const isPastDateOverride = tanggal < today && isExplicitOverride;
+      if (tanggal < today && !isExplicitOverride) {
         res.status(403).json({
           error:
-            tanggal < today
-              ? 'Pengisian untuk tanggal kemarin sudah terkunci otomatis setelah pukul 00:00 WIB.'
-              : 'Laporan tidak dapat diisi untuk tanggal yang belum berlangsung.',
+            'Pengisian untuk tanggal lampau sudah terkunci otomatis setelah pukul 00:00 WIB.',
+        });
+        return;
+      }
+
+      if (isExplicitOverride && !catatan) {
+        res.status(400).json({
+          error: 'Catatan alasan wajib diisi untuk override Superadmin.',
         });
         return;
       }
@@ -7895,13 +7939,63 @@ export function createApiRouter(): Router {
         return;
       }
 
-      const nowIso = store.getJakartaNowIso();
       const existing = store.laporanKegiatanRumah.find(
         (l) =>
           l.santriId === santri.id &&
           l.tanggal === tanggal &&
           l.kegiatanId === kegiatan.id
       );
+
+      // Item yang sudah selesai tetap terkunci (tidak bisa di-toggle kembali ke belum).
+      if (existing?.status === 'sudah' && status !== 'sudah' && !isExplicitOverride) {
+        res.status(403).json({
+          error: 'Kegiatan yang sudah diselesaikan terkunci dan tidak dapat diubah kembali.',
+        });
+        return;
+      }
+
+      if (!isPastDateOverride && tanggal === today && !isExplicitOverride) {
+        const windowEval = evaluateLiburanItemTimeWindow({
+          jadwalWaktu: kegiatan.jadwalWaktu,
+          status: existing?.status === 'sudah' ? 'sudah' : 'belum',
+          selectedDate: tanggal,
+          serverTodayDate: today,
+          serverMinutesOfDay: serverNow.minutesOfDay,
+        });
+        if (windowEval.state === 'before_start') {
+          res.status(403).json({
+            error: `${windowEval.label}. Centang hanya dibuka sesuai rentang jadwal WIB.`,
+          });
+          return;
+        }
+        if (windowEval.state === 'expired') {
+          res.status(403).json({
+            error: `Waktu pelaksanaan "${kegiatan.nama}" sudah terlewat (batas ${windowEval.endTime} WIB). Status terkunci sebagai Terlewat.`,
+          });
+          return;
+        }
+        if (windowEval.state === 'completed_locked') {
+          res.status(403).json({
+            error: 'Kegiatan yang sudah diselesaikan terkunci dan tidak dapat diubah kembali.',
+          });
+          return;
+        }
+      }
+
+      const nowIso = serverNow.iso;
+
+      if (isExplicitOverride) {
+        store.addAuditLog({
+          aksi: 'OVERRIDE_CHECKLIST_LIBURAN',
+          kategori: 'Mode Liburan',
+          aktorId: user.id,
+          aktorNama: user.nama,
+          aktorRole: user.role,
+          target: `${santri.nama} (${tanggal})`,
+          detail: `Override ${kegiatan.nama} -> ${status}. Catatan: ${catatan}`,
+          status: 'berhasil',
+        });
+      }
 
       if (existing) {
         existing.status = status;

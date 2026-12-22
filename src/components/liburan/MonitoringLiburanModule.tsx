@@ -27,6 +27,12 @@ import {
   Modal,
   StatusIndicator,
 } from '../ui/Primitives';
+import {
+  computeLiburanPercentage,
+  evaluateLiburanItemTimeWindow,
+  getJakartaTimePartsFromEpoch,
+  parseServerWibIsoToEpochMs,
+} from './liburanTimeValidation';
 
 const KELOMPOK_LABELS: Record<KelompokLiburanTipe, string> = {
   semua_aktif: 'Seluruh Santri Aktif',
@@ -78,6 +84,8 @@ export function MonitoringLiburanModule({
       kegiatanMaster: Array.isArray(data?.kegiatanMaster) ? data.kegiatanMaster : [],
       tanggalTerpilih: data?.tanggalTerpilih ?? selectedDate ?? '',
       hariIni: data?.hariIni ?? selectedDate ?? '',
+      serverNowIso: data?.serverNowIso,
+      serverTimeVerified: data?.serverTimeVerified,
       ringkasan: {
         totalSantriLiburan: data?.ringkasan?.totalSantriLiburan ?? 0,
         santriSudahMengisi: data?.ringkasan?.santriSudahMengisi ?? 0,
@@ -88,6 +96,14 @@ export function MonitoringLiburanModule({
     }),
     [data, selectedDate]
   );
+
+  const serverWibNow = useMemo(() => {
+    const parsedEpoch = parseServerWibIsoToEpochMs(safeData.serverNowIso);
+    if (safeData.serverTimeVerified && parsedEpoch !== null) {
+      return getJakartaTimePartsFromEpoch(parsedEpoch);
+    }
+    return null;
+  }, [safeData.serverNowIso, safeData.serverTimeVerified]);
 
   const [subTab, setSubTab] = useState<'monitoring' | 'jadwal'>('monitoring');
   const [search, setSearch] = useState('');
@@ -672,7 +688,7 @@ export function MonitoringLiburanModule({
               <div className="p-3.5 rounded-lg border border-[#DCE5E0] dark:border-[#1E3B31] bg-[#FAFDFB] dark:bg-[#0A1914]">
                 <div className="text-[11px] text-[#597067] dark:text-slate-300">Persentase Harian</div>
                 <div className="font-display text-xl font-bold text-[#0C3B2E] dark:text-emerald-200 tabular-nums mt-0.5">
-                  {detailSantri.persentase}%
+                  {computeLiburanPercentage(detailSantri.sudahSelesai, detailSantri.totalKegiatan)}%
                 </div>
               </div>
             </div>
@@ -683,34 +699,47 @@ export function MonitoringLiburanModule({
                 <span>Rincian Kegiatan Tanggal {formatDateId(safeData.tanggalTerpilih)}</span>
               </div>
               <div className="border border-[#DCE5E0] dark:border-[#1E3B31] rounded-lg divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
-                {(Array.isArray(detailSantri.detailHarian) ? detailSantri.detailHarian : []).map((item) => (
-                  <div
-                    key={item.kegiatanId}
-                    className="px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs"
-                  >
-                    <div>
-                      <div className="font-semibold text-[#14241E] dark:text-slate-100">{item.nama}</div>
-                      <div className="text-[11px] text-[#597067] dark:text-slate-300">
-                        {item.jadwalWaktu} · {item.target}
+                {(Array.isArray(detailSantri.detailHarian) ? detailSantri.detailHarian : []).map((item) => {
+                  const windowEval = evaluateLiburanItemTimeWindow({
+                    jadwalWaktu: item.jadwalWaktu,
+                    status: item.status,
+                    selectedDate: safeData.tanggalTerpilih,
+                    serverTodayDate: serverWibNow?.date ?? safeData.hariIni,
+                    serverMinutesOfDay: serverWibNow?.minutesOfDay ?? null,
+                  });
+                  const statusTone =
+                    item.status === 'sudah'
+                      ? 'success'
+                      : windowEval.state === 'before_start'
+                      ? 'warning'
+                      : windowEval.state === 'expired' || windowEval.state === 'past_locked'
+                      ? 'danger'
+                      : 'neutral';
+                  return (
+                    <div
+                      key={item.kegiatanId}
+                      className="px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs"
+                    >
+                      <div>
+                        <div className="font-semibold text-[#14241E] dark:text-slate-100">{item.nama}</div>
+                        <div className="text-[11px] text-[#597067] dark:text-slate-300">
+                          {item.jadwalWaktu} · {item.target}
+                        </div>
+                      </div>
+                      <div className="sm:text-right shrink-0">
+                        <StatusIndicator
+                          label={windowEval.label}
+                          tone={statusTone}
+                        />
+                        {item.waktuPengisian && (
+                          <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 mt-0.5 tabular-nums">
+                            {formatDateTimeId(item.waktuPengisian)}
+                          </div>
+                        )}
                       </div>
                     </div>
-                    <div className="sm:text-right shrink-0">
-                      <StatusIndicator
-                        label={
-                          item.status === 'sudah'
-                            ? 'Sudah dilaksanakan'
-                            : 'Belum dilaksanakan'
-                        }
-                        tone={item.status === 'sudah' ? 'success' : 'neutral'}
-                      />
-                      {item.waktuPengisian && (
-                        <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 mt-0.5 tabular-nums">
-                          {formatDateTimeId(item.waktuPengisian)}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 

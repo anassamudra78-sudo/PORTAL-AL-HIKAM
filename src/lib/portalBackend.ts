@@ -7,6 +7,7 @@ import {
   createDefaultTickerConfig,
   getJakartaNowIso,
   getJakartaTodayDate,
+  type CollectionKey,
   type PortalStoreState,
   type StoredUserRecord,
 } from './defaultSeedData';
@@ -17,6 +18,14 @@ import {
   isSupabaseConfigured as isClientSupabaseConfigured,
 } from './supabaseClient';
 
+import {
+  computeLiburanPercentage,
+  evaluateLiburanItemTimeWindow,
+  getJakartaTimePartsFromEpoch,
+  parseServerWibIsoToEpochMs,
+  type JakartaTimeParts,
+} from '../components/liburan/liburanTimeValidation';
+
 const SUPABASE_REST_URL = `${SUPABASE_URL}/rest/v1/portal_collections`;
 const SUPABASE_API_KEY = SUPABASE_ANON_KEY;
 
@@ -24,6 +33,91 @@ export const REALTIME_SYNC_EVENT = 'alhikam:realtime-sync';
 
 function isSupabaseConfigured(): boolean {
   return isClientSupabaseConfigured() && Boolean(SUPABASE_REST_URL && SUPABASE_API_KEY);
+}
+
+async function fetchWithShortTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 3000
+): Promise<Response | null> {
+  if (typeof fetch !== 'function') return null;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    return await fetch(url, {
+      ...init,
+      cache: 'no-store',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function extractHttpDateEpochMs(res: Response | null): number | null {
+  if (!res) return null;
+  const dateHeader = res.headers.get('date');
+  if (!dateHeader) return null;
+  const parsed = Date.parse(dateHeader);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * Fetches verified server time (converted strictly to WIB / UTC+7).
+ * Never trusts the local device clock for checklist save validation.
+ */
+async function fetchVerifiedServerWibTime(): Promise<JakartaTimeParts | null> {
+  const isBrowser = typeof window !== 'undefined';
+
+  // 1. Primary: Express /api/liburan/server-time (same-origin)
+  if (isBrowser) {
+    const apiRes = await fetchWithShortTimeout('/api/liburan/server-time', { method: 'GET' });
+    if (apiRes) {
+      const contentType = apiRes.headers.get('content-type') || '';
+      if (apiRes.ok && contentType.includes('application/json')) {
+        try {
+          const data = (await apiRes.json()) as { nowIso?: string };
+          const isoEpoch = parseServerWibIsoToEpochMs(data?.nowIso);
+          if (isoEpoch !== null) {
+            return getJakartaTimePartsFromEpoch(isoEpoch);
+          }
+        } catch {
+          // fall through to HTTP Date header
+        }
+      }
+      const apiHeaderEpoch = extractHttpDateEpochMs(apiRes);
+      if (apiHeaderEpoch !== null) {
+        return getJakartaTimePartsFromEpoch(apiHeaderEpoch);
+      }
+    }
+
+    // 2. Fallback: Same-origin HTTP Date header (works on Vercel/CDN edge even without Express)
+    const headRes = await fetchWithShortTimeout('/', { method: 'HEAD' });
+    const headEpoch = extractHttpDateEpochMs(headRes);
+    if (headEpoch !== null) {
+      return getJakartaTimePartsFromEpoch(headEpoch);
+    }
+  }
+
+  // 3. Fallback: Supabase REST HTTP Date header
+  if (isSupabaseConfigured()) {
+    const sbHeaders: Record<string, string> = { apikey: SUPABASE_API_KEY };
+    if (SUPABASE_API_KEY.startsWith('eyJ')) {
+      sbHeaders['Authorization'] = `Bearer ${SUPABASE_API_KEY}`;
+    }
+    const sbRes = await fetchWithShortTimeout(
+      `${SUPABASE_REST_URL}?select=key&limit=1`,
+      { method: 'HEAD', headers: sbHeaders }
+    );
+    const sbEpoch = extractHttpDateEpochMs(sbRes);
+    if (sbEpoch !== null) {
+      return getJakartaTimePartsFromEpoch(sbEpoch);
+    }
+  }
+
+  return null;
 }
 import {
   jadwalBelongsToKelas,
@@ -9655,7 +9749,10 @@ export async function dispatchPortalRequest<T>(
     if (autoDisabled) {
       await persistChanges(store, ['modeLiburan']);
     }
-    const today = getJakartaTodayDate();
+    const verifiedServerNow = await fetchVerifiedServerWibTime();
+    const fallbackNow = getJakartaTimePartsFromEpoch(Date.now());
+    const activeWibNow = verifiedServerNow ?? fallbackNow;
+    const today = activeWibNow.date;
     const rawTanggal = cleanStr(query.get('tanggal'), 10);
     const defaultTanggal =
       today > config.tanggalBerakhir
@@ -9701,8 +9798,7 @@ export async function dispatchPortalRequest<T>(
 
       const sudahSelesai = detailHarian.filter((d) => d.status === 'sudah').length;
       const belumSelesai = Math.max(0, totalMaster - sudahSelesai);
-      const persentase =
-        totalMaster > 0 ? Math.round((sudahSelesai / totalMaster) * 100) : 0;
+      const persentase = computeLiburanPercentage(sudahSelesai, totalMaster);
 
       const filledTimes = detailHarian
         .map((d) => d.waktuPengisian)
@@ -9717,7 +9813,7 @@ export async function dispatchPortalRequest<T>(
         .sort((a, b) => b.localeCompare(a))
         .map((tgl) => {
           const dayLogs = allSantriLogs.filter((l) => l.tanggal === tgl && l.status === 'sudah');
-          const daySudah = dayLogs.length;
+          const daySudah = new Set(dayLogs.map((l) => l.kegiatanId)).size;
           const denom = Math.max(totalMaster, daySudah);
           const dayTimes = dayLogs
             .map((l) => l.waktuPengisian)
@@ -9728,7 +9824,7 @@ export async function dispatchPortalRequest<T>(
             sudah: daySudah,
             belum: Math.max(0, denom - daySudah),
             total: denom,
-            persentase: denom > 0 ? Math.round((daySudah / denom) * 100) : 0,
+            persentase: computeLiburanPercentage(daySudah, denom),
             waktuTerakhir: dayTimes.length > 0 ? dayTimes[dayTimes.length - 1] : null,
           };
         });
@@ -9754,18 +9850,20 @@ export async function dispatchPortalRequest<T>(
     const totalSantriLiburan = pesertaIds.length;
     const santriSudahMengisi = santriReports.filter((r) => r.sudahMengisiTanggalIni).length;
     const santriBelumMengisi = Math.max(0, santriReports.length - santriSudahMengisi);
-    const persentasePelaksanaan =
-      santriReports.length > 0
-        ? Math.round(
-            santriReports.reduce((acc, r) => acc + r.persentase, 0) / santriReports.length
-          )
-        : 0;
+    const totalCheckedItems = santriReports.reduce((acc, r) => acc + r.sudahSelesai, 0);
+    const totalScheduledItems = santriReports.reduce((acc, r) => acc + r.totalKegiatan, 0);
+    const persentasePelaksanaan = computeLiburanPercentage(
+      totalCheckedItems,
+      totalScheduledItems
+    );
 
     const payload: MonitoringLiburanResponse = {
       config,
       kegiatanMaster: masterSorted,
       tanggalTerpilih,
       hariIni: today,
+      serverNowIso: verifiedServerNow?.iso,
+      serverTimeVerified: Boolean(verifiedServerNow),
       ringkasan: {
         totalSantriLiburan,
         santriSudahMengisi,
@@ -10024,24 +10122,35 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Profil santri tidak ditemukan.', 404);
     }
 
-    const { config } = getEvaluatedModeLiburan(store);
-    const today = getJakartaTodayDate();
+    // Wajib verifikasi waktu server/WIB (jangan percaya jam lokal HP mentah saat simpan).
+    const verifiedServerNow = await fetchVerifiedServerWibTime();
+    if (!verifiedServerNow) {
+      throw new BackendHttpError(
+        'Gagal memverifikasi waktu server WIB. Periksa koneksi internet Anda lalu coba kembali.',
+        503
+      );
+    }
 
-    if (config.statusEfektif === 'berakhir' || today > config.tanggalBerakhir) {
+    const { config } = getEvaluatedModeLiburan(store);
+    const today = verifiedServerNow.date;
+    const isSuperadmin = user.role === 'superadmin';
+    const isExplicitOverride = isSuperadmin && body.superadminOverride === true;
+
+    if ((config.statusEfektif === 'berakhir' || today > config.tanggalBerakhir) && !isExplicitOverride) {
       throw new BackendHttpError(
         'Masa liburan resmi telah berakhir. Pengisian laporan kegiatan otomatis ditutup; riwayat Anda tetap tersimpan.',
         403
       );
     }
 
-    if (!config.aktif || config.statusEfektif !== 'aktif') {
+    if ((!config.aktif || config.statusEfektif !== 'aktif') && !isExplicitOverride) {
       throw new BackendHttpError(
         'Mode Liburan / Pulangan Pesantren saat ini tidak aktif. Fitur ini hanya berlaku pada masa liburan resmi ponpes.',
         403
       );
     }
 
-    if (!(config.pesertaSantriIds ?? []).includes(santri.id)) {
+    if (!(config.pesertaSantriIds ?? []).includes(santri.id) && !isExplicitOverride) {
       throw new BackendHttpError(
         'Anda tidak termasuk dalam kelompok santri masa liburan resmi saat ini. Fitur ini tidak berlaku untuk izin keluar biasa, izin berobat, atau izin singkat.',
         403
@@ -10057,19 +10166,32 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Format tanggal tidak valid.', 400);
     }
 
-    if (tanggal < config.tanggalMulai || tanggal > config.tanggalBerakhir) {
+    if (tanggal > today) {
+      throw new BackendHttpError(
+        'Laporan tidak dapat diisi untuk tanggal yang belum berlangsung.',
+        403
+      );
+    }
+
+    if ((tanggal < config.tanggalMulai || tanggal > config.tanggalBerakhir) && !isExplicitOverride) {
       throw new BackendHttpError(
         `Laporan hanya dapat diisi untuk rentang masa liburan (${config.tanggalMulai} s.d. ${config.tanggalBerakhir}).`,
         403
       );
     }
 
-    if (tanggal !== today) {
+    const isPastDateOverride = tanggal < today && isExplicitOverride;
+    if (tanggal < today && !isExplicitOverride) {
       throw new BackendHttpError(
-        tanggal < today
-          ? 'Pengisian untuk tanggal kemarin sudah terkunci otomatis setelah pukul 00:00 WIB.'
-          : 'Laporan tidak dapat diisi untuk tanggal yang belum berlangsung.',
+        'Pengisian untuk tanggal lampau sudah terkunci otomatis setelah pukul 00:00 WIB.',
         403
+      );
+    }
+
+    if (isExplicitOverride && !catatan) {
+      throw new BackendHttpError(
+        'Catatan alasan wajib diisi untuk override Superadmin.',
+        400
       );
     }
 
@@ -10078,11 +10200,64 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Kegiatan harian tidak ditemukan.', 404);
     }
 
-    const snapshotLibLap = captureCollectionSnapshot(store, ['laporanKegiatanRumah']);
-    const nowIso = getJakartaNowIso();
     const existing = store.laporanKegiatanRumah.find(
       (l) => l.santriId === santri.id && l.tanggal === tanggal && l.kegiatanId === kegiatan.id
     );
+
+    // Item yang sudah selesai tetap terkunci (tidak bisa di-toggle kembali ke belum).
+    if (existing?.status === 'sudah' && status !== 'sudah' && !isExplicitOverride) {
+      throw new BackendHttpError(
+        'Kegiatan yang sudah diselesaikan terkunci dan tidak dapat diubah kembali.',
+        403
+      );
+    }
+
+    if (!isPastDateOverride && tanggal === today && !isExplicitOverride) {
+      const windowEval = evaluateLiburanItemTimeWindow({
+        jadwalWaktu: kegiatan.jadwalWaktu,
+        status: existing?.status === 'sudah' ? 'sudah' : 'belum',
+        selectedDate: tanggal,
+        serverTodayDate: today,
+        serverMinutesOfDay: verifiedServerNow.minutesOfDay,
+      });
+      if (windowEval.state === 'before_start') {
+        throw new BackendHttpError(
+          `${windowEval.label}. Centang hanya dibuka sesuai rentang jadwal WIB.`,
+          403
+        );
+      }
+      if (windowEval.state === 'expired') {
+        throw new BackendHttpError(
+          `Waktu pelaksanaan "${kegiatan.nama}" sudah terlewat (batas ${windowEval.endTime} WIB). Status terkunci sebagai Terlewat.`,
+          403
+        );
+      }
+      if (windowEval.state === 'completed_locked') {
+        throw new BackendHttpError(
+          'Kegiatan yang sudah diselesaikan terkunci dan tidak dapat diubah kembali.',
+          403
+        );
+      }
+    }
+
+    const collectionsToPersist: CollectionKey[] = isExplicitOverride
+      ? ['laporanKegiatanRumah', 'auditLogs']
+      : ['laporanKegiatanRumah'];
+    const snapshotLibLap = captureCollectionSnapshot(store, collectionsToPersist);
+    const nowIso = verifiedServerNow.iso;
+
+    if (isExplicitOverride) {
+      addAuditLog(store, {
+        aksi: 'OVERRIDE_CHECKLIST_LIBURAN',
+        kategori: 'Mode Liburan',
+        aktorId: user.id,
+        aktorNama: user.nama,
+        aktorRole: user.role,
+        target: `${santri.nama} (${tanggal})`,
+        detail: `Override ${kegiatan.nama} -> ${status}. Catatan: ${catatan}`,
+        status: 'berhasil',
+      });
+    }
 
     if (existing) {
       existing.status = status;
@@ -10090,7 +10265,7 @@ export async function dispatchPortalRequest<T>(
       existing.catatan = catatan;
       await persistOrThrow(
         store,
-        ['laporanKegiatanRumah'],
+        collectionsToPersist,
         snapshotLibLap,
         'Menyimpan laporan harian liburan'
       );
@@ -10112,7 +10287,7 @@ export async function dispatchPortalRequest<T>(
     store.laporanKegiatanRumah.unshift(created);
     await persistOrThrow(
       store,
-      ['laporanKegiatanRumah'],
+      collectionsToPersist,
       snapshotLibLap,
       'Menyimpan laporan harian liburan'
     );

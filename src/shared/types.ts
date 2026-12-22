@@ -910,6 +910,8 @@ export interface MonitoringLiburanResponse {
   kegiatanMaster: KegiatanRumahItem[];
   tanggalTerpilih: string;
   hariIni: string;
+  serverNowIso?: string;
+  serverTimeVerified?: boolean;
   ringkasan: {
     totalSantriLiburan: number;
     santriSudahMengisi: number;

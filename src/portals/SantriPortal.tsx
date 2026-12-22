@@ -52,6 +52,12 @@ import {
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
 import { AkunModule } from '../components/account/AkunModule';
+import {
+  computeLiburanPercentage,
+  evaluateLiburanItemTimeWindow,
+  getJakartaTimePartsFromEpoch,
+  parseServerWibIsoToEpochMs,
+} from '../components/liburan/liburanTimeValidation';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
 import { canUserManageTicker, TickerManagerModal } from '../components/shared/TickerManagerModal';
@@ -221,6 +227,39 @@ export function SantriPortal({
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [kegiatanFilter, setKegiatanFilter] = useState<'semua' | 'sudah' | 'belum'>('semua');
   const checklistRef = useRef<HTMLDivElement | null>(null);
+  const serverClockAnchorRef = useRef<{ serverEpochMs: number; capturedAtMs: number } | null>(null);
+  const [serverClockTick, setServerClockTick] = useState(0);
+
+  useEffect(() => {
+    const parsedEpoch = parseServerWibIsoToEpochMs(liburanData?.serverNowIso);
+    if (liburanData?.serverTimeVerified && parsedEpoch !== null) {
+      serverClockAnchorRef.current = {
+        serverEpochMs: parsedEpoch,
+        capturedAtMs: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+      };
+      setServerClockTick((t) => t + 1);
+    } else if (liburanData && !liburanData.serverTimeVerified) {
+      serverClockAnchorRef.current = null;
+      setServerClockTick((t) => t + 1);
+    }
+  }, [liburanData?.serverNowIso, liburanData?.serverTimeVerified]);
+
+  useEffect(() => {
+    if (section !== 'kegiatan_rumah') return;
+    const timer = window.setInterval(() => {
+      setServerClockTick((t) => t + 1);
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [section]);
+
+  const currentServerWib = useMemo(() => {
+    void serverClockTick;
+    const anchor = serverClockAnchorRef.current;
+    if (!anchor) return null;
+    const nowMono = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const elapsedMs = Math.max(0, nowMono - anchor.capturedAtMs);
+    return getJakartaTimePartsFromEpoch(anchor.serverEpochMs + elapsedMs);
+  }, [serverClockTick]);
 
   const handleChangeProfilePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -425,10 +464,12 @@ export function SantriPortal({
   const isModeLiburanAktif = Boolean(
     config && config.aktif && config.statusEfektif === 'aktif' && isPesertaLiburan
   );
+  const effectiveTodayWib = currentServerWib?.date ?? liburanData?.hariIni ?? '';
+  const effectiveMinutesWib = currentServerWib?.minutesOfDay ?? null;
   const isTodaySelected = Boolean(
-    liburanData && selectedDate && selectedDate === liburanData.hariIni
+    liburanData && selectedDate && effectiveTodayWib && selectedDate === effectiveTodayWib
   );
-  // Hanya tanggal hari ini (today) yang boleh dicentang; tanggal kemarin atau besok otomatis terkunci
+  // Hanya tanggal hari ini (WIB server) yang boleh dicentang; tanggal lampau/depan otomatis terkunci
   const canFillSelectedDate = Boolean(
     isModeLiburanAktif &&
       config &&
@@ -476,24 +517,51 @@ export function SantriPortal({
 
   const handleToggleKegiatan = async (
     kegiatanId: string,
-    currentStatus: 'sudah' | 'belum'
+    currentStatus: 'sudah' | 'belum',
+    jadwalWaktu?: string
   ) => {
     if (!canFillSelectedDate) {
       setLiburanError(
-        'Pengisian hanya berlaku untuk tanggal hari ini. Catatan hari sebelumnya sudah terkunci otomatis.'
+        'Pengisian hanya berlaku untuk tanggal hari ini (WIB). Tanggal lampau atau depan terkunci otomatis.'
+      );
+      return;
+    }
+    if (currentStatus === 'sudah') {
+      setLiburanError('Kegiatan yang sudah diselesaikan terkunci dan tidak dapat diubah kembali.');
+      return;
+    }
+    if (currentServerWib === null) {
+      setLiburanError(
+        'Waktu server WIB belum terverifikasi. Muat ulang halaman dengan koneksi internet aktif.'
+      );
+      return;
+    }
+    const windowEval = evaluateLiburanItemTimeWindow({
+      jadwalWaktu,
+      status: currentStatus,
+      selectedDate,
+      serverTodayDate: effectiveTodayWib,
+      serverMinutesOfDay: effectiveMinutesWib,
+    });
+    if (!windowEval.canToggle) {
+      setLiburanError(
+        windowEval.state === 'before_start'
+          ? `${windowEval.label}. Centang hanya dibuka sesuai rentang jadwal WIB.`
+          : windowEval.state === 'expired'
+          ? `Waktu pelaksanaan kegiatan sudah terlewat (batas ${windowEval.endTime} WIB).`
+          : windowEval.label
       );
       return;
     }
     setLiburanError(null);
     setTogglingId(kegiatanId);
     try {
-      const nextStatus = currentStatus === 'sudah' ? 'belum' : 'sudah';
       await apiRequest('/api/liburan/laporan', {
         method: 'POST',
         body: {
           kegiatanId,
-          tanggal: liburanData?.hariIni ?? selectedDate,
-          status: nextStatus,
+          tanggal: effectiveTodayWib || selectedDate,
+          status: 'sudah',
         },
       });
       await loadLiburan();
@@ -1296,7 +1364,10 @@ export function SantriPortal({
                     />
                     <MetricTile
                       label="Persentase Harian"
-                      value={`${myLiburanReport.persentase}%`}
+                      value={`${computeLiburanPercentage(
+                        myLiburanReport.sudahSelesai,
+                        myLiburanReport.totalKegiatan
+                      )}%`}
                       detail={
                         myLiburanReport.waktuPengisianTerakhir
                           ? `Tampilkan semua · ${formatDateTimeId(myLiburanReport.waktuPengisianTerakhir)}`
@@ -1316,8 +1387,8 @@ export function SantriPortal({
                       title={`Daftar Kegiatan Harian — ${formatDateId(selectedDate)}`}
                       subtitle={
                         canFillSelectedDate
-                          ? 'Ketuk setiap kegiatan hari ini untuk menandai Sudah dilaksanakan atau Belum dilaksanakan.'
-                          : 'Arsip tampilan baca saja (read-only). Tanggal sudah lewat dan tidak dapat diubah.'
+                          ? 'Centang hanya dibuka di dalam rentang jadwal WIB. Item selesai atau melewati batas waktu otomatis terkunci.'
+                          : 'Arsip tampilan baca saja (read-only). Tanggal di luar hari ini WIB tidak dapat diubah.'
                       }
                       action={
                         <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg gap-1">
@@ -1345,6 +1416,11 @@ export function SantriPortal({
                       }
                       noPadding
                     >
+                      {liburanData && !liburanData.serverTimeVerified && isModeLiburanAktif && (
+                        <div className="px-5 py-2.5 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200/70 dark:border-amber-800/60 text-[11px] text-amber-800 dark:text-amber-200">
+                          Waktu server WIB sedang tidak dapat diverifikasi. Centang sementara dikunci sampai koneksi server kembali tersedia.
+                        </div>
+                      )}
                       <div className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                         {myLiburanReport.detailHarian
                           .filter((item) =>
@@ -1353,14 +1429,36 @@ export function SantriPortal({
                           .map((item) => {
                         const isDone = item.status === 'sudah';
                         const isBusy = togglingId === item.kegiatanId;
+                        const windowEval = evaluateLiburanItemTimeWindow({
+                          jadwalWaktu: item.jadwalWaktu,
+                          status: item.status,
+                          selectedDate,
+                          serverTodayDate: effectiveTodayWib,
+                          serverMinutesOfDay: effectiveMinutesWib,
+                        });
+                        const isDisabled = !canFillSelectedDate || !windowEval.canToggle || isBusy;
+                        const statusLabel = isBusy
+                          ? 'Menyimpan...'
+                          : isDone
+                          ? 'Sudah dilaksanakan'
+                          : windowEval.label;
+                        const statusTone = isDone
+                          ? 'success'
+                          : windowEval.state === 'before_start'
+                          ? 'warning'
+                          : windowEval.state === 'expired' || windowEval.state === 'past_locked'
+                          ? 'danger'
+                          : 'neutral';
                         return (
                           <button
                             key={item.kegiatanId}
                             type="button"
-                            disabled={!canFillSelectedDate || isBusy}
-                            onClick={() => handleToggleKegiatan(item.kegiatanId, item.status)}
+                            disabled={isDisabled}
+                            onClick={() =>
+                              handleToggleKegiatan(item.kegiatanId, item.status, item.jadwalWaktu)
+                            }
                             className={`w-full text-left px-5 py-4 flex items-start justify-between gap-4 transition-colors ${
-                              canFillSelectedDate
+                              !isDisabled
                                 ? 'hover:bg-[#F5FBF8] dark:hover:bg-[#132B23] cursor-pointer'
                                 : 'opacity-80 cursor-not-allowed'
                             } ${isDone ? 'bg-[#FAFDFA] dark:bg-[#0A1914]' : 'bg-white dark:bg-[#0D201A]'}`}
@@ -1369,6 +1467,10 @@ export function SantriPortal({
                               <span className="mt-0.5 shrink-0">
                                 {isDone ? (
                                   <CheckCircle2 className="w-5 h-5 text-[#157347] dark:text-emerald-300" />
+                                ) : windowEval.state === 'expired' ||
+                                  windowEval.state === 'past_locked' ||
+                                  windowEval.state === 'before_start' ? (
+                                  <Lock className="w-5 h-5 text-[#9BB0A7] dark:text-slate-400" />
                                 ) : (
                                   <Circle className="w-5 h-5 text-[#9BB0A7] dark:text-slate-400" />
                                 )}
@@ -1389,14 +1491,8 @@ export function SantriPortal({
 
                             <div className="text-right shrink-0 space-y-0.5">
                               <StatusIndicator
-                                label={
-                                  isBusy
-                                    ? 'Menyimpan...'
-                                    : isDone
-                                    ? 'Sudah dilaksanakan'
-                                    : 'Belum dilaksanakan'
-                                }
-                                tone={isDone ? 'success' : 'neutral'}
+                                label={statusLabel}
+                                tone={statusTone}
                               />
                               {item.waktuPengisian && (
                                 <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 tabular-nums">
