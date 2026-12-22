@@ -208,29 +208,16 @@ export function NotificationBellModal({
       const savedToken = result.token || getCachedLocalFcmToken()?.token || '';
       if (savedToken) {
         setRegisteredToken(savedToken);
-        const successMsg = `SUKSES TOKEN TERSIMPAN: ${savedToken.slice(0, 20)}...`;
         setPushFeedback({
           type: 'ok',
-          text: successMsg,
+          text: `Token notifikasi berhasil tersimpan (${savedToken.slice(0, 16)}...).`,
         });
-        try {
-          window.alert(successMsg);
-        } catch {
-          // Abaikan jika dialog alert diblokir
-        }
-      } else if (isNativeRuntime) {
-        const nativeMsg = 'Registrasi notifikasi perangkat Android aktif & tersimpan.';
-        setPushFeedback({
-          type: 'ok',
-          text: nativeMsg,
-        });
-        try {
-          window.alert(`SUKSES TOKEN TERSIMPAN: ${nativeMsg}`);
-        } catch {
-          // Abaikan jika dialog alert diblokir
-        }
       } else {
-        throw new Error('Token FCM kosong setelah proses registrasi.');
+        throw new Error(
+          isNativeRuntime
+            ? 'Registrasi Android selesai tetapi token FCM belum diterima. Pastikan konfigurasi Firebase/google-services.json pada APK valid.'
+            : 'Token FCM kosong setelah proses registrasi.'
+        );
       }
     } catch (err: unknown) {
       syncTokenStatus();
@@ -247,16 +234,10 @@ export function NotificationBellModal({
           rawMessage = String(err);
         }
       }
-      const failMsg = `GAGAL DAFTAR TOKEN: ${rawMessage}`;
       setPushFeedback({
         type: 'err',
-        text: failMsg,
+        text: `Gagal menghubungkan notifikasi: ${rawMessage}`,
       });
-      try {
-        window.alert(failMsg);
-      } catch {
-        // Abaikan jika dialog alert diblokir
-      }
     } finally {
       setPushLoading(false);
     }

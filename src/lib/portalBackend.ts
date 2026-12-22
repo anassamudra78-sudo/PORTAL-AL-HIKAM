@@ -237,7 +237,7 @@ function fireAndForgetPushNotification(payload: {
         targetSantriIds: payload.targetSantriIds,
         targetUserIds: payload.targetUserIds,
       });
-      await fetch('/api/send-notification', {
+      const res = await fetch('/api/send-notification', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -245,11 +245,18 @@ function fireAndForgetPushNotification(payload: {
           tokens,
         }),
       });
-    })().catch(() => {
-      // Abaikan kesalahan jaringan notifikasi agar tidak mengganggu transaksi utama
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        console.warn('[FCM] /api/send-notification mengembalikan status non-OK:', {
+          status: res.status,
+          body,
+        });
+      }
+    })().catch((err) => {
+      console.warn('[FCM] Gagal memanggil /api/send-notification:', err);
     });
-  } catch {
-    // Abaikan agar tetap non-blocking
+  } catch (err) {
+    console.warn('[FCM] Inisiasi push notification gagal:', err);
   }
 }
 

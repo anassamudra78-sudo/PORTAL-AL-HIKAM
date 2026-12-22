@@ -12,9 +12,11 @@ import {
 } from '../lib/supabaseClient';
 
 const SUPABASE_REST_URL = `${SUPABASE_URL}/rest/v1/portal_collections`;
+const SUPABASE_FCM_TOKENS_REST_URL = `${SUPABASE_URL}/rest/v1/fcm_tokens`;
 const DEVICE_TOKENS_KEY = 'deviceTokens';
 const FCM_TOKEN_CACHE_STORAGE_KEY = 'alhikam_fcm_device_token';
 export const FCM_TOKEN_UPDATED_EVENT = 'alhikam:fcm-token-updated';
+export const FCM_FOREGROUND_MESSAGE_EVENT = 'alhikam:fcm-foreground-message';
 
 export interface DeviceTokenRecord {
   token: string;
@@ -48,6 +50,44 @@ interface PushInitContext {
 
 let activePushContext: PushInitContext | null = null;
 let nativeListenersRegistered = false;
+const NATIVE_REGISTRATION_TIMEOUT_MS = 8000;
+
+interface NativeRegistrationWaiter {
+  resolve: (result: { token: string | null; error?: string }) => void;
+  timer: number;
+}
+
+const nativeRegistrationWaiters: NativeRegistrationWaiter[] = [];
+
+function resolveNativeRegistrationWaiters(result: { token: string | null; error?: string }): void {
+  while (nativeRegistrationWaiters.length > 0) {
+    const waiter = nativeRegistrationWaiters.shift();
+    if (!waiter) continue;
+    window.clearTimeout(waiter.timer);
+    waiter.resolve(result);
+  }
+}
+
+function waitForNativeRegistrationToken(
+  timeoutMs = NATIVE_REGISTRATION_TIMEOUT_MS
+): Promise<{ token: string | null; error?: string }> {
+  return new Promise((resolve) => {
+    const waiter: NativeRegistrationWaiter = {
+      resolve,
+      timer: window.setTimeout(() => {
+        const idx = nativeRegistrationWaiters.indexOf(waiter);
+        if (idx >= 0) {
+          nativeRegistrationWaiters.splice(idx, 1);
+        }
+        resolve({
+          token: getCachedLocalFcmToken()?.token ?? null,
+          error: 'Waktu tunggu registrasi token FCM native habis.',
+        });
+      }, timeoutMs),
+    };
+    nativeRegistrationWaiters.push(waiter);
+  });
+}
 
 export function isRealFcmToken(token: string | null | undefined): boolean {
   const clean = (token || '').trim();
@@ -271,6 +311,70 @@ async function upsertDeviceTokensCollection(
   return true;
 }
 
+interface BackupFcmTokenRow {
+  user_id?: unknown;
+  role?: unknown;
+  token?: unknown;
+}
+
+async function fetchBackupFcmTokens(): Promise<BackupFcmTokenRow[]> {
+  try {
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('fcm_tokens')
+        .select('user_id, role, token')
+        .limit(500);
+      if (error) {
+        console.warn('[FCM] Fallback select fcm_tokens dilewati:', error.message);
+        return [];
+      }
+      return Array.isArray(data) ? (data as BackupFcmTokenRow[]) : [];
+    }
+
+    const res = await fetch(
+      `${SUPABASE_FCM_TOKENS_REST_URL}?select=user_id,role,token&limit=500`,
+      { headers: buildRestHeaders() }
+    );
+    if (!res.ok) {
+      return [];
+    }
+    const rows = (await res.json()) as BackupFcmTokenRow[];
+    return Array.isArray(rows) ? rows : [];
+  } catch (err) {
+    console.warn('[FCM] Fallback select fcm_tokens gagal:', err);
+    return [];
+  }
+}
+
+async function deleteBackupFcmToken(token: string): Promise<void> {
+  const cleanToken = token.trim();
+  if (!cleanToken) return;
+  try {
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const { error } = await supabase.from('fcm_tokens').delete().eq('token', cleanToken);
+      if (error) {
+        console.warn('[FCM] Backup delete fcm_tokens dilewati:', error.message);
+      }
+      return;
+    }
+
+    const res = await fetch(
+      `${SUPABASE_FCM_TOKENS_REST_URL}?token=eq.${encodeURIComponent(cleanToken)}`,
+      {
+        method: 'DELETE',
+        headers: buildRestHeaders(),
+      }
+    );
+    if (!res.ok) {
+      console.warn('[FCM] Backup REST delete fcm_tokens gagal:', res.status);
+    }
+  } catch (err) {
+    console.warn('[FCM] Backup delete fcm_tokens gagal:', err);
+  }
+}
+
 async function upsertBackupFcmTokensTable(record: DeviceTokenRecord): Promise<void> {
   try {
     const supabase = getSupabaseClient();
@@ -423,6 +527,39 @@ export async function fetchMatchedDeviceTokensForRoles(
       }
     }
 
+    if (matchedTokens.length === 0) {
+      const backupRows = await fetchBackupFcmTokens();
+      if (hasPrivateTarget) {
+        for (const row of backupRows) {
+          const tok = extractRecordToken(row);
+          if (!isRealFcmToken(tok)) continue;
+          const rowUserId = typeof row.user_id === 'string' ? row.user_id.trim() : '';
+          if (rowUserId && targetUserSet.has(rowUserId)) {
+            matchedTokens.push(tok);
+          }
+        }
+        if (matchedTokens.length === 0 && normalizedTargets.length > 0) {
+          for (const row of backupRows) {
+            const tok = extractRecordToken(row);
+            if (!isRealFcmToken(tok)) continue;
+            const rowRole = typeof row.role === 'string' ? row.role.trim().toLowerCase() : '';
+            if (rowRole && normalizedTargets.includes(rowRole)) {
+              matchedTokens.push(tok);
+            }
+          }
+        }
+      } else {
+        for (const row of backupRows) {
+          const tok = extractRecordToken(row);
+          if (!isRealFcmToken(tok)) continue;
+          const rowRole = typeof row.role === 'string' ? row.role.trim().toLowerCase() : '';
+          if (normalizedTargets.length === 0 || (rowRole && normalizedTargets.includes(rowRole))) {
+            matchedTokens.push(tok);
+          }
+        }
+      }
+    }
+
     const cached = getCachedLocalFcmToken();
     if (cached && isRealFcmToken(cached.token) && matchesEntry(cached)) {
       matchedTokens.push(cached.token);
@@ -444,10 +581,17 @@ async function ensureNativeListeners(): Promise<void> {
     await PushNotifications.addListener('registration', (token) => {
       try {
         const ctx = activePushContext;
-        if (!ctx || !token?.value) return;
+        const tokenValue = (token?.value || '').trim();
+        if (!ctx || !isRealFcmToken(tokenValue)) {
+          resolveNativeRegistrationWaiters({
+            token: null,
+            error: 'Token FCM native kosong atau konteks pengguna belum siap.',
+          });
+          return;
+        }
         void saveDeviceTokenToSupabase({
-          token: token.value,
-          fcm_token: token.value,
+          token: tokenValue,
+          fcm_token: tokenValue,
           userId: ctx.userId,
           userName: ctx.nama,
           nama: ctx.nama,
@@ -457,20 +601,52 @@ async function ensureNativeListeners(): Promise<void> {
           linkedSantriIds: ctx.linkedSantriIds,
           platform: 'android-apk',
           updatedAt: new Date().toISOString(),
-        }).catch((err) => {
-          console.error('[FCM CLIENT REGISTER ERROR]:', err);
-        });
+        })
+          .then(() => {
+            resolveNativeRegistrationWaiters({ token: tokenValue });
+          })
+          .catch((err) => {
+            console.error('[FCM CLIENT REGISTER ERROR]:', err);
+            resolveNativeRegistrationWaiters({
+              token: tokenValue,
+              error: formatErrorMessage(err),
+            });
+          });
       } catch (err) {
         console.error('[FCM CLIENT REGISTER ERROR]:', err);
+        resolveNativeRegistrationWaiters({
+          token: null,
+          error: formatErrorMessage(err),
+        });
       }
     });
 
     await PushNotifications.addListener('registrationError', (err) => {
       console.error('[FCM CLIENT REGISTER ERROR]:', err);
+      resolveNativeRegistrationWaiters({
+        token: null,
+        error: formatErrorMessage(err),
+      });
     });
 
-    await PushNotifications.addListener('pushNotificationReceived', () => {
-      // Notifikasi diterima saat aplikasi terbuka
+    await PushNotifications.addListener('pushNotificationReceived', (notification) => {
+      try {
+        const title =
+          notification?.title ||
+          (notification?.data as { title?: string } | undefined)?.title ||
+          'Portal Al-Hikam Kemayoran';
+        const body =
+          notification?.body ||
+          (notification?.data as { body?: string } | undefined)?.body ||
+          'Ada informasi terbaru dari Pondok Pesantren Al-Hikam.';
+        window.dispatchEvent(
+          new CustomEvent(FCM_FOREGROUND_MESSAGE_EVENT, {
+            detail: { title, body, data: notification?.data ?? {} },
+          })
+        );
+      } catch (err) {
+        console.warn('[FCM] Gagal meneruskan notifikasi foreground native:', err);
+      }
     });
 
     await PushNotifications.addListener('pushNotificationActionPerformed', () => {
@@ -570,18 +746,10 @@ export async function initAndRegisterPushNotifications(
     if (typeof window === 'undefined') {
       return { ok: false, permission: 'unsupported', token: null };
     }
-    // Hanya jalankan registrasi native atau requestPermission saat dipicu manual oleh tombol pengguna
-    if (context.manualUserAction !== true) {
-      return {
-        ok: false,
-        permission: 'Notification' in window ? Notification.permission : 'unsupported',
-        token: null,
-      };
-    }
-
     activePushContext = context;
+    const isNative = isNativeCapacitorRuntime();
 
-    if (isNativeCapacitorRuntime()) {
+    if (isNative) {
       if (!Capacitor.isPluginAvailable('PushNotifications')) {
         return { ok: false, permission: 'unsupported', token: null };
       }
@@ -601,13 +769,66 @@ export async function initAndRegisterPushNotifications(
         console.warn(err);
       }
 
-      const permStatus = await PushNotifications.requestPermissions();
-      if (permStatus.receive !== 'granted') {
+      const currentPerm = await PushNotifications.checkPermissions();
+      let receivePerm = currentPerm.receive;
+      if (receivePerm !== 'granted') {
+        if (context.manualUserAction !== true && receivePerm === 'denied') {
+          return { ok: false, permission: 'denied', token: null };
+        }
+        const permStatus = await PushNotifications.requestPermissions();
+        receivePerm = permStatus.receive;
+      }
+      if (receivePerm !== 'granted') {
         return { ok: false, permission: 'denied', token: null };
       }
 
-      await PushNotifications.register();
-      return { ok: true, permission: 'granted', token: getCachedLocalFcmToken()?.token ?? null };
+      const registrationPromise = waitForNativeRegistrationToken();
+      try {
+        await PushNotifications.register();
+      } catch (regErr) {
+        resolveNativeRegistrationWaiters({
+          token: getCachedLocalFcmToken()?.token ?? null,
+          error: formatErrorMessage(regErr),
+        });
+      }
+      const registrationResult = await registrationPromise;
+      const finalToken = registrationResult.token ?? getCachedLocalFcmToken()?.token ?? null;
+
+      if (!finalToken) {
+        return {
+          ok: false,
+          permission: 'granted',
+          token: null,
+          error:
+            registrationResult.error ||
+            'Registrasi push native belum mengembalikan token FCM.',
+        };
+      }
+
+      return {
+        ok: !registrationResult.error,
+        permission: 'granted',
+        token: finalToken,
+        ...(registrationResult.error ? { error: registrationResult.error } : {}),
+      };
+    }
+
+    // Mode Web / PWA: bila otomatis pasca-login, sinkronkan hanya jika izin sudah granted
+    if (context.manualUserAction !== true) {
+      if (!('Notification' in window) || Notification.permission !== 'granted') {
+        return {
+          ok: false,
+          permission: 'Notification' in window ? Notification.permission : 'unsupported',
+          token: null,
+        };
+      }
+      return await syncGrantedWebFcmToken({
+        userId: context.userId,
+        nama: context.nama,
+        role: context.role,
+        roles: context.roles,
+        linkedSantriIds: context.linkedSantriIds,
+      });
     }
 
     // Mode Web / PWA (Android Chrome, Desktop, & iPhone Safari PWA)
@@ -674,6 +895,7 @@ export async function removeDeviceFcmTokenOnLogout(): Promise<void> {
     if (remaining.length !== existing.length) {
       await upsertDeviceTokensCollection(remaining);
     }
+    await deleteBackupFcmToken(token);
   } catch (err) {
     console.warn('Gagal menghapus token FCM saat logout:', err);
   }
@@ -747,9 +969,13 @@ export async function showPortalDeviceNotification(options: {
 
   if ('serviceWorker' in navigator) {
     try {
-      const existingReg = await navigator.serviceWorker.getRegistration('/');
+      const existingRootReg = await navigator.serviceWorker.getRegistration('/');
+      const existingFcmReg = existingRootReg
+        ? undefined
+        : await navigator.serviceWorker.getRegistration('/firebase-cloud-messaging-push-scope');
       const reg =
-        existingReg ||
+        existingRootReg ||
+        existingFcmReg ||
         (await Promise.race<ServiceWorkerRegistration | undefined>([
           navigator.serviceWorker.ready,
           new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), 1500)),

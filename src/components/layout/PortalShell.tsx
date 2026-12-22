@@ -21,6 +21,7 @@ import { useBackLayer, useBackSectionSync } from '../../lib/backNavigation';
 import { filterPengumumanForUser } from '../../lib/notificationsRead';
 import { startPortalRealtimeSubscription } from '../../lib/supabaseRealtime';
 import {
+  FCM_FOREGROUND_MESSAGE_EVENT,
   FCM_TOKEN_UPDATED_EVENT,
   initAndRegisterPushNotifications,
   isNativeCapacitorRuntime,
@@ -141,19 +142,42 @@ export function PortalShell({
     };
   }, []);
 
+  const activePushRole = user.authenticatedRole ?? user.role;
+  const serializedPushRoles = getUserRoles(user).join(',');
+  const serializedLinkedSantriIds = extractUserLinkedSantriIds(user).join(',');
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !isNativeRuntime) return;
+    const handleNativeForeground = (event: Event) => {
+      const detail = (event as CustomEvent<{ title?: string; body?: string }>).detail;
+      const title = detail?.title || 'Portal Al-Hikam Kemayoran';
+      const body =
+        detail?.body || 'Ada informasi terbaru dari Pondok Pesantren Al-Hikam.';
+      setForegroundToast({ title, body });
+      playForegroundNotificationChime();
+    };
+    window.addEventListener(FCM_FOREGROUND_MESSAGE_EVENT, handleNativeForeground);
+    return () => {
+      window.removeEventListener(FCM_FOREGROUND_MESSAGE_EVENT, handleNativeForeground);
+    };
+  }, [isNativeRuntime]);
+
   useEffect(() => {
     if (isNativeRuntime || notifPermission !== 'granted') return;
 
     let active = true;
     let unsubscribe: () => void = () => {};
-    const userRoles = getUserRoles(user);
+    const userRoles = serializedPushRoles ? serializedPushRoles.split(',') : [];
+    const linkedSantriIds = serializedLinkedSantriIds
+      ? serializedLinkedSantriIds.split(',')
+      : [];
 
     void syncGrantedWebFcmToken({
       userId: user.id,
       nama: user.nama,
-      role: user.authenticatedRole ?? user.role,
+      role: activePushRole,
       roles: userRoles,
-      linkedSantriIds: extractUserLinkedSantriIds(user),
+      linkedSantriIds,
     });
 
     void listenForegroundPushMessages((payload) => {
@@ -186,7 +210,15 @@ export function PortalShell({
       active = false;
       unsubscribe();
     };
-  }, [isNativeRuntime, notifPermission, user]);
+  }, [
+    isNativeRuntime,
+    notifPermission,
+    user.id,
+    user.nama,
+    activePushRole,
+    serializedPushRoles,
+    serializedLinkedSantriIds,
+  ]);
 
   useEffect(() => {
     const linkedSantriSet = new Set(extractUserLinkedSantriIds(user));
