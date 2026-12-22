@@ -14,8 +14,23 @@ export interface ParsedLiburanTimeRange {
   isCrossMidnight: boolean;
 }
 
+export const UZUR_SENTINEL_KEGIATAN_ID = '__uzur_hari__';
+
+export const TIDAK_DILAKSANAKAN_REASONS = [
+  'Sakit',
+  'Perjalanan',
+  'Kendala teknis',
+  'Lainnya',
+] as const;
+
+export type TidakDilaksanakanReason = (typeof TIDAK_DILAKSANAKAN_REASONS)[number];
+
+const UZUR_PREFIX = '[UZUR_HARI]';
+const TIDAK_DILAKSANAKAN_PREFIX = '[TIDAK_DILAKSANAKAN]';
+
 export type LiburanItemWindowState =
   | 'completed_locked'
+  | 'uzur_exempt'
   | 'before_start'
   | 'open'
   | 'expired'
@@ -135,6 +150,93 @@ export function parseLiburanTimeRange(
   return null;
 }
 
+export function isIbadahKhususForUzur(kategori: string | null | undefined): boolean {
+  return kategori === 'Ibadah Wajib' || kategori === 'Ibadah Sunnah' || kategori === 'Al-Quran';
+}
+
+export function formatUzurDayCatatan(active: boolean, note?: string | null): string {
+  const cleanNote = typeof note === 'string' ? note.trim() : '';
+  if (!active) {
+    return cleanNote ? `${UZUR_PREFIX} Nonaktif — ${cleanNote}` : `${UZUR_PREFIX} Nonaktif`;
+  }
+  return cleanNote ? `${UZUR_PREFIX} Aktif — ${cleanNote}` : `${UZUR_PREFIX} Aktif`;
+}
+
+export function parseUzurDayCatatan(catatan: string | null | undefined): {
+  active: boolean;
+  note: string | null;
+} {
+  if (!catatan || typeof catatan !== 'string') {
+    return { active: false, note: null };
+  }
+  const trimmed = catatan.trim();
+  if (!trimmed.startsWith(UZUR_PREFIX)) {
+    return { active: false, note: null };
+  }
+  const rest = trimmed.slice(UZUR_PREFIX.length).trim();
+  if (rest.startsWith('Aktif')) {
+    const after = rest.slice('Aktif'.length).replace(/^\s*[—-]\s*/, '').trim();
+    return { active: true, note: after || null };
+  }
+  if (rest.startsWith('Nonaktif')) {
+    const after = rest.slice('Nonaktif'.length).replace(/^\s*[—-]\s*/, '').trim();
+    return { active: false, note: after || null };
+  }
+  return { active: false, note: null };
+}
+
+export function formatTidakDilaksanakanCatatan(
+  reason: string,
+  note?: string | null
+): string {
+  const cleanReason = typeof reason === 'string' ? reason.trim() : 'Lainnya';
+  const cleanNote = typeof note === 'string' ? note.trim() : '';
+  return cleanNote
+    ? `${TIDAK_DILAKSANAKAN_PREFIX} ${cleanReason} — ${cleanNote}`
+    : `${TIDAK_DILAKSANAKAN_PREFIX} ${cleanReason}`;
+}
+
+export function parseLiburanItemCatatan(catatan: string | null | undefined): {
+  isTidakDilaksanakan: boolean;
+  reason: string | null;
+  note: string | null;
+  displayText: string | null;
+} {
+  if (!catatan || typeof catatan !== 'string') {
+    return { isTidakDilaksanakan: false, reason: null, note: null, displayText: null };
+  }
+  const trimmed = catatan.trim();
+  if (!trimmed) {
+    return { isTidakDilaksanakan: false, reason: null, note: null, displayText: null };
+  }
+  if (trimmed.startsWith(TIDAK_DILAKSANAKAN_PREFIX)) {
+    const body = trimmed.slice(TIDAK_DILAKSANAKAN_PREFIX.length).trim();
+    const sepMatch = body.match(/^([^—]+?)\s*—\s*(.+)$/);
+    if (sepMatch) {
+      const reason = sepMatch[1].trim() || null;
+      const note = sepMatch[2].trim() || null;
+      return {
+        isTidakDilaksanakan: true,
+        reason,
+        note,
+        displayText: reason && note ? `${reason} — ${note}` : reason || note,
+      };
+    }
+    return {
+      isTidakDilaksanakan: true,
+      reason: body || null,
+      note: null,
+      displayText: body || null,
+    };
+  }
+  return {
+    isTidakDilaksanakan: false,
+    reason: null,
+    note: trimmed,
+    displayText: trimmed,
+  };
+}
+
 /**
  * Evaluates checklist item eligibility using verified server WIB date and minutes-of-day.
  */
@@ -144,8 +246,18 @@ export function evaluateLiburanItemTimeWindow(params: {
   selectedDate: string;
   serverTodayDate: string;
   serverMinutesOfDay: number | null;
+  isUzurDay?: boolean;
+  kategori?: string | null;
 }): LiburanItemWindowEvaluation {
-  const { jadwalWaktu, status, selectedDate, serverTodayDate, serverMinutesOfDay } = params;
+  const {
+    jadwalWaktu,
+    status,
+    selectedDate,
+    serverTodayDate,
+    serverMinutesOfDay,
+    isUzurDay,
+    kategori,
+  } = params;
   const range = parseLiburanTimeRange(jadwalWaktu);
 
   // Completed items remain permanently locked (cannot be toggled back).
@@ -164,6 +276,17 @@ export function evaluateLiburanItemTimeWindow(params: {
       state: 'future_date',
       canToggle: false,
       label: range ? `Belum masuk waktu (mulai ${range.startTime} WIB)` : 'Belum masuk tanggal',
+      startTime: range?.startTime ?? null,
+      endTime: range?.endTime ?? null,
+    };
+  }
+
+  // On an Uzur day, ibadah khusus items are exempted from mangkir/takzir status.
+  if (isUzurDay && isIbadahKhususForUzur(kategori)) {
+    return {
+      state: 'uzur_exempt',
+      canToggle: false,
+      label: 'Berhalangan (Uzur)',
       startTime: range?.startTime ?? null,
       endTime: range?.endTime ?? null,
     };

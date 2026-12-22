@@ -21,9 +21,17 @@ import {
 import {
   computeLiburanPercentage,
   evaluateLiburanItemTimeWindow,
+  formatTidakDilaksanakanCatatan,
+  formatUzurDayCatatan,
   getJakartaTimePartsFromEpoch,
+  isIbadahKhususForUzur,
+  parseLiburanItemCatatan,
   parseServerWibIsoToEpochMs,
+  parseUzurDayCatatan,
+  TIDAK_DILAKSANAKAN_REASONS,
+  UZUR_SENTINEL_KEGIATAN_ID,
   type JakartaTimeParts,
+  type TidakDilaksanakanReason,
 } from '../components/liburan/liburanTimeValidation';
 
 const SUPABASE_REST_URL = `${SUPABASE_URL}/rest/v1/portal_collections`;
@@ -9795,31 +9803,50 @@ export async function dispatchPortalRequest<T>(
         }
       }
 
+      const uzurRecord = logMap.get(UZUR_SENTINEL_KEGIATAN_ID);
+      const uzurParsed = parseUzurDayCatatan(uzurRecord?.catatan);
+      const uzurHariIni = uzurParsed.active;
+      const uzurCatatan = uzurParsed.note;
+
       const detailHarian = masterSorted.map((item) => {
         const found = logMap.get(item.id);
+        const status: 'sudah' | 'belum' = found?.status === 'sudah' ? 'sudah' : 'belum';
+        const parsedCatatan = parseLiburanItemCatatan(found?.catatan);
+        const tidakDilaksanakan = status === 'belum' && parsedCatatan.isTidakDilaksanakan;
+        const uzurExempt =
+          uzurHariIni && status === 'belum' && isIbadahKhususForUzur(item.kategori);
         return {
           kegiatanId: item.id,
           nama: item.nama,
           jadwalWaktu: item.jadwalWaktu,
           target: item.target,
           kategori: item.kategori,
-          status: (found?.status === 'sudah' ? 'sudah' : 'belum') as 'sudah' | 'belum',
+          status,
           waktuPengisian: found?.waktuPengisian ?? null,
+          catatan: parsedCatatan.displayText,
+          tidakDilaksanakan,
+          alasanSingkat: tidakDilaksanakan ? parsedCatatan.reason : null,
+          uzurExempt,
         };
       });
 
       const sudahSelesai = detailHarian.filter((d) => d.status === 'sudah').length;
       const belumSelesai = Math.max(0, totalMaster - sudahSelesai);
       const persentase = computeLiburanPercentage(sudahSelesai, totalMaster);
+      const jumlahUzur = detailHarian.filter((d) => d.uzurExempt).length;
+      const jumlahTidakDilaksanakan = detailHarian.filter((d) => d.tidakDilaksanakan).length;
 
       const filledTimes = detailHarian
+        .filter((d) => d.status === 'sudah')
         .map((d) => d.waktuPengisian)
         .filter((t): t is string => Boolean(t))
         .sort();
       const waktuPengisianTerakhir =
         filledTimes.length > 0 ? filledTimes[filledTimes.length - 1] : null;
 
-      const allSantriLogs = store.laporanKegiatanRumah.filter((l) => l.santriId === snt.id);
+      const allSantriLogs = store.laporanKegiatanRumah.filter(
+        (l) => l.santriId === snt.id && l.kegiatanId !== UZUR_SENTINEL_KEGIATAN_ID
+      );
       const datesSet = new Set<string>(allSantriLogs.map((l) => l.tanggal));
       const riwayatPerTanggal = Array.from(datesSet)
         .sort((a, b) => b.localeCompare(a))
@@ -9854,6 +9881,10 @@ export async function dispatchPortalRequest<T>(
         persentase,
         sudahMengisiTanggalIni: sudahSelesai > 0,
         waktuPengisianTerakhir,
+        uzurHariIni,
+        uzurCatatan,
+        jumlahUzur,
+        jumlahTidakDilaksanakan,
         detailHarian,
         riwayatPerTanggal,
       };
@@ -10237,10 +10268,105 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
+    const collectionsToPersist: CollectionKey[] = isAuthorizedCorrection
+      ? ['laporanKegiatanRumah', 'auditLogs']
+      : ['laporanKegiatanRumah'];
+    const snapshotLibLap = captureCollectionSnapshot(store, collectionsToPersist);
+    const nowIso = verifiedServerNow.iso;
+
+    // Toggle status hari Berhalangan (Uzur) menggunakan catatan metadata laporan yang ada
+    if (body.uzurToggle === true || kegiatanId === UZUR_SENTINEL_KEGIATAN_ID) {
+      const uzurAktif = Boolean(body.uzurAktif);
+      const uzurNoteRaw = cleanStr(body.catatanTambahan ?? body.catatan, 160) || null;
+      const existingUzur = store.laporanKegiatanRumah.find(
+        (l) =>
+          l.santriId === santri.id &&
+          l.tanggal === tanggal &&
+          l.kegiatanId === UZUR_SENTINEL_KEGIATAN_ID
+      );
+      const prevUzur = parseUzurDayCatatan(existingUzur?.catatan).active;
+      const nextCatatan = formatUzurDayCatatan(uzurAktif, uzurNoteRaw);
+
+      if (isAuthorizedCorrection) {
+        addAuditLog(store, {
+          aksi:
+            isSuperadmin && body.superadminOverride === true
+              ? 'OVERRIDE_CHECKLIST_LIBURAN'
+              : 'KOREKSI_CHECKLIST_LIBURAN',
+          kategori: 'Mode Liburan',
+          aktorId: user.id,
+          aktorNama: user.nama,
+          aktorRole: user.role,
+          target: `${santri.nama} (${tanggal})`,
+          detail: `Koreksi manual status hari Berhalangan (Uzur): ${
+            prevUzur ? 'Aktif' : 'Nonaktif'
+          } -> ${uzurAktif ? 'Aktif' : 'Nonaktif'}. Catatan: ${catatan}`,
+          status: 'berhasil',
+        });
+      }
+
+      if (existingUzur) {
+        existingUzur.status = 'belum';
+        existingUzur.waktuPengisian = uzurAktif ? nowIso : null;
+        existingUzur.catatan = nextCatatan;
+        await persistOrThrow(
+          store,
+          collectionsToPersist,
+          snapshotLibLap,
+          'Menyimpan status Berhalangan (Uzur)'
+        );
+        return { data: existingUzur } as T;
+      }
+
+      const createdUzur = {
+        id: genId('lkr'),
+        periodeLiburanId: config.id,
+        santriId: santri.id,
+        namaSantri: santri.nama,
+        tanggal,
+        kegiatanId: UZUR_SENTINEL_KEGIATAN_ID,
+        namaKegiatan: 'Status Berhalangan (Uzur)',
+        status: 'belum' as const,
+        waktuPengisian: uzurAktif ? nowIso : null,
+        catatan: nextCatatan,
+      };
+      store.laporanKegiatanRumah.unshift(createdUzur);
+      await persistOrThrow(
+        store,
+        collectionsToPersist,
+        snapshotLibLap,
+        'Menyimpan status Berhalangan (Uzur)'
+      );
+      return { data: createdUzur } as T;
+    }
+
     const kegiatan = store.kegiatanRumahMaster.find((k) => k.id === kegiatanId);
     if (!kegiatan) {
       throw new BackendHttpError('Kegiatan harian tidak ditemukan.', 404);
     }
+
+    const alasanRaw = cleanStr(body.alasanTidakDilaksanakan, 40);
+    const alasanValid = TIDAK_DILAKSANAKAN_REASONS.includes(
+      alasanRaw as TidakDilaksanakanReason
+    )
+      ? (alasanRaw as TidakDilaksanakanReason)
+      : null;
+    const catatanTambahan = cleanStr(body.catatanTambahan, 140) || null;
+
+    if (!isAuthorizedCorrection && status === 'belum' && !alasanValid) {
+      throw new BackendHttpError(
+        `Pilih alasan singkat (${TIDAK_DILAKSANAKAN_REASONS.join(', ')}) untuk status Tidak dilaksanakan.`,
+        400
+      );
+    }
+
+    const uzurRecordForDay = store.laporanKegiatanRumah.find(
+      (l) =>
+        l.santriId === santri.id &&
+        l.tanggal === tanggal &&
+        l.kegiatanId === UZUR_SENTINEL_KEGIATAN_ID
+    );
+    const isUzurDay = parseUzurDayCatatan(uzurRecordForDay?.catatan).active;
 
     const existing = store.laporanKegiatanRumah.find(
       (l) => l.santriId === santri.id && l.tanggal === tanggal && l.kegiatanId === kegiatan.id
@@ -10261,7 +10387,15 @@ export async function dispatchPortalRequest<T>(
         selectedDate: tanggal,
         serverTodayDate: today,
         serverMinutesOfDay: verifiedServerNow.minutesOfDay,
+        isUzurDay,
+        kategori: kegiatan.kategori,
       });
+      if (windowEval.state === 'uzur_exempt') {
+        throw new BackendHttpError(
+          'Hari ini ditandai Berhalangan (Uzur). Item ibadah khusus dikecualikan dari status mangkir/takzir.',
+          403
+        );
+      }
       if (windowEval.state === 'before_start') {
         throw new BackendHttpError(
           `${windowEval.label}. Centang hanya dibuka sesuai rentang jadwal WIB.`,
@@ -10282,16 +10416,23 @@ export async function dispatchPortalRequest<T>(
       }
     }
 
-    const collectionsToPersist: CollectionKey[] = isAuthorizedCorrection
-      ? ['laporanKegiatanRumah', 'auditLogs']
-      : ['laporanKegiatanRumah'];
-    const snapshotLibLap = captureCollectionSnapshot(store, collectionsToPersist);
-    const nowIso = verifiedServerNow.iso;
     const prevStatus: 'sudah' | 'belum' = existing?.status === 'sudah' ? 'sudah' : 'belum';
+    const finalCatatan =
+      status === 'sudah'
+        ? isAuthorizedCorrection
+          ? catatan
+          : null
+        : alasanValid
+        ? formatTidakDilaksanakanCatatan(
+            alasanValid,
+            catatanTambahan || (isAuthorizedCorrection ? catatan : null)
+          )
+        : catatan;
 
     if (isAuthorizedCorrection) {
       const prevLabel = prevStatus === 'sudah' ? 'Sudah dilaksanakan' : 'Tidak dilaksanakan';
       const nextLabel = status === 'sudah' ? 'Sudah dilaksanakan' : 'Tidak dilaksanakan';
+      const reasonDetail = alasanValid ? ` (Alasan: ${alasanValid})` : '';
       addAuditLog(store, {
         aksi:
           isSuperadmin && body.superadminOverride === true
@@ -10302,7 +10443,7 @@ export async function dispatchPortalRequest<T>(
         aktorNama: user.nama,
         aktorRole: user.role,
         target: `${santri.nama} (${tanggal})`,
-        detail: `Koreksi manual ${kegiatan.nama}: ${prevLabel} -> ${nextLabel}. Catatan: ${catatan}`,
+        detail: `Koreksi manual ${kegiatan.nama}: ${prevLabel} -> ${nextLabel}${reasonDetail}. Catatan: ${catatan}`,
         status: 'berhasil',
       });
     }
@@ -10315,7 +10456,7 @@ export async function dispatchPortalRequest<T>(
             ? existing.waktuPengisian
             : nowIso
           : null;
-      existing.catatan = catatan;
+      existing.catatan = finalCatatan;
       await persistOrThrow(
         store,
         collectionsToPersist,
@@ -10335,7 +10476,7 @@ export async function dispatchPortalRequest<T>(
       namaKegiatan: kegiatan.nama,
       status: status as 'sudah' | 'belum',
       waktuPengisian: status === 'sudah' ? nowIso : null,
-      catatan,
+      catatan: finalCatatan,
     };
     store.laporanKegiatanRumah.unshift(created);
     await persistOrThrow(

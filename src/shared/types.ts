@@ -886,6 +886,10 @@ export interface SantriKegiatanMonitorRow {
   persentase: number;
   sudahMengisiTanggalIni: boolean;
   waktuPengisianTerakhir: string | null;
+  uzurHariIni?: boolean;
+  uzurCatatan?: string | null;
+  jumlahUzur?: number;
+  jumlahTidakDilaksanakan?: number;
   detailHarian: {
     kegiatanId: string;
     nama: string;
@@ -894,6 +898,10 @@ export interface SantriKegiatanMonitorRow {
     kategori: KegiatanRumahItem['kategori'];
     status: 'sudah' | 'belum';
     waktuPengisian: string | null;
+    catatan?: string | null;
+    tidakDilaksanakan?: boolean;
+    alasanSingkat?: string | null;
+    uzurExempt?: boolean;
   }[];
   riwayatPerTanggal: {
     tanggal: string;

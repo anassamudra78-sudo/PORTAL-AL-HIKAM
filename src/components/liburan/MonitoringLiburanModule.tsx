@@ -32,6 +32,9 @@ import {
   evaluateLiburanItemTimeWindow,
   getJakartaTimePartsFromEpoch,
   parseServerWibIsoToEpochMs,
+  TIDAK_DILAKSANAKAN_REASONS,
+  UZUR_SENTINEL_KEGIATAN_ID,
+  type TidakDilaksanakanReason,
 } from './liburanTimeValidation';
 
 const KELOMPOK_LABELS: Record<KelompokLiburanTipe, string> = {
@@ -119,8 +122,11 @@ export function MonitoringLiburanModule({
   const [koreksiMode, setKoreksiMode] = useState(false);
   const [koreksiItemId, setKoreksiItemId] = useState<string | null>(null);
   const [koreksiStatus, setKoreksiStatus] = useState<'sudah' | 'belum'>('sudah');
+  const [koreksiReason, setKoreksiReason] = useState<TidakDilaksanakanReason | ''>('');
   const [koreksiCatatan, setKoreksiCatatan] = useState('');
   const [koreksiSaving, setKoreksiSaving] = useState(false);
+  const [uzurCatatanInput, setUzurCatatanInput] = useState('');
+  const [uzurSaving, setUzurSaving] = useState(false);
   const [koreksiError, setKoreksiError] = useState<string | null>(null);
   const [koreksiNotice, setKoreksiNotice] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -132,7 +138,9 @@ export function MonitoringLiburanModule({
     setKoreksiMode(false);
     setKoreksiItemId(null);
     setKoreksiStatus('sudah');
+    setKoreksiReason('');
     setKoreksiCatatan('');
+    setUzurCatatanInput('');
     setKoreksiError(null);
     setKoreksiNotice(null);
   };
@@ -168,12 +176,16 @@ export function MonitoringLiburanModule({
           kegiatanId,
           tanggal: safeData.tanggalTerpilih,
           status: koreksiStatus,
+          alasanTidakDilaksanakan:
+            koreksiStatus === 'belum' && koreksiReason ? koreksiReason : undefined,
+          catatanTambahan: koreksiStatus === 'belum' ? cleanReason : undefined,
           catatan: cleanReason,
           koreksiManual: true,
         },
       });
       await onReload(safeData.tanggalTerpilih);
       setKoreksiItemId(null);
+      setKoreksiReason('');
       setKoreksiCatatan('');
       setKoreksiNotice(
         `Koreksi "${namaKegiatan}" menjadi ${
@@ -186,6 +198,48 @@ export function MonitoringLiburanModule({
       );
     } finally {
       setKoreksiSaving(false);
+    }
+  };
+
+  const handleToggleUzurKoreksi = async (
+    santriRow: SantriKegiatanMonitorRow,
+    nextActive: boolean
+  ) => {
+    const cleanReason = uzurCatatanInput.trim();
+    if (!cleanReason) {
+      setKoreksiError('Catatan alasan wajib diisi untuk mengubah status Berhalangan (Uzur).');
+      return;
+    }
+    setUzurSaving(true);
+    setKoreksiError(null);
+    setKoreksiNotice(null);
+    try {
+      await apiRequest('/api/liburan/laporan', {
+        method: 'POST',
+        body: {
+          santriId: santriRow.santriId,
+          kegiatanId: UZUR_SENTINEL_KEGIATAN_ID,
+          tanggal: safeData.tanggalTerpilih,
+          uzurToggle: true,
+          uzurAktif: nextActive,
+          catatan: cleanReason,
+          catatanTambahan: cleanReason,
+          koreksiManual: true,
+        },
+      });
+      await onReload(safeData.tanggalTerpilih);
+      setUzurCatatanInput('');
+      setKoreksiNotice(
+        `Status Berhalangan (Uzur) berhasil ${
+          nextActive ? 'diaktifkan' : 'dinonaktifkan'
+        } & tercatat di audit log.`
+      );
+    } catch (err) {
+      setKoreksiError(
+        err instanceof Error ? err.message : 'Gagal memperbarui status Berhalangan (Uzur).'
+      );
+    } finally {
+      setUzurSaving(false);
     }
   };
 
@@ -619,20 +673,30 @@ export function MonitoringLiburanModule({
                           }
                         />
                       </td>
-                      <td className="py-3.5 px-4">
-                        <StatusIndicator
-                          label={
-                            row.sudahMengisiTanggalIni
-                              ? 'Sudah Mengisi'
-                              : 'Belum Mengisi Hari Ini'
-                          }
-                          tone={row.sudahMengisiTanggalIni ? 'success' : 'warning'}
-                        />
+                      <td className="py-3.5 px-4 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusIndicator
+                            label={
+                              row.sudahMengisiTanggalIni
+                                ? 'Sudah Mengisi'
+                                : 'Belum Mengisi Hari Ini'
+                            }
+                            tone={row.sudahMengisiTanggalIni ? 'success' : 'warning'}
+                          />
+                          {row.uzurHariIni && (
+                            <StatusIndicator label="Berhalangan (Uzur)" tone="info" />
+                          )}
+                        </div>
                         <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 mt-0.5 tabular-nums">
                           {row.waktuPengisianTerakhir
                             ? `Terakhir ${formatDateTimeId(row.waktuPengisianTerakhir)}`
                             : `${row.riwayatPerTanggal.length} hari tercatat sebelumnya`}
                         </div>
+                        {(row.jumlahTidakDilaksanakan ?? 0) > 0 && (
+                          <div className="text-[11px] text-[#9A6700] dark:text-amber-300">
+                            {row.jumlahTidakDilaksanakan} item tidak dilaksanakan
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <button
@@ -768,6 +832,19 @@ export function MonitoringLiburanModule({
               </div>
             </div>
 
+            {detailSantri.uzurHariIni && (
+              <div className="p-3 rounded-lg bg-[#EEF6F3] dark:bg-[#102820] border border-[#8FB9A8] dark:border-emerald-700/70 text-xs text-[#0C3B2E] dark:text-emerald-200 space-y-0.5">
+                <div className="font-semibold flex items-center gap-2">
+                  <StatusIndicator label="Berhalangan (Uzur)" tone="info" />
+                  <span>Hari Uzur Aktif</span>
+                </div>
+                <div className="text-[11px] text-[#355348] dark:text-emerald-100/80">
+                  {detailSantri.jumlahUzur ?? 0} item ibadah khusus dikecualikan dari status mangkir/takzir. Item umum tetap dievaluasi sesuai jadwal.
+                  {detailSantri.uzurCatatan ? ` · Catatan: ${detailSantri.uzurCatatan}` : ''}
+                </div>
+              </div>
+            )}
+
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                 <div className="text-xs font-bold text-[#0C3B2E] dark:text-emerald-200 flex items-center gap-1.5">
@@ -797,8 +874,38 @@ export function MonitoringLiburanModule({
               </div>
 
               {koreksiMode && canManage && (
-                <div className="mb-3 p-3 rounded-lg bg-[#FFFBEB] dark:bg-amber-950/40 border border-[#F59E0B]/30 dark:border-amber-700/50 text-[11px] text-[#785914] dark:text-amber-200">
-                  Mode Koreksi Manual Aktif (Superadmin / Pengurus): setiap perubahan status wajib menyertakan alasan singkat dan dicatat otomatis ke Audit Log. Data disinkronkan ulang setelah konfirmasi server.
+                <div className="mb-3 p-3 rounded-lg bg-[#FFFBEB] dark:bg-amber-950/40 border border-[#F59E0B]/30 dark:border-amber-700/50 space-y-2.5 text-[11px] text-[#785914] dark:text-amber-200">
+                  <div>
+                    Mode Koreksi Manual Aktif (Superadmin / Pengurus): setiap perubahan status wajib menyertakan alasan singkat dan dicatat otomatis ke Audit Log. Data disinkronkan ulang setelah konfirmasi server.
+                  </div>
+                  <div className="pt-2 border-t border-[#F59E0B]/25 flex flex-col sm:flex-row sm:items-center gap-2">
+                    <input
+                      type="text"
+                      value={uzurCatatanInput}
+                      maxLength={160}
+                      disabled={uzurSaving}
+                      onChange={(e) => setUzurCatatanInput(e.target.value)}
+                      placeholder="Catatan alasan koreksi status Berhalangan (Uzur)..."
+                      className="flex-1 px-2.5 py-1.5 text-xs rounded-md border border-[#D8C594] dark:border-amber-700 bg-white dark:bg-[#0D201A] text-[#14241E] dark:text-slate-100"
+                    />
+                    <button
+                      type="button"
+                      disabled={uzurSaving || !uzurCatatanInput.trim()}
+                      onClick={() =>
+                        void handleToggleUzurKoreksi(
+                          detailSantri,
+                          !detailSantri.uzurHariIni
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      {uzurSaving
+                        ? 'Menyimpan...'
+                        : detailSantri.uzurHariIni
+                        ? 'Nonaktifkan Uzur'
+                        : 'Aktifkan Uzur'}
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -822,10 +929,24 @@ export function MonitoringLiburanModule({
                     selectedDate: safeData.tanggalTerpilih,
                     serverTodayDate: serverWibNow?.date ?? safeData.hariIni,
                     serverMinutesOfDay: serverWibNow?.minutesOfDay ?? null,
+                    isUzurDay: Boolean(detailSantri.uzurHariIni),
+                    kategori: item.kategori,
                   });
+                  const statusLabel =
+                    item.status === 'sudah'
+                      ? 'Sudah dilaksanakan'
+                      : windowEval.state === 'uzur_exempt'
+                      ? 'Berhalangan (Uzur)'
+                      : item.tidakDilaksanakan
+                      ? 'Tidak dilaksanakan'
+                      : windowEval.label;
                   const statusTone =
                     item.status === 'sudah'
                       ? 'success'
+                      : windowEval.state === 'uzur_exempt'
+                      ? 'info'
+                      : item.tidakDilaksanakan
+                      ? 'warning'
                       : windowEval.state === 'before_start'
                       ? 'warning'
                       : windowEval.state === 'expired' || windowEval.state === 'past_locked'
@@ -840,10 +961,25 @@ export function MonitoringLiburanModule({
                           <div className="text-[11px] text-[#597067] dark:text-slate-300">
                             {item.jadwalWaktu} · {item.target}
                           </div>
+                          {windowEval.state === 'uzur_exempt' && (
+                            <div className="text-[11px] text-[#0B3D2E] dark:text-emerald-300 mt-0.5">
+                              Uzur · dikecualikan dari status mangkir/takzir
+                            </div>
+                          )}
+                          {item.status === 'belum' && item.tidakDilaksanakan && item.catatan && (
+                            <div className="text-[11px] font-medium text-[#9A6700] dark:text-amber-300 mt-0.5">
+                              Alasan: {item.catatan}
+                            </div>
+                          )}
+                          {!item.tidakDilaksanakan && item.catatan && (
+                            <div className="text-[11px] text-[#597067] dark:text-slate-400 mt-0.5">
+                              Catatan: {item.catatan}
+                            </div>
+                          )}
                         </div>
                         <div className="sm:text-right shrink-0 flex flex-wrap sm:flex-col items-center sm:items-end gap-1.5">
                           <StatusIndicator
-                            label={windowEval.label}
+                            label={statusLabel}
                             tone={statusTone}
                           />
                           {item.waktuPengisian && (
@@ -857,6 +993,13 @@ export function MonitoringLiburanModule({
                               onClick={() => {
                                 setKoreksiItemId(item.kegiatanId);
                                 setKoreksiStatus(item.status === 'sudah' ? 'belum' : 'sudah');
+                                setKoreksiReason(
+                                  TIDAK_DILAKSANAKAN_REASONS.includes(
+                                    (item.alasanSingkat || '') as TidakDilaksanakanReason
+                                  )
+                                    ? (item.alasanSingkat as TidakDilaksanakanReason)
+                                    : ''
+                                );
                                 setKoreksiCatatan('');
                                 setKoreksiError(null);
                                 setKoreksiNotice(null);
@@ -899,6 +1042,35 @@ export function MonitoringLiburanModule({
                             </button>
                           </div>
 
+                          {koreksiStatus === 'belum' && (
+                            <div className="space-y-1">
+                              <div className="text-[11px] font-semibold text-[#1F352D] dark:text-slate-200">
+                                Kategori Alasan Singkat (Opsional)
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {TIDAK_DILAKSANAKAN_REASONS.map((reason) => (
+                                  <button
+                                    key={reason}
+                                    type="button"
+                                    disabled={koreksiSaving}
+                                    onClick={() =>
+                                      setKoreksiReason((prev) =>
+                                        prev === reason ? '' : reason
+                                      )
+                                    }
+                                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer ${
+                                      koreksiReason === reason
+                                        ? 'bg-[#9A6700] dark:bg-amber-800 border-[#9A6700] text-white'
+                                        : 'bg-white dark:bg-[#0D201A] border-[#CBD7D1] dark:border-[#214237] text-[#354E45] dark:text-slate-200'
+                                    }`}
+                                  >
+                                    {reason}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
                           <div>
                             <label className="block text-[11px] font-semibold text-[#1F352D] dark:text-slate-200 mb-1">
                               Catatan Alasan Koreksi (Wajib)
@@ -920,6 +1092,7 @@ export function MonitoringLiburanModule({
                               disabled={koreksiSaving}
                               onClick={() => {
                                 setKoreksiItemId(null);
+                                setKoreksiReason('');
                                 setKoreksiCatatan('');
                                 setKoreksiError(null);
                               }}

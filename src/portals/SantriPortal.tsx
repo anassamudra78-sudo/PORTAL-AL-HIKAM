@@ -57,6 +57,9 @@ import {
   evaluateLiburanItemTimeWindow,
   getJakartaTimePartsFromEpoch,
   parseServerWibIsoToEpochMs,
+  TIDAK_DILAKSANAKAN_REASONS,
+  UZUR_SENTINEL_KEGIATAN_ID,
+  type TidakDilaksanakanReason,
 } from '../components/liburan/liburanTimeValidation';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
@@ -217,6 +220,10 @@ export function SantriPortal({
   const [tickerManagerOpen, setTickerManagerOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string>(() => initialCache?.data.selectedDate ?? '');
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [uzurSaving, setUzurSaving] = useState(false);
+  const [tidakDilaksanakanItemId, setTidakDilaksanakanItemId] = useState<string | null>(null);
+  const [selectedReason, setSelectedReason] = useState<TidakDilaksanakanReason>('Sakit');
+  const [optionalNote, setOptionalNote] = useState('');
   const [liburanError, setLiburanError] = useState<string | null>(null);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoImgFailed, setPhotoImgFailed] = useState(false);
@@ -518,7 +525,8 @@ export function SantriPortal({
   const handleToggleKegiatan = async (
     kegiatanId: string,
     currentStatus: 'sudah' | 'belum',
-    jadwalWaktu?: string
+    jadwalWaktu?: string,
+    kategori?: string | null
   ) => {
     if (!canFillSelectedDate) {
       setLiburanError(
@@ -542,10 +550,14 @@ export function SantriPortal({
       selectedDate,
       serverTodayDate: effectiveTodayWib,
       serverMinutesOfDay: effectiveMinutesWib,
+      isUzurDay: Boolean(myLiburanReport?.uzurHariIni),
+      kategori,
     });
     if (!windowEval.canToggle) {
       setLiburanError(
-        windowEval.state === 'before_start'
+        windowEval.state === 'uzur_exempt'
+          ? 'Hari ini ditandai Berhalangan (Uzur). Item ibadah khusus dikecualikan dari status mangkir/takzir.'
+          : windowEval.state === 'before_start'
           ? `${windowEval.label}. Centang hanya dibuka sesuai rentang jadwal WIB.`
           : windowEval.state === 'expired'
           ? `Waktu pelaksanaan kegiatan sudah terlewat (batas ${windowEval.endTime} WIB).`
@@ -564,6 +576,10 @@ export function SantriPortal({
           status: 'sudah',
         },
       });
+      if (tidakDilaksanakanItemId === kegiatanId) {
+        setTidakDilaksanakanItemId(null);
+        setOptionalNote('');
+      }
       await loadLiburan();
     } catch (err) {
       setLiburanError(
@@ -571,6 +587,102 @@ export function SantriPortal({
       );
     } finally {
       setTogglingId(null);
+    }
+  };
+
+  const handleSaveTidakDilaksanakan = async (
+    kegiatanId: string,
+    currentStatus: 'sudah' | 'belum',
+    jadwalWaktu?: string,
+    kategori?: string | null
+  ) => {
+    if (!canFillSelectedDate) {
+      setLiburanError(
+        'Pengisian hanya berlaku untuk tanggal hari ini (WIB). Tanggal lampau atau depan terkunci otomatis.'
+      );
+      return;
+    }
+    if (currentStatus === 'sudah') {
+      setLiburanError('Kegiatan yang sudah diselesaikan terkunci dan tidak dapat diubah kembali.');
+      return;
+    }
+    if (currentServerWib === null) {
+      setLiburanError(
+        'Waktu server WIB belum terverifikasi. Muat ulang halaman dengan koneksi internet aktif.'
+      );
+      return;
+    }
+    const windowEval = evaluateLiburanItemTimeWindow({
+      jadwalWaktu,
+      status: currentStatus,
+      selectedDate,
+      serverTodayDate: effectiveTodayWib,
+      serverMinutesOfDay: effectiveMinutesWib,
+      isUzurDay: Boolean(myLiburanReport?.uzurHariIni),
+      kategori,
+    });
+    if (!windowEval.canToggle) {
+      setLiburanError(windowEval.label);
+      return;
+    }
+    setLiburanError(null);
+    setTogglingId(kegiatanId);
+    try {
+      await apiRequest('/api/liburan/laporan', {
+        method: 'POST',
+        body: {
+          kegiatanId,
+          tanggal: effectiveTodayWib || selectedDate,
+          status: 'belum',
+          alasanTidakDilaksanakan: selectedReason,
+          catatanTambahan: optionalNote.trim() || undefined,
+        },
+      });
+      setTidakDilaksanakanItemId(null);
+      setOptionalNote('');
+      await loadLiburan();
+    } catch (err) {
+      setLiburanError(
+        err instanceof Error ? err.message : 'Gagal menyimpan alasan tidak dilaksanakan.'
+      );
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  const handleToggleUzurHari = async (nextActive: boolean) => {
+    if (!canFillSelectedDate) {
+      setLiburanError(
+        'Status Berhalangan (Uzur) hanya dapat diubah pada tanggal hari ini (WIB).'
+      );
+      return;
+    }
+    if (currentServerWib === null) {
+      setLiburanError(
+        'Waktu server WIB belum terverifikasi. Muat ulang halaman dengan koneksi internet aktif.'
+      );
+      return;
+    }
+    setLiburanError(null);
+    setUzurSaving(true);
+    try {
+      await apiRequest('/api/liburan/laporan', {
+        method: 'POST',
+        body: {
+          kegiatanId: UZUR_SENTINEL_KEGIATAN_ID,
+          tanggal: effectiveTodayWib || selectedDate,
+          uzurToggle: true,
+          uzurAktif: nextActive,
+        },
+      });
+      setTidakDilaksanakanItemId(null);
+      await loadLiburan();
+    } catch (err) {
+      setLiburanError(
+        err instanceof Error ? err.message : 'Gagal memperbarui status Berhalangan (Uzur).'
+      );
+    } finally {
+      setUzurSaving(false);
     }
   };
 
@@ -1341,6 +1453,58 @@ export function SantriPortal({
 
               {myLiburanReport && (
                 <>
+                  {/* Header Status Berhalangan (Uzur) */}
+                  {(canFillSelectedDate || myLiburanReport.uzurHariIni) && (
+                    <div
+                      className={`p-3.5 rounded-lg border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs ${
+                        myLiburanReport.uzurHariIni
+                          ? 'bg-[#EEF6F3] dark:bg-[#102820] border-[#8FB9A8] dark:border-emerald-700/70 text-[#0C3B2E] dark:text-emerald-200'
+                          : 'bg-white dark:bg-[#0D201A] border-[#DCE5E0] dark:border-[#1E3B31] text-[#354E45] dark:text-slate-200'
+                      }`}
+                    >
+                      <div className="space-y-0.5">
+                        <div className="font-semibold flex items-center gap-2">
+                          <span>Status Hari Ini:</span>
+                          <StatusIndicator
+                            label={
+                              myLiburanReport.uzurHariIni
+                                ? 'Berhalangan (Uzur)'
+                                : 'Normal'
+                            }
+                            tone={myLiburanReport.uzurHariIni ? 'info' : 'neutral'}
+                          />
+                        </div>
+                        <div className="text-[11px] text-[#597067] dark:text-slate-300">
+                          {myLiburanReport.uzurHariIni
+                            ? `Item ibadah khusus dikecualikan dari status mangkir/takzir (${
+                                myLiburanReport.jumlahUzur ?? 0
+                              } item). Kegiatan umum tetap mengikuti jadwal.`
+                            : 'Tandai jika sedang berhalangan (uzur) agar item ibadah khusus tidak tercatat mangkir/takzir. Kegiatan umum tetap terbuka sesuai jadwal.'}
+                        </div>
+                      </div>
+                      {canFillSelectedDate && (
+                        <button
+                          type="button"
+                          disabled={uzurSaving || currentServerWib === null}
+                          onClick={() =>
+                            void handleToggleUzurHari(!myLiburanReport.uzurHariIni)
+                          }
+                          className={`px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                            myLiburanReport.uzurHariIni
+                              ? 'bg-[#0C3B2E] dark:bg-[#14533E] border-[#0C3B2E] text-white hover:bg-[#134E3D]'
+                              : 'bg-[#F7FAF8] dark:bg-[#0A1914] border-[#CBD7D1] dark:border-[#214237] text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#EAF4EF] dark:hover:bg-[#132B23]'
+                          }`}
+                        >
+                          {uzurSaving
+                            ? 'Menyimpan...'
+                            : myLiburanReport.uzurHariIni
+                            ? 'Nonaktifkan Berhalangan (Uzur)'
+                            : 'Tandai Berhalangan (Uzur)'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   <div className={threeCardGridClass}>
                     <MetricTile
                       label="Sudah Dilaksanakan"
@@ -1435,72 +1599,207 @@ export function SantriPortal({
                           selectedDate,
                           serverTodayDate: effectiveTodayWib,
                           serverMinutesOfDay: effectiveMinutesWib,
+                          isUzurDay: Boolean(myLiburanReport.uzurHariIni),
+                          kategori: item.kategori,
                         });
+                        const isUzurExempt = windowEval.state === 'uzur_exempt';
                         const isDisabled = !canFillSelectedDate || !windowEval.canToggle || isBusy;
+                        const isReasonFormOpen =
+                          !isDisabled && !isDone && tidakDilaksanakanItemId === item.kegiatanId;
                         const statusLabel = isBusy
                           ? 'Menyimpan...'
                           : isDone
                           ? 'Sudah dilaksanakan'
+                          : isUzurExempt
+                          ? 'Berhalangan (Uzur)'
+                          : item.tidakDilaksanakan
+                          ? 'Tidak dilaksanakan'
                           : windowEval.label;
                         const statusTone = isDone
                           ? 'success'
+                          : isUzurExempt
+                          ? 'info'
+                          : item.tidakDilaksanakan
+                          ? 'warning'
                           : windowEval.state === 'before_start'
                           ? 'warning'
                           : windowEval.state === 'expired' || windowEval.state === 'past_locked'
                           ? 'danger'
                           : 'neutral';
                         return (
-                          <button
+                          <div
                             key={item.kegiatanId}
-                            type="button"
-                            disabled={isDisabled}
-                            onClick={() =>
-                              handleToggleKegiatan(item.kegiatanId, item.status, item.jadwalWaktu)
-                            }
-                            className={`w-full text-left px-5 py-4 flex items-start justify-between gap-4 transition-colors ${
-                              !isDisabled
-                                ? 'hover:bg-[#F5FBF8] dark:hover:bg-[#132B23] cursor-pointer'
-                                : 'opacity-80 cursor-not-allowed'
-                            } ${isDone ? 'bg-[#FAFDFA] dark:bg-[#0A1914]' : 'bg-white dark:bg-[#0D201A]'}`}
+                            className={`px-5 py-4 space-y-3 transition-colors ${
+                              isDone
+                                ? 'bg-[#FAFDFA] dark:bg-[#0A1914]'
+                                : isUzurExempt
+                                ? 'bg-[#F5FAF8] dark:bg-[#0E221B]'
+                                : 'bg-white dark:bg-[#0D201A]'
+                            } ${isDisabled && !isDone && !isUzurExempt ? 'opacity-85' : ''}`}
                           >
-                            <div className="flex items-start gap-3.5 min-w-0">
-                              <span className="mt-0.5 shrink-0">
-                                {isDone ? (
-                                  <CheckCircle2 className="w-5 h-5 text-[#157347] dark:text-emerald-300" />
-                                ) : windowEval.state === 'expired' ||
-                                  windowEval.state === 'past_locked' ||
-                                  windowEval.state === 'before_start' ? (
-                                  <Lock className="w-5 h-5 text-[#9BB0A7] dark:text-slate-400" />
-                                ) : (
-                                  <Circle className="w-5 h-5 text-[#9BB0A7] dark:text-slate-400" />
+                            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                              <div className="flex items-start gap-3.5 min-w-0">
+                                <span className="mt-0.5 shrink-0">
+                                  {isDone ? (
+                                    <CheckCircle2 className="w-5 h-5 text-[#157347] dark:text-emerald-300" />
+                                  ) : isUzurExempt ? (
+                                    <Info className="w-5 h-5 text-[#0B3D2E] dark:text-emerald-300" />
+                                  ) : windowEval.state === 'expired' ||
+                                    windowEval.state === 'past_locked' ||
+                                    windowEval.state === 'before_start' ? (
+                                    <Lock className="w-5 h-5 text-[#9BB0A7] dark:text-slate-400" />
+                                  ) : (
+                                    <Circle className="w-5 h-5 text-[#9BB0A7] dark:text-slate-400" />
+                                  )}
+                                </span>
+                                <div className="min-w-0 space-y-0.5">
+                                  <div
+                                    className={`font-display text-sm font-bold ${
+                                      isDone
+                                        ? 'text-[#0C3B2E] dark:text-emerald-200'
+                                        : 'text-[#14241E] dark:text-slate-100'
+                                    }`}
+                                  >
+                                    {item.nama}
+                                  </div>
+                                  <div className="text-xs text-[#597067] dark:text-slate-300">
+                                    {item.jadwalWaktu} · {item.target}
+                                  </div>
+                                  {isUzurExempt && (
+                                    <div className="text-[11px] text-[#0B3D2E] dark:text-emerald-300">
+                                      Uzur · dikecualikan dari status mangkir/takzir
+                                    </div>
+                                  )}
+                                  {!isDone && item.tidakDilaksanakan && item.catatan && (
+                                    <div className="text-[11px] font-medium text-[#9A6700] dark:text-amber-300">
+                                      Alasan: {item.catatan}
+                                    </div>
+                                  )}
+                                  {!isDone && !item.tidakDilaksanakan && item.catatan && (
+                                    <div className="text-[11px] text-[#597067] dark:text-slate-400">
+                                      Catatan: {item.catatan}
+                                    </div>
+                                  )}
+                                  {isDone && item.catatan && (
+                                    <div className="text-[11px] text-[#597067] dark:text-slate-400">
+                                      Catatan: {item.catatan}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="sm:text-right shrink-0 space-y-1.5">
+                                <div className="flex sm:justify-end items-center gap-2">
+                                  <StatusIndicator label={statusLabel} tone={statusTone} />
+                                </div>
+                                {item.waktuPengisian && (
+                                  <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 tabular-nums">
+                                    {formatDateTimeId(item.waktuPengisian)}
+                                  </div>
                                 )}
-                              </span>
-                              <div className="min-w-0">
-                                <div
-                                  className={`font-display text-sm font-bold ${
-                                    isDone ? 'text-[#0C3B2E] dark:text-emerald-200' : 'text-[#14241E] dark:text-slate-100'
-                                  }`}
-                                >
-                                  {item.nama}
-                                </div>
-                                <div className="text-xs text-[#597067] dark:text-slate-300 mt-0.5">
-                                  {item.jadwalWaktu} · {item.target}
-                                </div>
+                                {!isDisabled && !isDone && !isReasonFormOpen && (
+                                  <div className="flex flex-wrap sm:justify-end gap-1.5 pt-0.5">
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() =>
+                                        void handleToggleKegiatan(
+                                          item.kegiatanId,
+                                          item.status,
+                                          item.jadwalWaktu,
+                                          item.kategori
+                                        )
+                                      }
+                                      className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                                    >
+                                      Sudah dilaksanakan
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => {
+                                        setTidakDilaksanakanItemId(item.kegiatanId);
+                                        setSelectedReason(
+                                          (TIDAK_DILAKSANAKAN_REASONS.includes(
+                                            (item.alasanSingkat || '') as TidakDilaksanakanReason
+                                          )
+                                            ? item.alasanSingkat
+                                            : 'Sakit') as TidakDilaksanakanReason
+                                        );
+                                        setOptionalNote('');
+                                        setLiburanError(null);
+                                      }}
+                                      className="px-3 py-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] hover:bg-[#FDF9EE] dark:hover:bg-amber-950/40 text-[#9A6700] dark:text-amber-300 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                                    >
+                                      Tidak dilaksanakan
+                                    </button>
+                                  </div>
+                                )}
                               </div>
                             </div>
 
-                            <div className="text-right shrink-0 space-y-0.5">
-                              <StatusIndicator
-                                label={statusLabel}
-                                tone={statusTone}
-                              />
-                              {item.waktuPengisian && (
-                                <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 tabular-nums">
-                                  {formatDateTimeId(item.waktuPengisian)}
+                            {isReasonFormOpen && (
+                              <div className="p-3 rounded-lg border border-[#E7D8B0] dark:border-amber-800/60 bg-[#FFFDF7] dark:bg-amber-950/30 space-y-2.5 sm:ml-8">
+                                <div className="text-[11px] font-semibold text-[#5A4312] dark:text-amber-200">
+                                  Pilih alasan singkat (Tidak dilaksanakan)
                                 </div>
-                              )}
-                            </div>
-                          </button>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {TIDAK_DILAKSANAKAN_REASONS.map((reason) => (
+                                    <button
+                                      key={reason}
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => setSelectedReason(reason)}
+                                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer ${
+                                        selectedReason === reason
+                                          ? 'bg-[#9A6700] dark:bg-amber-800 border-[#9A6700] text-white'
+                                          : 'bg-white dark:bg-[#0D201A] border-[#CBD7D1] dark:border-[#214237] text-[#354E45] dark:text-slate-200'
+                                      }`}
+                                    >
+                                      {reason}
+                                    </button>
+                                  ))}
+                                </div>
+                                <input
+                                  type="text"
+                                  value={optionalNote}
+                                  maxLength={140}
+                                  disabled={isBusy}
+                                  onChange={(e) => setOptionalNote(e.target.value)}
+                                  placeholder="Catatan tambahan (opsional)"
+                                  className="w-full px-3 py-1.5 text-xs rounded-md border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+                                />
+                                <div className="flex items-center justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => {
+                                      setTidakDilaksanakanItemId(null);
+                                      setOptionalNote('');
+                                    }}
+                                    className="px-3 py-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 cursor-pointer"
+                                  >
+                                    Batal
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleSaveTidakDilaksanakan(
+                                        item.kegiatanId,
+                                        item.status,
+                                        item.jadwalWaktu,
+                                        item.kategori
+                                      )
+                                    }
+                                    className="px-3 py-1.5 rounded-md bg-[#9A6700] dark:bg-amber-800 hover:bg-[#825700] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                                  >
+                                    {isBusy ? 'Menyimpan...' : 'Simpan Alasan'}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
                         );
                       })}
                       </div>

@@ -57,7 +57,15 @@ import {
 import {
   computeLiburanPercentage,
   evaluateLiburanItemTimeWindow,
+  formatTidakDilaksanakanCatatan,
+  formatUzurDayCatatan,
   getJakartaTimePartsFromEpoch,
+  isIbadahKhususForUzur,
+  parseLiburanItemCatatan,
+  parseUzurDayCatatan,
+  TIDAK_DILAKSANAKAN_REASONS,
+  UZUR_SENTINEL_KEGIATAN_ID,
+  type TidakDilaksanakanReason,
 } from '../components/liburan/liburanTimeValidation.ts';
 
 function normalizeServerRaporConfig(raw: unknown): RaporConfig {
@@ -7522,31 +7530,50 @@ export function createApiRouter(): Router {
         }
       }
 
+      const uzurRecord = logMap.get(UZUR_SENTINEL_KEGIATAN_ID);
+      const uzurParsed = parseUzurDayCatatan(uzurRecord?.catatan);
+      const uzurHariIni = uzurParsed.active;
+      const uzurCatatan = uzurParsed.note;
+
       const detailHarian = masterSorted.map((item) => {
         const found = logMap.get(item.id);
+        const status: 'sudah' | 'belum' = found?.status === 'sudah' ? 'sudah' : 'belum';
+        const parsedCatatan = parseLiburanItemCatatan(found?.catatan);
+        const tidakDilaksanakan = status === 'belum' && parsedCatatan.isTidakDilaksanakan;
+        const uzurExempt =
+          uzurHariIni && status === 'belum' && isIbadahKhususForUzur(item.kategori);
         return {
           kegiatanId: item.id,
           nama: item.nama,
           jadwalWaktu: item.jadwalWaktu,
           target: item.target,
           kategori: item.kategori,
-          status: (found?.status === 'sudah' ? 'sudah' : 'belum') as 'sudah' | 'belum',
+          status,
           waktuPengisian: found?.waktuPengisian ?? null,
+          catatan: parsedCatatan.displayText,
+          tidakDilaksanakan,
+          alasanSingkat: tidakDilaksanakan ? parsedCatatan.reason : null,
+          uzurExempt,
         };
       });
 
       const sudahSelesai = detailHarian.filter((d) => d.status === 'sudah').length;
       const belumSelesai = Math.max(0, totalMaster - sudahSelesai);
       const persentase = computeLiburanPercentage(sudahSelesai, totalMaster);
+      const jumlahUzur = detailHarian.filter((d) => d.uzurExempt).length;
+      const jumlahTidakDilaksanakan = detailHarian.filter((d) => d.tidakDilaksanakan).length;
 
       const filledTimes = detailHarian
+        .filter((d) => d.status === 'sudah')
         .map((d) => d.waktuPengisian)
         .filter((t): t is string => Boolean(t))
         .sort();
       const waktuPengisianTerakhir =
         filledTimes.length > 0 ? filledTimes[filledTimes.length - 1] : null;
 
-      const allSantriLogs = store.laporanKegiatanRumah.filter((l) => l.santriId === snt.id);
+      const allSantriLogs = store.laporanKegiatanRumah.filter(
+        (l) => l.santriId === snt.id && l.kegiatanId !== UZUR_SENTINEL_KEGIATAN_ID
+      );
       const datesSet = new Set<string>(allSantriLogs.map((l) => l.tanggal));
       const riwayatPerTanggal = Array.from(datesSet)
         .sort((a, b) => b.localeCompare(a))
@@ -7581,6 +7608,10 @@ export function createApiRouter(): Router {
         persentase,
         sudahMengisiTanggalIni: sudahSelesai > 0,
         waktuPengisianTerakhir,
+        uzurHariIni,
+        uzurCatatan,
+        jumlahUzur,
+        jumlahTidakDilaksanakan,
         detailHarian,
         riwayatPerTanggal,
       };
@@ -7961,11 +7992,92 @@ export function createApiRouter(): Router {
         return;
       }
 
+      const nowIso = serverNow.iso;
+
+      // Toggle status hari Berhalangan (Uzur) menggunakan catatan metadata laporan yang ada
+      if (req.body?.uzurToggle === true || kegiatanId === UZUR_SENTINEL_KEGIATAN_ID) {
+        const uzurAktif = Boolean(req.body?.uzurAktif);
+        const uzurNoteRaw = cleanStr(req.body?.catatanTambahan ?? req.body?.catatan, 160) || null;
+        const existingUzur = store.laporanKegiatanRumah.find(
+          (l) =>
+            l.santriId === santri.id &&
+            l.tanggal === tanggal &&
+            l.kegiatanId === UZUR_SENTINEL_KEGIATAN_ID
+        );
+        const prevUzur = parseUzurDayCatatan(existingUzur?.catatan).active;
+        const nextCatatan = formatUzurDayCatatan(uzurAktif, uzurNoteRaw);
+
+        if (isAuthorizedCorrection) {
+          store.addAuditLog({
+            aksi:
+              isSuperadmin && req.body?.superadminOverride === true
+                ? 'OVERRIDE_CHECKLIST_LIBURAN'
+                : 'KOREKSI_CHECKLIST_LIBURAN',
+            kategori: 'Mode Liburan',
+            aktorId: user.id,
+            aktorNama: user.nama,
+            aktorRole: user.role,
+            target: `${santri.nama} (${tanggal})`,
+            detail: `Koreksi manual status hari Berhalangan (Uzur): ${
+              prevUzur ? 'Aktif' : 'Nonaktif'
+            } -> ${uzurAktif ? 'Aktif' : 'Nonaktif'}. Catatan: ${catatan}`,
+            status: 'berhasil',
+          });
+        }
+
+        if (existingUzur) {
+          existingUzur.status = 'belum';
+          existingUzur.waktuPengisian = uzurAktif ? nowIso : null;
+          existingUzur.catatan = nextCatatan;
+          res.json({ data: existingUzur });
+          return;
+        }
+
+        const createdUzur = {
+          id: genId('lkr'),
+          periodeLiburanId: config.id,
+          santriId: santri.id,
+          namaSantri: santri.nama,
+          tanggal,
+          kegiatanId: UZUR_SENTINEL_KEGIATAN_ID,
+          namaKegiatan: 'Status Berhalangan (Uzur)',
+          status: 'belum' as const,
+          waktuPengisian: uzurAktif ? nowIso : null,
+          catatan: nextCatatan,
+        };
+        store.laporanKegiatanRumah.unshift(createdUzur);
+        res.status(201).json({ data: createdUzur });
+        return;
+      }
+
       const kegiatan = store.kegiatanRumahMaster.find((k) => k.id === kegiatanId);
       if (!kegiatan) {
         res.status(404).json({ error: 'Kegiatan harian tidak ditemukan.' });
         return;
       }
+
+      const alasanRaw = cleanStr(req.body?.alasanTidakDilaksanakan, 40);
+      const alasanValid = TIDAK_DILAKSANAKAN_REASONS.includes(
+        alasanRaw as TidakDilaksanakanReason
+      )
+        ? (alasanRaw as TidakDilaksanakanReason)
+        : null;
+      const catatanTambahan = cleanStr(req.body?.catatanTambahan, 140) || null;
+
+      if (!isAuthorizedCorrection && status === 'belum' && !alasanValid) {
+        res.status(400).json({
+          error: `Pilih alasan singkat (${TIDAK_DILAKSANAKAN_REASONS.join(', ')}) untuk status Tidak dilaksanakan.`,
+        });
+        return;
+      }
+
+      const uzurRecordForDay = store.laporanKegiatanRumah.find(
+        (l) =>
+          l.santriId === santri.id &&
+          l.tanggal === tanggal &&
+          l.kegiatanId === UZUR_SENTINEL_KEGIATAN_ID
+      );
+      const isUzurDay = parseUzurDayCatatan(uzurRecordForDay?.catatan).active;
 
       const existing = store.laporanKegiatanRumah.find(
         (l) =>
@@ -7989,7 +8101,16 @@ export function createApiRouter(): Router {
           selectedDate: tanggal,
           serverTodayDate: today,
           serverMinutesOfDay: serverNow.minutesOfDay,
+          isUzurDay,
+          kategori: kegiatan.kategori,
         });
+        if (windowEval.state === 'uzur_exempt') {
+          res.status(403).json({
+            error:
+              'Hari ini ditandai Berhalangan (Uzur). Item ibadah khusus dikecualikan dari status mangkir/takzir.',
+          });
+          return;
+        }
         if (windowEval.state === 'before_start') {
           res.status(403).json({
             error: `${windowEval.label}. Centang hanya dibuka sesuai rentang jadwal WIB.`,
@@ -8010,12 +8131,23 @@ export function createApiRouter(): Router {
         }
       }
 
-      const nowIso = serverNow.iso;
       const prevStatus: 'sudah' | 'belum' = existing?.status === 'sudah' ? 'sudah' : 'belum';
+      const finalCatatan =
+        status === 'sudah'
+          ? isAuthorizedCorrection
+            ? catatan
+            : null
+          : alasanValid
+          ? formatTidakDilaksanakanCatatan(
+              alasanValid,
+              catatanTambahan || (isAuthorizedCorrection ? catatan : null)
+            )
+          : catatan;
 
       if (isAuthorizedCorrection) {
         const prevLabel = prevStatus === 'sudah' ? 'Sudah dilaksanakan' : 'Tidak dilaksanakan';
         const nextLabel = status === 'sudah' ? 'Sudah dilaksanakan' : 'Tidak dilaksanakan';
+        const reasonDetail = alasanValid ? ` (Alasan: ${alasanValid})` : '';
         store.addAuditLog({
           aksi: isSuperadmin && req.body?.superadminOverride === true
             ? 'OVERRIDE_CHECKLIST_LIBURAN'
@@ -8025,7 +8157,7 @@ export function createApiRouter(): Router {
           aktorNama: user.nama,
           aktorRole: user.role,
           target: `${santri.nama} (${tanggal})`,
-          detail: `Koreksi manual ${kegiatan.nama}: ${prevLabel} -> ${nextLabel}. Catatan: ${catatan}`,
+          detail: `Koreksi manual ${kegiatan.nama}: ${prevLabel} -> ${nextLabel}${reasonDetail}. Catatan: ${catatan}`,
           status: 'berhasil',
         });
       }
@@ -8038,7 +8170,7 @@ export function createApiRouter(): Router {
               ? existing.waktuPengisian
               : nowIso
             : null;
-        existing.catatan = catatan;
+        existing.catatan = finalCatatan;
         res.json({ data: existing });
         return;
       }
@@ -8053,7 +8185,7 @@ export function createApiRouter(): Router {
         namaKegiatan: kegiatan.nama,
         status: status as 'sudah' | 'belum',
         waktuPengisian: status === 'sudah' ? nowIso : null,
-        catatan,
+        catatan: finalCatatan,
       };
       store.laporanKegiatanRumah.unshift(created);
       res.status(201).json({ data: created });
