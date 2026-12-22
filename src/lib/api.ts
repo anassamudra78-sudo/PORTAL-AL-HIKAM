@@ -280,8 +280,9 @@ export async function changeOwnPassword(currentPassword: string, newPassword: st
 export async function enrollMySantriFace(payload: {
   faceDescriptor: number[];
   faceThumbnail: string;
+  faceModelVersion?: string;
 }) {
-  return apiRequest<{ data: import('../shared/types').SantriRecord }>('/api/santri/me/face', {
+  return apiRequest<{ ok?: boolean; data: import('../shared/types').SantriRecord }>('/api/santri/me/face', {
     method: 'PATCH',
     body: payload,
   });
@@ -289,7 +290,7 @@ export async function enrollMySantriFace(payload: {
 
 export async function enrollSantriFaceByStaff(
   santriId: string,
-  payload: { faceDescriptor: number[]; faceThumbnail: string }
+  payload: { faceDescriptor: number[]; faceThumbnail: string; faceModelVersion?: string }
 ) {
   return apiRequest<{ ok?: boolean; data: import('../shared/types').SantriRecord }>(
     `/api/santri/${encodeURIComponent(santriId)}/face`,

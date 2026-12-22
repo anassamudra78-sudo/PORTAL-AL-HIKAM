@@ -2,8 +2,8 @@ import jsQR from 'jsqr';
 import type { SantriRecord } from '../shared/types';
 import {
   compareCaptureAgainstSantriSamples,
-  FACE_MATCH_MIN_MARGIN,
-  FACE_MATCH_MIN_SCORE,
+  FACE_MATCH_MAX_DISTANCE,
+  FACE_MATCH_MIN_MARGIN_DISTANCE,
   getNormalizedSamplesForSantri,
   isValidFaceDescriptorStrict,
 } from './faceBiometric';
@@ -177,8 +177,7 @@ export interface MultiFaceMatchResult {
   santri: SantriRecord;
   score: number;
   distance: number;
-  margin: number;
-  dimension: number;
+  margin: number; // selisih jarak Euclidean santri #2 - #1
   sampleCount: number;
 }
 
@@ -194,15 +193,14 @@ export interface FaceMatchEvaluation {
 }
 
 /**
- * Evaluasi ketat kecocokan wajah terhadap seluruh santri terdaftar (multi-sampel per santri/NIS):
- * - Memvalidasi format/panjang descriptor (128-D atau legacy 64-D) dan L2-normalization.
- * - Mengelompokkan sampel per santri sehingga margin dihitung antara santri #1 vs #2.
- * - Menerapkan ambang skor ketat (FACE_MATCH_MIN_SCORE) dan margin pemisah (FACE_MATCH_MIN_MARGIN).
+ * Evaluasi ketat kecocokan embedding neural 128-D terhadap santri terdaftar (multi-sampel per santri/NIS):
+ * - Mengabaikan profil canvas lama (hanya membaca faceModelVersion === 'faceapi_neural_v1').
+ * - Mengelompokkan sampel per santri sehingga margin jarak dihitung antar santri #1 vs #2.
+ * - Wajib jarak Euclidean <= FACE_MATCH_MAX_DISTANCE dan margin >= FACE_MATCH_MIN_MARGIN_DISTANCE.
  */
 export function evaluateBestFaceMatch(
   descriptor: number[],
-  santriList: SantriRecord[],
-  legacyDescriptor?: number[]
+  santriList: SantriRecord[]
 ): FaceMatchEvaluation {
   if (!isValidFaceDescriptorStrict(descriptor)) {
     return {
@@ -211,11 +209,10 @@ export function evaluateBestFaceMatch(
       bestScore: 0,
       secondScore: 0,
       margin: 0,
-      distance: 1,
+      distance: 2,
     };
   }
 
-  // Kelompokkan profil valid berdasarkan kunci santri (NIS bila tersedia, selain itu ID)
   const grouped = new Map<string, { santri: SantriRecord; sampleCount: number }>();
   for (const s of santriList) {
     if (!s.faceEnrolled) continue;
@@ -235,7 +232,7 @@ export function evaluateBestFaceMatch(
       bestScore: 0,
       secondScore: 0,
       margin: 0,
-      distance: 1,
+      distance: 2,
     };
   }
 
@@ -243,45 +240,49 @@ export function evaluateBestFaceMatch(
     santri: SantriRecord;
     score: number;
     distance: number;
-    dimension: number;
     sampleCount: number;
   } | null = null;
+  let secondDistance = 2;
   let secondScore = 0;
 
   for (const entry of enrolledGroups) {
-    const res = compareCaptureAgainstSantriSamples(
-      { descriptor, legacyDescriptor },
-      entry.santri
-    );
-    if (res.dimension === 0) continue;
-    if (!bestCandidate || res.score > bestCandidate.score) {
+    const res = compareCaptureAgainstSantriSamples({ descriptor }, entry.santri);
+    if (!bestCandidate || res.distance < bestCandidate.distance) {
+      secondDistance = bestCandidate?.distance ?? 2;
       secondScore = bestCandidate?.score ?? 0;
       bestCandidate = {
         santri: entry.santri,
         score: res.score,
         distance: res.distance,
-        dimension: res.dimension,
         sampleCount: entry.sampleCount,
       };
-    } else if (res.score > secondScore) {
+    } else if (res.distance < secondDistance) {
+      secondDistance = res.distance;
       secondScore = res.score;
     }
   }
 
-  if (!bestCandidate || bestCandidate.score < FACE_MATCH_MIN_SCORE) {
+  if (!bestCandidate || bestCandidate.distance > FACE_MATCH_MAX_DISTANCE) {
+    const distMargin =
+      bestCandidate && enrolledGroups.length > 1
+        ? Number((secondDistance - bestCandidate.distance).toFixed(4))
+        : 0;
     return {
       status: 'unrecognized',
       best: null,
       bestScore: bestCandidate?.score ?? 0,
       secondScore,
-      margin: bestCandidate ? bestCandidate.score - secondScore : 0,
-      distance: bestCandidate?.distance ?? 1,
+      margin: distMargin,
+      distance: bestCandidate?.distance ?? 2,
     };
   }
 
   const margin =
-    enrolledGroups.length > 1 ? bestCandidate.score - secondScore : bestCandidate.score;
-  if (enrolledGroups.length > 1 && margin < FACE_MATCH_MIN_MARGIN) {
+    enrolledGroups.length > 1
+      ? Number((secondDistance - bestCandidate.distance).toFixed(4))
+      : Number((1 - bestCandidate.distance).toFixed(4));
+
+  if (enrolledGroups.length > 1 && margin < FACE_MATCH_MIN_MARGIN_DISTANCE) {
     return {
       status: 'ambiguous',
       best: null,
@@ -299,7 +300,6 @@ export function evaluateBestFaceMatch(
       score: bestCandidate.score,
       distance: bestCandidate.distance,
       margin,
-      dimension: bestCandidate.dimension,
       sampleCount: bestCandidate.sampleCount,
     },
     bestScore: bestCandidate.score,
@@ -310,13 +310,12 @@ export function evaluateBestFaceMatch(
 }
 
 /**
- * Mencari kecocokan wajah terbaik di antara seluruh santri yang sudah mendaftarkan wajah.
+ * Mencari kecocokan wajah neural terbaik di antara seluruh santri yang sudah mendaftarkan wajah.
  */
 export function findBestFaceMatch(
   descriptor: number[],
-  santriList: SantriRecord[],
-  legacyDescriptor?: number[]
+  santriList: SantriRecord[]
 ): MultiFaceMatchResult | null {
-  const outcome = evaluateBestFaceMatch(descriptor, santriList, legacyDescriptor);
+  const outcome = evaluateBestFaceMatch(descriptor, santriList);
   return outcome.status === 'matched' ? outcome.best : null;
 }

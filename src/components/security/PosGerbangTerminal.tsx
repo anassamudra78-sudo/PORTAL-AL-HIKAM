@@ -30,9 +30,13 @@ import type {
 } from '../../shared/types';
 import { apiRequest, deleteSantriFaceByStaff, enrollSantriFaceByStaff } from '../../lib/api';
 import {
+  ensureNeuralFaceModelsLoaded,
   extractFaceCaptureFromVideo,
+  type FaceModelLoadState,
   getNormalizedSamplesForSantri,
+  isLegacyCanvasFaceProfile,
   isValidFaceDescriptorStrict,
+  NEURAL_FACE_MODEL_VERSION,
   stopMediaStream,
 } from '../../lib/faceBiometric';
 import {
@@ -851,6 +855,12 @@ export function PosGerbangTerminal({
   const lastQrNoticeRef = useRef<{ raw: string; at: number } | null>(null);
   const lastEnrollLockQrRef = useRef<{ santriId: string; at: number } | null>(null);
   const retryFlushInFlightRef = useRef(false);
+  const faceInferInFlightRef = useRef(false);
+  const cameraActiveRef = useRef(cameraActive);
+  const [faceModelState, setFaceModelState] = useState<FaceModelLoadState>('idle');
+  const faceModelStateRef = useRef<FaceModelLoadState>('idle');
+  cameraActiveRef.current = cameraActive;
+  faceModelStateRef.current = faceModelState;
   const retryQueueKey = useMemo(() => buildRetryQueueStorageKey(user.id), [user.id]);
   const dedupStorageKey = useMemo(() => buildDailyDedupStorageKey(user.id), [user.id]);
 
@@ -916,9 +926,11 @@ export function PosGerbangTerminal({
           continue;
         }
         const enrolledSynced = Boolean(serverItem.faceEnrolled) === Boolean(ov.faceEnrolled);
+        const versionSynced =
+          !ov.faceEnrolled || (serverItem.faceModelVersion ?? '') === (ov.faceModelVersion ?? '');
         const enrolledAtSynced =
           !ov.faceEnrolled || (serverItem.faceEnrolledAt ?? '') === (ov.faceEnrolledAt ?? '');
-        if (enrolledSynced && enrolledAtSynced) {
+        if (enrolledSynced && versionSynced && enrolledAtSynced) {
           changed = true;
           continue;
         }
@@ -1261,6 +1273,23 @@ export function PosGerbangTerminal({
       stopCameraRef.current();
     };
   }, [open]);
+
+  // Lazy-load model neural (tinyFaceDetector + faceLandmark68Net + faceRecognitionNet) saat kamera aktif
+  useEffect(() => {
+    if (!open || !cameraActive) return;
+    let cancelled = false;
+    setFaceModelState((prev) => (prev === 'ready' ? 'ready' : 'loading'));
+    void ensureNeuralFaceModelsLoaded()
+      .then(() => {
+        if (!cancelled) setFaceModelState('ready');
+      })
+      .catch(() => {
+        if (!cancelled) setFaceModelState('error');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, cameraActive]);
 
   // Muat awal konfigurasi liburan & log gerbang sekali per pembukaan modal (tidak pernah menimpa draft pengguna)
   useEffect(() => {
@@ -2293,75 +2322,94 @@ export function PosGerbangTerminal({
           return;
         }
 
-        // 2. Lapisan Verifikasi/Percepatan Wajah: quality gate + descriptor ketat + margin kandidat + 3 frame beruntun
-        try {
-          const capture = extractFaceCaptureFromVideo(video, {
-            thumbCanvas: faceThumbCanvasRef.current,
-            roiCanvas: faceRoiCanvasRef.current,
-          });
-          if (!capture.quality.ok) {
-            faceStreakRef.current = null;
-            unrecognizedStreakRef.current = 0;
-            return;
-          }
+        // 2. Lapisan Verifikasi/Percepatan Wajah Neural (128-D L2-normalized, async non-overlap, 3 frame beruntun)
+        if (faceModelStateRef.current !== 'ready' || faceInferInFlightRef.current) {
+          return;
+        }
+        faceInferInFlightRef.current = true;
+        void (async () => {
+          try {
+            const capture = await extractFaceCaptureFromVideo(video, {
+              thumbCanvas: faceThumbCanvasRef.current,
+              roiCanvas: faceRoiCanvasRef.current,
+            });
+            // Abaikan hasil async bila kamera berhenti, tab berubah, dialog terbuka, atau sedang cooldown
+            if (
+              !cameraActiveRef.current ||
+              activeTabRef.current !== 'verifikasi' ||
+              processingRef.current ||
+              Date.now() < cooldownUntilRef.current ||
+              (gateModeRef.current === 'keluar' && pendingCheckoutRef.current) ||
+              (gateModeRef.current === 'liburan' &&
+                (pendingLiburanRef.current || liburanFormOpenRef.current))
+            ) {
+              return;
+            }
+            if (!capture.quality.ok) {
+              faceStreakRef.current = null;
+              unrecognizedStreakRef.current = 0;
+              return;
+            }
 
-          const evaluation = evaluateBestFaceMatch(
-            capture.descriptor,
-            santriListRef.current,
-            capture.legacyDescriptor
-          );
-          if (evaluation.status !== 'matched' || !evaluation.best) {
-            faceStreakRef.current = null;
-            if (evaluation.status === 'ambiguous' || evaluation.status === 'unrecognized') {
-              unrecognizedStreakRef.current += 1;
-              const now = Date.now();
-              if (
-                unrecognizedStreakRef.current >= REQUIRED_UNRECOGNIZED_FRAMES &&
-                now - lastUnrecognizedNoticeAtRef.current > 4000
-              ) {
-                lastUnrecognizedNoticeAtRef.current = now;
-                unrecognizedStreakRef.current = 0;
-                setScanBanner({
-                  tone: 'info',
-                  text: FACE_UNRECOGNIZED_MESSAGE,
+            const evaluation = evaluateBestFaceMatch(
+              capture.descriptor,
+              santriListRef.current
+            );
+            if (evaluation.status !== 'matched' || !evaluation.best) {
+              faceStreakRef.current = null;
+              if (evaluation.status === 'ambiguous' || evaluation.status === 'unrecognized') {
+                unrecognizedStreakRef.current += 1;
+                const now = Date.now();
+                if (
+                  unrecognizedStreakRef.current >= REQUIRED_UNRECOGNIZED_FRAMES &&
+                  now - lastUnrecognizedNoticeAtRef.current > 4000
+                ) {
+                  lastUnrecognizedNoticeAtRef.current = now;
+                  unrecognizedStreakRef.current = 0;
+                  setScanBanner({
+                    tone: 'info',
+                    text: FACE_UNRECOGNIZED_MESSAGE,
+                  });
+                }
+              }
+              return;
+            }
+
+            unrecognizedStreakRef.current = 0;
+            const best = evaluation.best;
+            const prevStreak = faceStreakRef.current;
+            if (prevStreak && prevStreak.santriId === best.santri.id) {
+              const nextCount = prevStreak.count + 1;
+              faceStreakRef.current = {
+                santriId: best.santri.id,
+                count: nextCount,
+                lastScore: best.score,
+                lastDistance: best.distance,
+                lastMargin: best.margin,
+              };
+              if (nextCount >= REQUIRED_FACE_STABILITY_FRAMES) {
+                faceStreakRef.current = null;
+                void processGateVerification(best.santri, 'Verifikasi Wajah', best.score, {
+                  distance: best.distance,
+                  margin: best.margin,
                 });
               }
+            } else {
+              faceStreakRef.current = {
+                santriId: best.santri.id,
+                count: 1,
+                lastScore: best.score,
+                lastDistance: best.distance,
+                lastMargin: best.margin,
+              };
             }
-            return;
+          } catch {
+            // Abaikan frame yang belum siap
+            faceStreakRef.current = null;
+          } finally {
+            faceInferInFlightRef.current = false;
           }
-
-          unrecognizedStreakRef.current = 0;
-          const best = evaluation.best;
-          const prevStreak = faceStreakRef.current;
-          if (prevStreak && prevStreak.santriId === best.santri.id) {
-            const nextCount = prevStreak.count + 1;
-            faceStreakRef.current = {
-              santriId: best.santri.id,
-              count: nextCount,
-              lastScore: best.score,
-              lastDistance: best.distance,
-              lastMargin: best.margin,
-            };
-            if (nextCount >= REQUIRED_FACE_STABILITY_FRAMES) {
-              faceStreakRef.current = null;
-              void processGateVerification(best.santri, 'Verifikasi Wajah', best.score, {
-                distance: best.distance,
-                margin: best.margin,
-              });
-            }
-          } else {
-            faceStreakRef.current = {
-              santriId: best.santri.id,
-              count: 1,
-              lastScore: best.score,
-              lastDistance: best.distance,
-              lastMargin: best.margin,
-            };
-          }
-        } catch {
-          // Abaikan frame yang belum siap
-          faceStreakRef.current = null;
-        }
+        })();
       } else if (tab === 'daftar') {
         // Tab Daftar Wajah: pindai QR Code untuk mengunci data santri secara otomatis
         const decodedQr = decodeQrFromVideo(video, qrCanvasRef.current);
@@ -2422,7 +2470,7 @@ export function PosGerbangTerminal({
     setEnrolling(true);
     setEnrollBanner(null);
     try {
-      const capture = extractFaceCaptureFromVideo(videoRef.current, {
+      const capture = await extractFaceCaptureFromVideo(videoRef.current, {
         thumbCanvas: faceThumbCanvasRef.current,
         roiCanvas: faceRoiCanvasRef.current,
       });
@@ -2430,7 +2478,7 @@ export function PosGerbangTerminal({
         playGateTone('error');
         setEnrollBanner({
           tone: 'error',
-          text: `Kualitas gambar belum memenuhi syarat (${capture.quality.reason || 'ulangi'}). Posisikan wajah utuh di tengah bingkai dengan cahaya cukup.`,
+          text: `Kualitas gambar belum memenuhi syarat (${capture.quality.reason || 'ulangi'}). Posisikan wajah utuh menghadap lurus ke kamera.`,
         });
         return;
       }
@@ -2438,15 +2486,17 @@ export function PosGerbangTerminal({
       const res = await enrollSantriFaceByStaff(lockedEnrollSantri.id, {
         faceDescriptor: capture.descriptor,
         faceThumbnail: capture.thumbnail,
+        faceModelVersion: NEURAL_FACE_MODEL_VERSION,
       });
 
       if (
         !res?.data?.id ||
         res.data.id !== lockedEnrollSantri.id ||
         res.data.faceEnrolled !== true ||
+        res.data.faceModelVersion !== NEURAL_FACE_MODEL_VERSION ||
         !isValidFaceDescriptorStrict(res.data.faceDescriptor)
       ) {
-        throw new Error('Server belum mengonfirmasi penyimpanan profil wajah yang valid. Ulangi perekaman.');
+        throw new Error('Server belum mengonfirmasi penyimpanan embedding neural 128-D yang valid. Ulangi perekaman.');
       }
 
       playGateTone('success');
@@ -2457,6 +2507,7 @@ export function PosGerbangTerminal({
           faceEnrolled: true,
           faceDescriptor: res.data.faceDescriptor,
           faceSamples: res.data.faceSamples,
+          faceModelVersion: res.data.faceModelVersion,
           faceThumbnail: res.data.faceThumbnail,
           faceEnrolledAt: res.data.faceEnrolledAt,
         },
@@ -2504,6 +2555,7 @@ export function PosGerbangTerminal({
           faceEnrolled: false,
           faceDescriptor: undefined,
           faceSamples: undefined,
+          faceModelVersion: undefined,
           faceThumbnail: undefined,
           faceEnrolledAt: undefined,
         },
@@ -2639,6 +2691,16 @@ export function PosGerbangTerminal({
                       : 'Mode Kembali · Auto-catat khusus izin KELUAR aktif'
                     : 'Arahkan Kartu QR Santri untuk mengunci profil'}
                 </p>
+                {faceModelState === 'loading' && (
+                  <p className="mt-1.5 px-2.5 py-0.5 rounded bg-black/70 text-[10px] font-medium text-[#F4D87A]">
+                    Memuat model wajah neural...
+                  </p>
+                )}
+                {faceModelState === 'error' && (
+                  <p className="mt-1.5 px-2.5 py-0.5 rounded bg-rose-950/85 text-[10px] font-medium text-rose-200">
+                    Model wajah gagal dimuat — gunakan QR/NIS atau ketik Nama
+                  </p>
+                )}
               </div>
             </>
           ) : (
@@ -3841,13 +3903,11 @@ export function PosGerbangTerminal({
                     ) : (
                       <div className="max-h-72 overflow-y-auto divide-y divide-[#143B2E] pr-0.5">
                         {managedFaceSantriList.map((s) => {
+                          const isLegacyCanvas = isLegacyCanvasFaceProfile(s);
                           const normalizedSamples = s.faceEnrolled
                             ? getNormalizedSamplesForSantri(s)
                             : [];
                           const hasValidDescriptor = normalizedSamples.length > 0;
-                          const sampleDim = hasValidDescriptor
-                            ? normalizedSamples[0].length
-                            : 0;
                           const isConfirming = confirmDeleteFaceId === s.id;
                           const isDeletingThis = deletingFaceId === s.id;
                           const kelasLabel = s.namaKelas?.trim() || '-';
@@ -3897,12 +3957,16 @@ export function PosGerbangTerminal({
                                         <span className="inline-flex flex-wrap items-center gap-1 text-emerald-300 font-medium">
                                           <CheckCircle2 className="w-3 h-3 shrink-0" />
                                           <span>
-                                            Terdaftar · {normalizedSamples.length} sampel ({sampleDim}-D
-                                            {sampleDim === 64 ? ' lama' : ''})
+                                            Neural 128-D · {normalizedSamples.length} sampel
                                             {s.faceEnrolledAt
                                               ? ` · ${formatCompactDateTime(s.faceEnrolledAt)}`
                                               : ''}
                                           </span>
+                                        </span>
+                                      ) : isLegacyCanvas ? (
+                                        <span className="inline-flex items-center gap-1 text-amber-300 font-medium">
+                                          <AlertCircle className="w-3 h-3 shrink-0" />
+                                          <span>Format lama (canvas) — wajib rekam ulang</span>
                                         </span>
                                       ) : (
                                         <span className="inline-flex items-center gap-1 text-amber-300 font-medium">

@@ -16,9 +16,11 @@ import type { PerizinanRecord, SantriRecord, UserAccount } from '../../shared/ty
 import { enrollMySantriFace, enrollSantriFaceByStaff } from '../../lib/api';
 import {
   compareCaptureAgainstSantriSamples,
+  ensureNeuralFaceModelsLoaded,
   extractFaceCaptureFromVideo,
   getNormalizedSamplesForSantri,
   isValidFaceDescriptorStrict,
+  NEURAL_FACE_MODEL_VERSION,
   stopMediaStream,
 } from '../../lib/faceBiometric';
 
@@ -231,19 +233,20 @@ export function FaceGatewayPanel({
     ) {
       setStatusNotice({
         tone: 'error',
-        text: 'Profil wajah santri belum terdaftar atau formatnya tidak valid — daftar ulang wajah atau gunakan QR/NIS.',
+        text: 'Profil wajah neural santri belum terdaftar atau masih format lama — daftar ulang wajah atau gunakan QR/NIS.',
       });
       return;
     }
     if (!videoRef.current || !cameraActive) {
       await startCamera();
+      void ensureNeuralFaceModelsLoaded().catch(() => undefined);
       return;
     }
 
     setProcessing(true);
     setStatusNotice(null);
     try {
-      const capture = extractFaceCaptureFromVideo(videoRef.current);
+      const capture = await extractFaceCaptureFromVideo(videoRef.current);
       if (!capture.quality.ok) {
         setStatusNotice({
           tone: 'error',
@@ -255,7 +258,6 @@ export function FaceGatewayPanel({
       const match = compareCaptureAgainstSantriSamples(
         {
           descriptor: capture.descriptor,
-          legacyDescriptor: capture.legacyDescriptor,
         },
         verifyTargetSantri
       );
@@ -263,7 +265,7 @@ export function FaceGatewayPanel({
       if (!match.matched) {
         setStatusNotice({
           tone: 'error',
-          text: `Tidak Dikenali — Scan QR/NIS atau ulangi (skor ${match.score}%).`,
+          text: `Tidak Dikenali — Scan QR/NIS atau ulangi (skor ${match.score}%, jarak ${match.distance.toFixed(2)}).`,
         });
         return;
       }
@@ -298,6 +300,7 @@ export function FaceGatewayPanel({
 
     if (!cameraActive) {
       await startCamera();
+      void ensureNeuralFaceModelsLoaded().catch(() => undefined);
       return;
     }
 
@@ -306,11 +309,11 @@ export function FaceGatewayPanel({
     setProcessing(true);
     setStatusNotice(null);
     try {
-      const capture = extractFaceCaptureFromVideo(videoRef.current);
+      const capture = await extractFaceCaptureFromVideo(videoRef.current);
       if (!capture.quality.ok) {
         setStatusNotice({
           tone: 'error',
-          text: `Kualitas foto wajah belum memadai (${capture.quality.reason || 'ulangi'}). Posisikan wajah utuh di tengah bingkai dengan cahaya cukup.`,
+          text: `Kualitas foto wajah belum memadai (${capture.quality.reason || 'ulangi'}). Posisikan wajah utuh menghadap lurus ke kamera.`,
         });
         return;
       }
@@ -320,25 +323,28 @@ export function FaceGatewayPanel({
         ? await enrollMySantriFace({
             faceDescriptor: capture.descriptor,
             faceThumbnail: capture.thumbnail,
+            faceModelVersion: NEURAL_FACE_MODEL_VERSION,
           })
         : await enrollSantriFaceByStaff(enrollTargetSantri.id, {
             faceDescriptor: capture.descriptor,
             faceThumbnail: capture.thumbnail,
+            faceModelVersion: NEURAL_FACE_MODEL_VERSION,
           });
 
       if (
         !res?.data?.id ||
         res.data.faceEnrolled !== true ||
+        res.data.faceModelVersion !== NEURAL_FACE_MODEL_VERSION ||
         !isValidFaceDescriptorStrict(res.data.faceDescriptor)
       ) {
-        throw new Error('Server belum mengonfirmasi penyimpanan profil wajah yang valid. Ulangi perekaman.');
+        throw new Error('Server belum mengonfirmasi penyimpanan embedding neural 128-D yang valid. Ulangi perekaman.');
       }
 
       stopCamera();
       await onSantriEnrolled(res.data);
       setStatusNotice({
         tone: 'success',
-        text: `Profil wajah ${res.data.nama} berhasil direkam & terverifikasi tersimpan.`,
+        text: `Profil wajah neural ${res.data.nama} berhasil direkam & terverifikasi tersimpan.`,
       });
     } catch (err) {
       setStatusNotice({

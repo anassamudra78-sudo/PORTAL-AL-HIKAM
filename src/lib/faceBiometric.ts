@@ -1,46 +1,103 @@
+export const NEURAL_FACE_MODEL_VERSION = 'faceapi_neural_v1';
+export const FACE_MODELS_BASE_URI = '/models';
 export const EXPECTED_FACE_DESCRIPTOR_LENGTH = 128;
-export const LEGACY_FACE_DESCRIPTOR_LENGTH = 64;
 export const MAX_FACE_SAMPLES_PER_SANTRI = 4;
-export const FACE_MATCH_MIN_COSINE = 0.68;
-export const FACE_MATCH_MIN_SCORE = 84; // round(((0.68 + 1) / 2) * 100)
-export const FACE_MATCH_MIN_MARGIN = 6; // jarak skor minimum antara kandidat santri #1 vs #2
-export const FACE_MIN_DETECTION_SCORE = 55;
-export const FACE_MIN_FRONTAL_SYMMETRY = 0.42;
+
+// Ambang ketat untuk embedding neural 128-D L2-normalized (jarak Euclidean unit-vector)
+// Pada embedding FaceNet / face-api.js ter-normalisasi L2:
+// orang yang sama umumnya < 0.48, orang berbeda umumnya > 0.60.
+export const FACE_MATCH_MAX_DISTANCE = 0.48;
+export const FACE_MATCH_MIN_MARGIN_DISTANCE = 0.06;
+export const FACE_MATCH_MIN_DETECTION_SCORE = 0.65;
+export const FACE_MIN_BBOX_RATIO = 0.22;
+export const FACE_MIN_BBOX_PX = 96;
+export const FACE_EDGE_MARGIN_RATIO = 0.03;
+export const FACE_MAX_ROLL_DEGREES = 18;
+export const FACE_MIN_YAW_SYMMETRY = 0.45;
+export const TINY_FACE_INPUT_SIZE = 320;
+export const TINY_FACE_SCORE_THRESHOLD = 0.55;
+
+export type FaceModelLoadState = 'idle' | 'loading' | 'ready' | 'error';
 
 export interface FaceCaptureQuality {
   ok: boolean;
   reason: string | null;
-  edgeEnergy: number;
-  lumaStdDev: number;
-  centerContrastRatio: number;
-  frontalSymmetry: number;
-  detectionScore: number;
+  detectionScore: number; // 0..100
+  boxWidthRatio: number;
+  rollDegrees: number;
+  yawSymmetry: number;
 }
 
 export interface FaceCaptureResult {
-  descriptor: number[]; // 128-D L2-normalized local descriptor
-  legacyDescriptor: number[]; // 64-D L2-normalized backward-compat descriptor
+  descriptor: number[]; // 128-D L2-normalized neural embedding
+  modelVersion: string;
   thumbnail: string;
   averageLuminance: number;
-  contrastSpread: number;
-  lumaStdDev: number;
-  edgeEnergy: number;
-  centerContrastRatio: number;
-  frontalSymmetry: number;
   detectionScore: number;
   quality: FaceCaptureQuality;
 }
 
 export interface FaceMatchResult {
-  score: number;
+  score: number; // 0..100 (diturunkan dari cosine pada vektor unit)
   cosine: number;
-  distance: number;
+  distance: number; // jarak Euclidean pada embedding L2-normalized
   matched: boolean;
-  dimension: number;
+  modelVersion: string;
+}
+
+type FaceApiModule = typeof import('@vladmandic/face-api');
+
+let cachedFaceApi: FaceApiModule | null = null;
+let modelLoadPromise: Promise<FaceApiModule> | null = null;
+let currentModelState: FaceModelLoadState = 'idle';
+let currentModelError: string | null = null;
+
+export function getFaceModelLoadState(): { state: FaceModelLoadState; error: string | null } {
+  return { state: currentModelState, error: currentModelError };
 }
 
 /**
- * Normalisasi L2 vektor descriptor wajah agar stabil di berbagai kamera/pencahayaan.
+ * Lazy-load @vladmandic/face-api dan 3 model neural lokal dari /models
+ * (tinyFaceDetector + faceLandmark68Net + faceRecognitionNet).
+ * Hanya dipanggil saat kamera Pos Gerbang / Daftar Wajah aktif.
+ */
+export async function ensureNeuralFaceModelsLoaded(): Promise<FaceApiModule> {
+  if (cachedFaceApi && currentModelState === 'ready') {
+    return cachedFaceApi;
+  }
+  if (modelLoadPromise) {
+    return modelLoadPromise;
+  }
+
+  currentModelState = 'loading';
+  currentModelError = null;
+
+  modelLoadPromise = (async () => {
+    try {
+      const faceapi = await import('@vladmandic/face-api');
+      await Promise.all([
+        faceapi.nets.tinyFaceDetector.loadFromUri(FACE_MODELS_BASE_URI),
+        faceapi.nets.faceLandmark68Net.loadFromUri(FACE_MODELS_BASE_URI),
+        faceapi.nets.faceRecognitionNet.loadFromUri(FACE_MODELS_BASE_URI),
+      ]);
+      cachedFaceApi = faceapi;
+      currentModelState = 'ready';
+      currentModelError = null;
+      return faceapi;
+    } catch (err) {
+      modelLoadPromise = null;
+      currentModelState = 'error';
+      currentModelError =
+        err instanceof Error ? err.message : 'Gagal memuat model pengenalan wajah lokal.';
+      throw err;
+    }
+  })();
+
+  return modelLoadPromise;
+}
+
+/**
+ * Normalisasi L2 vektor embedding neural agar perbandingan Euclidean/cosine konsisten.
  */
 export function l2NormalizeVector(vector: number[]): number[] | null {
   if (!Array.isArray(vector) || vector.length === 0) return null;
@@ -52,27 +109,19 @@ export function l2NormalizeVector(vector: number[]): number[] | null {
   }
   const norm = Math.sqrt(sumSq);
   if (!Number.isFinite(norm) || norm < 1e-6) return null;
-  return vector.map((n) => Number((n / norm).toFixed(4)));
+  return vector.map((n) => Number((n / norm).toFixed(5)));
 }
 
 /**
- * Validasi ketat deskriptor wajah (mendukung 128-D standar baru atau 64-D warisan)
- * sebelum dipakai pencocokan atau disimpan.
+ * Validasi ketat embedding neural 128-D (tanpa mencampur vektor canvas lama).
  */
 export function isValidFaceDescriptorStrict(
   value: unknown,
-  expectedLength?: number
+  expectedLength: number = EXPECTED_FACE_DESCRIPTOR_LENGTH
 ): value is number[] {
-  if (!Array.isArray(value)) return false;
-  if (typeof expectedLength === 'number') {
-    if (value.length !== expectedLength) return false;
-  } else if (
-    value.length !== EXPECTED_FACE_DESCRIPTOR_LENGTH &&
-    value.length !== LEGACY_FACE_DESCRIPTOR_LENGTH
-  ) {
+  if (!Array.isArray(value) || value.length !== expectedLength) {
     return false;
   }
-
   let sumSq = 0;
   let sum = 0;
   for (let i = 0; i < value.length; i++) {
@@ -89,17 +138,35 @@ export function isValidFaceDescriptorStrict(
   }
   const mean = sum / value.length;
   const variance = Math.max(0, sumSq / value.length - mean * mean);
-  return Math.sqrt(variance) >= 0.01;
+  return Math.sqrt(variance) >= 0.005;
+}
+
+export function isNeuralFaceProfile(santri: { faceModelVersion?: unknown }): boolean {
+  return santri.faceModelVersion === NEURAL_FACE_MODEL_VERSION;
+}
+
+export function isLegacyCanvasFaceProfile(santri: {
+  faceEnrolled?: unknown;
+  faceDescriptor?: unknown;
+  faceModelVersion?: unknown;
+}): boolean {
+  return Boolean(santri.faceEnrolled) && !isNeuralFaceProfile(santri);
 }
 
 /**
- * Mengambil seluruh sampel descriptor valid milik satu santri (mendukung multi-sampel
- * lintas kamera/HP) dalam bentuk vektor L2-normalized.
+ * Mengambil seluruh sampel embedding neural 128-D L2-normalized milik satu santri.
+ * Profil lama tanpa faceModelVersion === 'faceapi_neural_v1' sengaja dikembalikan kosong
+ * agar vektor canvas lama TIDAK pernah dicampur dengan embedding neural.
  */
 export function getNormalizedSamplesForSantri(santri: {
   faceDescriptor?: unknown;
   faceSamples?: unknown;
+  faceModelVersion?: unknown;
 }): number[][] {
+  if (!isNeuralFaceProfile(santri)) {
+    return [];
+  }
+
   const result: number[][] = [];
   const rawList: unknown[] = [];
   if (Array.isArray(santri.faceSamples)) {
@@ -110,15 +177,16 @@ export function getNormalizedSamplesForSantri(santri: {
   }
 
   for (const item of rawList) {
-    if (!isValidFaceDescriptorStrict(item)) continue;
+    if (!isValidFaceDescriptorStrict(item, EXPECTED_FACE_DESCRIPTOR_LENGTH)) continue;
     const normalized = l2NormalizeVector(item);
     if (!normalized) continue;
-    // Hindari duplikat sampel yang hampir identik dalam satu santri
     const isDup = result.some((existing) => {
-      if (existing.length !== normalized.length) return false;
-      let dot = 0;
-      for (let i = 0; i < existing.length; i++) dot += existing[i] * normalized[i];
-      return dot >= 0.998;
+      let distSq = 0;
+      for (let i = 0; i < existing.length; i++) {
+        const d = existing[i] - normalized[i];
+        distSq += d * d;
+      }
+      return Math.sqrt(distSq) < 0.02;
     });
     if (!isDup) {
       result.push(normalized);
@@ -127,183 +195,210 @@ export function getNormalizedSamplesForSantri(santri: {
   return result;
 }
 
-/**
- * Mengevaluasi quality gate frame kamera: resolusi minimum kotak wajah,
- * pencahayaan, kontras, ketajaman, keterpusatan ROI (tidak terpotong tepi),
- * dan simetri wajah menghadap lurus.
- */
-export function evaluateFaceCaptureQuality(params: {
-  frameMinDim?: number;
-  averageLuminance: number;
-  contrastSpread: number;
-  lumaStdDev: number;
-  edgeEnergy: number;
-  centerContrastRatio: number;
-  frontalSymmetry: number;
-  descriptor: number[];
-}): FaceCaptureQuality {
-  const {
-    frameMinDim = 160,
-    averageLuminance,
-    contrastSpread,
-    lumaStdDev,
-    edgeEnergy,
-    centerContrastRatio,
-    frontalSymmetry,
-    descriptor,
-  } = params;
+function meanPoint(points: Array<{ x: number; y: number }>): { x: number; y: number } {
+  if (points.length === 0) return { x: 0, y: 0 };
+  let sx = 0;
+  let sy = 0;
+  for (const p of points) {
+    sx += p.x;
+    sy += p.y;
+  }
+  return { x: sx / points.length, y: sy / points.length };
+}
 
-  const sharpScore = Math.min(1, edgeEnergy / 10);
-  const contrastScore = Math.min(1, contrastSpread / 120);
-  const centerScore = Math.min(1, centerContrastRatio / 0.9);
-  const symScore = Math.min(1, Math.max(0, frontalSymmetry));
-  const lumPenalty = averageLuminance < 45 || averageLuminance > 215 ? 0.6 : 1;
-  const detectionScore = Math.round(
-    Math.max(
-      0,
-      Math.min(
-        100,
-        (sharpScore * 0.28 + contrastScore * 0.24 + centerScore * 0.24 + symScore * 0.24) *
-          100 *
-          lumPenalty
-      )
-    )
-  );
-
-  if (!isValidFaceDescriptorStrict(descriptor, EXPECTED_FACE_DESCRIPTOR_LENGTH)) {
-    return {
-      ok: false,
-      reason: 'Format deskriptor wajah tidak valid.',
-      edgeEnergy,
-      lumaStdDev,
-      centerContrastRatio,
-      frontalSymmetry,
-      detectionScore,
-    };
-  }
-  if (frameMinDim < 160) {
-    return {
-      ok: false,
-      reason: 'Ukuran kotak wajah terlalu kecil.',
-      edgeEnergy,
-      lumaStdDev,
-      centerContrastRatio,
-      frontalSymmetry,
-      detectionScore,
-    };
-  }
-  if (averageLuminance < 35) {
-    return {
-      ok: false,
-      reason: 'Pencahayaan terlalu gelap.',
-      edgeEnergy,
-      lumaStdDev,
-      centerContrastRatio,
-      frontalSymmetry,
-      detectionScore,
-    };
-  }
-  if (averageLuminance > 225) {
-    return {
-      ok: false,
-      reason: 'Gambar terlalu terang / silau.',
-      edgeEnergy,
-      lumaStdDev,
-      centerContrastRatio,
-      frontalSymmetry,
-      detectionScore,
-    };
-  }
-  if (contrastSpread < 38 || lumaStdDev < 10) {
-    return {
-      ok: false,
-      reason: 'Gambar terlalu datar atau buram.',
-      edgeEnergy,
-      lumaStdDev,
-      centerContrastRatio,
-      frontalSymmetry,
-      detectionScore,
-    };
-  }
-  if (edgeEnergy < 3.2) {
-    return {
-      ok: false,
-      reason: 'Detail wajah kurang jelas / kabur.',
-      edgeEnergy,
-      lumaStdDev,
-      centerContrastRatio,
-      frontalSymmetry,
-      detectionScore,
-    };
-  }
-  // Tolak frame yang kontrasnya hanya menumpuk di tepi (indikasi wajah terpotong/kosong di tengah)
-  if (centerContrastRatio < 0.32) {
-    return {
-      ok: false,
-      reason: 'Wajah tidak utuh di tengah bingkai.',
-      edgeEnergy,
-      lumaStdDev,
-      centerContrastRatio,
-      frontalSymmetry,
-      detectionScore,
-    };
-  }
-  // Tolak wajah yang miring ekstrem / tertutup setengah
-  if (frontalSymmetry < FACE_MIN_FRONTAL_SYMMETRY) {
-    return {
-      ok: false,
-      reason: 'Hadapkan wajah lurus ke tengah bingkai.',
-      edgeEnergy,
-      lumaStdDev,
-      centerContrastRatio,
-      frontalSymmetry,
-      detectionScore,
-    };
-  }
-  if (detectionScore < FACE_MIN_DETECTION_SCORE) {
-    return {
-      ok: false,
-      reason: 'Skor deteksi kualitas wajah belum memadai.',
-      edgeEnergy,
-      lumaStdDev,
-      centerContrastRatio,
-      frontalSymmetry,
-      detectionScore,
-    };
-  }
-
+function makeEmptyFailureCapture(reason: string, detectionScore = 0): FaceCaptureResult {
   return {
-    ok: true,
-    reason: null,
-    edgeEnergy,
-    lumaStdDev,
-    centerContrastRatio,
-    frontalSymmetry,
+    descriptor: [],
+    modelVersion: NEURAL_FACE_MODEL_VERSION,
+    thumbnail: '',
+    averageLuminance: 0,
     detectionScore,
+    quality: {
+      ok: false,
+      reason,
+      detectionScore,
+      boxWidthRatio: 0,
+      rollDegrees: 0,
+      yawSymmetry: 0,
+    },
   };
 }
 
 /**
- * Mengekstrak thumbnail terkompresi (160x160 JPEG) dan deskriptor wajah lokal
- * 128-D L2-normalized (64 fitur intensitas + 64 fitur gradien tepi lokal) serta
- * deskriptor kompatibilitas 64-D untuk mencocokkan profil lama tanpa memutus data.
- * Catatan: tidak menggunakan model neural eksternal/face-api.js.
+ * Mengekstrak embedding neural 128-D L2-normalized dari frame video menggunakan
+ * @vladmandic/face-api (tinyFaceDetector + faceLandmark68Net + faceRecognitionNet)
+ * lengkap dengan quality gate ketat (1 wajah utuh, skor deteksi, tidak terpotong,
+ * ukuran cukup, kemiringan roll & yaw lurus, serta pencahayaan ROI).
  */
-export function extractFaceCaptureFromVideo(
+export async function extractFaceCaptureFromVideo(
   video: HTMLVideoElement,
   scratch?: { thumbCanvas?: HTMLCanvasElement | null; roiCanvas?: HTMLCanvasElement | null }
-): FaceCaptureResult {
+): Promise<FaceCaptureResult> {
   const vw = video.videoWidth;
   const vh = video.videoHeight;
   if (!vw || !vh) {
-    throw new Error('Aliran kamera belum siap. Tunggu sesaat lalu coba lagi.');
+    return makeEmptyFailureCapture('Aliran kamera belum siap.');
   }
 
-  const squareSize = Math.min(vw, vh);
-  const sx = Math.floor((vw - squareSize) / 2);
-  const sy = Math.floor((vh - squareSize) / 2);
+  const faceapi = await ensureNeuralFaceModelsLoaded();
 
-  // 1. Thumbnail terkompresi 160x160 (~6-14 KB)
+  const detections = await faceapi
+    .detectAllFaces(
+      video,
+      new faceapi.TinyFaceDetectorOptions({
+        inputSize: TINY_FACE_INPUT_SIZE,
+        scoreThreshold: TINY_FACE_SCORE_THRESHOLD,
+      })
+    )
+    .withFaceLandmarks()
+    .withFaceDescriptors();
+
+  if (!detections || detections.length === 0) {
+    return makeEmptyFailureCapture('Wajah belum terdeteksi di dalam bingkai.');
+  }
+
+  if (detections.length > 1) {
+    return makeEmptyFailureCapture(
+      'Terdeteksi lebih dari satu wajah — pastikan hanya satu santri di depan kamera.'
+    );
+  }
+
+  const det = detections[0];
+  const box = det.detection.box;
+  const detScoreRaw = det.detection.score;
+  const detScorePct = Math.round(Math.max(0, Math.min(100, detScoreRaw * 100)));
+  const minDim = Math.min(vw, vh);
+  const boxWidthRatio = minDim > 0 ? box.width / minDim : 0;
+
+  if (detScoreRaw < FACE_MATCH_MIN_DETECTION_SCORE) {
+    return {
+      descriptor: [],
+      modelVersion: NEURAL_FACE_MODEL_VERSION,
+      thumbnail: '',
+      averageLuminance: 0,
+      detectionScore: detScorePct,
+      quality: {
+        ok: false,
+        reason: `Skor deteksi wajah terlalu rendah (${detScorePct}%).`,
+        detectionScore: detScorePct,
+        boxWidthRatio,
+        rollDegrees: 0,
+        yawSymmetry: 0,
+      },
+    };
+  }
+
+  // Ukuran kotak wajah minimal
+  if (
+    box.width < FACE_MIN_BBOX_PX ||
+    box.height < FACE_MIN_BBOX_PX ||
+    box.width < minDim * FACE_MIN_BBOX_RATIO ||
+    box.height < minDim * FACE_MIN_BBOX_RATIO
+  ) {
+    return {
+      descriptor: [],
+      modelVersion: NEURAL_FACE_MODEL_VERSION,
+      thumbnail: '',
+      averageLuminance: 0,
+      detectionScore: detScorePct,
+      quality: {
+        ok: false,
+        reason: 'Posisikan wajah lebih dekat ke kamera.',
+        detectionScore: detScorePct,
+        boxWidthRatio,
+        rollDegrees: 0,
+        yawSymmetry: 0,
+      },
+    };
+  }
+
+  // Batas tepi bingkai agar wajah tidak terpotong
+  const marginX = vw * FACE_EDGE_MARGIN_RATIO;
+  const marginY = vh * FACE_EDGE_MARGIN_RATIO;
+  if (
+    box.x < marginX ||
+    box.y < marginY ||
+    box.x + box.width > vw - marginX ||
+    box.y + box.height > vh - marginY
+  ) {
+    return {
+      descriptor: [],
+      modelVersion: NEURAL_FACE_MODEL_VERSION,
+      thumbnail: '',
+      averageLuminance: 0,
+      detectionScore: detScorePct,
+      quality: {
+        ok: false,
+        reason: 'Wajah terpotong tepi — posisikan utuh di tengah bingkai.',
+        detectionScore: detScorePct,
+        boxWidthRatio,
+        rollDegrees: 0,
+        yawSymmetry: 0,
+      },
+    };
+  }
+
+  // Cek pose wajah lurus dari 68 landmark (roll & yaw)
+  const leftEyeCenter = meanPoint(det.landmarks.getLeftEye());
+  const rightEyeCenter = meanPoint(det.landmarks.getRightEye());
+  const nosePts = det.landmarks.getNose();
+  const noseTip = nosePts[3] ?? meanPoint(nosePts);
+
+  const rollDegrees = Number(
+    Math.abs(
+      Math.atan2(rightEyeCenter.y - leftEyeCenter.y, rightEyeCenter.x - leftEyeCenter.x) *
+        (180 / Math.PI)
+    ).toFixed(1)
+  );
+  const distLeft = Math.abs(noseTip.x - leftEyeCenter.x);
+  const distRight = Math.abs(rightEyeCenter.x - noseTip.x);
+  const maxEyeDist = Math.max(distLeft, distRight);
+  const yawSymmetry = maxEyeDist > 1 ? Number((Math.min(distLeft, distRight) / maxEyeDist).toFixed(3)) : 0;
+
+  if (rollDegrees > FACE_MAX_ROLL_DEGREES) {
+    return {
+      descriptor: [],
+      modelVersion: NEURAL_FACE_MODEL_VERSION,
+      thumbnail: '',
+      averageLuminance: 0,
+      detectionScore: detScorePct,
+      quality: {
+        ok: false,
+        reason: 'Kepala terlalu miring — tegakkan wajah menghadap kamera.',
+        detectionScore: detScorePct,
+        boxWidthRatio,
+        rollDegrees,
+        yawSymmetry,
+      },
+    };
+  }
+
+  if (yawSymmetry < FACE_MIN_YAW_SYMMETRY) {
+    return {
+      descriptor: [],
+      modelVersion: NEURAL_FACE_MODEL_VERSION,
+      thumbnail: '',
+      averageLuminance: 0,
+      detectionScore: detScorePct,
+      quality: {
+        ok: false,
+        reason: 'Hadapkan wajah lurus ke depan kamera.',
+        detectionScore: detScorePct,
+        boxWidthRatio,
+        rollDegrees,
+        yawSymmetry,
+      },
+    };
+  }
+
+  // Crop thumbnail wajah 160x160 JPEG dari kotak deteksi (+ padding 20%)
+  const pad = Math.max(box.width, box.height) * 0.2;
+  const cropSide = Math.min(minDim, Math.max(box.width, box.height) + pad * 2);
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const sx = Math.max(0, Math.min(vw - cropSide, cx - cropSide / 2));
+  const sy = Math.max(0, Math.min(vh - cropSide, cy - cropSide / 2));
+
   const thumbCanvas = scratch?.thumbCanvas ?? document.createElement('canvas');
   if (thumbCanvas.width !== 160 || thumbCanvas.height !== 160) {
     thumbCanvas.width = 160;
@@ -311,224 +406,158 @@ export function extractFaceCaptureFromVideo(
   }
   const thumbCtx = thumbCanvas.getContext('2d');
   if (!thumbCtx) {
-    throw new Error('Canvas tidak didukung pada peramban ini.');
+    return makeEmptyFailureCapture('Canvas tidak didukung pada peramban ini.', detScorePct);
   }
   thumbCtx.clearRect(0, 0, 160, 160);
-  thumbCtx.drawImage(video, sx, sy, squareSize, squareSize, 0, 0, 160, 160);
-  const thumbnail = thumbCanvas.toDataURL('image/jpeg', 0.72);
+  thumbCtx.drawImage(video, sx, sy, cropSide, cropSide, 0, 0, 160, 160);
+  const thumbnail = thumbCanvas.toDataURL('image/jpeg', 0.78);
 
-  // 2. ROI wajah tengah (64% area tengah) pada grid 16x16
-  const roiSize = Math.max(32, Math.floor(squareSize * 0.64));
-  const rx = Math.floor((vw - roiSize) / 2);
-  const ry = Math.floor((vh - roiSize) / 2);
-
+  // Cek pencahayaan ROI wajah cepat (16x16)
   const roiCanvas = scratch?.roiCanvas ?? document.createElement('canvas');
   if (roiCanvas.width !== 16 || roiCanvas.height !== 16) {
     roiCanvas.width = 16;
     roiCanvas.height = 16;
   }
   const roiCtx = roiCanvas.getContext('2d', { willReadFrequently: true });
-  if (!roiCtx) {
-    throw new Error('Gagal memproses piksel kamera.');
-  }
-  roiCtx.clearRect(0, 0, 16, 16);
-  roiCtx.drawImage(video, rx, ry, roiSize, roiSize, 0, 0, 16, 16);
-  const { data } = roiCtx.getImageData(0, 0, 16, 16);
-
-  const luma = new Float32Array(256);
-  let totalLum = 0;
-  let totalLumSq = 0;
-  let minLum = 255;
-  let maxLum = 0;
-
-  for (let i = 0; i < 256; i++) {
-    const p = i * 4;
-    const y = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
-    luma[i] = y;
-    totalLum += y;
-    totalLumSq += y * y;
-    if (y < minLum) minLum = y;
-    if (y > maxLum) maxLum = y;
-  }
-
-  const averageLuminance = totalLum / 256;
-  const contrastSpread = maxLum - minLum;
-  const lumaStdDev = Math.sqrt(Math.max(0, totalLumSq / 256 - averageLuminance * averageLuminance));
-
-  // Hitung ketajaman tepi lokal, rasio varians area tengah vs tepi, & simetri kiri-kanan
-  let edgeSum = 0;
-  let edgeCount = 0;
-  let centerSum = 0;
-  let centerSumSq = 0;
-  let centerCount = 0;
-  let borderSum = 0;
-  let borderSumSq = 0;
-  let borderCount = 0;
-
-  for (let y = 0; y < 16; y++) {
-    for (let x = 0; x < 16; x++) {
-      const val = luma[y * 16 + x];
-      if (x < 15) {
-        edgeSum += Math.abs(val - luma[y * 16 + (x + 1)]);
-        edgeCount += 1;
-      }
-      if (y < 15) {
-        edgeSum += Math.abs(val - luma[(y + 1) * 16 + x]);
-        edgeCount += 1;
-      }
-      const isCenter = x >= 3 && x <= 12 && y >= 3 && y <= 12;
-      if (isCenter) {
-        centerSum += val;
-        centerSumSq += val * val;
-        centerCount += 1;
-      } else {
-        borderSum += val;
-        borderSumSq += val * val;
-        borderCount += 1;
-      }
+  let averageLuminance = 128;
+  if (roiCtx) {
+    roiCtx.clearRect(0, 0, 16, 16);
+    roiCtx.drawImage(video, box.x, box.y, box.width, box.height, 0, 0, 16, 16);
+    const { data } = roiCtx.getImageData(0, 0, 16, 16);
+    let total = 0;
+    for (let i = 0; i < 256; i++) {
+      const p = i * 4;
+      total += 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
     }
+    averageLuminance = total / 256;
   }
 
-  // Simetri horizontal (wajah lurus memiliki korelasi kiri-kanan yang layak)
-  let symAbsDiff = 0;
-  let symCount = 0;
-  for (let y = 2; y <= 13; y++) {
-    for (let x = 0; x < 8; x++) {
-      const leftVal = luma[y * 16 + x] - averageLuminance;
-      const rightVal = luma[y * 16 + (15 - x)] - averageLuminance;
-      symAbsDiff += Math.abs(leftVal - rightVal);
-      symCount += 1;
-    }
+  if (averageLuminance < 30) {
+    return {
+      descriptor: [],
+      modelVersion: NEURAL_FACE_MODEL_VERSION,
+      thumbnail,
+      averageLuminance,
+      detectionScore: detScorePct,
+      quality: {
+        ok: false,
+        reason: 'Pencahayaan wajah terlalu gelap.',
+        detectionScore: detScorePct,
+        boxWidthRatio,
+        rollDegrees,
+        yawSymmetry,
+      },
+    };
   }
-  const meanSymDiff = symCount > 0 ? symAbsDiff / symCount : 255;
-  const frontalSymmetry = Number(
-    Math.max(0, Math.min(1, 1 - meanSymDiff / Math.max(24, lumaStdDev * 2.2))).toFixed(4)
-  );
-
-  const edgeEnergy = edgeCount > 0 ? edgeSum / edgeCount : 0;
-  const centerMean = centerCount > 0 ? centerSum / centerCount : 0;
-  const centerStd = Math.sqrt(Math.max(0, centerSumSq / (centerCount || 1) - centerMean * centerMean));
-  const borderMean = borderCount > 0 ? borderSum / borderCount : 0;
-  const borderStd = Math.sqrt(Math.max(0, borderSumSq / (borderCount || 1) - borderMean * borderMean));
-  const centerContrastRatio = borderStd > 1 ? centerStd / borderStd : centerStd > 4 ? 1 : 0;
-
-  // 8x8 intensitas + gradien horizontal/vertikal (untuk 128-D dan legacy 64-D)
-  const intensity64: number[] = [];
-  const gradient64: number[] = [];
-  const legacyRaw64: number[] = [];
-
-  for (let by = 0; by < 8; by++) {
-    for (let bx = 0; bx < 8; bx++) {
-      const i00 = luma[by * 2 * 16 + bx * 2];
-      const i01 = luma[by * 2 * 16 + (bx * 2 + 1)];
-      const i10 = luma[(by * 2 + 1) * 16 + bx * 2];
-      const i11 = luma[(by * 2 + 1) * 16 + (bx * 2 + 1)];
-      const blockAvg = (i00 + i01 + i10 + i11) / 4;
-      const horizDiff = (i01 + i11 - (i00 + i10)) * 0.5;
-      const vertDiff = (i10 + i11 - (i00 + i01)) * 0.5;
-      intensity64.push(blockAvg);
-      gradient64.push((horizDiff + vertDiff) * 0.5);
-      legacyRaw64.push(blockAvg + horizDiff * 0.7 * 0.25 + vertDiff * 0.7 * 0.25);
-    }
+  if (averageLuminance > 235) {
+    return {
+      descriptor: [],
+      modelVersion: NEURAL_FACE_MODEL_VERSION,
+      thumbnail,
+      averageLuminance,
+      detectionScore: detScorePct,
+      quality: {
+        ok: false,
+        reason: 'Pencahayaan terlalu silau.',
+        detectionScore: detScorePct,
+        boxWidthRatio,
+        rollDegrees,
+        yawSymmetry,
+      },
+    };
   }
 
-  const intMean = intensity64.reduce((a, b) => a + b, 0) / 64;
-  const intCentered = intensity64.map((v) => v - intMean);
-  const intNorm = l2NormalizeVector(intCentered) ?? new Array<number>(64).fill(0);
-  const gradMean = gradient64.reduce((a, b) => a + b, 0) / 64;
-  const gradCentered = gradient64.map((v) => v - gradMean);
-  const gradNorm = l2NormalizeVector(gradCentered) ?? new Array<number>(64).fill(0);
-
-  // Gabung 64-D intensitas + 64-D gradien lalu L2-normalize => 128-D unit vector
-  const descriptor =
-    l2NormalizeVector([...intNorm, ...gradNorm]) ?? new Array<number>(EXPECTED_FACE_DESCRIPTOR_LENGTH).fill(0);
-
-  const legMean = legacyRaw64.reduce((a, b) => a + b, 0) / 64;
-  const legCentered = legacyRaw64.map((v) => v - legMean);
-  const legacyDescriptor =
-    l2NormalizeVector(legCentered) ?? new Array<number>(LEGACY_FACE_DESCRIPTOR_LENGTH).fill(0);
-
-  const quality = evaluateFaceCaptureQuality({
-    frameMinDim: roiSize,
-    averageLuminance,
-    contrastSpread,
-    lumaStdDev,
-    edgeEnergy,
-    centerContrastRatio,
-    frontalSymmetry,
-    descriptor,
-  });
+  const normalized = l2NormalizeVector(Array.from(det.descriptor));
+  if (!normalized || !isValidFaceDescriptorStrict(normalized, EXPECTED_FACE_DESCRIPTOR_LENGTH)) {
+    return makeEmptyFailureCapture('Embedding neural tidak valid — ulangi perekaman.', detScorePct);
+  }
 
   return {
-    descriptor,
-    legacyDescriptor,
+    descriptor: normalized,
+    modelVersion: NEURAL_FACE_MODEL_VERSION,
     thumbnail,
     averageLuminance,
-    contrastSpread,
-    lumaStdDev,
-    edgeEnergy,
-    centerContrastRatio,
-    frontalSymmetry,
-    detectionScore: quality.detectionScore,
-    quality,
+    detectionScore: detScorePct,
+    quality: {
+      ok: true,
+      reason: null,
+      detectionScore: detScorePct,
+      boxWidthRatio,
+      rollDegrees,
+      yawSymmetry,
+    },
   };
 }
 
 /**
- * Membandingkan dua deskriptor wajah berdimensi sama dengan L2-normalization
- * eksplisit pada kedua vektor dan cosine similarity ketat.
+ * Membandingkan dua embedding neural 128-D dengan L2-normalization eksplisit.
+ * Menggunakan jarak Euclidean terkalibrasi ketat (<= 0.48 pada vektor unit).
  */
 export function compareFaceDescriptors(a: number[], b: number[]): FaceMatchResult {
   if (
-    !isValidFaceDescriptorStrict(a) ||
-    !isValidFaceDescriptorStrict(b) ||
-    a.length !== b.length
+    !isValidFaceDescriptorStrict(a, EXPECTED_FACE_DESCRIPTOR_LENGTH) ||
+    !isValidFaceDescriptorStrict(b, EXPECTED_FACE_DESCRIPTOR_LENGTH)
   ) {
-    return { score: 0, cosine: 0, distance: 1, matched: false, dimension: 0 };
+    return {
+      score: 0,
+      cosine: 0,
+      distance: 2,
+      matched: false,
+      modelVersion: NEURAL_FACE_MODEL_VERSION,
+    };
   }
 
   const normA = l2NormalizeVector(a);
   const normB = l2NormalizeVector(b);
   if (!normA || !normB) {
-    return { score: 0, cosine: 0, distance: 1, matched: false, dimension: 0 };
+    return {
+      score: 0,
+      cosine: 0,
+      distance: 2,
+      matched: false,
+      modelVersion: NEURAL_FACE_MODEL_VERSION,
+    };
   }
 
   let dot = 0;
+  let distSq = 0;
   for (let i = 0; i < normA.length; i++) {
     dot += normA[i] * normB[i];
+    const d = normA[i] - normB[i];
+    distSq += d * d;
   }
   const cosine = Math.max(-1, Math.min(1, dot));
-  const distance = Number(Math.max(0, 1 - cosine).toFixed(4));
+  const distance = Number(Math.sqrt(Math.max(0, distSq)).toFixed(4));
   const score = Math.round(Math.max(0, Math.min(100, ((cosine + 1) / 2) * 100)));
+
   return {
     score,
     cosine: Number(cosine.toFixed(4)),
     distance,
-    matched: cosine >= FACE_MATCH_MIN_COSINE && score >= FACE_MATCH_MIN_SCORE,
-    dimension: normA.length,
+    matched: distance <= FACE_MATCH_MAX_DISTANCE,
+    modelVersion: NEURAL_FACE_MODEL_VERSION,
   };
 }
 
 /**
- * Mencocokkan query (128-D dan/atau fallback kompatibilitas 64-D) terhadap seluruh
- * sampel L2-normalized milik satu santri (hanya membandingkan dimensi yang sama).
+ * Mencocokkan query embedding neural 128-D terhadap seluruh sampel neural
+ * milik satu santri (mengabaikan total vektor canvas lama).
  */
 export function compareCaptureAgainstSantriSamples(
-  query: { descriptor: number[]; legacyDescriptor?: number[] },
-  santri: { faceDescriptor?: unknown; faceSamples?: unknown }
+  query: { descriptor: number[] },
+  santri: { faceDescriptor?: unknown; faceSamples?: unknown; faceModelVersion?: unknown }
 ): FaceMatchResult {
   const samples = getNormalizedSamplesForSantri(santri);
-  let best: FaceMatchResult = { score: 0, cosine: 0, distance: 1, matched: false, dimension: 0 };
+  let best: FaceMatchResult = {
+    score: 0,
+    cosine: 0,
+    distance: 2,
+    matched: false,
+    modelVersion: NEURAL_FACE_MODEL_VERSION,
+  };
   for (const sample of samples) {
-    const queryVec =
-      sample.length === EXPECTED_FACE_DESCRIPTOR_LENGTH
-        ? query.descriptor
-        : sample.length === LEGACY_FACE_DESCRIPTOR_LENGTH
-        ? query.legacyDescriptor
-        : undefined;
-    if (!queryVec) continue;
-    const res = compareFaceDescriptors(queryVec, sample);
-    if (res.dimension > 0 && res.score > best.score) {
+    const res = compareFaceDescriptors(query.descriptor, sample);
+    if (res.distance < best.distance) {
       best = res;
     }
   }
