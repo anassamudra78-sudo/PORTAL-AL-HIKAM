@@ -28,6 +28,13 @@ const DEFAULT_PORTAL_URL = `${appUrl}/`;
 const DEFAULT_SUPABASE_URL = 'https://wlklwierujftnbqseviv.supabase.co';
 const DEFAULT_SUPABASE_API_KEY = 'sb_publishable_lCgWxulpD0JLVR10YUIlCA_qwuH0SgV';
 const DEVICE_TOKENS_KEY = 'deviceTokens';
+const FCM_TOKENS_TABLE_PATH = '/rest/v1/fcm_tokens';
+
+interface BackupFcmTokenRow {
+  user_id?: unknown;
+  role?: unknown;
+  token?: unknown;
+}
 
 const VALID_ROLES = new Set([
   'superadmin',
@@ -252,10 +259,11 @@ export default async function handler(
         hasClientEmail: Boolean(clientEmail),
         hasPrivateKey: Boolean(privateKey),
       });
-      res.status(200).json({
+      res.status(503).json({
         success: false,
         ok: false,
         skipped: true,
+        reason: 'missing_firebase_admin_credentials',
         error: 'Kredensial Firebase Admin belum dikonfigurasi di environment server.',
       });
       return;
@@ -299,7 +307,31 @@ export default async function handler(
 
     let entries: Array<DeviceTokenEntry | string> = [];
     let dbTokens: string[] = [];
+    let backupTokens: string[] = [];
+    let dbReadFailed = false;
+    let privateTargetNoMatch = false;
+    let privateTargetFallbackToRoles = false;
+    let backupTableUsed = false;
     const collectionsUrl = `${supabaseUrl}/rest/v1/portal_collections`;
+    const backupTableUrl = `${supabaseUrl}${FCM_TOKENS_TABLE_PATH}`;
+
+    const matchEntriesByRoles = (list: Array<DeviceTokenEntry | string>) =>
+      list.filter((entry) => {
+        if (typeof entry === 'string') {
+          return false;
+        }
+        const entryRole =
+          typeof entry?.role === 'string' ? entry.role.trim().toLowerCase() : '';
+        const entryRoles = Array.isArray(entry?.roles)
+          ? entry.roles
+              .filter((r): r is string => typeof r === 'string')
+              .map((r) => r.trim().toLowerCase())
+          : [];
+        return (
+          (Boolean(entryRole) && targetRoles.includes(entryRole)) ||
+          entryRoles.some((r) => targetRoles.includes(r))
+        );
+      });
 
     if (supabaseUrl && supabaseKey) {
       let fetchRes: Response | null = null;
@@ -312,20 +344,14 @@ export default async function handler(
           }
         );
       } catch (fetchErr) {
-        if (fallbackBodyTokens.length === 0) {
-          throw fetchErr;
-        }
-        console.warn('[FCM] Gagal mengakses Supabase portal_collections, memakai fallback tokens:', fetchErr);
+        dbReadFailed = true;
+        console.warn('[FCM] Gagal mengakses Supabase portal_collections:', fetchErr);
       }
 
       if (fetchRes && !fetchRes.ok) {
+        dbReadFailed = true;
         const errText = await fetchRes.text().catch(() => fetchRes.statusText);
-        if (fallbackBodyTokens.length === 0) {
-          throw new Error(
-            `Gagal membaca deviceTokens dari portal_collections (${fetchRes.status}): ${errText || fetchRes.statusText}`
-          );
-        }
-        console.warn('[FCM] Membaca deviceTokens gagal, menggunakan fallback tokens dari body:', errText);
+        console.warn('[FCM] Membaca deviceTokens dari portal_collections gagal:', fetchRes.status, errText);
       } else if (fetchRes && fetchRes.ok) {
         const rows = (await fetchRes.json()) as Array<{ key?: unknown; data?: unknown }>;
         const rawData = Array.isArray(rows) && rows.length > 0 ? rows[0]?.data : null;
@@ -342,67 +368,187 @@ export default async function handler(
           ? (parsedEntries as Array<DeviceTokenEntry | string>)
           : [];
 
-        const matchedEntries = hasPrivateTarget
-          ? entries.filter((entry) => {
-              if (!entry || typeof entry !== 'object') return false;
-              const entryUserId =
-                typeof entry.userId === 'string' ? entry.userId.trim() : '';
-              if (entryUserId && targetUserIds.includes(entryUserId)) {
-                return true;
+        let matchedEntries: Array<DeviceTokenEntry | string> = [];
+        if (hasPrivateTarget) {
+          matchedEntries = entries.filter((entry) => {
+            if (!entry || typeof entry !== 'object') return false;
+            const entryUserId =
+              typeof entry.userId === 'string' ? entry.userId.trim() : '';
+            if (entryUserId && targetUserIds.includes(entryUserId)) {
+              return true;
+            }
+            const entryLinked = Array.isArray(entry.linkedSantriIds)
+              ? entry.linkedSantriIds
+                  .filter((id): id is string => typeof id === 'string')
+                  .map((id) => id.trim())
+              : [];
+            return entryLinked.some((id) => targetSantriIds.includes(id));
+          });
+
+          if (matchedEntries.length === 0) {
+            privateTargetNoMatch = true;
+            console.warn('[FCM] Pencocokan target privat pada portal_collections menghasilkan 0 token:', {
+              targetUserIds,
+              targetSantriIds,
+              targetRoles,
+              dbEntryCount: entries.length,
+            });
+            if (targetRoles.length > 0) {
+              const roleFallbackEntries = matchEntriesByRoles(entries);
+              if (roleFallbackEntries.length > 0) {
+                matchedEntries = roleFallbackEntries;
+                privateTargetFallbackToRoles = true;
+                console.log('[FCM] Menggunakan fallback terkontrol ke targetRoles:', {
+                  targetRoles,
+                  matchedCount: matchedEntries.length,
+                });
               }
-              const entryLinked = Array.isArray(entry.linkedSantriIds)
-                ? entry.linkedSantriIds
-                    .filter((id): id is string => typeof id === 'string')
-                    .map((id) => id.trim())
-                : [];
-              return entryLinked.some((id) => targetSantriIds.includes(id));
-            })
-          : targetRoles.length > 0
-          ? entries.filter((entry) => {
-              if (typeof entry === 'string') {
-                return false;
-              }
-              const entryRole =
-                typeof entry?.role === 'string' ? entry.role.trim().toLowerCase() : '';
-              const entryRoles = Array.isArray(entry?.roles)
-                ? entry.roles
-                    .filter((r): r is string => typeof r === 'string')
-                    .map((r) => r.trim().toLowerCase())
-                : [];
-              return (
-                (Boolean(entryRole) && targetRoles.includes(entryRole)) ||
-                entryRoles.some((r) => targetRoles.includes(r))
-              );
-            })
-          : entries;
+            }
+          }
+        } else if (targetRoles.length > 0) {
+          matchedEntries = matchEntriesByRoles(entries);
+        } else {
+          matchedEntries = entries;
+        }
 
         dbTokens = Array.from(new Set(matchedEntries.map(extractEntryToken).filter(Boolean)));
       }
+
+      if (dbTokens.length === 0) {
+        try {
+          const backupRes = await fetch(
+            `${backupTableUrl}?select=user_id,role,token&limit=500`,
+            {
+              method: 'GET',
+              headers: buildSupabaseHeaders(supabaseKey),
+            }
+          );
+          if (backupRes.ok) {
+            const backupRows = (await backupRes.json()) as BackupFcmTokenRow[];
+            if (Array.isArray(backupRows) && backupRows.length > 0) {
+              let matchedBackup = backupRows;
+              if (hasPrivateTarget && targetUserIds.length > 0) {
+                matchedBackup = backupRows.filter((row) => {
+                  const uid = typeof row.user_id === 'string' ? row.user_id.trim() : '';
+                  return Boolean(uid) && targetUserIds.includes(uid);
+                });
+                if (matchedBackup.length === 0 && targetRoles.length > 0) {
+                  matchedBackup = backupRows.filter((row) => {
+                    const role = typeof row.role === 'string' ? row.role.trim().toLowerCase() : '';
+                    return Boolean(role) && targetRoles.includes(role);
+                  });
+                  if (matchedBackup.length > 0) {
+                    privateTargetFallbackToRoles = true;
+                  }
+                }
+              } else if (hasPrivateTarget && targetRoles.length > 0) {
+                matchedBackup = backupRows.filter((row) => {
+                  const role = typeof row.role === 'string' ? row.role.trim().toLowerCase() : '';
+                  return Boolean(role) && targetRoles.includes(role);
+                });
+                if (matchedBackup.length > 0) {
+                  privateTargetFallbackToRoles = true;
+                }
+              } else if (hasPrivateTarget) {
+                matchedBackup = [];
+              } else if (targetRoles.length > 0) {
+                matchedBackup = backupRows.filter((row) => {
+                  const role = typeof row.role === 'string' ? row.role.trim().toLowerCase() : '';
+                  return Boolean(role) && targetRoles.includes(role);
+                });
+              }
+
+              backupTokens = Array.from(
+                new Set(
+                  matchedBackup
+                    .map((row) => extractEntryToken({ token: row.token }))
+                    .filter(Boolean)
+                )
+              );
+              if (backupTokens.length > 0) {
+                backupTableUsed = true;
+                console.log('[FCM] Menggunakan fallback pembacaan dari tabel fcm_tokens:', {
+                  tokenCount: backupTokens.length,
+                  privateTargetFallbackToRoles,
+                });
+              }
+            }
+          } else {
+            const errText = await backupRes.text().catch(() => backupRes.statusText);
+            console.warn('[FCM] Fallback tabel fcm_tokens tidak tersedia/gagal:', backupRes.status, errText);
+          }
+        } catch (backupErr) {
+          console.warn('[FCM] Gagal membaca fallback tabel fcm_tokens:', backupErr);
+        }
+      }
     }
 
-    const dbReadOk = Boolean(supabaseUrl && supabaseKey);
-    const tokens =
-      dbTokens.length > 0
-        ? dbTokens
-        : hasPrivateTarget && dbReadOk && entries.length > 0
-        ? []
-        : fallbackBodyTokens;
-    const tokenSource = dbTokens.length > 0 ? 'portal_collections' : 'request_body';
+    const dbReadOk = Boolean(supabaseUrl && supabaseKey && !dbReadFailed);
+    const allowBodyFallback =
+      fallbackBodyTokens.length > 0 &&
+      (!hasPrivateTarget || !dbReadOk || entries.length === 0 || targetRoles.length > 0);
 
-    console.log('[FCM] Token ditemukan:', {
+    let tokens: string[] = [];
+    let tokenSource: 'db' | 'fcm_tokens' | 'request_body' | 'none' = 'none';
+
+    if (dbTokens.length > 0) {
+      tokens = dbTokens;
+      tokenSource = 'db';
+    } else if (backupTokens.length > 0) {
+      tokens = backupTokens;
+      tokenSource = 'fcm_tokens';
+    } else if (allowBodyFallback) {
+      tokens = fallbackBodyTokens;
+      tokenSource = 'request_body';
+    } else {
+      tokens = [];
+      tokenSource = 'none';
+    }
+
+    const emptyReason =
+      tokens.length > 0
+        ? null
+        : dbReadFailed && !backupTableUsed
+        ? 'supabase_read_failed'
+        : hasPrivateTarget && privateTargetNoMatch
+        ? 'private_target_no_match'
+        : targetRoles.length > 0
+        ? 'role_target_no_match'
+        : 'no_registered_tokens';
+
+    console.log('[FCM] Hasil resolusi token:', {
       tokenCount: tokens.length,
       tokenSource,
+      dbEntryCount: entries.length,
+      privateTargetNoMatch,
+      privateTargetFallbackToRoles,
+      emptyReason,
     });
 
     if (tokens.length === 0) {
-      res.status(200).json({
-        success: true,
-        ok: true,
+      const errorMessage =
+        emptyReason === 'private_target_no_match'
+          ? 'Tidak ada token FCM yang cocok untuk target privat (dan fallback targetRoles kosong/tidak tersedia).'
+          : emptyReason === 'role_target_no_match'
+          ? 'Tidak ada token FCM terdaftar yang cocok dengan targetRoles.'
+          : emptyReason === 'supabase_read_failed'
+          ? 'Gagal membaca daftar token FCM dari database dan tidak ada token cadangan yang valid.'
+          : 'Tidak ada token FCM terdaftar yang siap menerima notifikasi.';
+
+      res.status(422).json({
+        success: false,
+        ok: false,
+        skipped: true,
         tokenCount: 0,
+        tokenSource: 'none',
         successCount: 0,
         sentCount: 0,
         failureCount: 0,
         cleanedCount: 0,
+        reason: emptyReason,
+        privateTargetNoMatch,
+        privateTargetFallbackToRoles,
+        error: errorMessage,
       });
       return;
     }
@@ -499,20 +645,42 @@ export default async function handler(
 
     console.log('[FCM] Ringkasan kirim notifikasi:', {
       tokenCount: tokens.length,
+      tokenSource,
       successCount: sentCount,
       failureCount,
       cleanedCount: staleTokens.length,
+      privateTargetFallbackToRoles,
       errorCodes: errorDetails.map((e) => e.code),
     });
+
+    if (sentCount === 0 && failureCount > 0) {
+      res.status(502).json({
+        success: false,
+        ok: false,
+        tokenCount: tokens.length,
+        tokenSource,
+        successCount: 0,
+        sentCount: 0,
+        failureCount,
+        cleanedCount: staleTokens.length,
+        reason: 'all_tokens_failed',
+        privateTargetFallbackToRoles,
+        error: 'Seluruh token FCM tujuan gagal menerima notifikasi.',
+        errorDetails,
+      });
+      return;
+    }
 
     res.status(200).json({
       success: true,
       ok: true,
       tokenCount: tokens.length,
+      tokenSource,
       successCount: sentCount,
       sentCount,
       failureCount,
       cleanedCount: staleTokens.length,
+      ...(privateTargetFallbackToRoles ? { privateTargetFallbackToRoles } : {}),
       ...(errorDetails.length > 0 ? { errorDetails } : {}),
     });
   } catch (err: unknown) {
