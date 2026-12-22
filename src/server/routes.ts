@@ -7515,7 +7515,12 @@ export function createApiRouter(): Router {
       const logsForDate = store.laporanKegiatanRumah.filter(
         (l) => l.santriId === snt.id && l.tanggal === tanggalTerpilih
       );
-      const logMap = new Map(logsForDate.map((l) => [l.kegiatanId, l]));
+      const logMap = new Map<string, (typeof logsForDate)[number]>();
+      for (const l of logsForDate) {
+        if (!logMap.has(l.kegiatanId)) {
+          logMap.set(l.kegiatanId, l);
+        }
+      }
 
       const detailHarian = masterSorted.map((item) => {
         const found = logMap.get(item.id);
@@ -7844,13 +7849,39 @@ export function createApiRouter(): Router {
   router.post(
     '/liburan/laporan',
     requireAuth,
-    requireRole(['santri']),
+    requireRole(['santri', 'pengurus']),
     (req: AuthenticatedRequest, res) => {
       const user = req.user!;
-      const targetSantriId =
-        user.role === 'superadmin'
-          ? cleanStr(req.body?.santriId, 60) || store.santri[0]?.id || ''
-          : user.santriId || '';
+      const isSuperadmin = user.role === 'superadmin';
+      const isPengurusKeamanan =
+        userHasRole(user, 'pengurus') && hasPengurusCapability(user, 'mode_liburan');
+      const requestedManualCorrection =
+        req.body?.koreksiManual === true || req.body?.superadminOverride === true;
+
+      if (requestedManualCorrection && !isSuperadmin && !isPengurusKeamanan) {
+        res.status(403).json({
+          error:
+            'Akses ditolak: Mode Koreksi Data hanya diizinkan untuk Superadmin atau Pengurus Keamanan.',
+        });
+        return;
+      }
+
+      const isAuthorizedCorrection =
+        (isSuperadmin || isPengurusKeamanan) && requestedManualCorrection;
+
+      if (!userHasRole(user, 'santri') && !isAuthorizedCorrection) {
+        res.status(403).json({
+          error:
+            'Gunakan mode Koreksi Data dengan catatan alasan wajib untuk mengubah laporan santri.',
+        });
+        return;
+      }
+
+      const targetSantriId = isAuthorizedCorrection
+        ? cleanStr(req.body?.santriId, 60)
+        : isSuperadmin
+        ? cleanStr(req.body?.santriId, 60) || store.santri[0]?.id || ''
+        : user.santriId || '';
       const santri = store.santri.find((s) => s.id === targetSantriId);
       if (!santri) {
         res.status(404).json({ error: 'Profil santri tidak ditemukan.' });
@@ -7860,11 +7891,9 @@ export function createApiRouter(): Router {
       const config = store.getEvaluatedModeLiburan();
       const serverNow = getJakartaTimePartsFromEpoch(Date.now());
       const today = serverNow.date;
-      const isSuperadmin = user.role === 'superadmin';
-      const isExplicitOverride = isSuperadmin && req.body?.superadminOverride === true;
 
       if (config.statusEfektif === 'berakhir' || today > config.tanggalBerakhir) {
-        if (!isExplicitOverride) {
+        if (!isAuthorizedCorrection) {
           res.status(403).json({
             error:
               'Masa liburan resmi telah berakhir. Pengisian laporan kegiatan otomatis ditutup; riwayat Anda tetap tersimpan.',
@@ -7874,7 +7903,7 @@ export function createApiRouter(): Router {
       }
 
       if (!config.aktif || config.statusEfektif !== 'aktif') {
-        if (!isExplicitOverride) {
+        if (!isAuthorizedCorrection) {
           res.status(403).json({
             error:
               'Mode Liburan / Pulangan Pesantren saat ini tidak aktif. Fitur ini hanya berlaku pada masa liburan resmi ponpes.',
@@ -7883,7 +7912,7 @@ export function createApiRouter(): Router {
         }
       }
 
-      if (!(config.pesertaSantriIds ?? []).includes(santri.id) && !isExplicitOverride) {
+      if (!(config.pesertaSantriIds ?? []).includes(santri.id) && !isAuthorizedCorrection) {
         res.status(403).json({
           error:
             'Anda tidak termasuk dalam kelompok santri masa liburan resmi saat ini. Fitur ini tidak berlaku untuk izin keluar biasa, izin berobat, atau izin singkat.',
@@ -7909,7 +7938,7 @@ export function createApiRouter(): Router {
       }
 
       if (tanggal < config.tanggalMulai || tanggal > config.tanggalBerakhir) {
-        if (!isExplicitOverride) {
+        if (!isAuthorizedCorrection) {
           res.status(403).json({
             error: `Laporan hanya dapat diisi untuk rentang masa liburan (${config.tanggalMulai} s.d. ${config.tanggalBerakhir}).`,
           });
@@ -7917,8 +7946,7 @@ export function createApiRouter(): Router {
         }
       }
 
-      const isPastDateOverride = tanggal < today && isExplicitOverride;
-      if (tanggal < today && !isExplicitOverride) {
+      if (tanggal < today && !isAuthorizedCorrection) {
         res.status(403).json({
           error:
             'Pengisian untuk tanggal lampau sudah terkunci otomatis setelah pukul 00:00 WIB.',
@@ -7926,9 +7954,9 @@ export function createApiRouter(): Router {
         return;
       }
 
-      if (isExplicitOverride && !catatan) {
+      if (isAuthorizedCorrection && !catatan) {
         res.status(400).json({
-          error: 'Catatan alasan wajib diisi untuk override Superadmin.',
+          error: 'Catatan alasan wajib diisi saat menyimpan koreksi data.',
         });
         return;
       }
@@ -7947,14 +7975,14 @@ export function createApiRouter(): Router {
       );
 
       // Item yang sudah selesai tetap terkunci (tidak bisa di-toggle kembali ke belum).
-      if (existing?.status === 'sudah' && status !== 'sudah' && !isExplicitOverride) {
+      if (existing?.status === 'sudah' && status !== 'sudah' && !isAuthorizedCorrection) {
         res.status(403).json({
           error: 'Kegiatan yang sudah diselesaikan terkunci dan tidak dapat diubah kembali.',
         });
         return;
       }
 
-      if (!isPastDateOverride && tanggal === today && !isExplicitOverride) {
+      if (tanggal === today && !isAuthorizedCorrection) {
         const windowEval = evaluateLiburanItemTimeWindow({
           jadwalWaktu: kegiatan.jadwalWaktu,
           status: existing?.status === 'sudah' ? 'sudah' : 'belum',
@@ -7983,23 +8011,33 @@ export function createApiRouter(): Router {
       }
 
       const nowIso = serverNow.iso;
+      const prevStatus: 'sudah' | 'belum' = existing?.status === 'sudah' ? 'sudah' : 'belum';
 
-      if (isExplicitOverride) {
+      if (isAuthorizedCorrection) {
+        const prevLabel = prevStatus === 'sudah' ? 'Sudah dilaksanakan' : 'Tidak dilaksanakan';
+        const nextLabel = status === 'sudah' ? 'Sudah dilaksanakan' : 'Tidak dilaksanakan';
         store.addAuditLog({
-          aksi: 'OVERRIDE_CHECKLIST_LIBURAN',
+          aksi: isSuperadmin && req.body?.superadminOverride === true
+            ? 'OVERRIDE_CHECKLIST_LIBURAN'
+            : 'KOREKSI_CHECKLIST_LIBURAN',
           kategori: 'Mode Liburan',
           aktorId: user.id,
           aktorNama: user.nama,
           aktorRole: user.role,
           target: `${santri.nama} (${tanggal})`,
-          detail: `Override ${kegiatan.nama} -> ${status}. Catatan: ${catatan}`,
+          detail: `Koreksi manual ${kegiatan.nama}: ${prevLabel} -> ${nextLabel}. Catatan: ${catatan}`,
           status: 'berhasil',
         });
       }
 
       if (existing) {
         existing.status = status;
-        existing.waktuPengisian = status === 'sudah' ? nowIso : null;
+        existing.waktuPengisian =
+          status === 'sudah'
+            ? prevStatus === 'sudah' && existing.waktuPengisian
+              ? existing.waktuPengisian
+              : nowIso
+            : null;
         existing.catatan = catatan;
         res.json({ data: existing });
         return;

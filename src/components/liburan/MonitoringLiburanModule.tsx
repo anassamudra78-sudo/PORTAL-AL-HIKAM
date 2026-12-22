@@ -108,11 +108,86 @@ export function MonitoringLiburanModule({
   const [subTab, setSubTab] = useState<'monitoring' | 'jadwal'>('monitoring');
   const [search, setSearch] = useState('');
   const [fillFilter, setFillFilter] = useState<'semua' | 'sudah' | 'belum'>('semua');
-  const [detailSantri, setDetailSantri] = useState<SantriKegiatanMonitorRow | null>(null);
+  const [detailSantriId, setDetailSantriId] = useState<string | null>(null);
+  const detailSantri: SantriKegiatanMonitorRow | null = useMemo(
+    () =>
+      detailSantriId
+        ? safeData.santriReports.find((r) => r.santriId === detailSantriId) ?? null
+        : null,
+    [detailSantriId, safeData.santriReports]
+  );
+  const [koreksiMode, setKoreksiMode] = useState(false);
+  const [koreksiItemId, setKoreksiItemId] = useState<string | null>(null);
+  const [koreksiStatus, setKoreksiStatus] = useState<'sudah' | 'belum'>('sudah');
+  const [koreksiCatatan, setKoreksiCatatan] = useState('');
+  const [koreksiSaving, setKoreksiSaving] = useState(false);
+  const [koreksiError, setKoreksiError] = useState<string | null>(null);
+  const [koreksiNotice, setKoreksiNotice] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const reportSectionRef = useRef<HTMLDivElement | null>(null);
+
+  const resetKoreksiState = () => {
+    setKoreksiMode(false);
+    setKoreksiItemId(null);
+    setKoreksiStatus('sudah');
+    setKoreksiCatatan('');
+    setKoreksiError(null);
+    setKoreksiNotice(null);
+  };
+
+  const openDetailModal = (row: SantriKegiatanMonitorRow) => {
+    resetKoreksiState();
+    setDetailSantriId(row.santriId);
+  };
+
+  const closeDetailModal = () => {
+    resetKoreksiState();
+    setDetailSantriId(null);
+  };
+
+  const handleSaveKoreksiItem = async (
+    santriRow: SantriKegiatanMonitorRow,
+    kegiatanId: string,
+    namaKegiatan: string
+  ) => {
+    const cleanReason = koreksiCatatan.trim();
+    if (!cleanReason) {
+      setKoreksiError('Catatan alasan koreksi wajib diisi.');
+      return;
+    }
+    setKoreksiSaving(true);
+    setKoreksiError(null);
+    setKoreksiNotice(null);
+    try {
+      await apiRequest('/api/liburan/laporan', {
+        method: 'POST',
+        body: {
+          santriId: santriRow.santriId,
+          kegiatanId,
+          tanggal: safeData.tanggalTerpilih,
+          status: koreksiStatus,
+          catatan: cleanReason,
+          koreksiManual: true,
+        },
+      });
+      await onReload(safeData.tanggalTerpilih);
+      setKoreksiItemId(null);
+      setKoreksiCatatan('');
+      setKoreksiNotice(
+        `Koreksi "${namaKegiatan}" menjadi ${
+          koreksiStatus === 'sudah' ? 'Sudah dilaksanakan' : 'Tidak dilaksanakan'
+        } berhasil disimpan & tercatat di audit log.`
+      );
+    } catch (err) {
+      setKoreksiError(
+        err instanceof Error ? err.message : 'Gagal menyimpan koreksi data.'
+      );
+    } finally {
+      setKoreksiSaving(false);
+    }
+  };
 
   const scrollToReports = () => {
     reportSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -562,7 +637,7 @@ export function MonitoringLiburanModule({
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => setDetailSantri(row)}
+                          onClick={() => openDetailModal(row)}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] text-[11px] font-semibold cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" />
@@ -661,7 +736,7 @@ export function MonitoringLiburanModule({
       {/* DETAIL MODAL PER SANTRI */}
       <Modal
         open={detailSantri !== null}
-        onClose={() => setDetailSantri(null)}
+        onClose={closeDetailModal}
         title={detailSantri ? `Detail Laporan — ${detailSantri.namaSantri}` : ''}
         subtitle={
           detailSantri
@@ -694,10 +769,51 @@ export function MonitoringLiburanModule({
             </div>
 
             <div>
-              <div className="text-xs font-bold text-[#0C3B2E] dark:text-emerald-200 mb-2.5 flex items-center gap-1.5">
-                <ClipboardList className="w-4 h-4 text-[#9A721A] dark:text-[#E8C55A]" />
-                <span>Rincian Kegiatan Tanggal {formatDateId(safeData.tanggalTerpilih)}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                <div className="text-xs font-bold text-[#0C3B2E] dark:text-emerald-200 flex items-center gap-1.5">
+                  <ClipboardList className="w-4 h-4 text-[#9A721A] dark:text-[#E8C55A]" />
+                  <span>Rincian Kegiatan Tanggal {formatDateId(safeData.tanggalTerpilih)}</span>
+                </div>
+                {canManage && safeData.tanggalTerpilih <= (serverWibNow?.date ?? safeData.hariIni) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setKoreksiMode((prev) => !prev);
+                      setKoreksiItemId(null);
+                      setKoreksiCatatan('');
+                      setKoreksiError(null);
+                      setKoreksiNotice(null);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-semibold border cursor-pointer transition-colors ${
+                      koreksiMode
+                        ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200'
+                        : 'bg-white dark:bg-[#0D201A] border-[#CBD7D1] dark:border-[#214237] text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23]'
+                    }`}
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>{koreksiMode ? 'Tutup Koreksi Data' : 'Koreksi Data'}</span>
+                  </button>
+                )}
               </div>
+
+              {koreksiMode && canManage && (
+                <div className="mb-3 p-3 rounded-lg bg-[#FFFBEB] dark:bg-amber-950/40 border border-[#F59E0B]/30 dark:border-amber-700/50 text-[11px] text-[#785914] dark:text-amber-200">
+                  Mode Koreksi Manual Aktif (Superadmin / Pengurus): setiap perubahan status wajib menyertakan alasan singkat dan dicatat otomatis ke Audit Log. Data disinkronkan ulang setelah konfirmasi server.
+                </div>
+              )}
+
+              {koreksiNotice && (
+                <div className="mb-3 p-3 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200">
+                  {koreksiNotice}
+                </div>
+              )}
+
+              {koreksiError && (
+                <div className="mb-3 p-3 rounded-lg bg-[#FEF2F2] dark:bg-rose-950/50 border border-[#FECACA] dark:border-rose-800/60 text-xs text-[#991B1B] dark:text-rose-300">
+                  {koreksiError}
+                </div>
+              )}
+
               <div className="border border-[#DCE5E0] dark:border-[#1E3B31] rounded-lg divide-y divide-[#EBF1EE] dark:divide-[#19332A]">
                 {(Array.isArray(detailSantri.detailHarian) ? detailSantri.detailHarian : []).map((item) => {
                   const windowEval = evaluateLiburanItemTimeWindow({
@@ -715,28 +831,119 @@ export function MonitoringLiburanModule({
                       : windowEval.state === 'expired' || windowEval.state === 'past_locked'
                       ? 'danger'
                       : 'neutral';
+                  const isEditingThisItem = koreksiMode && koreksiItemId === item.kegiatanId;
                   return (
-                    <div
-                      key={item.kegiatanId}
-                      className="px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs"
-                    >
-                      <div>
-                        <div className="font-semibold text-[#14241E] dark:text-slate-100">{item.nama}</div>
-                        <div className="text-[11px] text-[#597067] dark:text-slate-300">
-                          {item.jadwalWaktu} · {item.target}
+                    <div key={item.kegiatanId} className="px-4 py-3 space-y-2.5 text-xs">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <div>
+                          <div className="font-semibold text-[#14241E] dark:text-slate-100">{item.nama}</div>
+                          <div className="text-[11px] text-[#597067] dark:text-slate-300">
+                            {item.jadwalWaktu} · {item.target}
+                          </div>
+                        </div>
+                        <div className="sm:text-right shrink-0 flex flex-wrap sm:flex-col items-center sm:items-end gap-1.5">
+                          <StatusIndicator
+                            label={windowEval.label}
+                            tone={statusTone}
+                          />
+                          {item.waktuPengisian && (
+                            <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 tabular-nums">
+                              {formatDateTimeId(item.waktuPengisian)}
+                            </div>
+                          )}
+                          {koreksiMode && canManage && !isEditingThisItem && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setKoreksiItemId(item.kegiatanId);
+                                setKoreksiStatus(item.status === 'sudah' ? 'belum' : 'sudah');
+                                setKoreksiCatatan('');
+                                setKoreksiError(null);
+                                setKoreksiNotice(null);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[11px] font-semibold text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                              <span>Ubah</span>
+                            </button>
+                          )}
                         </div>
                       </div>
-                      <div className="sm:text-right shrink-0">
-                        <StatusIndicator
-                          label={windowEval.label}
-                          tone={statusTone}
-                        />
-                        {item.waktuPengisian && (
-                          <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400 mt-0.5 tabular-nums">
-                            {formatDateTimeId(item.waktuPengisian)}
+
+                      {isEditingThisItem && (
+                        <div className="p-3 rounded-lg border border-[#D3E2DA] dark:border-[#214237] bg-[#F9FBFA] dark:bg-[#0A1914] space-y-2.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={koreksiSaving}
+                              onClick={() => setKoreksiStatus('sudah')}
+                              className={`px-3 py-1.5 rounded-md text-[11px] font-semibold border cursor-pointer ${
+                                koreksiStatus === 'sudah'
+                                  ? 'bg-[#0C3B2E] dark:bg-[#14533E] border-[#0C3B2E] text-white'
+                                  : 'bg-white dark:bg-[#0D201A] border-[#CBD7D1] dark:border-[#214237] text-[#14241E] dark:text-slate-200'
+                              }`}
+                            >
+                              Sudah dilaksanakan
+                            </button>
+                            <button
+                              type="button"
+                              disabled={koreksiSaving}
+                              onClick={() => setKoreksiStatus('belum')}
+                              className={`px-3 py-1.5 rounded-md text-[11px] font-semibold border cursor-pointer ${
+                                koreksiStatus === 'belum'
+                                  ? 'bg-[#9A6700] dark:bg-amber-800 border-[#9A6700] text-white'
+                                  : 'bg-white dark:bg-[#0D201A] border-[#CBD7D1] dark:border-[#214237] text-[#14241E] dark:text-slate-200'
+                              }`}
+                            >
+                              Tidak dilaksanakan
+                            </button>
                           </div>
-                        )}
-                      </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-[#1F352D] dark:text-slate-200 mb-1">
+                              Catatan Alasan Koreksi (Wajib)
+                            </label>
+                            <input
+                              type="text"
+                              value={koreksiCatatan}
+                              maxLength={200}
+                              disabled={koreksiSaving}
+                              onChange={(e) => setKoreksiCatatan(e.target.value)}
+                              placeholder="Contoh: Santri sudah mengisi Maghrib namun data sempat terlewat sinkron"
+                              className="w-full px-3 py-2 text-xs rounded-md border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+                            />
+                          </div>
+
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              disabled={koreksiSaving}
+                              onClick={() => {
+                                setKoreksiItemId(null);
+                                setKoreksiCatatan('');
+                                setKoreksiError(null);
+                              }}
+                              className="px-3 py-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 cursor-pointer"
+                            >
+                              Batal
+                            </button>
+                            <button
+                              type="button"
+                              disabled={koreksiSaving || !koreksiCatatan.trim()}
+                              onClick={() =>
+                                void handleSaveKoreksiItem(
+                                  detailSantri,
+                                  item.kegiatanId,
+                                  item.nama
+                                )
+                              }
+                              className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              {koreksiSaving ? 'Menyimpan...' : 'Simpan Koreksi'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}

@@ -9745,6 +9745,13 @@ export async function dispatchPortalRequest<T>(
   }
 
   if (method === 'GET' && route === '/liburan/monitoring') {
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(
+        store,
+        ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan'],
+        false
+      );
+    }
     const { config, autoDisabled } = getEvaluatedModeLiburan(store);
     if (autoDisabled) {
       await persistChanges(store, ['modeLiburan']);
@@ -9781,7 +9788,12 @@ export async function dispatchPortalRequest<T>(
       const logsForDate = store.laporanKegiatanRumah.filter(
         (l) => l.santriId === snt.id && l.tanggal === tanggalTerpilih
       );
-      const logMap = new Map(logsForDate.map((l) => [l.kegiatanId, l]));
+      const logMap = new Map<string, (typeof logsForDate)[number]>();
+      for (const l of logsForDate) {
+        if (!logMap.has(l.kegiatanId)) {
+          logMap.set(l.kegiatanId, l);
+        }
+      }
 
       const detailHarian = masterSorted.map((item) => {
         const found = logMap.get(item.id);
@@ -10112,14 +10124,28 @@ export async function dispatchPortalRequest<T>(
   }
 
   if (method === 'POST' && route === '/liburan/laporan') {
-    requireRole(user, ['santri']);
-    const targetSantriId =
-      user.role === 'superadmin'
-        ? cleanStr(body.santriId, 60) || store.santri[0]?.id || ''
-        : user.santriId || '';
-    const santri = store.santri.find((s) => s.id === targetSantriId);
-    if (!santri) {
-      throw new BackendHttpError('Profil santri tidak ditemukan.', 404);
+    requireRole(user, ['santri', 'pengurus']);
+    const isSuperadmin = user.role === 'superadmin';
+    const isPengurusKeamanan =
+      userHasRole(user, 'pengurus') && hasPengurusCapability(user, 'mode_liburan');
+    const requestedManualCorrection =
+      body.koreksiManual === true || body.superadminOverride === true;
+
+    if (requestedManualCorrection && !isSuperadmin && !isPengurusKeamanan) {
+      throw new BackendHttpError(
+        'Akses ditolak: Mode Koreksi Data hanya diizinkan untuk Superadmin atau Pengurus Keamanan.',
+        403
+      );
+    }
+
+    const isAuthorizedCorrection =
+      (isSuperadmin || isPengurusKeamanan) && requestedManualCorrection;
+
+    if (!userHasRole(user, 'santri') && !isAuthorizedCorrection) {
+      throw new BackendHttpError(
+        'Gunakan mode Koreksi Data dengan catatan alasan wajib untuk mengubah laporan santri.',
+        403
+      );
     }
 
     // Wajib verifikasi waktu server/WIB (jangan percaya jam lokal HP mentah saat simpan).
@@ -10131,26 +10157,43 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
+    // Tarik state terbaru dari Supabase sebelum menulis agar tidak menimpa data dengan cache basi.
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(
+        store,
+        ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan', 'auditLogs'],
+        true
+      );
+    }
+
+    const targetSantriId = isAuthorizedCorrection
+      ? cleanStr(body.santriId, 60)
+      : isSuperadmin
+      ? cleanStr(body.santriId, 60) || store.santri[0]?.id || ''
+      : user.santriId || '';
+    const santri = store.santri.find((s) => s.id === targetSantriId);
+    if (!santri) {
+      throw new BackendHttpError('Profil santri tidak ditemukan.', 404);
+    }
+
     const { config } = getEvaluatedModeLiburan(store);
     const today = verifiedServerNow.date;
-    const isSuperadmin = user.role === 'superadmin';
-    const isExplicitOverride = isSuperadmin && body.superadminOverride === true;
 
-    if ((config.statusEfektif === 'berakhir' || today > config.tanggalBerakhir) && !isExplicitOverride) {
+    if ((config.statusEfektif === 'berakhir' || today > config.tanggalBerakhir) && !isAuthorizedCorrection) {
       throw new BackendHttpError(
         'Masa liburan resmi telah berakhir. Pengisian laporan kegiatan otomatis ditutup; riwayat Anda tetap tersimpan.',
         403
       );
     }
 
-    if ((!config.aktif || config.statusEfektif !== 'aktif') && !isExplicitOverride) {
+    if ((!config.aktif || config.statusEfektif !== 'aktif') && !isAuthorizedCorrection) {
       throw new BackendHttpError(
         'Mode Liburan / Pulangan Pesantren saat ini tidak aktif. Fitur ini hanya berlaku pada masa liburan resmi ponpes.',
         403
       );
     }
 
-    if (!(config.pesertaSantriIds ?? []).includes(santri.id) && !isExplicitOverride) {
+    if (!(config.pesertaSantriIds ?? []).includes(santri.id) && !isAuthorizedCorrection) {
       throw new BackendHttpError(
         'Anda tidak termasuk dalam kelompok santri masa liburan resmi saat ini. Fitur ini tidak berlaku untuk izin keluar biasa, izin berobat, atau izin singkat.',
         403
@@ -10173,24 +10216,23 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
-    if ((tanggal < config.tanggalMulai || tanggal > config.tanggalBerakhir) && !isExplicitOverride) {
+    if ((tanggal < config.tanggalMulai || tanggal > config.tanggalBerakhir) && !isAuthorizedCorrection) {
       throw new BackendHttpError(
         `Laporan hanya dapat diisi untuk rentang masa liburan (${config.tanggalMulai} s.d. ${config.tanggalBerakhir}).`,
         403
       );
     }
 
-    const isPastDateOverride = tanggal < today && isExplicitOverride;
-    if (tanggal < today && !isExplicitOverride) {
+    if (tanggal < today && !isAuthorizedCorrection) {
       throw new BackendHttpError(
         'Pengisian untuk tanggal lampau sudah terkunci otomatis setelah pukul 00:00 WIB.',
         403
       );
     }
 
-    if (isExplicitOverride && !catatan) {
+    if (isAuthorizedCorrection && !catatan) {
       throw new BackendHttpError(
-        'Catatan alasan wajib diisi untuk override Superadmin.',
+        'Catatan alasan wajib diisi saat menyimpan koreksi data.',
         400
       );
     }
@@ -10205,14 +10247,14 @@ export async function dispatchPortalRequest<T>(
     );
 
     // Item yang sudah selesai tetap terkunci (tidak bisa di-toggle kembali ke belum).
-    if (existing?.status === 'sudah' && status !== 'sudah' && !isExplicitOverride) {
+    if (existing?.status === 'sudah' && status !== 'sudah' && !isAuthorizedCorrection) {
       throw new BackendHttpError(
         'Kegiatan yang sudah diselesaikan terkunci dan tidak dapat diubah kembali.',
         403
       );
     }
 
-    if (!isPastDateOverride && tanggal === today && !isExplicitOverride) {
+    if (tanggal === today && !isAuthorizedCorrection) {
       const windowEval = evaluateLiburanItemTimeWindow({
         jadwalWaktu: kegiatan.jadwalWaktu,
         status: existing?.status === 'sudah' ? 'sudah' : 'belum',
@@ -10240,28 +10282,39 @@ export async function dispatchPortalRequest<T>(
       }
     }
 
-    const collectionsToPersist: CollectionKey[] = isExplicitOverride
+    const collectionsToPersist: CollectionKey[] = isAuthorizedCorrection
       ? ['laporanKegiatanRumah', 'auditLogs']
       : ['laporanKegiatanRumah'];
     const snapshotLibLap = captureCollectionSnapshot(store, collectionsToPersist);
     const nowIso = verifiedServerNow.iso;
+    const prevStatus: 'sudah' | 'belum' = existing?.status === 'sudah' ? 'sudah' : 'belum';
 
-    if (isExplicitOverride) {
+    if (isAuthorizedCorrection) {
+      const prevLabel = prevStatus === 'sudah' ? 'Sudah dilaksanakan' : 'Tidak dilaksanakan';
+      const nextLabel = status === 'sudah' ? 'Sudah dilaksanakan' : 'Tidak dilaksanakan';
       addAuditLog(store, {
-        aksi: 'OVERRIDE_CHECKLIST_LIBURAN',
+        aksi:
+          isSuperadmin && body.superadminOverride === true
+            ? 'OVERRIDE_CHECKLIST_LIBURAN'
+            : 'KOREKSI_CHECKLIST_LIBURAN',
         kategori: 'Mode Liburan',
         aktorId: user.id,
         aktorNama: user.nama,
         aktorRole: user.role,
         target: `${santri.nama} (${tanggal})`,
-        detail: `Override ${kegiatan.nama} -> ${status}. Catatan: ${catatan}`,
+        detail: `Koreksi manual ${kegiatan.nama}: ${prevLabel} -> ${nextLabel}. Catatan: ${catatan}`,
         status: 'berhasil',
       });
     }
 
     if (existing) {
       existing.status = status;
-      existing.waktuPengisian = status === 'sudah' ? nowIso : null;
+      existing.waktuPengisian =
+        status === 'sudah'
+          ? prevStatus === 'sudah' && existing.waktuPengisian
+            ? existing.waktuPengisian
+            : nowIso
+          : null;
       existing.catatan = catatan;
       await persistOrThrow(
         store,
