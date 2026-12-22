@@ -1,9 +1,10 @@
 import jsQR from 'jsqr';
 import type { SantriRecord } from '../shared/types';
 import {
-  compareFaceDescriptors,
+  compareCaptureAgainstSantriSamples,
   FACE_MATCH_MIN_MARGIN,
   FACE_MATCH_MIN_SCORE,
+  getNormalizedSamplesForSantri,
   isValidFaceDescriptorStrict,
 } from './faceBiometric';
 
@@ -177,6 +178,8 @@ export interface MultiFaceMatchResult {
   score: number;
   distance: number;
   margin: number;
+  dimension: number;
+  sampleCount: number;
 }
 
 export type FaceMatchOutcomeStatus = 'matched' | 'ambiguous' | 'unrecognized' | 'no_enrolled';
@@ -191,14 +194,15 @@ export interface FaceMatchEvaluation {
 }
 
 /**
- * Evaluasi ketat kecocokan wajah terhadap seluruh santri terdaftar:
- * - Memvalidasi format/panjang descriptor sebelum perbandingan.
- * - Menerapkan ambang skor ketat (FACE_MATCH_MIN_SCORE).
- * - Wajib lolos margin pemisah kandidat #1 vs #2 (FACE_MATCH_MIN_MARGIN) bila kandidat >= 2.
+ * Evaluasi ketat kecocokan wajah terhadap seluruh santri terdaftar (multi-sampel per santri/NIS):
+ * - Memvalidasi format/panjang descriptor (128-D atau legacy 64-D) dan L2-normalization.
+ * - Mengelompokkan sampel per santri sehingga margin dihitung antara santri #1 vs #2.
+ * - Menerapkan ambang skor ketat (FACE_MATCH_MIN_SCORE) dan margin pemisah (FACE_MATCH_MIN_MARGIN).
  */
 export function evaluateBestFaceMatch(
   descriptor: number[],
-  santriList: SantriRecord[]
+  santriList: SantriRecord[],
+  legacyDescriptor?: number[]
 ): FaceMatchEvaluation {
   if (!isValidFaceDescriptorStrict(descriptor)) {
     return {
@@ -211,10 +215,20 @@ export function evaluateBestFaceMatch(
     };
   }
 
-  const enrolled = santriList.filter(
-    (s) => s.faceEnrolled && isValidFaceDescriptorStrict(s.faceDescriptor)
-  );
-  if (enrolled.length === 0) {
+  // Kelompokkan profil valid berdasarkan kunci santri (NIS bila tersedia, selain itu ID)
+  const grouped = new Map<string, { santri: SantriRecord; sampleCount: number }>();
+  for (const s of santriList) {
+    if (!s.faceEnrolled) continue;
+    const samples = getNormalizedSamplesForSantri(s);
+    if (samples.length === 0) continue;
+    const key = (s.nis || s.id).trim().toLowerCase();
+    if (!grouped.has(key)) {
+      grouped.set(key, { santri: s, sampleCount: samples.length });
+    }
+  }
+
+  const enrolledGroups = Array.from(grouped.values());
+  if (enrolledGroups.length === 0) {
     return {
       status: 'no_enrolled',
       best: null,
@@ -225,14 +239,30 @@ export function evaluateBestFaceMatch(
     };
   }
 
-  let bestCandidate: { santri: SantriRecord; score: number; distance: number } | null = null;
+  let bestCandidate: {
+    santri: SantriRecord;
+    score: number;
+    distance: number;
+    dimension: number;
+    sampleCount: number;
+  } | null = null;
   let secondScore = 0;
 
-  for (const s of enrolled) {
-    const res = compareFaceDescriptors(descriptor, s.faceDescriptor!);
+  for (const entry of enrolledGroups) {
+    const res = compareCaptureAgainstSantriSamples(
+      { descriptor, legacyDescriptor },
+      entry.santri
+    );
+    if (res.dimension === 0) continue;
     if (!bestCandidate || res.score > bestCandidate.score) {
       secondScore = bestCandidate?.score ?? 0;
-      bestCandidate = { santri: s, score: res.score, distance: res.distance };
+      bestCandidate = {
+        santri: entry.santri,
+        score: res.score,
+        distance: res.distance,
+        dimension: res.dimension,
+        sampleCount: entry.sampleCount,
+      };
     } else if (res.score > secondScore) {
       secondScore = res.score;
     }
@@ -249,8 +279,9 @@ export function evaluateBestFaceMatch(
     };
   }
 
-  const margin = enrolled.length > 1 ? bestCandidate.score - secondScore : bestCandidate.score;
-  if (enrolled.length > 1 && margin < FACE_MATCH_MIN_MARGIN) {
+  const margin =
+    enrolledGroups.length > 1 ? bestCandidate.score - secondScore : bestCandidate.score;
+  if (enrolledGroups.length > 1 && margin < FACE_MATCH_MIN_MARGIN) {
     return {
       status: 'ambiguous',
       best: null,
@@ -268,6 +299,8 @@ export function evaluateBestFaceMatch(
       score: bestCandidate.score,
       distance: bestCandidate.distance,
       margin,
+      dimension: bestCandidate.dimension,
+      sampleCount: bestCandidate.sampleCount,
     },
     bestScore: bestCandidate.score,
     secondScore,
@@ -281,8 +314,9 @@ export function evaluateBestFaceMatch(
  */
 export function findBestFaceMatch(
   descriptor: number[],
-  santriList: SantriRecord[]
+  santriList: SantriRecord[],
+  legacyDescriptor?: number[]
 ): MultiFaceMatchResult | null {
-  const outcome = evaluateBestFaceMatch(descriptor, santriList);
+  const outcome = evaluateBestFaceMatch(descriptor, santriList, legacyDescriptor);
   return outcome.status === 'matched' ? outcome.best : null;
 }

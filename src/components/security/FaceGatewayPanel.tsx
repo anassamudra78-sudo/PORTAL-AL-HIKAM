@@ -15,8 +15,9 @@ import {
 import type { PerizinanRecord, SantriRecord, UserAccount } from '../../shared/types';
 import { enrollMySantriFace, enrollSantriFaceByStaff } from '../../lib/api';
 import {
-  compareFaceDescriptors,
+  compareCaptureAgainstSantriSamples,
   extractFaceCaptureFromVideo,
+  getNormalizedSamplesForSantri,
   isValidFaceDescriptorStrict,
   stopMediaStream,
 } from '../../lib/faceBiometric';
@@ -226,7 +227,7 @@ export function FaceGatewayPanel({
     }
     if (
       !verifyTargetSantri.faceEnrolled ||
-      !isValidFaceDescriptorStrict(verifyTargetSantri.faceDescriptor)
+      getNormalizedSamplesForSantri(verifyTargetSantri).length === 0
     ) {
       setStatusNotice({
         tone: 'error',
@@ -251,9 +252,12 @@ export function FaceGatewayPanel({
         return;
       }
 
-      const match = compareFaceDescriptors(
-        capture.descriptor,
-        verifyTargetSantri.faceDescriptor
+      const match = compareCaptureAgainstSantriSamples(
+        {
+          descriptor: capture.descriptor,
+          legacyDescriptor: capture.legacyDescriptor,
+        },
+        verifyTargetSantri
       );
 
       if (!match.matched) {

@@ -431,6 +431,7 @@ export interface SantriRecord {
   fotoUrl?: string;
   faceEnrolled?: boolean;
   faceDescriptor?: number[];
+  faceSamples?: number[][];
   faceThumbnail?: string;
   faceEnrolledAt?: string;
   qrCodeToken: string;

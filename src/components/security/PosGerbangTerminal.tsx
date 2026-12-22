@@ -31,6 +31,7 @@ import type {
 import { apiRequest, deleteSantriFaceByStaff, enrollSantriFaceByStaff } from '../../lib/api';
 import {
   extractFaceCaptureFromVideo,
+  getNormalizedSamplesForSantri,
   isValidFaceDescriptorStrict,
   stopMediaStream,
 } from '../../lib/faceBiometric';
@@ -816,6 +817,7 @@ export function PosGerbangTerminal({
   const [showFaceListPanel, setShowFaceListPanel] = useState(true);
   const [faceListQuery, setFaceListQuery] = useState('');
   const [faceListFilter, setFaceListFilter] = useState<'terdaftar' | 'belum' | 'semua'>('terdaftar');
+  const [faceListKelasFilter, setFaceListKelasFilter] = useState<string>('semua');
   const [faceListOverrides, setFaceListOverrides] = useState<Record<string, Partial<SantriRecord>>>({});
   const [enrollBanner, setEnrollBanner] = useState<{
     tone: 'error' | 'info' | 'success';
@@ -1130,12 +1132,24 @@ export function PosGerbangTerminal({
     [effectiveSantriList.length, enrolledCount]
   );
 
+  const availableKelasOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of effectiveSantriList) {
+      const k = s.namaKelas?.trim();
+      if (k) set.add(k);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [effectiveSantriList]);
+
   const managedFaceSantriList = useMemo(() => {
     const q = faceListQuery.trim().toLowerCase();
     return effectiveSantriList
       .filter((s) => {
         if (faceListFilter === 'terdaftar' && !s.faceEnrolled) return false;
         if (faceListFilter === 'belum' && s.faceEnrolled) return false;
+        if (faceListKelasFilter !== 'semua' && (s.namaKelas?.trim() || '') !== faceListKelasFilter) {
+          return false;
+        }
         if (!q) return true;
         return (
           s.nama.toLowerCase().includes(q) ||
@@ -1146,7 +1160,7 @@ export function PosGerbangTerminal({
         );
       })
       .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
-  }, [effectiveSantriList, faceListFilter, faceListQuery]);
+  }, [effectiveSantriList, faceListFilter, faceListKelasFilter, faceListQuery]);
 
   const clearScannerTransientState = useCallback(() => {
     faceStreakRef.current = null;
@@ -2291,7 +2305,11 @@ export function PosGerbangTerminal({
             return;
           }
 
-          const evaluation = evaluateBestFaceMatch(capture.descriptor, santriListRef.current);
+          const evaluation = evaluateBestFaceMatch(
+            capture.descriptor,
+            santriListRef.current,
+            capture.legacyDescriptor
+          );
           if (evaluation.status !== 'matched' || !evaluation.best) {
             faceStreakRef.current = null;
             if (evaluation.status === 'ambiguous' || evaluation.status === 'unrecognized') {
@@ -2438,6 +2456,7 @@ export function PosGerbangTerminal({
         [res.data.id]: {
           faceEnrolled: true,
           faceDescriptor: res.data.faceDescriptor,
+          faceSamples: res.data.faceSamples,
           faceThumbnail: res.data.faceThumbnail,
           faceEnrolledAt: res.data.faceEnrolledAt,
         },
@@ -2484,6 +2503,7 @@ export function PosGerbangTerminal({
         [target.id]: {
           faceEnrolled: false,
           faceDescriptor: undefined,
+          faceSamples: undefined,
           faceThumbnail: undefined,
           faceEnrolledAt: undefined,
         },
@@ -3747,16 +3767,31 @@ export function PosGerbangTerminal({
 
                 {showFaceListPanel && (
                   <div className="rounded-xl border border-[#245C4A] bg-[#061A14] p-3 space-y-2.5">
-                    <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-emerald-200/70 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="search"
-                        value={faceListQuery}
-                        onChange={(e) => setFaceListQuery(e.target.value)}
-                        aria-label="Cari daftar wajah santri"
-                        placeholder="Cari NIS, nama, kelas, atau kamar..."
-                        className="w-full min-h-[38px] pl-8 pr-3 py-1.5 text-xs rounded-lg border border-[#245C4A] bg-[#071F18] text-white placeholder:text-emerald-100/50 focus:outline-none focus:border-[#D4AF37]"
-                      />
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <div className="relative flex-1 min-w-0">
+                        <Search className="w-3.5 h-3.5 text-emerald-200/70 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="search"
+                          value={faceListQuery}
+                          onChange={(e) => setFaceListQuery(e.target.value)}
+                          aria-label="Cari daftar wajah santri"
+                          placeholder="Cari NIS, nama, kelas, atau kamar..."
+                          className="w-full min-h-[38px] pl-8 pr-3 py-1.5 text-xs rounded-lg border border-[#245C4A] bg-[#071F18] text-white placeholder:text-emerald-100/50 focus:outline-none focus:border-[#D4AF37]"
+                        />
+                      </div>
+                      <select
+                        value={faceListKelasFilter}
+                        onChange={(e) => setFaceListKelasFilter(e.target.value)}
+                        aria-label="Filter kelas daftar wajah"
+                        className="min-h-[38px] sm:w-40 px-2.5 py-1.5 text-xs rounded-lg border border-[#245C4A] bg-[#071F18] text-white focus:outline-none focus:border-[#D4AF37]"
+                      >
+                        <option value="semua">Semua Kelas</option>
+                        {availableKelasOptions.map((kelas) => (
+                          <option key={kelas} value={kelas}>
+                            Kelas {kelas}
+                          </option>
+                        ))}
+                      </select>
                     </div>
 
                     <div className="grid grid-cols-3 gap-1.5">
@@ -3797,15 +3832,22 @@ export function PosGerbangTerminal({
 
                     {managedFaceSantriList.length === 0 ? (
                       <div className="py-5 text-center text-[11px] text-emerald-100/65">
-                        {faceListFilter === 'terdaftar' && !faceListQuery.trim()
+                        {faceListFilter === 'terdaftar' &&
+                        !faceListQuery.trim() &&
+                        faceListKelasFilter === 'semua'
                           ? 'Belum ada wajah santri yang terdaftar.'
                           : 'Tidak ada data santri yang cocok dengan filter.'}
                       </div>
                     ) : (
                       <div className="max-h-72 overflow-y-auto divide-y divide-[#143B2E] pr-0.5">
                         {managedFaceSantriList.map((s) => {
-                          const hasValidDescriptor =
-                            Boolean(s.faceEnrolled) && isValidFaceDescriptorStrict(s.faceDescriptor);
+                          const normalizedSamples = s.faceEnrolled
+                            ? getNormalizedSamplesForSantri(s)
+                            : [];
+                          const hasValidDescriptor = normalizedSamples.length > 0;
+                          const sampleDim = hasValidDescriptor
+                            ? normalizedSamples[0].length
+                            : 0;
                           const isConfirming = confirmDeleteFaceId === s.id;
                           const isDeletingThis = deletingFaceId === s.id;
                           const kelasLabel = s.namaKelas?.trim() || '-';
@@ -3852,13 +3894,14 @@ export function PosGerbangTerminal({
                                   <div className="text-[11px] pt-0.5">
                                     {s.faceEnrolled ? (
                                       hasValidDescriptor ? (
-                                        <span className="inline-flex items-center gap-1 text-emerald-300 font-medium">
+                                        <span className="inline-flex flex-wrap items-center gap-1 text-emerald-300 font-medium">
                                           <CheckCircle2 className="w-3 h-3 shrink-0" />
                                           <span>
-                                            Terdaftar
+                                            Terdaftar · {normalizedSamples.length} sampel ({sampleDim}-D
+                                            {sampleDim === 64 ? ' lama' : ''})
                                             {s.faceEnrolledAt
                                               ? ` · ${formatCompactDateTime(s.faceEnrolledAt)}`
-                                              : ' · Tanggal tidak tercatat'}
+                                              : ''}
                                           </span>
                                         </span>
                                       ) : (

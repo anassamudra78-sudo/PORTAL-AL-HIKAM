@@ -452,8 +452,10 @@ function isValidFaceThumbnail(value: unknown): value is string {
   return /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed);
 }
 
+const MAX_FACE_SAMPLES = 4;
+
 function isValidFaceDescriptor(value: unknown): value is number[] {
-  if (!Array.isArray(value) || value.length !== 64) return false;
+  if (!Array.isArray(value) || (value.length !== 128 && value.length !== 64)) return false;
   let sumSq = 0;
   for (let i = 0; i < value.length; i++) {
     const n = value[i];
@@ -461,6 +463,43 @@ function isValidFaceDescriptor(value: unknown): value is number[] {
     sumSq += n * n;
   }
   return Math.sqrt(sumSq) >= 0.2;
+}
+
+function l2NormalizeFaceDescriptor(value: number[]): number[] {
+  let sumSq = 0;
+  for (let i = 0; i < value.length; i++) sumSq += value[i] * value[i];
+  const norm = Math.sqrt(sumSq) || 1;
+  return value.map((n) => Number((n / norm).toFixed(4)));
+}
+
+function appendSantriFaceSample(
+  existingSamples: unknown,
+  existingPrimary: unknown,
+  nextNormalized: number[]
+): number[][] {
+  const pool: number[][] = [];
+  const rawPool: unknown[] = [];
+  if (Array.isArray(existingSamples)) rawPool.push(...existingSamples);
+  if (existingPrimary) rawPool.push(existingPrimary);
+
+  for (const item of rawPool) {
+    if (!isValidFaceDescriptor(item) || item.length !== nextNormalized.length) continue;
+    const normItem = l2NormalizeFaceDescriptor(item);
+    const isDup = pool.some((p) => {
+      let dot = 0;
+      for (let i = 0; i < p.length; i++) dot += p[i] * normItem[i];
+      return dot >= 0.998;
+    });
+    if (!isDup) pool.push(normItem);
+  }
+
+  const isNextDup = pool.some((p) => {
+    let dot = 0;
+    for (let i = 0; i < p.length; i++) dot += p[i] * nextNormalized[i];
+    return dot >= 0.998;
+  });
+  if (!isNextDup) pool.push(nextNormalized);
+  return pool.slice(-MAX_FACE_SAMPLES);
 }
 
 function formatVerificationMetaDetail(rawMeta: unknown): string {
@@ -2678,8 +2717,14 @@ export function createApiRouter(): Router {
         return;
       }
 
+      const normalizedDesc = l2NormalizeFaceDescriptor(rawDesc);
       target.faceEnrolled = true;
-      target.faceDescriptor = rawDesc.map((n) => Number(n.toFixed(4)));
+      target.faceSamples = appendSantriFaceSample(
+        target.faceSamples,
+        target.faceDescriptor,
+        normalizedDesc
+      );
+      target.faceDescriptor = normalizedDesc;
       target.faceThumbnail = rawThumb.trim();
       target.faceEnrolledAt = new Date().toISOString();
 
@@ -2792,8 +2837,14 @@ export function createApiRouter(): Router {
         return;
       }
 
+      const normalizedDesc = l2NormalizeFaceDescriptor(rawDesc);
       target.faceEnrolled = true;
-      target.faceDescriptor = rawDesc.map((n) => Number(n.toFixed(4)));
+      target.faceSamples = appendSantriFaceSample(
+        target.faceSamples,
+        target.faceDescriptor,
+        normalizedDesc
+      );
+      target.faceDescriptor = normalizedDesc;
       target.faceThumbnail = rawThumb.trim();
       target.faceEnrolledAt = new Date().toISOString();
 
@@ -2838,6 +2889,7 @@ export function createApiRouter(): Router {
 
       target.faceEnrolled = false;
       delete target.faceDescriptor;
+      delete target.faceSamples;
       delete target.faceThumbnail;
       delete target.faceEnrolledAt;
 
