@@ -8543,6 +8543,127 @@ export function createApiRouter(): Router {
     }
   );
 
+  router.post(
+    '/admin/accounts/recover-missing-santri',
+    requireAuth,
+    requireRole(['superadmin']),
+    (req: AuthenticatedRequest, res) => {
+      if (!isTrueSuperadminAccount(req.user!)) {
+        res.status(403).json({
+          error:
+            'Akses ditolak: Pemulihan akun santri hilang hanya diizinkan untuk Superadmin (ID SA-001).',
+        });
+        return;
+      }
+      const nis = cleanStr(req.body?.nis, 40);
+      if (!nis) {
+        res.status(400).json({ error: 'NIS santri wajib diisi.' });
+        return;
+      }
+      const santri = store.santri.find(
+        (s) => s.nis.trim().toLowerCase() === nis.trim().toLowerCase()
+      );
+      if (!santri) {
+        res.status(404).json({ error: `Data master santri dengan NIS ${nis} tidak ditemukan.` });
+        return;
+      }
+      const existing = store.users.find(
+        (u) => u.role === 'santri' && u.santriId === santri.id
+      );
+      if (existing) {
+        res.status(409).json({
+          error: `Akun santri untuk NIS ${santri.nis} (${santri.nama}) sudah tersedia dengan username ${existing.username}.`,
+        });
+        return;
+      }
+      const activationCode = store.generateActivationCode('SNT');
+      const recoveredUser: StoredUserRecord = {
+        id: `usr-santri-${Date.now().toString(36)}`,
+        username: `santri.${santri.nis}`,
+        nama: santri.nama,
+        role: 'santri',
+        jabatan: `Santri ${santri.jenjang}`,
+        unit: `${santri.asrama} · Kamar ${santri.kamar}`,
+        kodeIdentitas: santri.nis,
+        santriId: santri.id,
+        passwordHash: '',
+        activationCode,
+        isActivated: false,
+        isActive: true,
+        mustChangePassword: true,
+        lastLoginAt: null,
+      };
+      store.users.unshift(recoveredUser);
+      store.addAuditLog({
+        aksi: 'PULIHKAN_AKUN_SANTRI_HILANG',
+        kategori: 'Manajemen Akun',
+        aktorId: req.user!.id,
+        aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+        aktorRole: req.user!.role,
+        target: `${santri.nama} (NIS ${santri.nis})`,
+        detail: `Record akun santri yang hilang dipulihkan oleh ${req.user!.nama} dengan username ${recoveredUser.username} dan kode aktivasi ${activationCode} (riwayat laporan tetap aman).`,
+        status: 'peringatan',
+      });
+      res.status(201).json({ data: store.toAdminAccountView(recoveredUser) });
+    }
+  );
+
+  router.post(
+    '/admin/accounts/:id/activate',
+    requireAuth,
+    requireRole(['pengurus', 'dewan_pengasuh']),
+    (req: AuthenticatedRequest, res) => {
+      if (
+        userHasRole(req.user!, 'pengurus') &&
+        !userHasRole(req.user!, 'dewan_pengasuh') &&
+        !hasPengurusCapability(req.user!, 'manajemen_akun')
+      ) {
+        res.status(403).json({
+          error:
+            'Akses ditolak: Aktivasi akun hanya untuk wewenang Superadmin / Sekretaris & PSB.',
+        });
+        return;
+      }
+      const target = store.users.find((u) => u.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Akun pengguna tidak ditemukan.' });
+        return;
+      }
+      if (!isTrueSuperadminAccount(req.user!) && hasProtectedLeadershipRole(target)) {
+        store.addAuditLog({
+          aksi: 'AKSES_DITOLAK_AKTIVASI_AKUN_ADMIN',
+          kategori: 'Manajemen Akun',
+          aktorId: req.user!.id,
+          aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+          aktorRole: req.user!.role,
+          target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+          detail:
+            'Penolakan RBAC: Akun non-Superadmin dilarang mengaktifkan akun Superadmin, Dewan Pengasuh, atau Pengurus.',
+          status: 'ditolak',
+        });
+        res.status(403).json({
+          error:
+            'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak mengaktifkan akun Superadmin, Dewan Pengasuh, atau Pengurus.',
+        });
+        return;
+      }
+
+      target.isActivated = true;
+      store.addAuditLog({
+        aksi: 'AKTIVASI_AKUN_ADMIN',
+        kategori: 'Manajemen Akun',
+        aktorId: req.user!.id,
+        aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+        aktorRole: req.user!.role,
+        target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+        detail: `Aktivasi langsung oleh ${req.user!.nama} (${req.user!.kodeIdentitas}) tanpa mengubah passwordHash, username, maupun riwayat laporan.`,
+        status: 'berhasil',
+      });
+
+      res.json({ data: store.toAdminAccountView(target) });
+    }
+  );
+
   router.patch(
     '/admin/accounts/:id/link-wali',
     requireAuth,

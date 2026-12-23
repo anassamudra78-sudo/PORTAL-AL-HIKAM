@@ -52,6 +52,7 @@ export function ManajemenAkunModule({
   const [submitting, setSubmitting] = useState(false);
   const [selectedPengurusId, setSelectedPengurusId] = useState('');
   const [savingPembantuId, setSavingPembantuId] = useState<string | null>(null);
+  const [activatingId, setActivatingId] = useState<string | null>(null);
 
   // Create Account Modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -310,6 +311,31 @@ export function ManajemenAkunModule({
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mengubah status akun.');
+    }
+  };
+
+  const handleActivateAccount = async (acc: AdminAccountView) => {
+    if (!canManageTargetAccount(acc)) {
+      setErrorMsg(
+        'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak mengaktifkan akun Pengurus, Dewan Pengasuh, atau Superadmin.'
+      );
+      return;
+    }
+    setActivatingId(acc.id);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/admin/accounts/${encodeURIComponent(acc.id)}/activate`, {
+        method: 'POST',
+      });
+      await onReload();
+      setFeedback(
+        `Akun ${acc.nama} (${acc.kodeIdentitas}) berhasil diaktifkan oleh admin tanpa mengubah sandi maupun riwayat laporan.`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengaktifkan akun.');
+    } finally {
+      setActivatingId(null);
     }
   };
 
@@ -672,6 +698,28 @@ export function ManajemenAkunModule({
                                 ? `Login ${formatDateTimeId(acc.lastLoginAt)}`
                                 : 'Belum pernah login'}
                             </span>
+                            {!acc.isActivated &&
+                              ((acc.jumlahLaporanLiburan ?? 0) > 0 ||
+                                acc.adaUzurLiburan ||
+                                (acc.jumlahAuditMandiri ?? 0) > 0) && (
+                                <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                  {(acc.jumlahLaporanLiburan ?? 0) > 0 && (
+                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 border border-amber-300/70 dark:border-amber-700/60 text-[10px] font-semibold text-[#855200] dark:text-amber-200">
+                                      {acc.jumlahLaporanLiburan} laporan
+                                    </span>
+                                  )}
+                                  {acc.adaUzurLiburan && (
+                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#E5F3EC] dark:bg-[#132B23] border border-[#8FB9A8] dark:border-emerald-700/60 text-[10px] font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                                      Uzur
+                                    </span>
+                                  )}
+                                  {(acc.jumlahAuditMandiri ?? 0) > 0 && (
+                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800/60 text-[10px] font-semibold text-sky-800 dark:text-sky-200">
+                                      {acc.jumlahAuditMandiri} audit
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                           </div>
                         </td>
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">
@@ -735,6 +783,19 @@ export function ManajemenAkunModule({
                                 <span>Reset Sandi</span>
                               </button>
                             )}
+                            {!acc.isActivated && canManageTargetAccount(acc) && (
+                              <button
+                                type="button"
+                                disabled={activatingId === acc.id}
+                                onClick={() => void handleActivateAccount(acc)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#BBDCC9] dark:border-emerald-800/70 bg-[#E5F3EC] dark:bg-[#132B23] text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#D5ECE0] dark:hover:bg-[#1B3D32] text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                <UserCheck className="w-3 h-3" />
+                                <span>
+                                  {activatingId === acc.id ? 'Mengaktifkan...' : 'Aktifkan'}
+                                </span>
+                              </button>
+                            )}
                             {canToggleTargetStatus(acc) && (
                               <button
                                 type="button"
@@ -753,7 +814,7 @@ export function ManajemenAkunModule({
                                 ) : (
                                   <>
                                     <UserCheck className="w-3 h-3" />
-                                    <span>Aktifkan</span>
+                                    <span>{!acc.isActivated ? 'Aktifkan Akses' : 'Aktifkan'}</span>
                                   </>
                                 )}
                               </button>

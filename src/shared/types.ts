@@ -370,6 +370,9 @@ export interface AdminAccountView extends UserAccount {
   activationCode: string | null;
   mustChangePassword: boolean;
   lastLoginAt: string | null;
+  jumlahLaporanLiburan?: number;
+  adaUzurLiburan?: boolean;
+  jumlahAuditMandiri?: number;
 }
 
 export interface AuditLogRecord {

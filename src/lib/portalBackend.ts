@@ -1541,6 +1541,19 @@ function toAdminAccountView(state: PortalStoreState, u: StoredUserRecord): Admin
     .map((id) => state.santri.find((s) => s.id === id))
     .filter((s): s is SantriRecord => Boolean(s))
     .map((s) => `${s.nama} (${s.nis})`);
+  const santriLogs =
+    u.role === 'santri' && u.santriId
+      ? state.laporanKegiatanRumah.filter((l) => l.santriId === u.santriId)
+      : [];
+  const jumlahLaporanLiburan = santriLogs.filter(
+    (l) => l.kegiatanId !== '__uzur_hari__'
+  ).length;
+  const adaUzurLiburan = santriLogs.some(
+    (l) => l.kegiatanId === '__uzur_hari__' && String(l.catatan || '').includes('Aktif')
+  );
+  const jumlahAuditMandiri = state.auditLogs.filter(
+    (l) => l.aktorId === u.id && l.status === 'berhasil'
+  ).length;
 
   return {
     ...toPublicUser(u, state),
@@ -1549,6 +1562,9 @@ function toAdminAccountView(state: PortalStoreState, u: StoredUserRecord): Admin
     activationCode: u.activationCode,
     mustChangePassword: u.mustChangePassword,
     lastLoginAt: u.lastLoginAt,
+    jumlahLaporanLiburan,
+    adaUzurLiburan,
+    jumlahAuditMandiri,
   };
 }
 
@@ -10678,7 +10694,11 @@ export async function dispatchPortalRequest<T>(
   if (method === 'GET' && route === '/admin/accounts') {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
     if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(store, ['users', 'santri'], false);
+      await refreshCollectionsFromSupabase(
+        store,
+        ['users', 'santri', 'laporanKegiatanRumah', 'auditLogs'],
+        false
+      );
     }
     return { data: store.users.map((u) => toAdminAccountView(store, u)) } as T;
   }
@@ -11001,6 +11021,145 @@ export async function dispatchPortalRequest<T>(
     await persistOrThrow(store, ['users', 'auditLogs'], snapshotReset, 'Mereset password akun');
     revokeAllUserSessions(target.id);
     return { data: toAdminAccountView(store, target) } as T;
+  }
+
+  const activateAccountMatch = route.match(/^\/admin\/accounts\/([^/]+)\/activate$/);
+  if (method === 'POST' && activateAccountMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (
+      userHasRole(user, 'pengurus') &&
+      !userHasRole(user, 'dewan_pengasuh') &&
+      !hasPengurusCapability(user, 'manajemen_akun')
+    ) {
+      throw new BackendHttpError(
+        'Akses ditolak: Aktivasi akun hanya untuk wewenang Superadmin / Sekretaris & PSB.',
+        403
+      );
+    }
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(
+        store,
+        ['users', 'santri', 'auditLogs', 'laporanKegiatanRumah'],
+        true
+      );
+    }
+    const id = decodeURIComponent(activateAccountMatch[1]);
+    const target = store.users.find((u) => u.id === id);
+    if (!target) {
+      throw new BackendHttpError('Akun pengguna tidak ditemukan.', 404);
+    }
+    if (!isTrueSuperadminAccount(user) && hasProtectedLeadershipRole(target)) {
+      addAuditLog(store, {
+        aksi: 'AKSES_DITOLAK_AKTIVASI_AKUN_ADMIN',
+        kategori: 'Manajemen Akun',
+        aktorId: user.id,
+        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+        aktorRole: user.role,
+        target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+        detail:
+          'Penolakan RBAC: Akun non-Superadmin dilarang mengaktifkan akun Superadmin, Dewan Pengasuh, atau Pengurus.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']).catch(() => undefined);
+      throw new BackendHttpError(
+        'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak mengaktifkan akun Superadmin, Dewan Pengasuh, atau Pengurus.',
+        403
+      );
+    }
+
+    const snapshotActivateAdmin = captureCollectionSnapshot(store, ['users', 'auditLogs']);
+    const activateAudit = buildAuditEntry({
+      aksi: 'AKTIVASI_AKUN_ADMIN',
+      kategori: 'Manajemen Akun',
+      aktorId: user.id,
+      aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+      aktorRole: user.role,
+      target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+      detail: `Aktivasi langsung oleh ${user.nama} (${user.kodeIdentitas}) tanpa mengubah passwordHash, username, maupun riwayat laporan.`,
+      status: 'berhasil',
+    });
+
+    await commitAuthUserMutation(store, {
+      userPatches: [{ id: target.id, isActivated: true }],
+      newAuditEntries: [activateAudit],
+      snapshot: snapshotActivateAdmin,
+      actionLabel: 'Mengaktifkan akun melalui admin',
+    });
+
+    const refreshedTarget = store.users.find((u) => u.id === target.id) ?? target;
+    return { data: toAdminAccountView(store, refreshedTarget) } as T;
+  }
+
+  if (method === 'POST' && route === '/admin/accounts/recover-missing-santri') {
+    requireRole(user, ['superadmin']);
+    if (!isTrueSuperadminAccount(user)) {
+      throw new BackendHttpError(
+        'Akses ditolak: Pemulihan akun santri hilang hanya diizinkan untuk Superadmin (ID SA-001).',
+        403
+      );
+    }
+    const nis = cleanStr(body.nis, 40);
+    if (!nis) {
+      throw new BackendHttpError('NIS santri wajib diisi.', 400);
+    }
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['santri', 'users', 'auditLogs'], true);
+    }
+    const santri = store.santri.find(
+      (s) => s.nis.trim().toLowerCase() === nis.trim().toLowerCase()
+    );
+    if (!santri) {
+      throw new BackendHttpError(`Data master santri dengan NIS ${nis} tidak ditemukan.`, 404);
+    }
+    const existing = store.users.find(
+      (u) => u.role === 'santri' && u.santriId === santri.id
+    );
+    if (existing) {
+      throw new BackendHttpError(
+        `Akun santri untuk NIS ${santri.nis} (${santri.nama}) sudah tersedia dengan username ${existing.username}.`,
+        409
+      );
+    }
+
+    const snapshotRecover = captureCollectionSnapshot(store, ['users', 'auditLogs']);
+    const activationCode = generateActivationCode('SNT');
+    const recoveredUser: StoredUserRecord = {
+      id: genId('usr-santri'),
+      username: `santri.${santri.nis}`,
+      nama: santri.nama,
+      role: 'santri',
+      jabatan: `Santri ${santri.jenjang}`,
+      unit: `${santri.asrama} · Kamar ${santri.kamar}`,
+      kodeIdentitas: santri.nis,
+      santriId: santri.id,
+      passwordHash: '',
+      activationCode,
+      isActivated: false,
+      isActive: true,
+      mustChangePassword: true,
+      lastLoginAt: null,
+    };
+
+    const recoverAudit = buildAuditEntry({
+      aksi: 'PULIHKAN_AKUN_SANTRI_HILANG',
+      kategori: 'Manajemen Akun',
+      aktorId: user.id,
+      aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+      aktorRole: user.role,
+      target: `${santri.nama} (NIS ${santri.nis})`,
+      detail: `Record akun santri yang hilang dipulihkan oleh ${user.nama} dengan username ${recoveredUser.username} dan kode aktivasi ${activationCode} (riwayat laporan tetap aman).`,
+      status: 'peringatan',
+    });
+
+    await commitAuthUserMutation(store, {
+      mutatedUsers: [recoveredUser],
+      newAuditEntries: [recoverAudit],
+      snapshot: snapshotRecover,
+      actionLabel: 'Memulihkan akun santri yang hilang',
+    });
+
+    const saved = store.users.find((u) => u.id === recoveredUser.id) ?? recoveredUser;
+    return { data: toAdminAccountView(store, saved) } as T;
   }
 
   const linkWaliMatch = route.match(/^\/admin\/accounts\/([^/]+)\/link-wali$/);

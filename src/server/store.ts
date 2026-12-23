@@ -650,6 +650,19 @@ export class PesantrenStore {
       .map((id) => this.santri.find((s) => s.id === id))
       .filter((s): s is SantriRecord => Boolean(s))
       .map((s) => `${s.nama} (${s.nis})`);
+    const santriLogs =
+      u.role === 'santri' && u.santriId
+        ? this.laporanKegiatanRumah.filter((l) => l.santriId === u.santriId)
+        : [];
+    const jumlahLaporanLiburan = santriLogs.filter(
+      (l) => l.kegiatanId !== '__uzur_hari__'
+    ).length;
+    const adaUzurLiburan = santriLogs.some(
+      (l) => l.kegiatanId === '__uzur_hari__' && String(l.catatan || '').includes('Aktif')
+    );
+    const jumlahAuditMandiri = this.auditLogs.filter(
+      (l) => l.aktorId === u.id && l.status === 'berhasil'
+    ).length;
 
     return {
       ...this.toPublicUser(u),
@@ -658,6 +671,9 @@ export class PesantrenStore {
       activationCode: u.activationCode,
       mustChangePassword: u.mustChangePassword,
       lastLoginAt: u.lastLoginAt,
+      jumlahLaporanLiburan,
+      adaUzurLiburan,
+      jumlahAuditMandiri,
     };
   }
 
