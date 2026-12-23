@@ -646,11 +646,20 @@ export function MonitoringLiburanModule({
                 </thead>
                 <tbody className="divide-y divide-[#EBF1EE] dark:divide-[#19332A] text-xs">
                   {filteredReports.map((row) => (
-                    <tr key={row.santriId} className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23]">
+                    <tr
+                      key={row.santriId}
+                      onClick={() => openDetailModal(row)}
+                      className="hover:bg-[#FAFDFB] dark:hover:bg-[#132B23] cursor-pointer"
+                    >
                       <td className="py-3.5 px-4">
-                        <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200">{row.namaSantri}</div>
-                        <div className="text-[11px] text-[#597067] dark:text-slate-300">
-                          {row.jenjang} · {row.asrama} · NIS {row.nis}
+                        <div className="font-semibold text-[#0C3B2E] dark:text-emerald-200 whitespace-nowrap sm:whitespace-normal">
+                          {row.namaSantri}
+                        </div>
+                        <div className="text-[11px] text-[#597067] dark:text-slate-300 whitespace-nowrap sm:whitespace-normal">
+                          <span className="hidden sm:inline">
+                            {row.jenjang} · {row.asrama} ·{' '}
+                          </span>
+                          <span>NIS {row.nis}</span>
                         </div>
                       </td>
                       <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-[#157347] dark:text-emerald-300">
@@ -701,7 +710,10 @@ export function MonitoringLiburanModule({
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => openDetailModal(row)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openDetailModal(row);
+                          }}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] text-[11px] font-semibold cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" />
@@ -804,7 +816,7 @@ export function MonitoringLiburanModule({
         title={detailSantri ? `Detail Laporan — ${detailSantri.namaSantri}` : ''}
         subtitle={
           detailSantri
-            ? `NIS ${detailSantri.nis} · ${detailSantri.jenjang} · ${detailSantri.asrama} · Tanggal ${formatDateId(safeData.tanggalTerpilih)}`
+            ? `NIS ${detailSantri.nis} · ${detailSantri.jenjang}${detailSantri.namaKelas ? ` · ${detailSantri.namaKelas}` : ''} · ${detailSantri.asrama} · Tanggal ${formatDateId(safeData.tanggalTerpilih)}`
             : undefined
         }
         maxWidth="max-w-2xl"
