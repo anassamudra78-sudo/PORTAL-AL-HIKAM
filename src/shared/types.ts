@@ -890,6 +890,9 @@ export interface SantriKegiatanMonitorRow {
   uzurCatatan?: string | null;
   jumlahUzur?: number;
   jumlahTidakDilaksanakan?: number;
+  akunDitemukan?: boolean;
+  akunTeraktivasi?: boolean;
+  akunPernahLogin?: boolean;
   detailHarian: {
     kegiatanId: string;
     nama: string;

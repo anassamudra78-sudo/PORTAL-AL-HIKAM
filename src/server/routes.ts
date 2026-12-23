@@ -7595,6 +7595,10 @@ export function createApiRouter(): Router {
           };
         });
 
+      const linkedUser = store.users.find(
+        (u) => u.role === 'santri' && u.santriId === snt.id
+      );
+
       return {
         santriId: snt.id,
         nis: snt.nis,
@@ -7612,6 +7616,9 @@ export function createApiRouter(): Router {
         uzurCatatan,
         jumlahUzur,
         jumlahTidakDilaksanakan,
+        akunDitemukan: Boolean(linkedUser),
+        akunTeraktivasi: Boolean(linkedUser?.isActivated),
+        akunPernahLogin: Boolean(linkedUser?.lastLoginAt),
         detailHarian,
         riwayatPerTanggal,
       };
@@ -7908,10 +7915,19 @@ export function createApiRouter(): Router {
         return;
       }
 
+      if (!isAuthorizedCorrection) {
+        const actorUserRecord = store.users.find((u) => u.id === user.id);
+        if (!actorUserRecord || !actorUserRecord.isActivated) {
+          res.status(403).json({
+            error:
+              'Status aktivasi akun santri belum terverifikasi di server. Silakan lakukan aktivasi ulang atau hubungi pengurus pesantren sebelum mengisi laporan.',
+          });
+          return;
+        }
+      }
+
       const targetSantriId = isAuthorizedCorrection
         ? cleanStr(req.body?.santriId, 60)
-        : isSuperadmin
-        ? cleanStr(req.body?.santriId, 60) || store.santri[0]?.id || ''
         : user.santriId || '';
       const santri = store.santri.find((s) => s.id === targetSantriId);
       if (!santri) {

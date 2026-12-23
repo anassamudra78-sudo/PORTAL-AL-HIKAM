@@ -1252,6 +1252,110 @@ async function persistOrThrow(
   }
 }
 
+function buildAuditEntry(
+  entry: Omit<AuditLogRecord, 'id' | 'waktu'>
+): AuditLogRecord {
+  return {
+    id: `aud-${randomHex(4)}`,
+    waktu: getJakartaNowIso(),
+    ...entry,
+  };
+}
+
+function mergeArrayIds(a?: string[], b?: string[]): string[] | undefined {
+  if (!Array.isArray(a) && !Array.isArray(b)) return undefined;
+  return Array.from(new Set([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])]));
+}
+
+async function commitAuthUserMutation(
+  state: PortalStoreState,
+  options: {
+    mutatedUsers?: StoredUserRecord[];
+    userPatches?: Array<{ id: string } & Partial<StoredUserRecord>>;
+    mutatedStaff?: StaffRecord[];
+    newAuditEntries?: AuditLogRecord[];
+    snapshot: Record<string, unknown>;
+    tokenToRevokeOnError?: string;
+    actionLabel: string;
+  }
+): Promise<void> {
+  const keys: string[] = ['users', 'auditLogs'];
+  if (options.mutatedStaff && options.mutatedStaff.length > 0) {
+    keys.push('staff');
+  }
+
+  try {
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(state, keys, true);
+    }
+
+    if (options.mutatedUsers) {
+      for (const rawUser of options.mutatedUsers) {
+        const cloned = cloneCollectionValue(rawUser);
+        const idx = state.users.findIndex((u) => u.id === cloned.id);
+        if (idx >= 0) {
+          const existing = state.users[idx];
+          const mergedAnakIds = mergeArrayIds(existing.anakIds, cloned.anakIds);
+          const mergedSantriIds = mergeArrayIds(existing.santriIds, cloned.santriIds);
+          state.users[idx] = {
+            ...existing,
+            ...cloned,
+            ...(mergedAnakIds ? { anakIds: mergedAnakIds } : {}),
+            ...(mergedSantriIds ? { santriIds: mergedSantriIds } : {}),
+          };
+        } else {
+          state.users.unshift(cloned);
+        }
+      }
+    }
+
+    if (options.userPatches) {
+      for (const patch of options.userPatches) {
+        const idx = state.users.findIndex((u) => u.id === patch.id);
+        if (idx >= 0) {
+          state.users[idx] = {
+            ...state.users[idx],
+            ...cloneCollectionValue(patch),
+          };
+        }
+      }
+    }
+
+    if (options.mutatedStaff) {
+      for (const rawStaff of options.mutatedStaff) {
+        const cloned = cloneCollectionValue(rawStaff);
+        const idx = state.staff.findIndex((s) => s.id === cloned.id);
+        if (idx >= 0) {
+          state.staff[idx] = { ...state.staff[idx], ...cloned };
+        } else {
+          state.staff.unshift(cloned);
+        }
+      }
+    }
+
+    if (options.newAuditEntries && options.newAuditEntries.length > 0) {
+      const existingIds = new Set(state.auditLogs.map((l) => l.id));
+      const toPrepend = options.newAuditEntries
+        .filter((l) => !existingIds.has(l.id))
+        .map((l) => cloneCollectionValue(l));
+      if (toPrepend.length > 0) {
+        state.auditLogs = [...toPrepend, ...state.auditLogs];
+        if (state.auditLogs.length > 200) {
+          state.auditLogs.length = 200;
+        }
+      }
+    }
+
+    await persistOrThrow(state, keys, options.snapshot, options.actionLabel);
+  } catch (err) {
+    if (options.tokenToRevokeOnError) {
+      revokeSessionToken(options.tokenToRevokeOnError);
+    }
+    restoreCollectionSnapshot(state, options.snapshot);
+    throw err;
+  }
+}
+
 function nextSequentialCode(
   items: string[],
   prefix: string,
@@ -2535,6 +2639,10 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['users', 'santri', 'auditLogs'], true);
+    }
+
     const matchedSantri = store.santri.find(
       (s) => s.nis.trim().toLowerCase() === cleanIdentifier
     );
@@ -2606,10 +2714,15 @@ export async function dispatchPortalRequest<T>(
     }
 
     clearFailedLogins(rateKey);
-    found.lastLoginAt = getJakartaNowIso();
-    const publicUser = toPublicUser(found);
+    const snapshotLogin = captureCollectionSnapshot(store, ['users', 'auditLogs']);
+    const loginNowIso = getJakartaNowIso();
+    const updatedUserClone: StoredUserRecord = {
+      ...cloneCollectionValue(found),
+      lastLoginAt: loginNowIso,
+    };
+    const publicUser = toPublicUser(updatedUserClone);
     const nextToken = createSessionToken(publicUser);
-    addAuditLog(store, {
+    const loginAudit = buildAuditEntry({
       aksi: 'LOGIN_BERHASIL',
       kategori: 'Autentikasi',
       aktorId: found.id,
@@ -2619,7 +2732,13 @@ export async function dispatchPortalRequest<T>(
       detail: 'Login portal santri berhasil diverifikasi.',
       status: 'berhasil',
     });
-    await persistChanges(store, ['users', 'auditLogs']);
+    await commitAuthUserMutation(store, {
+      userPatches: [{ id: found.id, lastLoginAt: loginNowIso }],
+      newAuditEntries: [loginAudit],
+      snapshot: snapshotLogin,
+      tokenToRevokeOnError: nextToken,
+      actionLabel: 'Menyimpan login santri',
+    });
     return { token: nextToken, user: publicUser } as T;
   }
 
@@ -2783,6 +2902,10 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['users', 'santri', 'auditLogs'], true);
+    }
+
     const santri = store.santri.find((s) => s.id === santriId && s.status === 'aktif');
     if (!santri) {
       recordFailedLogin(rateKey);
@@ -2819,20 +2942,23 @@ export async function dispatchPortalRequest<T>(
     const nowIso = getJakartaNowIso();
     const hashed = await hashPasswordBrowser(passwordBaru);
 
+    const snapshotSantriOnb = captureCollectionSnapshot(store, ['users', 'auditLogs']);
     let targetUser: StoredUserRecord;
     if (existingUser) {
-      existingUser.username = generatedUsername;
-      existingUser.nama = santri.nama;
-      existingUser.kodeIdentitas = santri.nis;
-      existingUser.unit = `${santri.asrama} · Kamar ${santri.kamar}`;
-      existingUser.jabatan = `Santri ${santri.jenjang}`;
-      existingUser.passwordHash = hashed;
-      existingUser.activationCode = null;
-      existingUser.isActivated = true;
-      existingUser.isActive = true;
-      existingUser.mustChangePassword = false;
-      existingUser.lastLoginAt = nowIso;
-      targetUser = existingUser;
+      targetUser = {
+        ...cloneCollectionValue(existingUser),
+        username: generatedUsername,
+        nama: santri.nama,
+        kodeIdentitas: santri.nis,
+        unit: `${santri.asrama} · Kamar ${santri.kamar}`,
+        jabatan: `Santri ${santri.jenjang}`,
+        passwordHash: hashed,
+        activationCode: null,
+        isActivated: true,
+        isActive: true,
+        mustChangePassword: false,
+        lastLoginAt: nowIso,
+      };
     } else {
       targetUser = {
         id: genId('usr-snt'),
@@ -2850,13 +2976,12 @@ export async function dispatchPortalRequest<T>(
         mustChangePassword: false,
         lastLoginAt: nowIso,
       };
-      store.users.push(targetUser);
     }
 
     const publicUser = toPublicUser(targetUser);
     const nextToken = createSessionToken(publicUser);
 
-    addAuditLog(store, {
+    const onboardingAudit = buildAuditEntry({
       aksi: 'ONBOARDING_AKUN_SANTRI',
       kategori: 'Autentikasi',
       aktorId: targetUser.id,
@@ -2867,7 +2992,13 @@ export async function dispatchPortalRequest<T>(
       status: 'berhasil',
     });
 
-    await persistChanges(store, ['users', 'auditLogs']);
+    await commitAuthUserMutation(store, {
+      mutatedUsers: [targetUser],
+      newAuditEntries: [onboardingAudit],
+      snapshot: snapshotSantriOnb,
+      tokenToRevokeOnError: nextToken,
+      actionLabel: 'Menyimpan onboarding akun santri',
+    });
     return { token: nextToken, user: publicUser } as T;
   }
 
@@ -2996,12 +3127,10 @@ export async function dispatchPortalRequest<T>(
     }
 
     if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(store, ['staff', 'users'], false);
+      await refreshCollectionsFromSupabase(store, ['staff', 'users', 'auditLogs'], true);
     }
 
-    const prevUsersSnapshot = store.users.map((u) => ({ ...u }));
-    const prevStaffSnapshot = store.staff.map((s) => ({ ...s }));
-    const prevAuditSnapshot = [...store.auditLogs];
+    const snapshotStaffOnb = captureCollectionSnapshot(store, ['users', 'staff', 'auditLogs']);
 
     const enrichedMatch = getEnrichedStaffList(store).find(
       (s) => s.id === staffId && getStaffRanahList(s).includes(ranah)
@@ -3054,26 +3183,25 @@ export async function dispatchPortalRequest<T>(
 
     let targetUser: StoredUserRecord;
     if (existingLinked) {
-      existingLinked.username = generatedUsername;
-      existingLinked.nama = rawStaff.nama;
-      existingLinked.role = primaryRole;
-      existingLinked.roles = assignedRanahList;
-      existingLinked.jabatan = rawStaff.jabatan;
-      existingLinked.unit = defaultUnit;
-      if (finalBidangPengurus) {
-        existingLinked.bidangPengurus = finalBidangPengurus;
-      }
-      existingLinked.pengurusTasks =
-        assignedPengurusTasks.length > 0 ? assignedPengurusTasks : undefined;
-      existingLinked.komplek = rawStaff.komplek ?? 'Semua';
-      existingLinked.kodeIdentitas = rawStaff.nip;
-      existingLinked.passwordHash = hashed;
-      existingLinked.activationCode = null;
-      existingLinked.isActivated = true;
-      existingLinked.isActive = true;
-      existingLinked.mustChangePassword = false;
-      existingLinked.lastLoginAt = nowIso;
-      targetUser = existingLinked;
+      targetUser = {
+        ...cloneCollectionValue(existingLinked),
+        username: generatedUsername,
+        nama: rawStaff.nama,
+        role: primaryRole,
+        roles: assignedRanahList,
+        jabatan: rawStaff.jabatan,
+        unit: defaultUnit,
+        ...(finalBidangPengurus ? { bidangPengurus: finalBidangPengurus } : {}),
+        pengurusTasks: assignedPengurusTasks.length > 0 ? assignedPengurusTasks : undefined,
+        komplek: rawStaff.komplek ?? 'Semua',
+        kodeIdentitas: rawStaff.nip,
+        passwordHash: hashed,
+        activationCode: null,
+        isActivated: true,
+        isActive: true,
+        mustChangePassword: false,
+        lastLoginAt: nowIso,
+      };
     } else {
       targetUser = {
         id: genId(`usr-${primaryRole}`),
@@ -3094,28 +3222,28 @@ export async function dispatchPortalRequest<T>(
         mustChangePassword: false,
         lastLoginAt: nowIso,
       };
-      store.users.unshift(targetUser);
     }
 
-    rawStaff.ranah = primaryRole;
-    rawStaff.ranahList = assignedRanahList;
-    rawStaff.kategori =
-      primaryRole === 'dewan_pengasuh'
-        ? 'pengasuh'
-        : primaryRole === 'asatidz'
-        ? 'asatidz'
-        : 'pengurus';
-    if (finalBidangPengurus) {
-      rawStaff.bidangPengurus = finalBidangPengurus;
-    }
-    rawStaff.linkedUserId = targetUser.id;
-    rawStaff.isActivated = true;
-    rawStaff.username = targetUser.username;
+    const updatedStaff: StaffRecord = {
+      ...cloneCollectionValue(rawStaff),
+      ranah: primaryRole,
+      ranahList: assignedRanahList,
+      kategori:
+        primaryRole === 'dewan_pengasuh'
+          ? 'pengasuh'
+          : primaryRole === 'asatidz'
+          ? 'asatidz'
+          : 'pengurus',
+      ...(finalBidangPengurus ? { bidangPengurus: finalBidangPengurus } : {}),
+      linkedUserId: targetUser.id,
+      isActivated: true,
+      username: targetUser.username,
+    };
 
     const publicUser = toPublicUser(targetUser, store);
     const nextToken = createSessionToken(publicUser);
 
-    addAuditLog(store, {
+    const staffAudit = buildAuditEntry({
       aksi: 'AKTIVASI_AKUN_STAF_MANDIRI',
       kategori: 'Autentikasi',
       aktorId: targetUser.id,
@@ -3128,18 +3256,14 @@ export async function dispatchPortalRequest<T>(
       status: 'berhasil',
     });
 
-    const syncRes = await persistChanges(store, ['users', 'staff', 'auditLogs']);
-    if (isSupabaseConfigured() && !syncRes.ok) {
-      revokeSessionToken(nextToken);
-      store.users = prevUsersSnapshot;
-      store.staff = prevStaffSnapshot;
-      store.auditLogs = prevAuditSnapshot;
-      writeStateToLocalStorage(store);
-      throw new BackendHttpError(
-        `Gagal menyimpan aktivasi akun staf ke database Supabase: ${syncRes.error || 'Upsert ditolak.'}`,
-        502
-      );
-    }
+    await commitAuthUserMutation(store, {
+      mutatedUsers: [targetUser],
+      mutatedStaff: [updatedStaff],
+      newAuditEntries: [staffAudit],
+      snapshot: snapshotStaffOnb,
+      tokenToRevokeOnError: nextToken,
+      actionLabel: 'Menyimpan aktivasi akun staf',
+    });
     return { token: nextToken, user: publicUser } as T;
   }
 
@@ -3254,6 +3378,10 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['users', 'santri', 'auditLogs'], true);
+    }
+
     const matchedChildren: SantriRecord[] = [];
     for (const pair of requestedPairs) {
       const cleanNis = pair.nis.trim().toLowerCase();
@@ -3332,26 +3460,34 @@ export async function dispatchPortalRequest<T>(
           throw new BackendHttpError('Akun wali ini sedang dinonaktifkan administrator.', 403);
         }
 
-        existingSameWali.anakIds = mergedAnakIds;
-        existingSameWali.santriIds = mergedAnakIds;
-        if (noWaWali) {
-          existingSameWali.noWaWali = noWaWali;
-        }
-        existingSameWali.lastLoginAt = nowIso;
+        const snapshotWaliLink = captureCollectionSnapshot(store, ['users', 'auditLogs']);
+        const updatedWali: StoredUserRecord = {
+          ...cloneCollectionValue(existingSameWali),
+          anakIds: mergedAnakIds,
+          santriIds: mergedAnakIds,
+          ...(noWaWali ? { noWaWali } : {}),
+          lastLoginAt: nowIso,
+        };
 
-        const publicUser = toPublicUser(existingSameWali);
+        const publicUser = toPublicUser(updatedWali);
         const nextToken = createSessionToken(publicUser);
-        addAuditLog(store, {
+        const linkAudit = buildAuditEntry({
           aksi: 'TAUTKAN_SANTRI_WALI',
           kategori: 'Autentikasi',
-          aktorId: existingSameWali.id,
-          aktorNama: existingSameWali.nama,
+          aktorId: updatedWali.id,
+          aktorNama: updatedWali.nama,
           aktorRole: 'wali_santri',
-          target: `${existingSameWali.username} -> ${matchedChildren.map((c) => `${c.nama} (${c.nis})`).join(', ')}`,
+          target: `${updatedWali.username} -> ${matchedChildren.map((c) => `${c.nama} (${c.nis})`).join(', ')}`,
           detail: `Akun wali aktif menautkan saudara kandung (${matchedChildren.map((c) => c.nama).join(', ')}) dengan verifikasi kata sandi.`,
           status: 'berhasil',
         });
-        await persistChanges(store, ['users', 'auditLogs']);
+        await commitAuthUserMutation(store, {
+          mutatedUsers: [updatedWali],
+          newAuditEntries: [linkAudit],
+          snapshot: snapshotWaliLink,
+          tokenToRevokeOnError: nextToken,
+          actionLabel: 'Menautkan santri ke akun wali',
+        });
         return { token: nextToken, user: publicUser } as T;
       }
 
@@ -3361,34 +3497,44 @@ export async function dispatchPortalRequest<T>(
         child.nis,
         existingSameWali.id
       );
-      existingSameWali.username = generatedUsername;
-      existingSameWali.nama = namaWali;
-      existingSameWali.anakIds = mergedAnakIds;
-      existingSameWali.santriIds = mergedAnakIds;
-      if (noWaWali) {
-        existingSameWali.noWaWali = noWaWali;
-        existingSameWali.unit = `Keluarga Santri · WA ${noWaWali}`;
-      }
-      existingSameWali.passwordHash = await hashPasswordBrowser(password);
-      existingSameWali.activationCode = null;
-      existingSameWali.isActivated = true;
-      existingSameWali.isActive = true;
-      existingSameWali.mustChangePassword = false;
-      existingSameWali.lastLoginAt = nowIso;
+      const waliPasswordHash = await hashPasswordBrowser(password);
+      const snapshotWaliAct = captureCollectionSnapshot(store, ['users', 'auditLogs']);
+      const activatedWali: StoredUserRecord = {
+        ...cloneCollectionValue(existingSameWali),
+        username: generatedUsername,
+        nama: namaWali,
+        anakIds: mergedAnakIds,
+        santriIds: mergedAnakIds,
+        ...(noWaWali
+          ? { noWaWali, unit: `Keluarga Santri · WA ${noWaWali}` }
+          : {}),
+        passwordHash: waliPasswordHash,
+        activationCode: null,
+        isActivated: true,
+        isActive: true,
+        mustChangePassword: false,
+        lastLoginAt: nowIso,
+      };
 
-      const publicUser = toPublicUser(existingSameWali);
+      const publicUser = toPublicUser(activatedWali);
       const nextToken = createSessionToken(publicUser);
-      addAuditLog(store, {
+      const actWaliAudit = buildAuditEntry({
         aksi: 'AKTIVASI_AKUN_WALI_MANDIRI',
         kategori: 'Autentikasi',
-        aktorId: existingSameWali.id,
-        aktorNama: existingSameWali.nama,
+        aktorId: activatedWali.id,
+        aktorNama: activatedWali.nama,
         aktorRole: 'wali_santri',
-        target: `${existingSameWali.username} (Anak ${matchedChildren.map((c) => c.nis).join(', ')})`,
-        detail: `Wali santri mengaktifkan akun mandiri untuk ${matchedChildren.map((c) => c.nama).join(', ')} dan memperoleh username ${existingSameWali.username}.`,
+        target: `${activatedWali.username} (Anak ${matchedChildren.map((c) => c.nis).join(', ')})`,
+        detail: `Wali santri mengaktifkan akun mandiri untuk ${matchedChildren.map((c) => c.nama).join(', ')} dan memperoleh username ${activatedWali.username}.`,
         status: 'berhasil',
       });
-      await persistChanges(store, ['users', 'auditLogs']);
+      await commitAuthUserMutation(store, {
+        mutatedUsers: [activatedWali],
+        newAuditEntries: [actWaliAudit],
+        snapshot: snapshotWaliAct,
+        tokenToRevokeOnError: nextToken,
+        actionLabel: 'Mengaktifkan akun wali',
+      });
       return { token: nextToken, user: publicUser } as T;
     }
 
@@ -3400,6 +3546,8 @@ export async function dispatchPortalRequest<T>(
       kodeCounter += 1;
     }
 
+    const newWaliHash = await hashPasswordBrowser(password);
+    const snapshotWaliNew = captureCollectionSnapshot(store, ['users', 'auditLogs']);
     const targetUser: StoredUserRecord = {
       id: genId('usr-wli'),
       username: generatedUsername,
@@ -3414,7 +3562,7 @@ export async function dispatchPortalRequest<T>(
       santriIds: matchedChildIds,
       hubunganWali,
       noWaWali: noWaWali || undefined,
-      passwordHash: await hashPasswordBrowser(password),
+      passwordHash: newWaliHash,
       activationCode: null,
       isActivated: true,
       isActive: true,
@@ -3422,11 +3570,10 @@ export async function dispatchPortalRequest<T>(
       lastLoginAt: nowIso,
     };
 
-    store.users.unshift(targetUser);
     const publicUser = toPublicUser(targetUser);
     const nextToken = createSessionToken(publicUser);
 
-    addAuditLog(store, {
+    const newWaliAudit = buildAuditEntry({
       aksi: 'AKTIVASI_AKUN_WALI_MANDIRI',
       kategori: 'Autentikasi',
       aktorId: targetUser.id,
@@ -3437,7 +3584,13 @@ export async function dispatchPortalRequest<T>(
       status: 'berhasil',
     });
 
-    await persistChanges(store, ['users', 'auditLogs']);
+    await commitAuthUserMutation(store, {
+      mutatedUsers: [targetUser],
+      newAuditEntries: [newWaliAudit],
+      snapshot: snapshotWaliNew,
+      tokenToRevokeOnError: nextToken,
+      actionLabel: 'Menyimpan akun wali baru',
+    });
     return { token: nextToken, user: publicUser } as T;
   }
 
@@ -3466,6 +3619,10 @@ export async function dispatchPortalRequest<T>(
         'Terlalu banyak percobaan aktivasi gagal. Hubungi pengurus pesantren.',
         429
       );
+    }
+
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['users', 'santri', 'auditLogs'], true);
     }
 
     let targetUser: StoredUserRecord | undefined;
@@ -3517,28 +3674,39 @@ export async function dispatchPortalRequest<T>(
     }
 
     clearFailedLogins(rateKey);
-    targetUser.passwordHash = await hashPasswordBrowser(passwordBaru);
-    targetUser.isActivated = true;
-    targetUser.mustChangePassword = false;
-    targetUser.activationCode = null;
-    targetUser.lastLoginAt = getJakartaNowIso();
+    const activateHash = await hashPasswordBrowser(passwordBaru);
+    const snapshotActivate = captureCollectionSnapshot(store, ['users', 'auditLogs']);
+    const activatedUser: StoredUserRecord = {
+      ...cloneCollectionValue(targetUser),
+      passwordHash: activateHash,
+      isActivated: true,
+      mustChangePassword: false,
+      activationCode: null,
+      lastLoginAt: getJakartaNowIso(),
+    };
 
-    const publicUser = toPublicUser(targetUser);
+    const publicUser = toPublicUser(activatedUser);
     const nextToken = createSessionToken(publicUser);
 
-    addAuditLog(store, {
+    const activateAudit = buildAuditEntry({
       aksi: 'AKTIVASI_AKUN',
       kategori: 'Autentikasi',
-      aktorId: targetUser.id,
-      aktorNama: targetUser.nama,
-      aktorRole: targetUser.role,
-      target: targetUser.kodeIdentitas,
+      aktorId: activatedUser.id,
+      aktorNama: activatedUser.nama,
+      aktorRole: activatedUser.role,
+      target: activatedUser.kodeIdentitas,
       detail:
         'Aktivasi akun pertama kali berhasil menggunakan kode aktivasi pengurus dan password pribadi di-hash.',
       status: 'berhasil',
     });
 
-    await persistChanges(store, ['users', 'auditLogs']);
+    await commitAuthUserMutation(store, {
+      mutatedUsers: [activatedUser],
+      newAuditEntries: [activateAudit],
+      snapshot: snapshotActivate,
+      tokenToRevokeOnError: nextToken,
+      actionLabel: 'Menyimpan aktivasi akun',
+    });
     return { token: nextToken, user: publicUser } as T;
   }
 
@@ -9756,7 +9924,7 @@ export async function dispatchPortalRequest<T>(
     if (isSupabaseConfigured()) {
       await refreshCollectionsFromSupabase(
         store,
-        ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan'],
+        ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan', 'users'],
         false
       );
     }
@@ -9868,6 +10036,10 @@ export async function dispatchPortalRequest<T>(
           };
         });
 
+      const linkedUser = store.users.find(
+        (u) => u.role === 'santri' && u.santriId === snt.id
+      );
+
       return {
         santriId: snt.id,
         nis: snt.nis,
@@ -9885,6 +10057,9 @@ export async function dispatchPortalRequest<T>(
         uzurCatatan,
         jumlahUzur,
         jumlahTidakDilaksanakan,
+        akunDitemukan: Boolean(linkedUser),
+        akunTeraktivasi: Boolean(linkedUser?.isActivated),
+        akunPernahLogin: Boolean(linkedUser?.lastLoginAt),
         detailHarian,
         riwayatPerTanggal,
       };
@@ -10192,15 +10367,23 @@ export async function dispatchPortalRequest<T>(
     if (isSupabaseConfigured()) {
       await refreshCollectionsFromSupabase(
         store,
-        ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan', 'auditLogs'],
+        ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan', 'auditLogs', 'users'],
         true
       );
     }
 
+    if (!isAuthorizedCorrection) {
+      const actorUserRecord = store.users.find((u) => u.id === user.id);
+      if (!actorUserRecord || !actorUserRecord.isActivated) {
+        throw new BackendHttpError(
+          'Status aktivasi akun santri belum terverifikasi di server. Silakan lakukan aktivasi ulang atau hubungi pengurus pesantren sebelum mengisi laporan.',
+          403
+        );
+      }
+    }
+
     const targetSantriId = isAuthorizedCorrection
       ? cleanStr(body.santriId, 60)
-      : isSuperadmin
-      ? cleanStr(body.santriId, 60) || store.santri[0]?.id || ''
       : user.santriId || '';
     const santri = store.santri.find((s) => s.id === targetSantriId);
     if (!santri) {

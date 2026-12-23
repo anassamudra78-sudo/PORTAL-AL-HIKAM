@@ -845,6 +845,33 @@ export function MonitoringLiburanModule({
               </div>
             )}
 
+            {(detailSantri.akunDitemukan === false ||
+              detailSantri.akunTeraktivasi === false ||
+              detailSantri.akunPernahLogin === false) && (
+              <div className="p-3 rounded-lg bg-[#FFFBEB] dark:bg-amber-950/40 border border-[#F59E0B]/35 dark:border-amber-700/50 text-xs text-[#785914] dark:text-amber-200 space-y-0.5">
+                <div className="font-semibold flex flex-wrap items-center gap-2">
+                  <StatusIndicator
+                    label={
+                      detailSantri.akunDitemukan === false
+                        ? 'Akun Belum Ditemukan'
+                        : detailSantri.akunTeraktivasi === false
+                        ? 'Akun Belum Terverifikasi'
+                        : 'Belum Login Ulang'
+                    }
+                    tone="warning"
+                  />
+                  <span>Perlu Verifikasi Sebelum Takzir</span>
+                </div>
+                <div className="text-[11px] text-[#785914]/90 dark:text-amber-100/85">
+                  {detailSantri.akunDitemukan === false
+                    ? 'Data akun login santri ini belum ditemukan di koleksi pengguna, meskipun riwayat laporan mungkin sudah masuk. Mohon verifikasi administrasi sebelum menetapkan takzir.'
+                    : detailSantri.akunTeraktivasi === false
+                    ? 'Status aktivasi akun santri saat ini belum terverifikasi/belum aktif di server. Data laporan tetap dipertahankan; mohon konfirmasi dengan santri atau admin sebelum menetapkan takzir.'
+                    : 'Akun santri ini belum tercatat login ulang di server. Mohon konfirmasi status laporan sebelum menetapkan takzir.'}
+                </div>
+              </div>
+            )}
+
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                 <div className="text-xs font-bold text-[#0C3B2E] dark:text-emerald-200 flex items-center gap-1.5">
