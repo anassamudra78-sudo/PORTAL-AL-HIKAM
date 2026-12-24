@@ -480,34 +480,6 @@ function clearFailedLogins(key: string): void {
   loginAttempts.delete(key);
 }
 
-function clearFailedLoginsForUser(state: PortalStoreState, target: StoredUserRecord): void {
-  const identifiers = new Set<string>();
-  if (target.username?.trim()) identifiers.add(target.username.trim().toLowerCase());
-  if (target.kodeIdentitas?.trim()) identifiers.add(target.kodeIdentitas.trim().toLowerCase());
-  const relatedSantriIds = new Set<string>();
-  if (target.santriId) relatedSantriIds.add(target.santriId);
-  if (Array.isArray(target.anakIds)) {
-    for (const id of target.anakIds) {
-      if (id) relatedSantriIds.add(id);
-    }
-  }
-  if (Array.isArray(target.santriIds)) {
-    for (const id of target.santriIds) {
-      if (id) relatedSantriIds.add(id);
-    }
-  }
-  for (const s of state.santri) {
-    if (relatedSantriIds.has(s.id) && s.nis?.trim()) {
-      identifiers.add(s.nis.trim().toLowerCase());
-    }
-  }
-  for (const id of identifiers) {
-    clearFailedLogins(`santri:client:${id}`);
-    clearFailedLogins(`wali:client:${id}`);
-    clearFailedLogins(`staf:client:${id}`);
-  }
-}
-
 function checkPublicReadRateLimit(key: string, maxRequests = 60, windowMs = 60_000): boolean {
   const now = Date.now();
   const entry = publicReadRateMap.get(key);
@@ -1236,192 +1208,28 @@ async function persistLaporanKegiatanRumahCas(
   }
 }
 
-async function persistUsersPatchCas(
-  state: PortalStoreState,
-  patches: Array<{ id: string } & Partial<StoredUserRecord>>,
-  options: { maxAttempts?: number; actionLabel?: string } = {}
-): Promise<StoredUserRecord[]> {
-  const maxAttempts = options.maxAttempts ?? 5;
-  const actionLabel = options.actionLabel ?? 'Menyimpan perubahan akun';
-
-  if (!isSupabaseConfigured()) {
-    const updatedList: StoredUserRecord[] = [];
-    for (const patch of patches) {
-      const idx = state.users.findIndex((u) => u.id === patch.id);
-      if (idx < 0) {
-        throw new BackendHttpError('Akun pengguna tidak ditemukan.', 404);
-      }
-      const nextRec: StoredUserRecord = {
-        ...state.users[idx],
-        ...cloneCollectionValue(patch),
-      };
-      state.users[idx] = nextRec;
-      updatedList.push(nextRec);
-    }
-    writeStateToLocalStorage(state);
-    return updatedList;
-  }
-
-  const epochAtStart = storeSessionEpoch;
-  inFlightWriteKeys.add('users');
-  let lastError = 'Gagal menyinkronkan perubahan akun ke server.';
-
-  try {
-    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      const fetchRes = await fetchSupabaseCollectionRowsByKeys(['users']);
-      if (!fetchRes.ok) {
-        lastError = fetchRes.error || lastError;
-        if (attempt < maxAttempts - 1) {
-          await delayMs(120 + Math.floor(Math.random() * 140) + attempt * 120);
-          continue;
-        }
-        break;
-      }
-
-      const row = fetchRes.rows.find((r) => r.key === 'users');
-      const serverData = row ? parseRowDataValue(row.data) : [];
-      const serverUsers = Array.isArray(serverData) ? (serverData as StoredUserRecord[]) : [];
-      const rowUpdatedAt =
-        row && typeof row.updated_at === 'string' && row.updated_at.trim()
-          ? row.updated_at.trim()
-          : null;
-
-      const mergedUsers = serverUsers.map((u) => cloneCollectionValue(u));
-      const updatedTargets: StoredUserRecord[] = [];
-      for (const patch of patches) {
-        const idx = mergedUsers.findIndex((u) => u && u.id === patch.id);
-        if (idx < 0) {
-          throw new BackendHttpError('Akun pengguna tidak ditemukan di server.', 404);
-        }
-        const mergedRecord: StoredUserRecord = {
-          ...mergedUsers[idx],
-          ...cloneCollectionValue(patch),
-        };
-        mergedUsers[idx] = mergedRecord;
-        updatedTargets.push(mergedRecord);
-      }
-
-      const nextUpdatedAt = new Date().toISOString();
-      try {
-        if (row) {
-          const casFilter = rowUpdatedAt
-            ? `updated_at=eq.${encodeURIComponent(rowUpdatedAt)}`
-            : 'updated_at=is.null';
-          const patchRes = await fetch(`${SUPABASE_REST_URL}?key=eq.users&${casFilter}`, {
-            method: 'PATCH',
-            cache: 'no-store',
-            headers: buildSupabaseRestHeaders({
-              'Content-Type': 'application/json',
-              Prefer: 'return=representation',
-            }),
-            body: JSON.stringify({ data: mergedUsers, updated_at: nextUpdatedAt }),
-          });
-          if (patchRes.ok) {
-            const updatedRows = (await patchRes.json().catch(() => [])) as unknown;
-            if (Array.isArray(updatedRows) && updatedRows.length > 0) {
-              if (epochAtStart === storeSessionEpoch) {
-                state.users = mergedUsers;
-                lastKeySyncAt.set('users', Date.now());
-                writeStateToLocalStorage(state);
-              }
-              return updatedTargets;
-            }
-            lastError = 'Terjadi pembaruan akun bersamaan, mencoba penggabungan ulang...';
-          } else {
-            lastError = await parseSupabaseRestError(patchRes);
-            const retryable =
-              patchRes.status === 408 ||
-              patchRes.status === 409 ||
-              patchRes.status === 429 ||
-              patchRes.status >= 500;
-            if (!retryable) {
-              throw new BackendHttpError(
-                `${actionLabel} gagal disinkronkan ke Supabase: ${lastError}`,
-                502
-              );
-            }
-          }
-        } else {
-          const postRes = await fetch(SUPABASE_REST_URL, {
-            method: 'POST',
-            cache: 'no-store',
-            headers: buildSupabaseRestHeaders({
-              'Content-Type': 'application/json',
-              Prefer: 'resolution=ignore-duplicates,return=representation',
-            }),
-            body: JSON.stringify({ key: 'users', data: mergedUsers, updated_at: nextUpdatedAt }),
-          });
-          if (postRes.ok) {
-            const inserted = (await postRes.json().catch(() => [])) as unknown;
-            if (Array.isArray(inserted) && inserted.length > 0) {
-              if (epochAtStart === storeSessionEpoch) {
-                state.users = mergedUsers;
-                lastKeySyncAt.set('users', Date.now());
-                writeStateToLocalStorage(state);
-              }
-              return updatedTargets;
-            }
-            lastError = 'Konflik inisialisasi koleksi akun, mencoba ulang...';
-          } else {
-            lastError = await parseSupabaseRestError(postRes);
-            const retryable =
-              postRes.status === 408 ||
-              postRes.status === 409 ||
-              postRes.status === 429 ||
-              postRes.status >= 500;
-            if (!retryable) {
-              throw new BackendHttpError(
-                `${actionLabel} gagal disinkronkan ke Supabase: ${lastError}`,
-                502
-              );
-            }
-          }
-        }
-      } catch (err) {
-        if (err instanceof BackendHttpError) throw err;
-        lastError = formatSupabaseError(err);
-      }
-
-      if (attempt < maxAttempts - 1) {
-        await delayMs(90 + Math.floor(Math.random() * 160) + attempt * 140);
-      }
-    }
-
-    throw new BackendHttpError(
-      `${actionLabel} gagal setelah ${maxAttempts} percobaan penggabungan aman: ${lastError}`,
-      409
-    );
-  } finally {
-    inFlightWriteKeys.delete('users');
-  }
-}
-
 async function persistAuditLogEntryCas(
   state: PortalStoreState,
-  entry: AuditLogRecord,
-  options: { throwOnError?: boolean } = {}
-): Promise<{ ok: boolean; error?: string }> {
+  entry: AuditLogRecord
+): Promise<void> {
   if (!isSupabaseConfigured()) {
     state.auditLogs.unshift(entry);
     if (state.auditLogs.length > 200) state.auditLogs.length = 200;
     writeStateToLocalStorage(state);
-    return { ok: true };
+    return;
   }
 
   const epochAtStart = storeSessionEpoch;
-  const maxAttempts = 5;
-  let lastError = 'Gagal menyimpan audit log ke Supabase.';
   inFlightWriteKeys.add('auditLogs');
   try {
-    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       const fetchRes = await fetchSupabaseCollectionRowsByKeys(['auditLogs']);
       if (!fetchRes.ok) {
-        lastError = fetchRes.error || lastError;
-        if (attempt < maxAttempts - 1) {
-          await delayMs(100 + Math.floor(Math.random() * 120) + attempt * 120);
+        if (attempt < 2) {
+          await delayMs(120 + attempt * 120);
           continue;
         }
-        break;
+        return;
       }
       const row = fetchRes.rows.find((r) => r.key === 'auditLogs');
       const existing = row ? parseRowDataValue(row.data) : [];
@@ -1436,19 +1244,19 @@ async function persistAuditLogEntryCas(
       const nextUpdatedAt = new Date().toISOString();
 
       try {
-        if (row) {
-          const casFilter = rowUpdatedAt
-            ? `updated_at=eq.${encodeURIComponent(rowUpdatedAt)}`
-            : 'updated_at=is.null';
-          const patchRes = await fetch(`${SUPABASE_REST_URL}?key=eq.auditLogs&${casFilter}`, {
-            method: 'PATCH',
-            cache: 'no-store',
-            headers: buildSupabaseRestHeaders({
-              'Content-Type': 'application/json',
-              Prefer: 'return=representation',
-            }),
-            body: JSON.stringify({ data: merged, updated_at: nextUpdatedAt }),
-          });
+        if (row && rowUpdatedAt) {
+          const patchRes = await fetch(
+            `${SUPABASE_REST_URL}?key=eq.auditLogs&updated_at=eq.${encodeURIComponent(rowUpdatedAt)}`,
+            {
+              method: 'PATCH',
+              cache: 'no-store',
+              headers: buildSupabaseRestHeaders({
+                'Content-Type': 'application/json',
+                Prefer: 'return=representation',
+              }),
+              body: JSON.stringify({ data: merged, updated_at: nextUpdatedAt }),
+            }
+          );
           if (patchRes.ok) {
             const updatedRows = (await patchRes.json().catch(() => [])) as unknown;
             if (Array.isArray(updatedRows) && updatedRows.length > 0) {
@@ -1457,91 +1265,33 @@ async function persistAuditLogEntryCas(
                 lastKeySyncAt.set('auditLogs', Date.now());
                 writeStateToLocalStorage(state);
               }
-              return { ok: true };
-            }
-            lastError = 'Konflik versi audit log (updated_at berubah).';
-          } else {
-            lastError = await parseSupabaseRestError(patchRes);
-            const retryable =
-              patchRes.status === 408 ||
-              patchRes.status === 409 ||
-              patchRes.status === 429 ||
-              patchRes.status >= 500;
-            if (!retryable) {
-              console.error('[AuditLog] Gagal menulis auditLogs secara CAS:', {
-                aksi: entry.aksi,
-                status: patchRes.status,
-                error: lastError,
-              });
-              if (options.throwOnError) {
-                throw new BackendHttpError(`Gagal menyimpan audit log ke Supabase: ${lastError}`, 502);
-              }
-              return { ok: false, error: lastError };
+              return;
             }
           }
         } else {
-          const postRes = await fetch(SUPABASE_REST_URL, {
+          const postRes = await fetch(`${SUPABASE_REST_URL}?on_conflict=key`, {
             method: 'POST',
             cache: 'no-store',
             headers: buildSupabaseRestHeaders({
               'Content-Type': 'application/json',
-              Prefer: 'resolution=ignore-duplicates,return=representation',
+              Prefer: 'resolution=merge-duplicates,return=representation',
             }),
             body: JSON.stringify({ key: 'auditLogs', data: merged, updated_at: nextUpdatedAt }),
           });
           if (postRes.ok) {
-            const inserted = (await postRes.json().catch(() => [])) as unknown;
-            if (Array.isArray(inserted) && inserted.length > 0) {
-              if (epochAtStart === storeSessionEpoch) {
-                state.auditLogs = merged;
-                lastKeySyncAt.set('auditLogs', Date.now());
-                writeStateToLocalStorage(state);
-              }
-              return { ok: true };
+            if (epochAtStart === storeSessionEpoch) {
+              state.auditLogs = merged;
+              lastKeySyncAt.set('auditLogs', Date.now());
+              writeStateToLocalStorage(state);
             }
-            lastError = 'Konflik inisialisasi audit log.';
-          } else {
-            lastError = await parseSupabaseRestError(postRes);
-            const retryable =
-              postRes.status === 408 ||
-              postRes.status === 409 ||
-              postRes.status === 429 ||
-              postRes.status >= 500;
-            if (!retryable) {
-              console.error('[AuditLog] Gagal menginisialisasi auditLogs secara CAS:', {
-                aksi: entry.aksi,
-                status: postRes.status,
-                error: lastError,
-              });
-              if (options.throwOnError) {
-                throw new BackendHttpError(`Gagal menyimpan audit log ke Supabase: ${lastError}`, 502);
-              }
-              return { ok: false, error: lastError };
-            }
+            return;
           }
         }
-      } catch (err) {
-        if (err instanceof BackendHttpError) throw err;
-        lastError = formatSupabaseError(err);
+      } catch {
+        // Retry bounded
       }
-      if (attempt < maxAttempts - 1) {
-        await delayMs(90 + Math.floor(Math.random() * 140) + attempt * 120);
-      }
+      if (attempt < 2) await delayMs(100 + attempt * 120);
     }
-
-    console.error('[AuditLog] Gagal menyimpan auditLogs setelah retry CAS:', {
-      aksi: entry.aksi,
-      target: entry.target,
-      attempts: maxAttempts,
-      error: lastError,
-    });
-    if (options.throwOnError) {
-      throw new BackendHttpError(
-        `Gagal menyimpan audit log setelah ${maxAttempts} percobaan penggabungan aman: ${lastError}`,
-        409
-      );
-    }
-    return { ok: false, error: lastError };
   } finally {
     inFlightWriteKeys.delete('auditLogs');
   }
@@ -3128,27 +2878,21 @@ export async function dispatchPortalRequest<T>(
     const limit = checkLoginRateLimit(rateKey);
     if (!limit.allowed) {
       const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
-      await persistAuditLogEntryCas(
-        store,
-        buildAuditEntry({
-          aksi: 'LOGIN_DIBATASI',
-          kategori: 'Autentikasi',
-          aktorId: 'anonim',
-          aktorNama: identifier,
-          aktorRole: 'anonim',
-          target: `Staf (${identifier})`,
-          detail: `Percobaan login melebihi batas. Diblokir sementara ${mins} menit.`,
-          status: 'ditolak',
-        })
-      );
+      addAuditLog(store, {
+        aksi: 'LOGIN_DIBATASI',
+        kategori: 'Autentikasi',
+        aktorId: 'anonim',
+        aktorNama: identifier,
+        aktorRole: 'anonim',
+        target: `Staf (${identifier})`,
+        detail: `Percobaan login melebihi batas. Diblokir sementara ${mins} menit.`,
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
       throw new BackendHttpError(
         `Terlalu banyak percobaan login gagal. Coba lagi dalam ${mins} menit.`,
         429
       );
-    }
-
-    if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(store, ['users'], true);
     }
 
     const hasLegacyPair =
@@ -3163,19 +2907,17 @@ export async function dispatchPortalRequest<T>(
 
     if (!found) {
       const fail = recordFailedLogin(rateKey);
-      await persistAuditLogEntryCas(
-        store,
-        buildAuditEntry({
-          aksi: 'LOGIN_GAGAL',
-          kategori: 'Autentikasi',
-          aktorId: 'anonim',
-          aktorNama: identifier,
-          aktorRole: 'anonim',
-          target: `Staf ${identifier}`,
-          detail: 'Username atau ID Staf tidak ditemukan.',
-          status: 'ditolak',
-        })
-      );
+      addAuditLog(store, {
+        aksi: 'LOGIN_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: 'anonim',
+        aktorNama: identifier,
+        aktorRole: 'anonim',
+        target: `Staf ${identifier}`,
+        detail: 'Username atau ID Staf tidak ditemukan.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
       throw new BackendHttpError(
         fail.locked
           ? 'Terlalu banyak percobaan gagal. Akses dibatasi selama 10 menit.'
@@ -3208,19 +2950,17 @@ export async function dispatchPortalRequest<T>(
     const matched = await verifyPasswordBrowser(password, effectiveHash);
     if (!matched) {
       const fail = recordFailedLogin(rateKey);
-      await persistAuditLogEntryCas(
-        store,
-        buildAuditEntry({
-          aksi: 'LOGIN_GAGAL',
-          kategori: 'Autentikasi',
-          aktorId: found.id,
-          aktorNama: found.nama,
-          aktorRole: found.role,
-          target: found.kodeIdentitas,
-          detail: `Password tidak cocok. Sisa percobaan: ${fail.remainingAttempts}.`,
-          status: 'ditolak',
-        })
-      );
+      addAuditLog(store, {
+        aksi: 'LOGIN_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: found.id,
+        aktorNama: found.nama,
+        aktorRole: found.role,
+        target: found.kodeIdentitas,
+        detail: `Password tidak cocok. Sisa percobaan: ${fail.remainingAttempts}.`,
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
       throw new BackendHttpError(
         fail.locked
           ? 'Terlalu banyak percobaan gagal. Akses dibatasi selama 10 menit.'
@@ -3230,27 +2970,20 @@ export async function dispatchPortalRequest<T>(
     }
 
     clearFailedLogins(rateKey);
-    const loginNowIso = getJakartaNowIso();
-    const [savedUser] = await persistUsersPatchCas(
-      store,
-      [{ id: found.id, lastLoginAt: loginNowIso }],
-      { actionLabel: 'Menyimpan login staf' }
-    );
-    const publicUser = toPublicUser(savedUser ?? { ...found, lastLoginAt: loginNowIso }, store);
+    found.lastLoginAt = getJakartaNowIso();
+    const publicUser = toPublicUser(found, store);
     const nextToken = createSessionToken(publicUser);
-    await persistAuditLogEntryCas(
-      store,
-      buildAuditEntry({
-        aksi: 'LOGIN_BERHASIL',
-        kategori: 'Autentikasi',
-        aktorId: found.id,
-        aktorNama: found.nama,
-        aktorRole: found.role,
-        target: `Portal ${found.role}`,
-        detail: `Login staf terverifikasi melalui ${found.kodeIdentitas} (${found.username}).`,
-        status: 'berhasil',
-      })
-    );
+    addAuditLog(store, {
+      aksi: 'LOGIN_BERHASIL',
+      kategori: 'Autentikasi',
+      aktorId: found.id,
+      aktorNama: found.nama,
+      aktorRole: found.role,
+      target: `Portal ${found.role}`,
+      detail: `Login staf terverifikasi melalui ${found.kodeIdentitas} (${found.username}).`,
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['users', 'auditLogs']);
     return { token: nextToken, user: publicUser } as T;
   };
 
@@ -3282,10 +3015,6 @@ export async function dispatchPortalRequest<T>(
         `Terlalu banyak percobaan login gagal. Coba lagi dalam ${mins} menit.`,
         429
       );
-    }
-
-    if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(store, ['users', 'santri'], true);
     }
 
     const matchedChildByNis = store.santri.find(
@@ -3328,19 +3057,17 @@ export async function dispatchPortalRequest<T>(
           throw new BackendHttpError('Kata sandi awal portal belum dikonfigurasi.', 400);
         }
         const fail = recordFailedLogin(rateKey);
-        await persistAuditLogEntryCas(
-          store,
-          buildAuditEntry({
-            aksi: 'LOGIN_GAGAL',
-            kategori: 'Autentikasi',
-            aktorId: activeWalis[0].id,
-            aktorNama: activeWalis[0].nama,
-            aktorRole: 'wali_santri',
-            target: `NIS Anak ${matchedChildByNis.nis}`,
-            detail: `Kata sandi wali salah saat login dengan NIS anak. Sisa percobaan: ${fail.remainingAttempts}.`,
-            status: 'ditolak',
-          })
-        );
+        addAuditLog(store, {
+          aksi: 'LOGIN_GAGAL',
+          kategori: 'Autentikasi',
+          aktorId: activeWalis[0].id,
+          aktorNama: activeWalis[0].nama,
+          aktorRole: 'wali_santri',
+          target: `NIS Anak ${matchedChildByNis.nis}`,
+          detail: `Kata sandi wali salah saat login dengan NIS anak. Sisa percobaan: ${fail.remainingAttempts}.`,
+          status: 'ditolak',
+        });
+        await persistChanges(store, ['auditLogs']);
         throw new BackendHttpError(
           fail.locked
             ? 'Terlalu banyak percobaan gagal. Coba lagi dalam 10 menit.'
@@ -3350,27 +3077,20 @@ export async function dispatchPortalRequest<T>(
       }
 
       clearFailedLogins(rateKey);
-      const loginNowIso = getJakartaNowIso();
-      const [savedWali] = await persistUsersPatchCas(
-        store,
-        [{ id: matchedByPassword.id, lastLoginAt: loginNowIso }],
-        { actionLabel: 'Menyimpan login wali' }
-      );
-      const publicUser = toPublicUser(savedWali ?? { ...matchedByPassword, lastLoginAt: loginNowIso });
+      matchedByPassword.lastLoginAt = getJakartaNowIso();
+      const publicUser = toPublicUser(matchedByPassword);
       const nextToken = createSessionToken(publicUser);
-      await persistAuditLogEntryCas(
-        store,
-        buildAuditEntry({
-          aksi: 'LOGIN_BERHASIL',
-          kategori: 'Autentikasi',
-          aktorId: matchedByPassword.id,
-          aktorNama: matchedByPassword.nama,
-          aktorRole: 'wali_santri',
-          target: `NIS Anak ${matchedChildByNis.nis}`,
-          detail: `Login wali (${matchedByPassword.username}) berhasil via NIS anak.`,
-          status: 'berhasil',
-        })
-      );
+      addAuditLog(store, {
+        aksi: 'LOGIN_BERHASIL',
+        kategori: 'Autentikasi',
+        aktorId: matchedByPassword.id,
+        aktorNama: matchedByPassword.nama,
+        aktorRole: 'wali_santri',
+        target: `NIS Anak ${matchedChildByNis.nis}`,
+        detail: `Login wali (${matchedByPassword.username}) berhasil via NIS anak.`,
+        status: 'berhasil',
+      });
+      await persistChanges(store, ['users', 'auditLogs']);
       return { token: nextToken, user: publicUser } as T;
     }
 
@@ -3383,19 +3103,17 @@ export async function dispatchPortalRequest<T>(
 
     if (!found) {
       const fail = recordFailedLogin(rateKey);
-      await persistAuditLogEntryCas(
-        store,
-        buildAuditEntry({
-          aksi: 'LOGIN_GAGAL',
-          kategori: 'Autentikasi',
-          aktorId: 'anonim',
-          aktorNama: identifier,
-          aktorRole: 'anonim',
-          target: `Wali ${identifier}`,
-          detail: 'Username wali atau NIS anak tidak ditemukan.',
-          status: 'ditolak',
-        })
-      );
+      addAuditLog(store, {
+        aksi: 'LOGIN_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: 'anonim',
+        aktorNama: identifier,
+        aktorRole: 'anonim',
+        target: `Wali ${identifier}`,
+        detail: 'Username wali atau NIS anak tidak ditemukan.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
       throw new BackendHttpError(
         fail.locked
           ? 'Percobaan login dibatasi sementara selama 10 menit.'
@@ -3423,19 +3141,17 @@ export async function dispatchPortalRequest<T>(
     const okPass = await verifyPasswordBrowser(password, effectiveHash);
     if (!okPass) {
       const fail = recordFailedLogin(rateKey);
-      await persistAuditLogEntryCas(
-        store,
-        buildAuditEntry({
-          aksi: 'LOGIN_GAGAL',
-          kategori: 'Autentikasi',
-          aktorId: found.id,
-          aktorNama: found.nama,
-          aktorRole: 'wali_santri',
-          target: `Wali ${found.username}`,
-          detail: `Password wali salah. Sisa percobaan: ${fail.remainingAttempts}.`,
-          status: 'ditolak',
-        })
-      );
+      addAuditLog(store, {
+        aksi: 'LOGIN_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: found.id,
+        aktorNama: found.nama,
+        aktorRole: 'wali_santri',
+        target: `Wali ${found.username}`,
+        detail: `Password wali salah. Sisa percobaan: ${fail.remainingAttempts}.`,
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
       throw new BackendHttpError(
         fail.locked
           ? 'Terlalu banyak percobaan gagal. Coba lagi dalam 10 menit.'
@@ -3445,27 +3161,20 @@ export async function dispatchPortalRequest<T>(
     }
 
     clearFailedLogins(rateKey);
-    const loginNowIso = getJakartaNowIso();
-    const [savedWali] = await persistUsersPatchCas(
-      store,
-      [{ id: found.id, lastLoginAt: loginNowIso }],
-      { actionLabel: 'Menyimpan login wali' }
-    );
-    const publicUser = toPublicUser(savedWali ?? { ...found, lastLoginAt: loginNowIso });
+    found.lastLoginAt = getJakartaNowIso();
+    const publicUser = toPublicUser(found);
     const nextToken = createSessionToken(publicUser);
-    await persistAuditLogEntryCas(
-      store,
-      buildAuditEntry({
-        aksi: 'LOGIN_BERHASIL',
-        kategori: 'Autentikasi',
-        aktorId: found.id,
-        aktorNama: found.nama,
-        aktorRole: 'wali_santri',
-        target: `Wali ${found.username}`,
-        detail: `Login wali (${found.hubunganWali ?? 'Wali'}) berhasil diverifikasi.`,
-        status: 'berhasil',
-      })
-    );
+    addAuditLog(store, {
+      aksi: 'LOGIN_BERHASIL',
+      kategori: 'Autentikasi',
+      aktorId: found.id,
+      aktorNama: found.nama,
+      aktorRole: 'wali_santri',
+      target: `Wali ${found.username}`,
+      detail: `Login wali (${found.hubunganWali ?? 'Wali'}) berhasil diverifikasi.`,
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['users', 'auditLogs']);
     return { token: nextToken, user: publicUser } as T;
   };
 
@@ -3512,7 +3221,7 @@ export async function dispatchPortalRequest<T>(
     }
 
     if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(store, ['users', 'santri'], true);
+      await refreshCollectionsFromSupabase(store, ['users', 'santri', 'auditLogs'], true);
     }
 
     const matchedSantri = store.santri.find(
@@ -3528,19 +3237,17 @@ export async function dispatchPortalRequest<T>(
 
     if (!found) {
       const fail = recordFailedLogin(rateKey);
-      await persistAuditLogEntryCas(
-        store,
-        buildAuditEntry({
-          aksi: 'LOGIN_GAGAL',
-          kategori: 'Autentikasi',
-          aktorId: 'anonim',
-          aktorNama: namaLengkap || identifier,
-          aktorRole: 'anonim',
-          target: `Santri ${identifier}`,
-          detail: 'Username/NIS tidak cocok dengan akun santri terdaftar.',
-          status: 'ditolak',
-        })
-      );
+      addAuditLog(store, {
+        aksi: 'LOGIN_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: 'anonim',
+        aktorNama: namaLengkap || identifier,
+        aktorRole: 'anonim',
+        target: `Santri ${identifier}`,
+        detail: 'Username/NIS tidak cocok dengan akun santri terdaftar.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
       throw new BackendHttpError(
         fail.locked
           ? 'Percobaan login dibatasi sementara selama 10 menit.'
@@ -3568,19 +3275,17 @@ export async function dispatchPortalRequest<T>(
     const okPass = await verifyPasswordBrowser(password, effectiveHash);
     if (!okPass) {
       const fail = recordFailedLogin(rateKey);
-      await persistAuditLogEntryCas(
-        store,
-        buildAuditEntry({
-          aksi: 'LOGIN_GAGAL',
-          kategori: 'Autentikasi',
-          aktorId: found.id,
-          aktorNama: found.nama,
-          aktorRole: 'santri',
-          target: `Santri ${found.kodeIdentitas}`,
-          detail: `Password santri salah. Sisa percobaan: ${fail.remainingAttempts}.`,
-          status: 'ditolak',
-        })
-      );
+      addAuditLog(store, {
+        aksi: 'LOGIN_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: found.id,
+        aktorNama: found.nama,
+        aktorRole: 'santri',
+        target: `Santri ${found.kodeIdentitas}`,
+        detail: `Password santri salah. Sisa percobaan: ${fail.remainingAttempts}.`,
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
       throw new BackendHttpError(
         fail.locked
           ? 'Terlalu banyak percobaan gagal. Coba lagi dalam 10 menit.'
@@ -3590,27 +3295,31 @@ export async function dispatchPortalRequest<T>(
     }
 
     clearFailedLogins(rateKey);
+    const snapshotLogin = captureCollectionSnapshot(store, ['users', 'auditLogs']);
     const loginNowIso = getJakartaNowIso();
-    const [savedSantriUser] = await persistUsersPatchCas(
-      store,
-      [{ id: found.id, lastLoginAt: loginNowIso }],
-      { actionLabel: 'Menyimpan login santri' }
-    );
-    const publicUser = toPublicUser(savedSantriUser ?? { ...found, lastLoginAt: loginNowIso });
+    const updatedUserClone: StoredUserRecord = {
+      ...cloneCollectionValue(found),
+      lastLoginAt: loginNowIso,
+    };
+    const publicUser = toPublicUser(updatedUserClone);
     const nextToken = createSessionToken(publicUser);
-    await persistAuditLogEntryCas(
-      store,
-      buildAuditEntry({
-        aksi: 'LOGIN_BERHASIL',
-        kategori: 'Autentikasi',
-        aktorId: found.id,
-        aktorNama: found.nama,
-        aktorRole: 'santri',
-        target: `Santri ${found.username}`,
-        detail: 'Login portal santri berhasil diverifikasi.',
-        status: 'berhasil',
-      })
-    );
+    const loginAudit = buildAuditEntry({
+      aksi: 'LOGIN_BERHASIL',
+      kategori: 'Autentikasi',
+      aktorId: found.id,
+      aktorNama: found.nama,
+      aktorRole: 'santri',
+      target: `Santri ${found.username}`,
+      detail: 'Login portal santri berhasil diverifikasi.',
+      status: 'berhasil',
+    });
+    await commitAuthUserMutation(store, {
+      userPatches: [{ id: found.id, lastLoginAt: loginNowIso }],
+      newAuditEntries: [loginAudit],
+      snapshot: snapshotLogin,
+      tokenToRevokeOnError: nextToken,
+      actionLabel: 'Menyimpan login santri',
+    });
     return { token: nextToken, user: publicUser } as T;
   }
 
@@ -3707,19 +3416,17 @@ export async function dispatchPortalRequest<T>(
 
     if (santri.nis.trim().toLowerCase() !== nis.trim().toLowerCase()) {
       const fail = recordFailedLogin(rateKey);
-      await persistAuditLogEntryCas(
-        store,
-        buildAuditEntry({
-          aksi: 'ONBOARDING_VERIFY_GAGAL',
-          kategori: 'Autentikasi',
-          aktorId: 'anonim',
-          aktorNama: santri.nama,
-          aktorRole: 'anonim',
-          target: santri.id,
-          detail: `Verifikasi NIS santri gagal pada onboarding mandiri. Sisa percobaan: ${fail.remainingAttempts}.`,
-          status: 'ditolak',
-        })
-      );
+      addAuditLog(store, {
+        aksi: 'ONBOARDING_VERIFY_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: 'anonim',
+        aktorNama: santri.nama,
+        aktorRole: 'anonim',
+        target: santri.id,
+        detail: `Verifikasi NIS santri gagal pada onboarding mandiri. Sisa percobaan: ${fail.remainingAttempts}.`,
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
       throw new BackendHttpError(
         fail.locked
           ? 'Percobaan verifikasi dibatasi sementara selama 10 menit.'
@@ -4264,19 +3971,17 @@ export async function dispatchPortalRequest<T>(
       );
       if (!matched) {
         const fail = recordFailedLogin(rateKey);
-        await persistAuditLogEntryCas(
-          store,
-          buildAuditEntry({
-            aksi: 'REGISTER_WALI_GAGAL',
-            kategori: 'Autentikasi',
-            aktorId: 'anonim',
-            aktorNama: namaWali,
-            aktorRole: 'anonim',
-            target: `NIS ${pair.nis}`,
-            detail: `Kecocokan NIS dan nama lengkap santri tidak ditemukan di Data Master. Sisa percobaan: ${fail.remainingAttempts}.`,
-            status: 'ditolak',
-          })
-        );
+        addAuditLog(store, {
+          aksi: 'REGISTER_WALI_GAGAL',
+          kategori: 'Autentikasi',
+          aktorId: 'anonim',
+          aktorNama: namaWali,
+          aktorRole: 'anonim',
+          target: `NIS ${pair.nis}`,
+          detail: `Kecocokan NIS dan nama lengkap santri tidak ditemukan di Data Master. Sisa percobaan: ${fail.remainingAttempts}.`,
+          status: 'ditolak',
+        });
+        await persistChanges(store, ['auditLogs']);
         throw new BackendHttpError(
           fail.locked
             ? 'Percobaan verifikasi dibatasi sementara selama 10 menit.'
@@ -4532,19 +4237,17 @@ export async function dispatchPortalRequest<T>(
       targetUser.activationCode.toUpperCase() !== kodeAktivasi
     ) {
       recordFailedLogin(rateKey);
-      await persistAuditLogEntryCas(
-        store,
-        buildAuditEntry({
-          aksi: 'AKTIVASI_GAGAL',
-          kategori: 'Autentikasi',
-          aktorId: 'anonim',
-          aktorNama: cleanStr(body.namaLengkap || body.namaWali, 120) || 'Anonim',
-          aktorRole: 'anonim',
-          target: kodeAktivasi,
-          detail: 'Kode aktivasi atau identitas pendaftar tidak cocok dengan data pengurus.',
-          status: 'ditolak',
-        })
-      );
+      addAuditLog(store, {
+        aksi: 'AKTIVASI_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: 'anonim',
+        aktorNama: cleanStr(body.namaLengkap || body.namaWali, 120) || 'Anonim',
+        aktorRole: 'anonim',
+        target: kodeAktivasi,
+        detail: 'Kode aktivasi atau identitas pendaftar tidak cocok dengan data pengurus.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
       throw new BackendHttpError(
         'Kode Aktivasi atau data identitas tidak cocok dengan persetujuan pengurus. Hubungi administrasi pesantren.',
         403
@@ -4598,19 +4301,17 @@ export async function dispatchPortalRequest<T>(
     if (token) {
       revokeSessionToken(token);
     }
-    await persistAuditLogEntryCas(
-      store,
-      buildAuditEntry({
-        aksi: 'LOGOUT',
-        kategori: 'Autentikasi',
-        aktorId: user.id,
-        aktorNama: user.nama,
-        aktorRole: user.role,
-        target: user.kodeIdentitas,
-        detail: 'Pengguna keluar dan token sesi dicabut.',
-        status: 'berhasil',
-      })
-    );
+    addAuditLog(store, {
+      aksi: 'LOGOUT',
+      kategori: 'Autentikasi',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: user.kodeIdentitas,
+      detail: 'Pengguna keluar dan token sesi dicabut.',
+      status: 'berhasil',
+    });
+    await persistChanges(store, ['auditLogs']);
     return { ok: true } as T;
   }
 
@@ -4645,19 +4346,17 @@ export async function dispatchPortalRequest<T>(
 
     if (!child) {
       const fail = recordFailedLogin(rateKey);
-      await persistAuditLogEntryCas(
-        store,
-        buildAuditEntry({
-          aksi: 'TAMBAH_ANAK_WALI_GAGAL',
-          kategori: 'Autentikasi',
-          aktorId: user.id,
-          aktorNama: user.nama,
-          aktorRole: user.role,
-          target: `NIS ${nis}`,
-          detail: `Kecocokan NIS dan nama lengkap santri tidak ditemukan di Data Master. Sisa percobaan: ${fail.remainingAttempts}.`,
-          status: 'ditolak',
-        })
-      );
+      addAuditLog(store, {
+        aksi: 'TAMBAH_ANAK_WALI_GAGAL',
+        kategori: 'Autentikasi',
+        aktorId: user.id,
+        aktorNama: user.nama,
+        aktorRole: user.role,
+        target: `NIS ${nis}`,
+        detail: `Kecocokan NIS dan nama lengkap santri tidak ditemukan di Data Master. Sisa percobaan: ${fail.remainingAttempts}.`,
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']);
       throw new BackendHttpError(
         fail.locked
           ? 'Percobaan verifikasi dibatasi sementara selama 10 menit.'
@@ -11574,20 +11273,18 @@ export async function dispatchPortalRequest<T>(
       !isTrueSuperadminAccount(user) &&
       (role === 'superadmin' || role === 'dewan_pengasuh' || role === 'pengurus')
     ) {
-      await persistAuditLogEntryCas(
-        store,
-        buildAuditEntry({
-          aksi: 'AKSES_DITOLAK_BUAT_AKUN',
-          kategori: 'Manajemen Akun',
-          aktorId: user.id,
-          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
-          aktorRole: user.role,
-          target: `${cleanStr(body.nama, 120) || '-'} (${role})`,
-          detail:
-            'Penolakan RBAC: Hanya Superadmin (ID SA-001) yang berhak membuat akun Pengurus, Dewan Pengasuh, atau Superadmin.',
-          status: 'ditolak',
-        })
-      );
+      addAuditLog(store, {
+        aksi: 'AKSES_DITOLAK_BUAT_AKUN',
+        kategori: 'Manajemen Akun',
+        aktorId: user.id,
+        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+        aktorRole: user.role,
+        target: `${cleanStr(body.nama, 120) || '-'} (${role})`,
+        detail:
+          'Penolakan RBAC: Hanya Superadmin (ID SA-001) yang berhak membuat akun Pengurus, Dewan Pengasuh, atau Superadmin.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']).catch(() => undefined);
       throw new BackendHttpError(
         'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak membuat akun Pengurus, Dewan Pengasuh, atau Superadmin.',
         403
@@ -11794,9 +11491,6 @@ export async function dispatchPortalRequest<T>(
         403
       );
     }
-    if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(store, ['users', 'santri'], true);
-    }
     const id = decodeURIComponent(resetPassMatch[1]);
     const target = store.users.find((u) => u.id === id);
     if (!target) {
@@ -11804,20 +11498,18 @@ export async function dispatchPortalRequest<T>(
     }
 
     if (!isTrueSuperadminAccount(user) && hasProtectedLeadershipRole(target)) {
-      await persistAuditLogEntryCas(
-        store,
-        buildAuditEntry({
-          aksi: 'AKSES_DITOLAK_RESET_PASSWORD',
-          kategori: 'Manajemen Akun',
-          aktorId: user.id,
-          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
-          aktorRole: user.role,
-          target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
-          detail:
-            'Penolakan RBAC: Akun non-Superadmin dilarang mereset sandi akun Superadmin, Dewan Pengasuh, atau Pengurus.',
-          status: 'ditolak',
-        })
-      );
+      addAuditLog(store, {
+        aksi: 'AKSES_DITOLAK_RESET_PASSWORD',
+        kategori: 'Manajemen Akun',
+        aktorId: user.id,
+        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+        aktorRole: user.role,
+        target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+        detail:
+          'Penolakan RBAC: Akun non-Superadmin dilarang mereset sandi akun Superadmin, Dewan Pengasuh, atau Pengurus.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']).catch(() => undefined);
       throw new BackendHttpError(
         'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak mereset sandi akun Superadmin, Dewan Pengasuh, atau Pengurus.',
         403
@@ -11825,41 +11517,49 @@ export async function dispatchPortalRequest<T>(
     }
 
     const newPassword = typeof body.newPassword === 'string' ? body.newPassword.trim() : '';
-    if (newPassword.length < 8) {
-      throw new BackendHttpError(
-        'Reset password wajib menyertakan password baru minimal 8 karakter agar akun tetap aktif tanpa daftar ulang.',
-        400
-      );
+    const snapshotReset = captureCollectionSnapshot(store, ['users', 'auditLogs']);
+
+    if (target.role === 'santri' || target.role === 'wali_santri') {
+      if (newPassword && newPassword.length >= 8) {
+        target.passwordHash = await hashPasswordBrowser(newPassword);
+        target.isActivated = true;
+        target.activationCode = null;
+        target.mustChangePassword = false;
+      } else {
+        const prefix = target.role === 'santri' ? 'SNT' : 'WLI';
+        target.passwordHash = '';
+        target.isActivated = false;
+        target.mustChangePassword = true;
+        target.activationCode = generateActivationCode(prefix);
+      }
+    } else {
+      if (newPassword.length < 8) {
+        throw new BackendHttpError(
+          'Reset password akun staf wajib menyertakan password baru minimal 8 karakter.',
+          400
+        );
+      }
+      target.passwordHash = await hashPasswordBrowser(newPassword);
+      target.isActivated = true;
+      target.mustChangePassword = false;
     }
 
-    // Ubah HANYA passwordHash; pertahankan isActivated, isActive, santriId, dan relasi wali.
-    const nextPasswordHash = await hashPasswordBrowser(newPassword);
-    const [updatedTarget] = await persistUsersPatchCas(
-      store,
-      [{ id: target.id, passwordHash: nextPasswordHash }],
-      { actionLabel: 'Mereset password akun' }
-    );
+    addAuditLog(store, {
+      aksi: 'RESET_PASSWORD_ADMIN',
+      kategori: 'Manajemen Akun',
+      aktorId: user.id,
+      aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+      aktorRole: user.role,
+      target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+      detail: target.activationCode
+        ? `Password direset oleh ${user.nama} (${user.kodeIdentitas}) dan seluruh sesi dicabut. Kode aktivasi ulang: ${target.activationCode}.`
+        : `Password baru ditetapkan oleh ${user.nama} (${user.kodeIdentitas}) dan seluruh sesi lama dicabut.`,
+      status: 'peringatan',
+    });
 
-    clearFailedLoginsForUser(store, updatedTarget ?? target);
+    await persistOrThrow(store, ['users', 'auditLogs'], snapshotReset, 'Mereset password akun');
     revokeAllUserSessions(target.id);
-
-    const auditRes = await persistAuditLogEntryCas(
-      store,
-      buildAuditEntry({
-        aksi: 'RESET_PASSWORD_ADMIN',
-        kategori: 'Manajemen Akun',
-        aktorId: user.id,
-        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
-        aktorRole: user.role,
-        target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
-        detail: `Password baru ditetapkan oleh ${user.nama} (${user.kodeIdentitas}). Status aktivasi, keaktifan, tautan santri/wali dipertahankan, sisa lockout dibersihkan, dan sesi lama dicabut.`,
-        status: 'peringatan',
-      })
-    );
-    return {
-      data: toAdminAccountView(store, updatedTarget ?? target),
-      ...(auditRes.ok ? {} : { auditWarning: auditRes.error || 'Audit log gagal tersimpan.' }),
-    } as T;
+    return { data: toAdminAccountView(store, target) } as T;
   }
 
   const activateAccountMatch = route.match(/^\/admin\/accounts\/([^/]+)\/activate$/);
@@ -11888,20 +11588,18 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Akun pengguna tidak ditemukan.', 404);
     }
     if (!isTrueSuperadminAccount(user) && hasProtectedLeadershipRole(target)) {
-      await persistAuditLogEntryCas(
-        store,
-        buildAuditEntry({
-          aksi: 'AKSES_DITOLAK_AKTIVASI_AKUN_ADMIN',
-          kategori: 'Manajemen Akun',
-          aktorId: user.id,
-          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
-          aktorRole: user.role,
-          target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
-          detail:
-            'Penolakan RBAC: Akun non-Superadmin dilarang mengaktifkan akun Superadmin, Dewan Pengasuh, atau Pengurus.',
-          status: 'ditolak',
-        })
-      );
+      addAuditLog(store, {
+        aksi: 'AKSES_DITOLAK_AKTIVASI_AKUN_ADMIN',
+        kategori: 'Manajemen Akun',
+        aktorId: user.id,
+        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+        aktorRole: user.role,
+        target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+        detail:
+          'Penolakan RBAC: Akun non-Superadmin dilarang mengaktifkan akun Superadmin, Dewan Pengasuh, atau Pengurus.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']).catch(() => undefined);
       throw new BackendHttpError(
         'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak mengaktifkan akun Superadmin, Dewan Pengasuh, atau Pengurus.',
         403
@@ -12016,9 +11714,6 @@ export async function dispatchPortalRequest<T>(
         403
       );
     }
-    if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(store, ['users', 'santri'], true);
-    }
     const id = decodeURIComponent(linkWaliMatch[1]);
     const target = store.users.find((u) => u.id === id);
     if (!target || target.role !== 'wali_santri') {
@@ -12033,37 +11728,27 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Minimal satu santri harus dihubungkan ke akun wali.', 400);
     }
 
-    const nextAnakIds = Array.from(new Set(validAnakIds));
+    const snapshotLink = captureCollectionSnapshot(store, ['users', 'auditLogs']);
     const hubunganRaw = cleanStr(body.hubunganWali, 20);
-    const patch: { id: string } & Partial<StoredUserRecord> = {
-      id: target.id,
-      anakIds: nextAnakIds,
-      ...(hubunganRaw === 'Ayah' || hubunganRaw === 'Ibu' || hubunganRaw === 'Wali'
-        ? { hubunganWali: hubunganRaw, jabatan: `Wali Santri (${hubunganRaw})` }
-        : {}),
-    };
+    if (hubunganRaw === 'Ayah' || hubunganRaw === 'Ibu' || hubunganRaw === 'Wali') {
+      target.hubunganWali = hubunganRaw;
+      target.jabatan = `Wali Santri (${hubunganRaw})`;
+    }
+    target.anakIds = Array.from(new Set(validAnakIds));
 
-    const [updatedTarget] = await persistUsersPatchCas(store, [patch], {
-      actionLabel: 'Menautkan wali & santri',
+    addAuditLog(store, {
+      aksi: 'TAUTKAN_WALI_ANAK',
+      kategori: 'Manajemen Akun',
+      aktorId: user.id,
+      aktorNama: user.nama,
+      aktorRole: user.role,
+      target: target.nama,
+      detail: `Tautan resmi anak diperbarui (${target.anakIds.length} santri terhubung).`,
+      status: 'berhasil',
     });
 
-    const auditRes = await persistAuditLogEntryCas(
-      store,
-      buildAuditEntry({
-        aksi: 'TAUTKAN_WALI_ANAK',
-        kategori: 'Manajemen Akun',
-        aktorId: user.id,
-        aktorNama: user.nama,
-        aktorRole: user.role,
-        target: target.nama,
-        detail: `Tautan resmi anak diperbarui (${nextAnakIds.length} santri terhubung).`,
-        status: 'berhasil',
-      })
-    );
-    return {
-      data: toAdminAccountView(store, updatedTarget ?? target),
-      ...(auditRes.ok ? {} : { auditWarning: auditRes.error || 'Audit log gagal tersimpan.' }),
-    } as T;
+    await persistOrThrow(store, ['users', 'auditLogs'], snapshotLink, 'Menautkan wali & santri');
+    return { data: toAdminAccountView(store, target) } as T;
   }
 
   const statusAccountMatch = route.match(/^\/admin\/accounts\/([^/]+)\/status$/);
@@ -12079,9 +11764,6 @@ export async function dispatchPortalRequest<T>(
         403
       );
     }
-    if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(store, ['users'], true);
-    }
     const id = decodeURIComponent(statusAccountMatch[1]);
     const target = store.users.find((u) => u.id === id);
     if (!target) {
@@ -12094,77 +11776,69 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Anda tidak dapat menonaktifkan akun Anda sendiri.', 400);
     }
     if (!isTrueSuperadminAccount(user) && hasProtectedLeadershipRole(target)) {
-      await persistAuditLogEntryCas(
-        store,
-        buildAuditEntry({
-          aksi: 'AKSES_DITOLAK_STATUS_AKUN',
-          kategori: 'Manajemen Akun',
-          aktorId: user.id,
-          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
-          aktorRole: user.role,
-          target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
-          detail:
-            'Penolakan RBAC: Akun non-Superadmin dilarang mengubah status aktif akun Dewan Pengasuh atau Pengurus.',
-          status: 'ditolak',
-        })
-      );
+      addAuditLog(store, {
+        aksi: 'AKSES_DITOLAK_STATUS_AKUN',
+        kategori: 'Manajemen Akun',
+        aktorId: user.id,
+        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+        aktorRole: user.role,
+        target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+        detail:
+          'Penolakan RBAC: Akun non-Superadmin dilarang mengubah status aktif akun Dewan Pengasuh atau Pengurus.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']).catch(() => undefined);
       throw new BackendHttpError(
         'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak menonaktifkan atau mengaktifkan akun Pengurus dan Dewan Pengasuh.',
         403
       );
     }
 
+    const snapshotStatusAcc = captureCollectionSnapshot(store, ['users', 'auditLogs']);
     const isActive = Boolean(body.isActive);
-    const [updatedTarget] = await persistUsersPatchCas(
+    target.isActive = isActive;
+
+    addAuditLog(store, {
+      aksi: isActive ? 'AKTIFKAN_AKUN' : 'NONAKTIFKAN_AKUN',
+      kategori: 'Manajemen Akun',
+      aktorId: user.id,
+      aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+      aktorRole: user.role,
+      target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+      detail: isActive
+        ? `Status akun diaktifkan kembali oleh ${user.nama} (${user.kodeIdentitas}).`
+        : `Akun dinonaktifkan oleh ${user.nama} (${user.kodeIdentitas}) dan seluruh sesi aktif dicabut.`,
+      status: isActive ? 'berhasil' : 'peringatan',
+    });
+
+    await persistOrThrow(
       store,
-      [{ id: target.id, isActive }],
-      { actionLabel: 'Memperbarui status akun' }
+      ['users', 'auditLogs'],
+      snapshotStatusAcc,
+      'Memperbarui status akun'
     );
     if (!isActive) {
       revokeAllUserSessions(target.id);
-    } else {
-      clearFailedLoginsForUser(store, updatedTarget ?? target);
     }
-
-    const auditRes = await persistAuditLogEntryCas(
-      store,
-      buildAuditEntry({
-        aksi: isActive ? 'AKTIFKAN_AKUN' : 'NONAKTIFKAN_AKUN',
-        kategori: 'Manajemen Akun',
-        aktorId: user.id,
-        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
-        aktorRole: user.role,
-        target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
-        detail: isActive
-          ? `Status akun diaktifkan kembali oleh ${user.nama} (${user.kodeIdentitas}).`
-          : `Akun dinonaktifkan oleh ${user.nama} (${user.kodeIdentitas}) dan seluruh sesi aktif dicabut.`,
-        status: isActive ? 'berhasil' : 'peringatan',
-      })
-    );
-    return {
-      data: toAdminAccountView(store, updatedTarget ?? target),
-      ...(auditRes.ok ? {} : { auditWarning: auditRes.error || 'Audit log gagal tersimpan.' }),
-    } as T;
+    return { data: toAdminAccountView(store, target) } as T;
   }
 
   const adminPembantuMatch = route.match(/^\/admin\/accounts\/([^/]+)\/admin-pembantu$/);
   if (method === 'PATCH' && adminPembantuMatch) {
     requireRole(user, ['superadmin']);
     if (!isTrueSuperadminAccount(user)) {
-      await persistAuditLogEntryCas(
-        store,
-        buildAuditEntry({
-          aksi: 'AKSES_DITOLAK_ADMIN_PEMBANTU',
-          kategori: 'Manajemen Akun',
-          aktorId: user.id,
-          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
-          aktorRole: user.role,
-          target: decodeURIComponent(adminPembantuMatch[1]),
-          detail:
-            'Penolakan RBAC: Hanya Superadmin (ID SA-001) yang berhak menunjuk atau mencabut Admin Pembantu.',
-          status: 'ditolak',
-        })
-      );
+      addAuditLog(store, {
+        aksi: 'AKSES_DITOLAK_ADMIN_PEMBANTU',
+        kategori: 'Manajemen Akun',
+        aktorId: user.id,
+        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+        aktorRole: user.role,
+        target: decodeURIComponent(adminPembantuMatch[1]),
+        detail:
+          'Penolakan RBAC: Hanya Superadmin (ID SA-001) yang berhak menunjuk atau mencabut Admin Pembantu.',
+        status: 'ditolak',
+      });
+      await persistChanges(store, ['auditLogs']).catch(() => undefined);
       throw new BackendHttpError(
         'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak menunjuk atau mencabut Admin Pembantu.',
         403
