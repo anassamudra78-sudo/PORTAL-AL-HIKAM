@@ -7492,9 +7492,9 @@ export function createApiRouter(): Router {
 
   router.get('/liburan/monitoring', requireAuth, (req: AuthenticatedRequest, res) => {
     const user = req.user!;
-    const config = store.getEvaluatedModeLiburan();
     const serverNow = getJakartaTimePartsFromEpoch(Date.now());
     const today = serverNow.date;
+    const config = store.getEvaluatedModeLiburan(today);
     const rawTanggal = cleanStr(req.query?.tanggal, 10);
     const defaultTanggal =
       today > config.tanggalBerakhir
@@ -7518,17 +7518,96 @@ export function createApiRouter(): Router {
 
     const masterSorted = [...store.kegiatanRumahMaster].sort((a, b) => a.urutan - b.urutan);
     const totalMaster = masterSorted.length;
+    const kegiatanNameById = new Map<string, string>(
+      masterSorted.map((item) => [item.id, item.nama])
+    );
+
+    const toEpochSafe = (iso?: string | null): number => {
+      if (!iso || typeof iso !== 'string') return 0;
+      const withTz = /(?:Z|[+-]\d{2}:\d{2})$/i.test(iso) ? iso : `${iso}+07:00`;
+      const ms = Date.parse(withTz);
+      return Number.isFinite(ms) ? ms : 0;
+    };
+
+    const pickBetterRow = <T extends { status: 'sudah' | 'belum'; waktuPengisian: string | null; catatan: string | null }>(
+      a: T,
+      b: T
+    ): T => {
+      if (a.status === 'sudah' && b.status !== 'sudah') return a;
+      if (b.status === 'sudah' && a.status !== 'sudah') return b;
+      const aTs = toEpochSafe(a.waktuPengisian);
+      const bTs = toEpochSafe(b.waktuPengisian);
+      if (bTs > aTs) return b;
+      if (aTs > bTs) return a;
+      if (!a.catatan && b.catatan) return b;
+      return a;
+    };
+
+    const isCancelledByAudit = (
+      santriNama: string,
+      tgl: string,
+      kegNama: string,
+      latestSudahIso: string | null
+    ): boolean => {
+      const targetExpected = `${santriNama} (${tgl})`.trim().toLowerCase();
+      const markerPrefix = `koreksi manual ${kegNama}:`.toLowerCase();
+      let latest: { waktuEpoch: number; isCancel: boolean } | null = null;
+      for (const log of store.auditLogs) {
+        if (!log) continue;
+        if (
+          log.aksi !== 'KOREKSI_CHECKLIST_LIBURAN' &&
+          log.aksi !== 'OVERRIDE_CHECKLIST_LIBURAN'
+        ) {
+          continue;
+        }
+        if ((log.target ?? '').trim().toLowerCase() !== targetExpected) continue;
+        const detailLower = (log.detail ?? '').trim().toLowerCase();
+        if (!detailLower.includes(markerPrefix)) continue;
+        const isCancel = detailLower.includes('-> tidak dilaksanakan');
+        const isRestore = detailLower.includes('-> sudah dilaksanakan');
+        if (!isCancel && !isRestore) continue;
+        const waktuEpoch = toEpochSafe(log.waktu);
+        if (!latest || waktuEpoch >= latest.waktuEpoch) {
+          latest = { waktuEpoch, isCancel };
+        }
+      }
+      if (!latest || !latest.isCancel) return false;
+      return toEpochSafe(latestSudahIso) <= latest.waktuEpoch;
+    };
 
     const santriReports: SantriKegiatanMonitorRow[] = targetSantriList.map((snt) => {
       const logsForDate = store.laporanKegiatanRumah.filter(
         (l) => l.santriId === snt.id && l.tanggal === tanggalTerpilih
       );
-      const logMap = new Map<string, (typeof logsForDate)[number]>();
+      const grouped = new Map<string, typeof logsForDate>();
       for (const l of logsForDate) {
-        if (!logMap.has(l.kegiatanId)) {
-          logMap.set(l.kegiatanId, l);
-        }
+        const list = grouped.get(l.kegiatanId);
+        if (list) list.push(l);
+        else grouped.set(l.kegiatanId, [l]);
       }
+      const logMap = new Map<string, (typeof logsForDate)[number]>();
+      grouped.forEach((items, kegId) => {
+        if (items.length === 1) {
+          logMap.set(kegId, items[0]);
+          return;
+        }
+        const sudahItems = items.filter((i) => i.status === 'sudah');
+        const belumItems = items.filter((i) => i.status !== 'sudah');
+        if (sudahItems.length > 0 && belumItems.length > 0 && kegId !== UZUR_SENTINEL_KEGIATAN_ID) {
+          const bestSudah = sudahItems.reduce((acc, cur) => pickBetterRow(acc, cur));
+          const kegNama = kegiatanNameById.get(kegId) ?? bestSudah.namaKegiatan ?? '';
+          if (
+            kegNama &&
+            isCancelledByAudit(snt.nama, tanggalTerpilih, kegNama, bestSudah.waktuPengisian)
+          ) {
+            logMap.set(kegId, belumItems.reduce((acc, cur) => pickBetterRow(acc, cur)));
+            return;
+          }
+          logMap.set(kegId, bestSudah);
+          return;
+        }
+        logMap.set(kegId, items.reduce((acc, cur) => pickBetterRow(acc, cur)));
+      });
 
       const uzurRecord = logMap.get(UZUR_SENTINEL_KEGIATAN_ID);
       const uzurParsed = parseUzurDayCatatan(uzurRecord?.catatan);
@@ -7890,7 +7969,7 @@ export function createApiRouter(): Router {
     requireRole(['santri', 'pengurus']),
     (req: AuthenticatedRequest, res) => {
       const user = req.user!;
-      const isSuperadmin = user.role === 'superadmin';
+      const isSuperadmin = isTrueSuperadminAccount(user) || userHasRole(user, 'superadmin');
       const isPengurusKeamanan =
         userHasRole(user, 'pengurus') && hasPengurusCapability(user, 'mode_liburan');
       const requestedManualCorrection =
@@ -7935,9 +8014,9 @@ export function createApiRouter(): Router {
         return;
       }
 
-      const config = store.getEvaluatedModeLiburan();
       const serverNow = getJakartaTimePartsFromEpoch(Date.now());
       const today = serverNow.date;
+      const config = store.getEvaluatedModeLiburan(today);
 
       if (config.statusEfektif === 'berakhir' || today > config.tanggalBerakhir) {
         if (!isAuthorizedCorrection) {
@@ -8161,6 +8240,7 @@ export function createApiRouter(): Router {
           : catatan;
 
       if (isAuthorizedCorrection) {
+        store.markLaporanCorrectionOverride(`${santri.id}::${tanggal}::${kegiatan.id}`);
         const prevLabel = prevStatus === 'sudah' ? 'Sudah dilaksanakan' : 'Tidak dilaksanakan';
         const nextLabel = status === 'sudah' ? 'Sudah dilaksanakan' : 'Tidak dilaksanakan';
         const reasonDetail = alasanValid ? ` (Alasan: ${alasanValid})` : '';
@@ -8187,6 +8267,20 @@ export function createApiRouter(): Router {
               : nowIso
             : null;
         existing.catatan = finalCatatan;
+        if (isAuthorizedCorrection) {
+          store.laporanKegiatanRumah = [
+            existing,
+            ...store.laporanKegiatanRumah.filter(
+              (l) =>
+                !(
+                  l.id !== existing.id &&
+                  l.santriId === santri.id &&
+                  l.tanggal === tanggal &&
+                  l.kegiatanId === kegiatan.id
+                )
+            ),
+          ];
+        }
         res.json({ data: existing });
         return;
       }

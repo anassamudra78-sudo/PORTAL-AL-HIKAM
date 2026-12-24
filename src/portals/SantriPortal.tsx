@@ -144,7 +144,6 @@ export function SantriPortal({
           (Boolean(user.nis) && s.nis === user.nis) ||
           (Boolean(user.kodeIdentitas) && s.nis === user.kodeIdentitas)
       ) ??
-      santriList[0] ??
       null,
     [santriList, user.santriId, user.nis, user.kodeIdentitas]
   );
@@ -225,6 +224,8 @@ export function SantriPortal({
   const [selectedReason, setSelectedReason] = useState<TidakDilaksanakanReason>('Sakit');
   const [optionalNote, setOptionalNote] = useState('');
   const [liburanError, setLiburanError] = useState<string | null>(null);
+  const liburanMutatingRef = useRef(false);
+  const pendingRealtimeRefreshRef = useRef(false);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoImgFailed, setPhotoImgFailed] = useState(false);
   const [photoStatus, setPhotoStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -409,13 +410,41 @@ export function SantriPortal({
   }, [loadData]);
 
   useEffect(() => {
+    liburanMutatingRef.current = Boolean(togglingId || uzurSaving);
+    if (!liburanMutatingRef.current && pendingRealtimeRefreshRef.current) {
+      pendingRealtimeRefreshRef.current = false;
+      void loadData();
+    }
+  }, [togglingId, uzurSaving, loadData]);
+
+  useEffect(() => {
+    let debounceTimer: number | null = null;
     const onRealtimeSync = (event: Event) => {
       const key = (event as CustomEvent<{ key?: string }>).detail?.key;
       if (key === 'deviceTokens') return;
-      void loadData();
+      if (liburanMutatingRef.current) {
+        pendingRealtimeRefreshRef.current = true;
+        return;
+      }
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        if (liburanMutatingRef.current) {
+          pendingRealtimeRefreshRef.current = true;
+          return;
+        }
+        void loadData();
+      }, 500);
     };
     window.addEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
-    return () => window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+    return () => {
+      window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+    };
   }, [loadData]);
 
   const activePhotoUrl = profil?.fotoUrl || user.fotoUrl || '';
@@ -424,18 +453,24 @@ export function SantriPortal({
     setPhotoImgFailed(false);
   }, [activePhotoUrl]);
 
-  // Auto-reset otomatis tepat saat pergantian tanggal pukul 00:00 atau saat layar HP/tab kembali dibuka
+  // Auto-reset otomatis tepat saat pergantian tanggal WIB pukul 00:00 atau saat layar HP/tab kembali dibuka
   useEffect(() => {
     if (!liburanData?.hariIni) return;
 
     const checkDayRollover = () => {
-      const now = new Date();
-      const yyyy = now.getFullYear();
-      const mm = String(now.getMonth() + 1).padStart(2, '0');
-      const dd = String(now.getDate()).padStart(2, '0');
-      const localToday = `${yyyy}-${mm}-${dd}`;
+      const anchor = serverClockAnchorRef.current;
+      const nowWibDate = anchor
+        ? getJakartaTimePartsFromEpoch(
+            anchor.serverEpochMs +
+              Math.max(
+                0,
+                (typeof performance !== 'undefined' ? performance.now() : Date.now()) -
+                  anchor.capturedAtMs
+              )
+          ).date
+        : getJakartaTimePartsFromEpoch(Date.now()).date;
 
-      if (localToday !== liburanData.hariIni) {
+      if (nowWibDate !== liburanData.hariIni) {
         setLiburanError(null);
         void loadLiburan();
       }
@@ -457,11 +492,9 @@ export function SantriPortal({
 
   const myLiburanReport = useMemo(
     () =>
-      (currentSantri
-        ? liburanData?.santriReports.find((r) => r.santriId === currentSantri.id)
-        : undefined) ??
-      liburanData?.santriReports[0] ??
-      null,
+      currentSantri
+        ? liburanData?.santriReports.find((r) => r.santriId === currentSantri.id) ?? null
+        : null,
     [liburanData, currentSantri]
   );
   const config = liburanData?.config ?? null;
@@ -567,6 +600,7 @@ export function SantriPortal({
     }
     setLiburanError(null);
     setTogglingId(kegiatanId);
+    let savedOk = false;
     try {
       await apiRequest('/api/liburan/laporan', {
         method: 'POST',
@@ -576,17 +610,28 @@ export function SantriPortal({
           status: 'sudah',
         },
       });
+      savedOk = true;
       if (tidakDilaksanakanItemId === kegiatanId) {
         setTidakDilaksanakanItemId(null);
         setOptionalNote('');
       }
-      await loadLiburan();
     } catch (err) {
       setLiburanError(
         err instanceof Error ? err.message : 'Gagal memperbarui status kegiatan.'
       );
     } finally {
       setTogglingId(null);
+    }
+    if (savedOk) {
+      try {
+        await loadLiburan();
+      } catch (reloadErr) {
+        setLiburanError(
+          `Laporan sudah tersimpan di server, namun daftar belum termuat ulang: ${
+            reloadErr instanceof Error ? reloadErr.message : 'periksa koneksi.'
+          }`
+        );
+      }
     }
   };
 
@@ -627,6 +672,7 @@ export function SantriPortal({
     }
     setLiburanError(null);
     setTogglingId(kegiatanId);
+    let savedOk = false;
     try {
       await apiRequest('/api/liburan/laporan', {
         method: 'POST',
@@ -638,15 +684,26 @@ export function SantriPortal({
           catatanTambahan: optionalNote.trim() || undefined,
         },
       });
+      savedOk = true;
       setTidakDilaksanakanItemId(null);
       setOptionalNote('');
-      await loadLiburan();
     } catch (err) {
       setLiburanError(
         err instanceof Error ? err.message : 'Gagal menyimpan alasan tidak dilaksanakan.'
       );
     } finally {
       setTogglingId(null);
+    }
+    if (savedOk) {
+      try {
+        await loadLiburan();
+      } catch (reloadErr) {
+        setLiburanError(
+          `Alasan sudah tersimpan di server, namun daftar belum termuat ulang: ${
+            reloadErr instanceof Error ? reloadErr.message : 'periksa koneksi.'
+          }`
+        );
+      }
     }
   };
 
@@ -665,6 +722,7 @@ export function SantriPortal({
     }
     setLiburanError(null);
     setUzurSaving(true);
+    let savedOk = false;
     try {
       await apiRequest('/api/liburan/laporan', {
         method: 'POST',
@@ -675,14 +733,25 @@ export function SantriPortal({
           uzurAktif: nextActive,
         },
       });
+      savedOk = true;
       setTidakDilaksanakanItemId(null);
-      await loadLiburan();
     } catch (err) {
       setLiburanError(
         err instanceof Error ? err.message : 'Gagal memperbarui status Berhalangan (Uzur).'
       );
     } finally {
       setUzurSaving(false);
+    }
+    if (savedOk) {
+      try {
+        await loadLiburan();
+      } catch (reloadErr) {
+        setLiburanError(
+          `Status Uzur sudah tersimpan di server, namun daftar belum termuat ulang: ${
+            reloadErr instanceof Error ? reloadErr.message : 'periksa koneksi.'
+          }`
+        );
+      }
     }
   };
 

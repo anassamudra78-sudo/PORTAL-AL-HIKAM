@@ -129,6 +129,7 @@ export function MonitoringLiburanModule({
   const [uzurSaving, setUzurSaving] = useState(false);
   const [koreksiError, setKoreksiError] = useState<string | null>(null);
   const [koreksiNotice, setKoreksiNotice] = useState<string | null>(null);
+  const [lastSavedItemId, setLastSavedItemId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -143,6 +144,7 @@ export function MonitoringLiburanModule({
     setUzurCatatanInput('');
     setKoreksiError(null);
     setKoreksiNotice(null);
+    setLastSavedItemId(null);
   };
 
   const openDetailModal = (row: SantriKegiatanMonitorRow) => {
@@ -150,7 +152,10 @@ export function MonitoringLiburanModule({
     setDetailSantriId(row.santriId);
   };
 
+  const isAnyKoreksiBusy = koreksiSaving || uzurSaving;
+
   const closeDetailModal = () => {
+    if (isAnyKoreksiBusy) return;
     resetKoreksiState();
     setDetailSantriId(null);
   };
@@ -160,6 +165,7 @@ export function MonitoringLiburanModule({
     kegiatanId: string,
     namaKegiatan: string
   ) => {
+    if (isAnyKoreksiBusy) return;
     const cleanReason = koreksiCatatan.trim();
     if (!cleanReason) {
       setKoreksiError('Catatan alasan koreksi wajib diisi.');
@@ -168,6 +174,7 @@ export function MonitoringLiburanModule({
     setKoreksiSaving(true);
     setKoreksiError(null);
     setKoreksiNotice(null);
+    let savedOk = false;
     try {
       await apiRequest('/api/liburan/laporan', {
         method: 'POST',
@@ -183,15 +190,7 @@ export function MonitoringLiburanModule({
           koreksiManual: true,
         },
       });
-      await onReload(safeData.tanggalTerpilih);
-      setKoreksiItemId(null);
-      setKoreksiReason('');
-      setKoreksiCatatan('');
-      setKoreksiNotice(
-        `Koreksi "${namaKegiatan}" menjadi ${
-          koreksiStatus === 'sudah' ? 'Sudah dilaksanakan' : 'Tidak dilaksanakan'
-        } berhasil disimpan & tercatat di audit log.`
-      );
+      savedOk = true;
     } catch (err) {
       setKoreksiError(
         err instanceof Error ? err.message : 'Gagal menyimpan koreksi data.'
@@ -199,12 +198,37 @@ export function MonitoringLiburanModule({
     } finally {
       setKoreksiSaving(false);
     }
+
+    if (savedOk) {
+      const nextStatusLabel =
+        koreksiStatus === 'sudah' ? 'Sudah dilaksanakan' : 'Tidak dilaksanakan';
+      setKoreksiItemId(null);
+      setKoreksiReason('');
+      setKoreksiCatatan('');
+      setLastSavedItemId(kegiatanId);
+      try {
+        await onReload(safeData.tanggalTerpilih);
+        setKoreksiNotice(
+          `Koreksi "${namaKegiatan}" menjadi ${nextStatusLabel} berhasil disimpan & tercatat di audit log.`
+        );
+      } catch (reloadErr) {
+        setKoreksiNotice(
+          `Koreksi "${namaKegiatan}" menjadi ${nextStatusLabel} berhasil disimpan & tercatat di audit log.`
+        );
+        setKoreksiError(
+          `Data sudah tersimpan, namun gagal memuat ulang daftar: ${
+            reloadErr instanceof Error ? reloadErr.message : 'silakan muat ulang halaman.'
+          }`
+        );
+      }
+    }
   };
 
   const handleToggleUzurKoreksi = async (
     santriRow: SantriKegiatanMonitorRow,
     nextActive: boolean
   ) => {
+    if (isAnyKoreksiBusy) return;
     const cleanReason = uzurCatatanInput.trim();
     if (!cleanReason) {
       setKoreksiError('Catatan alasan wajib diisi untuk mengubah status Berhalangan (Uzur).');
@@ -213,6 +237,8 @@ export function MonitoringLiburanModule({
     setUzurSaving(true);
     setKoreksiError(null);
     setKoreksiNotice(null);
+    setLastSavedItemId(null);
+    let savedOk = false;
     try {
       await apiRequest('/api/liburan/laporan', {
         method: 'POST',
@@ -227,19 +253,33 @@ export function MonitoringLiburanModule({
           koreksiManual: true,
         },
       });
-      await onReload(safeData.tanggalTerpilih);
-      setUzurCatatanInput('');
-      setKoreksiNotice(
-        `Status Berhalangan (Uzur) berhasil ${
-          nextActive ? 'diaktifkan' : 'dinonaktifkan'
-        } & tercatat di audit log.`
-      );
+      savedOk = true;
     } catch (err) {
       setKoreksiError(
         err instanceof Error ? err.message : 'Gagal memperbarui status Berhalangan (Uzur).'
       );
     } finally {
       setUzurSaving(false);
+    }
+
+    if (savedOk) {
+      setUzurCatatanInput('');
+      const actionLabel = nextActive ? 'diaktifkan' : 'dinonaktifkan';
+      try {
+        await onReload(safeData.tanggalTerpilih);
+        setKoreksiNotice(
+          `Status Berhalangan (Uzur) berhasil ${actionLabel} & tercatat di audit log.`
+        );
+      } catch (reloadErr) {
+        setKoreksiNotice(
+          `Status Berhalangan (Uzur) berhasil ${actionLabel} & tercatat di audit log.`
+        );
+        setKoreksiError(
+          `Status sudah tersimpan, namun gagal memuat ulang daftar: ${
+            reloadErr instanceof Error ? reloadErr.message : 'silakan muat ulang halaman.'
+          }`
+        );
+      }
     }
   };
 
@@ -318,6 +358,7 @@ export function MonitoringLiburanModule({
     setSaving(true);
     setErrorMsg(null);
     setNotice(null);
+    let savedOk = false;
     try {
       await apiRequest('/api/liburan/config', {
         method: 'PATCH',
@@ -333,13 +374,25 @@ export function MonitoringLiburanModule({
           catatanKebijakan: cfgCatatan,
         },
       });
-      setConfigModalOpen(false);
-      await onReload(selectedDate);
-      setNotice('Pengaturan Mode Liburan / Pulangan Pesantren berhasil diperbarui.');
+      savedOk = true;
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan.');
     } finally {
       setSaving(false);
+    }
+    if (savedOk) {
+      setConfigModalOpen(false);
+      try {
+        await onReload(selectedDate);
+        setNotice('Pengaturan Mode Liburan / Pulangan Pesantren berhasil diperbarui.');
+      } catch (reloadErr) {
+        setNotice('Pengaturan Mode Liburan berhasil disimpan.');
+        setErrorMsg(
+          `Data tersimpan, namun gagal memuat ulang daftar: ${
+            reloadErr instanceof Error ? reloadErr.message : 'silakan muat ulang halaman.'
+          }`
+        );
+      }
     }
   };
 
@@ -348,6 +401,10 @@ export function MonitoringLiburanModule({
     setSaving(true);
     setErrorMsg(null);
     setNotice(null);
+    let savedOk = false;
+    const successText = editingItem
+      ? `Kegiatan "${kegNama}" berhasil diperbarui.`
+      : `Kegiatan baru "${kegNama}" berhasil ditambahkan ke jadwal santri.`;
     try {
       if (editingItem) {
         await apiRequest(`/api/liburan/kegiatan/${editingItem.id}`, {
@@ -360,7 +417,6 @@ export function MonitoringLiburanModule({
             wajib: kegWajib,
           },
         });
-        setNotice(`Kegiatan "${kegNama}" berhasil diperbarui.`);
       } else {
         await apiRequest('/api/liburan/kegiatan', {
           method: 'POST',
@@ -372,25 +428,51 @@ export function MonitoringLiburanModule({
             wajib: kegWajib,
           },
         });
-        setNotice(`Kegiatan baru "${kegNama}" berhasil ditambahkan ke jadwal santri.`);
       }
-      setKegiatanModalOpen(false);
-      await onReload(selectedDate);
+      savedOk = true;
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan kegiatan.');
     } finally {
       setSaving(false);
     }
+    if (savedOk) {
+      setKegiatanModalOpen(false);
+      try {
+        await onReload(selectedDate);
+        setNotice(successText);
+      } catch (reloadErr) {
+        setNotice(successText);
+        setErrorMsg(
+          `Data tersimpan, namun gagal memuat ulang daftar: ${
+            reloadErr instanceof Error ? reloadErr.message : 'silakan muat ulang halaman.'
+          }`
+        );
+      }
+    }
   };
 
   const handleDeleteKegiatan = async (item: KegiatanRumahItem) => {
     setNotice(null);
+    setErrorMsg(null);
+    let deletedOk = false;
     try {
       await apiRequest(`/api/liburan/kegiatan/${item.id}`, { method: 'DELETE' });
-      await onReload(selectedDate);
-      setNotice(`Kegiatan "${item.nama}" telah dihapus dari daftar harian.`);
+      deletedOk = true;
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus kegiatan.');
+    }
+    if (deletedOk) {
+      try {
+        await onReload(selectedDate);
+        setNotice(`Kegiatan "${item.nama}" telah dihapus dari daftar harian.`);
+      } catch (reloadErr) {
+        setNotice(`Kegiatan "${item.nama}" telah dihapus dari server.`);
+        setErrorMsg(
+          `Kegiatan terhapus, namun gagal memuat ulang daftar: ${
+            reloadErr instanceof Error ? reloadErr.message : 'silakan muat ulang halaman.'
+          }`
+        );
+      }
     }
   };
 
@@ -491,6 +573,15 @@ export function MonitoringLiburanModule({
       {notice && (
         <div className="p-3.5 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200">
           {notice}
+        </div>
+      )}
+
+      {errorMsg && !configModalOpen && !kegiatanModalOpen && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-lg bg-[#FEF2F2] dark:bg-rose-950/50 border border-[#FECACA] dark:border-rose-800/60 text-xs text-[#991B1B] dark:text-rose-300"
+        >
+          {errorMsg}
         </div>
       )}
 
@@ -893,14 +984,16 @@ export function MonitoringLiburanModule({
                 {canManage && safeData.tanggalTerpilih <= (serverWibNow?.date ?? safeData.hariIni) && (
                   <button
                     type="button"
+                    disabled={isAnyKoreksiBusy}
                     onClick={() => {
+                      if (isAnyKoreksiBusy) return;
                       setKoreksiMode((prev) => !prev);
                       setKoreksiItemId(null);
                       setKoreksiCatatan('');
                       setKoreksiError(null);
                       setKoreksiNotice(null);
                     }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-semibold border cursor-pointer transition-colors ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-semibold border cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                       koreksiMode
                         ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200'
                         : 'bg-white dark:bg-[#0D201A] border-[#CBD7D1] dark:border-[#214237] text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23]'
@@ -913,49 +1006,59 @@ export function MonitoringLiburanModule({
               </div>
 
               {koreksiMode && canManage && (
-                <div className="mb-3 p-3 rounded-lg bg-[#FFFBEB] dark:bg-amber-950/40 border border-[#F59E0B]/30 dark:border-amber-700/50 space-y-2.5 text-[11px] text-[#785914] dark:text-amber-200">
+                <div className="mb-3 p-3 rounded-lg bg-[#FFFBEB] dark:bg-amber-950/40 border border-[#F59E0B]/30 dark:border-amber-700/50 space-y-2 text-[11px] text-[#785914] dark:text-amber-200">
                   <div>
                     Mode Koreksi Manual Aktif (Superadmin / Pengurus): setiap perubahan status wajib menyertakan alasan singkat dan dicatat otomatis ke Audit Log. Data disinkronkan ulang setelah konfirmasi server.
                   </div>
-                  <div className="pt-2 border-t border-[#F59E0B]/25 flex flex-col sm:flex-row sm:items-center gap-2">
-                    <input
-                      type="text"
-                      value={uzurCatatanInput}
-                      maxLength={160}
-                      disabled={uzurSaving}
-                      onChange={(e) => setUzurCatatanInput(e.target.value)}
-                      placeholder="Catatan alasan koreksi status Berhalangan (Uzur)..."
-                      className="flex-1 px-2.5 py-1.5 text-xs rounded-md border border-[#D8C594] dark:border-amber-700 bg-white dark:bg-[#0D201A] text-[#14241E] dark:text-slate-100"
-                    />
-                    <button
-                      type="button"
-                      disabled={uzurSaving || !uzurCatatanInput.trim()}
-                      onClick={() =>
-                        void handleToggleUzurKoreksi(
-                          detailSantri,
-                          !detailSantri.uzurHariIni
-                        )
-                      }
-                      className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 shrink-0"
-                    >
-                      {uzurSaving
-                        ? 'Menyimpan...'
-                        : detailSantri.uzurHariIni
-                        ? 'Nonaktifkan Uzur'
-                        : 'Aktifkan Uzur'}
-                    </button>
+                  <div className="pt-2 border-t border-[#F59E0B]/25 space-y-1.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                      <input
+                        type="text"
+                        value={uzurCatatanInput}
+                        maxLength={160}
+                        disabled={isAnyKoreksiBusy}
+                        onChange={(e) => setUzurCatatanInput(e.target.value)}
+                        placeholder="Catatan alasan koreksi status Berhalangan (Uzur)..."
+                        className="flex-1 px-2.5 py-1.5 text-xs rounded-md border border-[#D8C594] dark:border-amber-700 bg-white dark:bg-[#0D201A] text-[#14241E] dark:text-slate-100 disabled:opacity-60"
+                      />
+                      <button
+                        type="button"
+                        disabled={isAnyKoreksiBusy || !uzurCatatanInput.trim()}
+                        onClick={() =>
+                          void handleToggleUzurKoreksi(
+                            detailSantri,
+                            !detailSantri.uzurHariIni
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                      >
+                        {uzurSaving
+                          ? 'Menyimpan...'
+                          : detailSantri.uzurHariIni
+                          ? 'Nonaktifkan Uzur'
+                          : 'Aktifkan Uzur'}
+                      </button>
+                    </div>
+                    {!uzurCatatanInput.trim() && (
+                      <div className="text-[11px] text-[#785914]/90 dark:text-amber-300/90">
+                        Isi alasan wajib di atas terlebih dahulu untuk mengaktifkan tombol Uzur.
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
 
-              {koreksiNotice && (
+              {koreksiNotice && !koreksiItemId && !lastSavedItemId && (
                 <div className="mb-3 p-3 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200">
                   {koreksiNotice}
                 </div>
               )}
 
-              {koreksiError && (
-                <div className="mb-3 p-3 rounded-lg bg-[#FEF2F2] dark:bg-rose-950/50 border border-[#FECACA] dark:border-rose-800/60 text-xs text-[#991B1B] dark:text-rose-300">
+              {koreksiError && !koreksiItemId && !lastSavedItemId && (
+                <div
+                  role="alert"
+                  className="mb-3 p-3 rounded-lg bg-[#FEF2F2] dark:bg-rose-950/50 border border-[#FECACA] dark:border-rose-800/60 text-xs text-[#991B1B] dark:text-rose-300"
+                >
                   {koreksiError}
                 </div>
               )}
@@ -1029,7 +1132,9 @@ export function MonitoringLiburanModule({
                           {koreksiMode && canManage && !isEditingThisItem && (
                             <button
                               type="button"
+                              disabled={isAnyKoreksiBusy}
                               onClick={() => {
+                                if (isAnyKoreksiBusy) return;
                                 setKoreksiItemId(item.kegiatanId);
                                 setKoreksiStatus(item.status === 'sudah' ? 'belum' : 'sudah');
                                 setKoreksiReason(
@@ -1042,8 +1147,9 @@ export function MonitoringLiburanModule({
                                 setKoreksiCatatan('');
                                 setKoreksiError(null);
                                 setKoreksiNotice(null);
+                                setLastSavedItemId(null);
                               }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[11px] font-semibold text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[11px] font-semibold text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               <Edit3 className="w-3 h-3" />
                               <span>Ubah</span>
@@ -1052,14 +1158,29 @@ export function MonitoringLiburanModule({
                         </div>
                       </div>
 
+                      {!isEditingThisItem && lastSavedItemId === item.kegiatanId && koreksiNotice && (
+                        <div className="p-2.5 rounded-md bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-[11px] font-medium text-[#0C3B2E] dark:text-emerald-200">
+                          {koreksiNotice}
+                        </div>
+                      )}
+
+                      {!isEditingThisItem && lastSavedItemId === item.kegiatanId && koreksiError && (
+                        <div
+                          role="alert"
+                          className="p-2.5 rounded-md bg-[#FEF2F2] dark:bg-rose-950/50 border border-[#FECACA] dark:border-rose-800/60 text-[11px] text-[#991B1B] dark:text-rose-300"
+                        >
+                          {koreksiError}
+                        </div>
+                      )}
+
                       {isEditingThisItem && (
                         <div className="p-3 rounded-lg border border-[#D3E2DA] dark:border-[#214237] bg-[#F9FBFA] dark:bg-[#0A1914] space-y-2.5">
                           <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
-                              disabled={koreksiSaving}
+                              disabled={isAnyKoreksiBusy}
                               onClick={() => setKoreksiStatus('sudah')}
-                              className={`px-3 py-1.5 rounded-md text-[11px] font-semibold border cursor-pointer ${
+                              className={`px-3 py-1.5 rounded-md text-[11px] font-semibold border cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                                 koreksiStatus === 'sudah'
                                   ? 'bg-[#0C3B2E] dark:bg-[#14533E] border-[#0C3B2E] text-white'
                                   : 'bg-white dark:bg-[#0D201A] border-[#CBD7D1] dark:border-[#214237] text-[#14241E] dark:text-slate-200'
@@ -1069,9 +1190,9 @@ export function MonitoringLiburanModule({
                             </button>
                             <button
                               type="button"
-                              disabled={koreksiSaving}
+                              disabled={isAnyKoreksiBusy}
                               onClick={() => setKoreksiStatus('belum')}
-                              className={`px-3 py-1.5 rounded-md text-[11px] font-semibold border cursor-pointer ${
+                              className={`px-3 py-1.5 rounded-md text-[11px] font-semibold border cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                                 koreksiStatus === 'belum'
                                   ? 'bg-[#9A6700] dark:bg-amber-800 border-[#9A6700] text-white'
                                   : 'bg-white dark:bg-[#0D201A] border-[#CBD7D1] dark:border-[#214237] text-[#14241E] dark:text-slate-200'
@@ -1091,13 +1212,13 @@ export function MonitoringLiburanModule({
                                   <button
                                     key={reason}
                                     type="button"
-                                    disabled={koreksiSaving}
+                                    disabled={isAnyKoreksiBusy}
                                     onClick={() =>
                                       setKoreksiReason((prev) =>
                                         prev === reason ? '' : reason
                                       )
                                     }
-                                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer ${
+                                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                                       koreksiReason === reason
                                         ? 'bg-[#9A6700] dark:bg-amber-800 border-[#9A6700] text-white'
                                         : 'bg-white dark:bg-[#0D201A] border-[#CBD7D1] dark:border-[#214237] text-[#354E45] dark:text-slate-200'
@@ -1118,41 +1239,64 @@ export function MonitoringLiburanModule({
                               type="text"
                               value={koreksiCatatan}
                               maxLength={200}
-                              disabled={koreksiSaving}
+                              disabled={isAnyKoreksiBusy}
                               onChange={(e) => setKoreksiCatatan(e.target.value)}
                               placeholder="Contoh: Santri sudah mengisi Maghrib namun data sempat terlewat sinkron"
-                              className="w-full px-3 py-2 text-xs rounded-md border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
+                              className="w-full px-3 py-2 text-xs rounded-md border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] disabled:opacity-60"
                             />
                           </div>
 
-                          <div className="flex items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              disabled={koreksiSaving}
-                              onClick={() => {
-                                setKoreksiItemId(null);
-                                setKoreksiReason('');
-                                setKoreksiCatatan('');
-                                setKoreksiError(null);
-                              }}
-                              className="px-3 py-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 cursor-pointer"
+                          {koreksiNotice && (
+                            <div className="p-2.5 rounded-md bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-[11px] font-medium text-[#0C3B2E] dark:text-emerald-200">
+                              {koreksiNotice}
+                            </div>
+                          )}
+
+                          {koreksiError && (
+                            <div
+                              role="alert"
+                              className="p-2.5 rounded-md bg-[#FEF2F2] dark:bg-rose-950/50 border border-[#FECACA] dark:border-rose-800/60 text-[11px] text-[#991B1B] dark:text-rose-300"
                             >
-                              Batal
-                            </button>
-                            <button
-                              type="button"
-                              disabled={koreksiSaving || !koreksiCatatan.trim()}
-                              onClick={() =>
-                                void handleSaveKoreksiItem(
-                                  detailSantri,
-                                  item.kegiatanId,
-                                  item.nama
-                                )
-                              }
-                              className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
-                            >
-                              {koreksiSaving ? 'Menyimpan...' : 'Simpan Koreksi'}
-                            </button>
+                              {koreksiError}
+                            </div>
+                          )}
+
+                          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                            <span className="text-[11px] text-[#785914] dark:text-amber-300">
+                              {!koreksiCatatan.trim()
+                                ? 'Isi catatan alasan wajib terlebih dahulu untuk mengaktifkan tombol Simpan Koreksi.'
+                                : 'Perubahan akan dicatat otomatis ke Audit Log.'}
+                            </span>
+                            <div className="flex items-center justify-end gap-2 shrink-0">
+                              <button
+                                type="button"
+                                disabled={isAnyKoreksiBusy}
+                                onClick={() => {
+                                  if (isAnyKoreksiBusy) return;
+                                  setKoreksiItemId(null);
+                                  setKoreksiReason('');
+                                  setKoreksiCatatan('');
+                                  setKoreksiError(null);
+                                }}
+                                className="px-3 py-1.5 rounded-md border border-[#CBD7D1] dark:border-[#214237] text-[11px] font-semibold text-[#4C635A] dark:text-slate-300 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                Batal
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isAnyKoreksiBusy || !koreksiCatatan.trim()}
+                                onClick={() =>
+                                  void handleSaveKoreksiItem(
+                                    detailSantri,
+                                    item.kegiatanId,
+                                    item.nama
+                                  )
+                                }
+                                className="px-3 py-1.5 rounded-md bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                {koreksiSaving ? 'Menyimpan...' : 'Simpan Koreksi'}
+                              </button>
+                            </div>
                           </div>
                         </div>
                       )}

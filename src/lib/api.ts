@@ -1,7 +1,9 @@
 import { getUserRoles, type PengurusTask, type UserAccount, type UserRole } from '../shared/types';
 import {
   BackendHttpError,
+  clearLocalPortalStore,
   dispatchPortalRequest,
+  setActivePortalStoreOwner,
   syncPortalCollectionsFromSupabase,
 } from './portalBackend';
 import { clearPortalSwrCache, notifyPortalDataMutated } from './portalSwrCache';
@@ -74,6 +76,7 @@ export function updatePersistedSessionPortal(portal: UserRole, updatedUser?: Use
 
 export function clearPersistedSession(): void {
   clearPortalSwrCache();
+  clearLocalPortalStore();
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.removeItem(PERSISTED_SESSION_STORAGE_KEY);
@@ -137,6 +140,7 @@ export async function loginStaf(identifier: string, password: string) {
     body: { ranah: 'staf', identifier, password },
   });
   setAuthToken(res.token);
+  setActivePortalStoreOwner(res.user.id);
   const initialPortal = getUserRoles(res.user)[0] ?? res.user.role;
   savePersistedSession({
     token: res.token,
@@ -159,6 +163,7 @@ export async function loginSantri(usernameOrNis: string, password: string) {
     },
   });
   setAuthToken(res.token);
+  setActivePortalStoreOwner(res.user.id);
   savePersistedSession({
     token: res.token,
     user: res.user,
@@ -228,6 +233,7 @@ export async function completeSantriOnboarding(
     }
   );
   setAuthToken(res.token);
+  setActivePortalStoreOwner(res.user.id);
   savePersistedSession({
     token: res.token,
     user: res.user,
@@ -486,6 +492,7 @@ export async function completeStaffOnboarding(payload: {
     }
   );
   setAuthToken(res.token);
+  setActivePortalStoreOwner(res.user.id);
   const initialPortal = getUserRoles(res.user)[0] ?? res.user.role;
   savePersistedSession({
     token: res.token,
@@ -501,6 +508,7 @@ export async function logoutSession() {
   clearPortalSwrCache();
   if (!authToken) {
     setAuthToken(null);
+    clearLocalPortalStore();
     return;
   }
   try {
@@ -509,6 +517,7 @@ export async function logoutSession() {
     // Sesi mungkin sudah berakhir atau dicabut di server; tetap bersihkan token lokal
   } finally {
     setAuthToken(null);
+    clearLocalPortalStore();
   }
 }
 

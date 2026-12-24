@@ -653,13 +653,14 @@ export function PengurusPortal({
 
   const reloadLiburan = useCallback(async (tgl?: string) => {
     const query = tgl ? `?tanggal=${encodeURIComponent(tgl)}` : '';
-    const [lib, pem] = await Promise.all([
-      apiRequest<MonitoringLiburanResponse>(`/api/liburan/monitoring${query}`),
-      apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang'),
-    ]);
+    const lib = await apiRequest<MonitoringLiburanResponse>(`/api/liburan/monitoring${query}`);
     setLiburanData(lib);
     setSelectedLiburanDate(lib.tanggalTerpilih);
-    setPemantauanPulang(pem);
+    void apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang')
+      .then((pem) => setPemantauanPulang(pem))
+      .catch(() => {
+        // Jangan gagalkan reload monitoring Liburan jika pemantauan pulang sedang lambat
+      });
   }, []);
 
   const loadKasSantri = useCallback(async (periode: string) => {
@@ -844,13 +845,25 @@ export function PengurusPortal({
   }, [loadData]);
 
   useEffect(() => {
+    let debounceTimer: number | null = null;
     const onRealtimeSync = (event: Event) => {
       const key = (event as CustomEvent<{ key?: string }>).detail?.key;
       if (key === 'deviceTokens') return;
-      void loadData();
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        void loadData();
+      }, 500);
     };
     window.addEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
-    return () => window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+    return () => {
+      window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+    };
   }, [loadData]);
 
   useEffect(() => {

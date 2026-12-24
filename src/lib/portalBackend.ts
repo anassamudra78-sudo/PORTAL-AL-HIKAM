@@ -598,11 +598,54 @@ function revokeAllUserSessions(userId: string): void {
 // STORE HYDRATION & PERSISTENCE (SUPABASE + LOCALSTORAGE FALLBACK)
 // =========================================================================
 
+const LOCAL_STORAGE_STORE_OWNER_KEY = 'alhikam_portal_store_owner_v1';
+
 let storeState: PortalStoreState | null = null;
 let initPromise: Promise<PortalStoreState> | null = null;
 let supabaseReadError: string | null = null;
 let lastFullSyncAt = 0;
 let activeFullSyncPromise: Promise<{ ok: boolean; error?: string }> | null = null;
+const inFlightWriteKeys = new Set<string>();
+const lastKeySyncAt = new Map<string, number>();
+let storeSessionEpoch = 0;
+let activeStoreOwnerId: string | null = null;
+
+export function setActivePortalStoreOwner(ownerId: string | null): void {
+  const normalized = typeof ownerId === 'string' && ownerId.trim() ? ownerId.trim() : null;
+  activeStoreOwnerId = normalized;
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    if (normalized) {
+      window.localStorage.setItem(LOCAL_STORAGE_STORE_OWNER_KEY, normalized);
+    } else {
+      window.localStorage.removeItem(LOCAL_STORAGE_STORE_OWNER_KEY);
+    }
+  } catch {
+    // Abaikan jika penyimpanan lokal dibatasi
+  }
+}
+
+export function clearLocalPortalStore(): void {
+  storeSessionEpoch += 1;
+  storeState = null;
+  initPromise = null;
+  supabaseReadError = null;
+  lastFullSyncAt = 0;
+  lastKeySyncAt.clear();
+  activeFullSyncPromise = null;
+  activeFullSyncResultPromise = null;
+  inFlightWriteKeys.clear();
+  activeStoreOwnerId = null;
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(LOCAL_STORAGE_STORE_OWNER_KEY);
+    if (isSupabaseConfigured()) {
+      window.localStorage.removeItem(LOCAL_STORAGE_STORE_KEY);
+    }
+  } catch {
+    // Abaikan jika penyimpanan lokal dibatasi
+  }
+}
 
 function readStateFromLocalStorage(): PortalStoreState | null {
   if (typeof window === 'undefined' || !window.localStorage) return null;
@@ -776,6 +819,484 @@ async function fetchSupabaseCollectionRowsResilient(): Promise<{
   return { ok: false, rows: [], error: lastError };
 }
 
+async function fetchSupabaseCollectionRowsByKeys(
+  keys: string[]
+): Promise<{
+  ok: boolean;
+  rows: Array<{ key?: unknown; data?: unknown; updated_at?: unknown }>;
+  error?: string;
+}> {
+  const uniqueKeys = Array.from(new Set(keys.filter(Boolean)));
+  if (uniqueKeys.length === 0) return { ok: true, rows: [] };
+
+  const filterValue = `(${uniqueKeys.map((k) => encodeURIComponent(k)).join(',')})`;
+  const url = `${SUPABASE_REST_URL}?select=key,data,updated_at&key=in.${filterValue}`;
+  const retryDelays = [200, 500];
+  let lastError = 'Koneksi Supabase tidak tersedia.';
+
+  for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        method: 'GET',
+        cache: 'no-store',
+        headers: buildSupabaseRestHeaders(),
+      });
+      if (response.ok) {
+        const rows = (await response.json()) as unknown;
+        return {
+          ok: true,
+          rows: Array.isArray(rows)
+            ? (rows as Array<{ key?: unknown; data?: unknown; updated_at?: unknown }>)
+            : [],
+        };
+      }
+      lastError = await parseSupabaseRestError(response);
+      const retryableStatus =
+        response.status === 408 || response.status === 429 || response.status >= 500;
+      if (!retryableStatus) {
+        return { ok: false, rows: [], error: lastError };
+      }
+    } catch (err) {
+      lastError = formatSupabaseError(err);
+      if (!isRetryableNetworkFailure(err) && attempt >= retryDelays.length) {
+        break;
+      }
+    }
+    if (attempt < retryDelays.length) {
+      await delayMs(retryDelays[attempt]);
+    }
+  }
+
+  try {
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('portal_collections')
+        .select('key, data, updated_at')
+        .in('key', uniqueKeys);
+      if (!error && Array.isArray(data)) {
+        return {
+          ok: true,
+          rows: data as Array<{ key?: unknown; data?: unknown; updated_at?: unknown }>,
+        };
+      }
+      if (error) lastError = formatSupabaseError(error);
+    }
+  } catch (err) {
+    lastError = formatSupabaseError(err);
+  }
+
+  return { ok: false, rows: [], error: lastError };
+}
+
+type LaporanKegiatanRow = PortalStoreState['laporanKegiatanRumah'][number];
+
+function getLaporanNaturalKey(r: Pick<LaporanKegiatanRow, 'santriId' | 'tanggal' | 'kegiatanId'>): string {
+  return `${r.santriId}::${r.tanggal}::${r.kegiatanId}`;
+}
+
+function parseTimestampEpochSafe(iso?: string | null): number {
+  if (!iso || typeof iso !== 'string') return 0;
+  const parsed = parseServerWibIsoToEpochMs(iso);
+  if (parsed !== null) return parsed;
+  const fallback = Date.parse(iso);
+  return Number.isFinite(fallback) ? fallback : 0;
+}
+
+function pickPreferredLaporanRow(
+  existing: LaporanKegiatanRow,
+  candidate: LaporanKegiatanRow
+): LaporanKegiatanRow {
+  if (existing.status === 'sudah' && candidate.status !== 'sudah') return existing;
+  if (candidate.status === 'sudah' && existing.status !== 'sudah') return candidate;
+  const existingTs = parseTimestampEpochSafe(existing.waktuPengisian);
+  const candidateTs = parseTimestampEpochSafe(candidate.waktuPengisian);
+  if (candidateTs > existingTs) return candidate;
+  if (existingTs > candidateTs) return existing;
+  if (!existing.catatan && candidate.catatan) return candidate;
+  return existing;
+}
+
+function normalizeAuditText(val?: string | null): string {
+  return (val ?? '').trim().toLowerCase();
+}
+
+function isOfficialCancelledByAudit(
+  santriNama: string,
+  tanggal: string,
+  kegiatanNama: string,
+  latestSudahIso: string | null,
+  auditLogs: AuditLogRecord[]
+): boolean {
+  if (!Array.isArray(auditLogs) || auditLogs.length === 0) return false;
+  const targetExpected = `${santriNama} (${tanggal})`.trim().toLowerCase();
+  const markerPrefix = `koreksi manual ${kegiatanNama}:`.toLowerCase();
+  let latestEntry: { waktuEpoch: number; isCancel: boolean } | null = null;
+
+  for (const log of auditLogs) {
+    if (!log) continue;
+    if (
+      log.aksi !== 'KOREKSI_CHECKLIST_LIBURAN' &&
+      log.aksi !== 'OVERRIDE_CHECKLIST_LIBURAN'
+    ) {
+      continue;
+    }
+    if (normalizeAuditText(log.target) !== targetExpected) continue;
+    const detailLower = normalizeAuditText(log.detail);
+    if (!detailLower.includes(markerPrefix)) continue;
+
+    const isCancel = detailLower.includes('-> tidak dilaksanakan');
+    const isRestore = detailLower.includes('-> sudah dilaksanakan');
+    if (!isCancel && !isRestore) continue;
+
+    const waktuEpoch = parseTimestampEpochSafe(log.waktu);
+    if (!latestEntry || waktuEpoch >= latestEntry.waktuEpoch) {
+      latestEntry = { waktuEpoch, isCancel };
+    }
+  }
+
+  if (!latestEntry || !latestEntry.isCancel) return false;
+  const sudahEpoch = parseTimestampEpochSafe(latestSudahIso);
+  // Batalkan hanya bila tidak ada centang 'sudah' yang lebih baru dari koreksi pembatalan resmi
+  return sudahEpoch <= latestEntry.waktuEpoch;
+}
+
+function buildLiburanLogMap(
+  logsForDate: LaporanKegiatanRow[],
+  santriNama: string,
+  tanggal: string,
+  kegiatanNameById: Map<string, string>,
+  auditLogs: AuditLogRecord[]
+): Map<string, LaporanKegiatanRow> {
+  const grouped = new Map<string, LaporanKegiatanRow[]>();
+  for (const l of logsForDate) {
+    const list = grouped.get(l.kegiatanId);
+    if (list) list.push(l);
+    else grouped.set(l.kegiatanId, [l]);
+  }
+
+  const logMap = new Map<string, LaporanKegiatanRow>();
+  grouped.forEach((items, kegId) => {
+    if (items.length === 1) {
+      logMap.set(kegId, items[0]);
+      return;
+    }
+
+    const sudahItems = items.filter((i) => i.status === 'sudah');
+    const belumItems = items.filter((i) => i.status !== 'sudah');
+    if (sudahItems.length > 0 && belumItems.length > 0 && kegId !== UZUR_SENTINEL_KEGIATAN_ID) {
+      const bestSudah = sudahItems.reduce((acc, cur) => pickPreferredLaporanRow(acc, cur));
+      const kegNama = kegiatanNameById.get(kegId) ?? bestSudah.namaKegiatan ?? '';
+      if (
+        kegNama &&
+        isOfficialCancelledByAudit(santriNama, tanggal, kegNama, bestSudah.waktuPengisian, auditLogs)
+      ) {
+        const bestBelum = belumItems.reduce((acc, cur) => pickPreferredLaporanRow(acc, cur));
+        logMap.set(kegId, bestBelum);
+        return;
+      }
+      logMap.set(kegId, bestSudah);
+      return;
+    }
+
+    const winner = items.reduce((acc, cur) => pickPreferredLaporanRow(acc, cur));
+    logMap.set(kegId, winner);
+  });
+
+  return logMap;
+}
+
+function mergeLaporanDeltaIntoArray(
+  serverRowsRaw: unknown,
+  delta: LaporanKegiatanRow,
+  options: { isAuthorizedCorrection: boolean; isUzurToggle: boolean }
+): { mergedRows: LaporanKegiatanRow[]; canonical: LaporanKegiatanRow } {
+  const serverRows = Array.isArray(serverRowsRaw)
+    ? (serverRowsRaw as LaporanKegiatanRow[])
+    : [];
+  const targetKey = getLaporanNaturalKey(delta);
+  const existingMatches: LaporanKegiatanRow[] = [];
+  const otherRows: LaporanKegiatanRow[] = [];
+
+  for (const row of serverRows) {
+    if (!row || typeof row !== 'object') continue;
+    if (getLaporanNaturalKey(row) === targetKey) {
+      existingMatches.push(row);
+    } else {
+      otherRows.push(row);
+    }
+  }
+
+  let canonical: LaporanKegiatanRow = { ...delta };
+  if (existingMatches.length > 0) {
+    const existingBest = existingMatches.reduce((acc, cur) => pickPreferredLaporanRow(acc, cur));
+    if (options.isAuthorizedCorrection || options.isUzurToggle) {
+      canonical = {
+        ...delta,
+        id: existingBest.id || delta.id,
+        waktuPengisian:
+          delta.status === 'sudah'
+            ? existingBest.status === 'sudah' && existingBest.waktuPengisian
+              ? existingBest.waktuPengisian
+              : delta.waktuPengisian
+            : delta.waktuPengisian,
+      };
+    } else if (existingBest.status === 'sudah' && delta.status !== 'sudah') {
+      // Cegah status 'belum' menimpa status 'sudah' pada kiriman biasa
+      canonical = existingBest;
+    } else if (existingBest.status === 'sudah' && delta.status === 'sudah') {
+      canonical = {
+        ...existingBest,
+        waktuPengisian: existingBest.waktuPengisian || delta.waktuPengisian,
+      };
+    } else {
+      canonical = {
+        ...delta,
+        id: existingBest.id || delta.id,
+      };
+    }
+  }
+
+  const cutoffLiburan = getJakartaTimePartsFromEpoch(Date.now() - 90 * 86_400_000).date;
+  const prunedOthers = otherRows.filter((r) => !r.tanggal || r.tanggal >= cutoffLiburan);
+  return {
+    mergedRows: [canonical, ...prunedOthers],
+    canonical,
+  };
+}
+
+async function persistLaporanKegiatanRumahCas(
+  state: PortalStoreState,
+  delta: LaporanKegiatanRow,
+  options: { isAuthorizedCorrection: boolean; isUzurToggle: boolean }
+): Promise<LaporanKegiatanRow> {
+  if (!isSupabaseConfigured()) {
+    const { mergedRows, canonical } = mergeLaporanDeltaIntoArray(
+      state.laporanKegiatanRumah,
+      delta,
+      options
+    );
+    state.laporanKegiatanRumah = mergedRows;
+    writeStateToLocalStorage(state);
+    return canonical;
+  }
+
+  const epochAtStart = storeSessionEpoch;
+  inFlightWriteKeys.add('laporanKegiatanRumah');
+  const maxAttempts = 5;
+  let lastError = 'Gagal menyinkronkan laporan kegiatan ke server.';
+
+  try {
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const fetchRes = await fetchSupabaseCollectionRowsByKeys(['laporanKegiatanRumah']);
+      if (!fetchRes.ok) {
+        lastError = fetchRes.error || lastError;
+        if (attempt < maxAttempts - 1) {
+          await delayMs(120 + Math.floor(Math.random() * 140) + attempt * 120);
+          continue;
+        }
+        break;
+      }
+
+      const row = fetchRes.rows.find((r) => r.key === 'laporanKegiatanRumah');
+      const serverData = row ? parseRowDataValue(row.data) : [];
+      const rowUpdatedAt =
+        row && typeof row.updated_at === 'string' && row.updated_at.trim()
+          ? row.updated_at.trim()
+          : null;
+
+      const { mergedRows, canonical } = mergeLaporanDeltaIntoArray(serverData, delta, options);
+      const nextUpdatedAt = new Date().toISOString();
+
+      try {
+        if (row && rowUpdatedAt) {
+          const patchUrl = `${SUPABASE_REST_URL}?key=eq.laporanKegiatanRumah&updated_at=eq.${encodeURIComponent(
+            rowUpdatedAt
+          )}`;
+          const patchRes = await fetch(patchUrl, {
+            method: 'PATCH',
+            cache: 'no-store',
+            headers: buildSupabaseRestHeaders({
+              'Content-Type': 'application/json',
+              Prefer: 'return=representation',
+            }),
+            body: JSON.stringify({
+              data: mergedRows,
+              updated_at: nextUpdatedAt,
+            }),
+          });
+
+          if (patchRes.ok) {
+            const updatedRows = (await patchRes.json().catch(() => [])) as unknown;
+            if (Array.isArray(updatedRows) && updatedRows.length > 0) {
+              if (epochAtStart === storeSessionEpoch) {
+                state.laporanKegiatanRumah = mergedRows;
+                lastKeySyncAt.set('laporanKegiatanRumah', Date.now());
+                writeStateToLocalStorage(state);
+              }
+              return canonical;
+            }
+            // 0 baris ter-update = konflik versi/updated_at -> ambil ulang & gabungkan lagi
+            lastError = 'Terjadi simpan bersamaan, mencoba penggabungan ulang...';
+          } else {
+            lastError = await parseSupabaseRestError(patchRes);
+            const retryable =
+              patchRes.status === 408 || patchRes.status === 409 || patchRes.status === 429 || patchRes.status >= 500;
+            if (!retryable) {
+              throw new BackendHttpError(
+                `Menyimpan laporan harian liburan gagal disinkronkan ke Supabase: ${lastError}`,
+                502
+              );
+            }
+          }
+        } else {
+          // Row belum ada atau tanpa updated_at -> insert jika belum ada tanpa menimpa blind overwrite
+          const insertRes = await fetch(SUPABASE_REST_URL, {
+            method: 'POST',
+            cache: 'no-store',
+            headers: buildSupabaseRestHeaders({
+              'Content-Type': 'application/json',
+              Prefer: row
+                ? 'resolution=merge-duplicates,return=representation'
+                : 'resolution=ignore-duplicates,return=representation',
+            }),
+            body: JSON.stringify({
+              key: 'laporanKegiatanRumah',
+              data: mergedRows,
+              updated_at: nextUpdatedAt,
+            }),
+          });
+          if (insertRes.ok) {
+            const inserted = (await insertRes.json().catch(() => [])) as unknown;
+            if (Array.isArray(inserted) && inserted.length > 0) {
+              if (epochAtStart === storeSessionEpoch) {
+                state.laporanKegiatanRumah = mergedRows;
+                lastKeySyncAt.set('laporanKegiatanRumah', Date.now());
+                writeStateToLocalStorage(state);
+              }
+              return canonical;
+            }
+            lastError = 'Konflik inisialisasi data laporan, mencoba ulang...';
+          } else {
+            lastError = await parseSupabaseRestError(insertRes);
+            const retryable =
+              insertRes.status === 408 || insertRes.status === 409 || insertRes.status === 429 || insertRes.status >= 500;
+            if (!retryable) {
+              throw new BackendHttpError(
+                `Menyimpan laporan harian liburan gagal disinkronkan ke Supabase: ${lastError}`,
+                502
+              );
+            }
+          }
+        }
+      } catch (err) {
+        if (err instanceof BackendHttpError) throw err;
+        lastError = formatSupabaseError(err);
+      }
+
+      if (attempt < maxAttempts - 1) {
+        await delayMs(90 + Math.floor(Math.random() * 160) + attempt * 140);
+      }
+    }
+
+    throw new BackendHttpError(
+      `Menyimpan laporan harian liburan gagal setelah ${maxAttempts} percobaan penggabungan aman: ${lastError}`,
+      409
+    );
+  } finally {
+    inFlightWriteKeys.delete('laporanKegiatanRumah');
+  }
+}
+
+async function persistAuditLogEntryCas(
+  state: PortalStoreState,
+  entry: AuditLogRecord
+): Promise<void> {
+  if (!isSupabaseConfigured()) {
+    state.auditLogs.unshift(entry);
+    if (state.auditLogs.length > 200) state.auditLogs.length = 200;
+    writeStateToLocalStorage(state);
+    return;
+  }
+
+  const epochAtStart = storeSessionEpoch;
+  inFlightWriteKeys.add('auditLogs');
+  try {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const fetchRes = await fetchSupabaseCollectionRowsByKeys(['auditLogs']);
+      if (!fetchRes.ok) {
+        if (attempt < 2) {
+          await delayMs(120 + attempt * 120);
+          continue;
+        }
+        return;
+      }
+      const row = fetchRes.rows.find((r) => r.key === 'auditLogs');
+      const existing = row ? parseRowDataValue(row.data) : [];
+      const currentList = Array.isArray(existing) ? (existing as AuditLogRecord[]) : [];
+      const merged = currentList.some((l) => l && l.id === entry.id)
+        ? currentList
+        : [entry, ...currentList].slice(0, 200);
+      const rowUpdatedAt =
+        row && typeof row.updated_at === 'string' && row.updated_at.trim()
+          ? row.updated_at.trim()
+          : null;
+      const nextUpdatedAt = new Date().toISOString();
+
+      try {
+        if (row && rowUpdatedAt) {
+          const patchRes = await fetch(
+            `${SUPABASE_REST_URL}?key=eq.auditLogs&updated_at=eq.${encodeURIComponent(rowUpdatedAt)}`,
+            {
+              method: 'PATCH',
+              cache: 'no-store',
+              headers: buildSupabaseRestHeaders({
+                'Content-Type': 'application/json',
+                Prefer: 'return=representation',
+              }),
+              body: JSON.stringify({ data: merged, updated_at: nextUpdatedAt }),
+            }
+          );
+          if (patchRes.ok) {
+            const updatedRows = (await patchRes.json().catch(() => [])) as unknown;
+            if (Array.isArray(updatedRows) && updatedRows.length > 0) {
+              if (epochAtStart === storeSessionEpoch) {
+                state.auditLogs = merged;
+                lastKeySyncAt.set('auditLogs', Date.now());
+                writeStateToLocalStorage(state);
+              }
+              return;
+            }
+          }
+        } else {
+          const postRes = await fetch(`${SUPABASE_REST_URL}?on_conflict=key`, {
+            method: 'POST',
+            cache: 'no-store',
+            headers: buildSupabaseRestHeaders({
+              'Content-Type': 'application/json',
+              Prefer: 'resolution=merge-duplicates,return=representation',
+            }),
+            body: JSON.stringify({ key: 'auditLogs', data: merged, updated_at: nextUpdatedAt }),
+          });
+          if (postRes.ok) {
+            if (epochAtStart === storeSessionEpoch) {
+              state.auditLogs = merged;
+              lastKeySyncAt.set('auditLogs', Date.now());
+              writeStateToLocalStorage(state);
+            }
+            return;
+          }
+        }
+      } catch {
+        // Retry bounded
+      }
+      if (attempt < 2) await delayMs(100 + attempt * 120);
+    }
+  } finally {
+    inFlightWriteKeys.delete('auditLogs');
+  }
+}
+
 async function syncKeysToSupabase(
   state: PortalStoreState,
   keys: Iterable<string>
@@ -783,6 +1304,7 @@ async function syncKeysToSupabase(
   const uniqueKeys = Array.from(new Set(keys));
   if (uniqueKeys.length === 0) return { ok: true };
 
+  for (const k of uniqueKeys) inFlightWriteKeys.add(k);
   const nowIso = new Date().toISOString();
   const payload = uniqueKeys.map((key) => ({
     key,
@@ -796,52 +1318,56 @@ async function syncKeysToSupabase(
   const retryDelays = [250, 600];
   let lastError = 'Koneksi Supabase tidak tersedia.';
 
-  for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
-    try {
-      const response = await fetch(`${SUPABASE_REST_URL}?on_conflict=key`, {
-        method: 'POST',
-        cache: 'no-store',
-        headers: buildSupabaseRestHeaders({
-          'Content-Type': 'application/json',
-          Prefer: 'resolution=merge-duplicates,return=representation',
-        }),
-        body: JSON.stringify(payload.length === 1 ? payload[0] : payload),
-      });
-      if (response.ok) {
-        return { ok: true };
+  try {
+    for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+      try {
+        const response = await fetch(`${SUPABASE_REST_URL}?on_conflict=key`, {
+          method: 'POST',
+          cache: 'no-store',
+          headers: buildSupabaseRestHeaders({
+            'Content-Type': 'application/json',
+            Prefer: 'resolution=merge-duplicates,return=representation',
+          }),
+          body: JSON.stringify(payload.length === 1 ? payload[0] : payload),
+        });
+        if (response.ok) {
+          return { ok: true };
+        }
+        lastError = await parseSupabaseRestError(response);
+        const retryableStatus = response.status === 408 || response.status === 429 || response.status >= 500;
+        if (!retryableStatus) {
+          console.warn('[Supabase] Menyimpan ke cache lokal (upsert gagal):', lastError);
+          return { ok: false, error: lastError };
+        }
+      } catch (err) {
+        lastError = formatSupabaseError(err);
       }
-      lastError = await parseSupabaseRestError(response);
-      const retryableStatus = response.status === 408 || response.status === 429 || response.status >= 500;
-      if (!retryableStatus) {
-        console.warn('[Supabase] Menyimpan ke cache lokal (upsert gagal):', lastError);
-        return { ok: false, error: lastError };
+
+      if (attempt < retryDelays.length) {
+        await delayMs(retryDelays[attempt]);
+      }
+    }
+
+    try {
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        const { error } = await supabase
+          .from('portal_collections')
+          .upsert(payload, { onConflict: 'key' });
+        if (!error) {
+          return { ok: true };
+        }
+        lastError = formatSupabaseError(error);
       }
     } catch (err) {
       lastError = formatSupabaseError(err);
     }
 
-    if (attempt < retryDelays.length) {
-      await delayMs(retryDelays[attempt]);
-    }
+    console.warn('[Supabase] Koneksi tidak tersedia, perubahan tersimpan di localStorage:', lastError);
+    return { ok: false, error: lastError };
+  } finally {
+    for (const k of uniqueKeys) inFlightWriteKeys.delete(k);
   }
-
-  try {
-    const supabase = getSupabaseClient();
-    if (supabase) {
-      const { error } = await supabase
-        .from('portal_collections')
-        .upsert(payload, { onConflict: 'key' });
-      if (!error) {
-        return { ok: true };
-      }
-      lastError = formatSupabaseError(error);
-    }
-  } catch (err) {
-    lastError = formatSupabaseError(err);
-  }
-
-  console.warn('[Supabase] Koneksi tidak tersedia, perubahan tersimpan di localStorage:', lastError);
-  return { ok: false, error: lastError };
 }
 
 function pruneCollectionsForStorageQuota(
@@ -857,7 +1383,7 @@ function pruneCollectionsForStorageQuota(
   }
 
   if (Array.isArray(state.laporanKegiatanRumah) && state.laporanKegiatanRumah.length > 0) {
-    const cutoffLiburan = new Date(nowMs - daysToMs(90)).toISOString().slice(0, 10);
+    const cutoffLiburan = getJakartaTimePartsFromEpoch(nowMs - daysToMs(90)).date;
     const prunedLiburan = state.laporanKegiatanRumah.filter((r) => r.tanggal >= cutoffLiburan);
     if (prunedLiburan.length !== state.laporanKegiatanRumah.length) {
       state.laporanKegiatanRumah = prunedLiburan;
@@ -975,7 +1501,8 @@ function sanitizeLegacyDefaultTargetJuz(state: PortalStoreState): boolean {
 function applyRowsToStoreState(
   state: PortalStoreState,
   rows: Array<{ key?: unknown; data?: unknown }>,
-  ensureSuperadmin = true
+  ensureSuperadmin = true,
+  skipInFlight = false
 ): boolean {
   const seenKeys = new Set(
     rows.map((r) => (typeof r.key === 'string' ? r.key : '')).filter(Boolean)
@@ -983,6 +1510,7 @@ function applyRowsToStoreState(
   for (const row of rows) {
     const key = typeof row.key === 'string' ? row.key : '';
     if (!key) continue;
+    if (skipInFlight && inFlightWriteKeys.has(key)) continue;
     const parsedData = parseRowDataValue(row.data);
     if (key === 'system_meta' && parsedData && typeof parsedData === 'object') {
       const meta = parsedData as { claimedPasscodeHash?: string | null };
@@ -992,13 +1520,18 @@ function applyRowsToStoreState(
     } else if ((COLLECTION_KEYS as readonly string[]).includes(key) && parsedData != null) {
       (state as unknown as Record<string, unknown>)[key] = parsedData;
     } else if (key === 'spp' && !seenKeys.has('tagihan') && Array.isArray(parsedData)) {
-      state.tagihan = parsedData as TagihanRecord[];
+      if (!(skipInFlight && inFlightWriteKeys.has('tagihan'))) {
+        state.tagihan = parsedData as TagihanRecord[];
+      }
     }
   }
 
-  let modifiedSa = normalizeLegacyUsers(state);
+  let modifiedSa = false;
+  if (!(skipInFlight && inFlightWriteKeys.has('users'))) {
+    modifiedSa = normalizeLegacyUsers(state);
+  }
   sanitizeLegacyDefaultTargetJuz(state);
-  if (ensureSuperadmin) {
+  if (ensureSuperadmin && !(skipInFlight && inFlightWriteKeys.has('users'))) {
     modifiedSa = ensureSuperadminExists(state);
     const saRecord = state.users.find(
       (u) => u.role === 'superadmin' || u.kodeIdentitas === 'SA-001'
@@ -1024,10 +1557,11 @@ async function refreshCollectionsFromSupabase(
   keys: string[],
   throwOnError = false
 ): Promise<{ ok: boolean; rowCount: number; error?: string }> {
-  const uniqueKeys = Array.from(new Set(keys));
+  const uniqueKeys = Array.from(new Set(keys.filter(Boolean)));
   if (uniqueKeys.length === 0) return { ok: true, rowCount: 0 };
 
-  const res = await fetchSupabaseCollectionRowsResilient();
+  const epochAtStart = storeSessionEpoch;
+  const res = await fetchSupabaseCollectionRowsByKeys(uniqueKeys);
   if (!res.ok) {
     supabaseReadError = res.error || 'Koneksi Supabase tidak tersedia.';
     if (throwOnError) {
@@ -1036,11 +1570,20 @@ async function refreshCollectionsFromSupabase(
     return { ok: false, rowCount: 0, error: supabaseReadError };
   }
 
+  if (epochAtStart !== storeSessionEpoch) {
+    return { ok: true, rowCount: 0 };
+  }
+
   supabaseReadError = null;
   if (res.rows.length > 0) {
-    applyRowsToStoreState(state, res.rows, true);
+    applyRowsToStoreState(state, res.rows, uniqueKeys.includes('users'), true);
+    const now = Date.now();
+    for (const r of res.rows) {
+      if (typeof r.key === 'string' && r.key && !inFlightWriteKeys.has(r.key)) {
+        lastKeySyncAt.set(r.key, now);
+      }
+    }
   }
-  lastFullSyncAt = Date.now();
   return { ok: true, rowCount: res.rows.length };
 }
 
@@ -1057,11 +1600,12 @@ async function fetchAllCollectionsFromSupabase(
     return { ok: false, rowCount: 0, error: supabaseReadError };
   }
 
+  const epochAtStart = storeSessionEpoch;
   supabaseReadError = null;
-  if (res.rows.length > 0) {
-    applyRowsToStoreState(state, res.rows, true);
+  if (res.rows.length > 0 && epochAtStart === storeSessionEpoch) {
+    applyRowsToStoreState(state, res.rows, true, true);
+    lastFullSyncAt = Date.now();
   }
-  lastFullSyncAt = Date.now();
   return { ok: true, rowCount: res.rows.length };
 }
 
@@ -1145,9 +1689,12 @@ export function applyRealtimeCollectionRow(key: string, rawData: unknown): boole
   if (!key || rawData === undefined || rawData === null || !storeState) {
     return false;
   }
-  const modifiedSa = applyRowsToStoreState(storeState, [{ key, data: rawData }], true);
+  if (inFlightWriteKeys.has(key)) {
+    return false;
+  }
+  const modifiedSa = applyRowsToStoreState(storeState, [{ key, data: rawData }], key === 'users', true);
   supabaseReadError = null;
-  lastFullSyncAt = Date.now();
+  lastKeySyncAt.set(key, Date.now());
   if (modifiedSa) {
     void syncKeysToSupabase(storeState, ['users']);
   }
@@ -1157,6 +1704,12 @@ export function applyRealtimeCollectionRow(key: string, rawData: unknown): boole
 export function syncStoreFromLocalStorage(rawValue?: string | null): boolean {
   if (!storeState) return false;
   try {
+    if (typeof window !== 'undefined' && window.localStorage && activeStoreOwnerId) {
+      const storedOwner = window.localStorage.getItem(LOCAL_STORAGE_STORE_OWNER_KEY);
+      if (storedOwner && storedOwner !== activeStoreOwnerId) {
+        return false;
+      }
+    }
     const raw =
       typeof rawValue === 'string'
         ? rawValue
@@ -1169,11 +1722,14 @@ export function syncStoreFromLocalStorage(rawValue?: string | null): boolean {
       return false;
     }
     for (const key of COLLECTION_KEYS) {
+      if (inFlightWriteKeys.has(key)) continue;
       if (parsed[key] !== undefined && parsed[key] !== null) {
         (storeState as unknown as Record<string, unknown>)[key] = parsed[key];
       }
     }
-    normalizeLegacyUsers(storeState);
+    if (!inFlightWriteKeys.has('users')) {
+      normalizeLegacyUsers(storeState);
+    }
     return true;
   } catch {
     return false;
@@ -1760,9 +2316,13 @@ function getEnrichedStaffList(state: PortalStoreState): StaffRecord[] {
 }
 
 function getEvaluatedModeLiburan(
-  state: PortalStoreState
+  state: PortalStoreState,
+  todayOverride?: string
 ): { config: ModeLiburanConfig; autoDisabled: boolean } {
-  const today = getJakartaTodayDate();
+  const today =
+    todayOverride && /^\d{4}-\d{2}-\d{2}$/.test(todayOverride)
+      ? todayOverride
+      : getJakartaTodayDate();
   let autoDisabled = false;
 
   if (state.modeLiburan.aktif && today > state.modeLiburan.tanggalBerakhir) {
@@ -2216,7 +2776,12 @@ export async function dispatchPortalRequest<T>(
   const route = urlObj.pathname.replace(/^\/api/, '') || '/';
   const query = urlObj.searchParams;
 
-  if (method === 'GET' && route !== '/auth/config' && route !== '/auth/me') {
+  if (
+    method === 'GET' &&
+    route !== '/auth/config' &&
+    route !== '/auth/me' &&
+    route !== '/liburan/monitoring'
+  ) {
     await refreshAllFromSupabaseIfStale(store, query.get('refresh') === '1', false);
   }
 
@@ -9940,18 +10505,18 @@ export async function dispatchPortalRequest<T>(
     if (isSupabaseConfigured()) {
       await refreshCollectionsFromSupabase(
         store,
-        ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan', 'users'],
+        ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan', 'users', 'auditLogs', 'santri'],
         false
       );
-    }
-    const { config, autoDisabled } = getEvaluatedModeLiburan(store);
-    if (autoDisabled) {
-      await persistChanges(store, ['modeLiburan']);
     }
     const verifiedServerNow = await fetchVerifiedServerWibTime();
     const fallbackNow = getJakartaTimePartsFromEpoch(Date.now());
     const activeWibNow = verifiedServerNow ?? fallbackNow;
     const today = activeWibNow.date;
+    const { config, autoDisabled } = getEvaluatedModeLiburan(store, today);
+    if (autoDisabled && verifiedServerNow) {
+      await persistChanges(store, ['modeLiburan']);
+    }
     const rawTanggal = cleanStr(query.get('tanggal'), 10);
     const defaultTanggal =
       today > config.tanggalBerakhir
@@ -9975,17 +10540,21 @@ export async function dispatchPortalRequest<T>(
 
     const masterSorted = [...store.kegiatanRumahMaster].sort((a, b) => a.urutan - b.urutan);
     const totalMaster = masterSorted.length;
+    const kegiatanNameById = new Map<string, string>(
+      masterSorted.map((item) => [item.id, item.nama])
+    );
 
     const santriReports: SantriKegiatanMonitorRow[] = targetSantriList.map((snt) => {
       const logsForDate = store.laporanKegiatanRumah.filter(
         (l) => l.santriId === snt.id && l.tanggal === tanggalTerpilih
       );
-      const logMap = new Map<string, (typeof logsForDate)[number]>();
-      for (const l of logsForDate) {
-        if (!logMap.has(l.kegiatanId)) {
-          logMap.set(l.kegiatanId, l);
-        }
-      }
+      const logMap = buildLiburanLogMap(
+        logsForDate,
+        snt.nama,
+        tanggalTerpilih,
+        kegiatanNameById,
+        store.auditLogs
+      );
 
       const uzurRecord = logMap.get(UZUR_SENTINEL_KEGIATAN_ID);
       const uzurParsed = parseUzurDayCatatan(uzurRecord?.catatan);
@@ -10347,7 +10916,7 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'POST' && route === '/liburan/laporan') {
     requireRole(user, ['santri', 'pengurus']);
-    const isSuperadmin = user.role === 'superadmin';
+    const isSuperadmin = isTrueSuperadminAccount(user) || userHasRole(user, 'superadmin');
     const isPengurusKeamanan =
       userHasRole(user, 'pengurus') && hasPengurusCapability(user, 'mode_liburan');
     const requestedManualCorrection =
@@ -10379,11 +10948,11 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
-    // Tarik state terbaru dari Supabase sebelum menulis agar tidak menimpa data dengan cache basi.
+    // Tarik hanya koleksi relevan (bukan seluruh koleksi besar) sebelum validasi & merge CAS.
     if (isSupabaseConfigured()) {
       await refreshCollectionsFromSupabase(
         store,
-        ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan', 'auditLogs', 'users'],
+        ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan', 'users', 'santri'],
         true
       );
     }
@@ -10406,8 +10975,8 @@ export async function dispatchPortalRequest<T>(
       throw new BackendHttpError('Profil santri tidak ditemukan.', 404);
     }
 
-    const { config } = getEvaluatedModeLiburan(store);
     const today = verifiedServerNow.date;
+    const { config } = getEvaluatedModeLiburan(store, today);
 
     if ((config.statusEfektif === 'berakhir' || today > config.tanggalBerakhir) && !isAuthorizedCorrection) {
       throw new BackendHttpError(
@@ -10467,10 +11036,6 @@ export async function dispatchPortalRequest<T>(
       );
     }
 
-    const collectionsToPersist: CollectionKey[] = isAuthorizedCorrection
-      ? ['laporanKegiatanRumah', 'auditLogs']
-      : ['laporanKegiatanRumah'];
-    const snapshotLibLap = captureCollectionSnapshot(store, collectionsToPersist);
     const nowIso = verifiedServerNow.iso;
 
     // Toggle status hari Berhalangan (Uzur) menggunakan catatan metadata laporan yang ada
@@ -10486,8 +11051,26 @@ export async function dispatchPortalRequest<T>(
       const prevUzur = parseUzurDayCatatan(existingUzur?.catatan).active;
       const nextCatatan = formatUzurDayCatatan(uzurAktif, uzurNoteRaw);
 
+      const uzurDelta: LaporanKegiatanRow = {
+        id: existingUzur?.id || genId('lkr'),
+        periodeLiburanId: existingUzur?.periodeLiburanId || config.id,
+        santriId: santri.id,
+        namaSantri: santri.nama,
+        tanggal,
+        kegiatanId: UZUR_SENTINEL_KEGIATAN_ID,
+        namaKegiatan: 'Status Berhalangan (Uzur)',
+        status: 'belum' as const,
+        waktuPengisian: uzurAktif ? nowIso : null,
+        catatan: nextCatatan,
+      };
+
+      const savedUzur = await persistLaporanKegiatanRumahCas(store, uzurDelta, {
+        isAuthorizedCorrection,
+        isUzurToggle: true,
+      });
+
       if (isAuthorizedCorrection) {
-        addAuditLog(store, {
+        const auditEntry = buildAuditEntry({
           aksi:
             isSuperadmin && body.superadminOverride === true
               ? 'OVERRIDE_CHECKLIST_LIBURAN'
@@ -10502,41 +11085,10 @@ export async function dispatchPortalRequest<T>(
           } -> ${uzurAktif ? 'Aktif' : 'Nonaktif'}. Catatan: ${catatan}`,
           status: 'berhasil',
         });
+        await persistAuditLogEntryCas(store, auditEntry);
       }
 
-      if (existingUzur) {
-        existingUzur.status = 'belum';
-        existingUzur.waktuPengisian = uzurAktif ? nowIso : null;
-        existingUzur.catatan = nextCatatan;
-        await persistOrThrow(
-          store,
-          collectionsToPersist,
-          snapshotLibLap,
-          'Menyimpan status Berhalangan (Uzur)'
-        );
-        return { data: existingUzur } as T;
-      }
-
-      const createdUzur = {
-        id: genId('lkr'),
-        periodeLiburanId: config.id,
-        santriId: santri.id,
-        namaSantri: santri.nama,
-        tanggal,
-        kegiatanId: UZUR_SENTINEL_KEGIATAN_ID,
-        namaKegiatan: 'Status Berhalangan (Uzur)',
-        status: 'belum' as const,
-        waktuPengisian: uzurAktif ? nowIso : null,
-        catatan: nextCatatan,
-      };
-      store.laporanKegiatanRumah.unshift(createdUzur);
-      await persistOrThrow(
-        store,
-        collectionsToPersist,
-        snapshotLibLap,
-        'Menyimpan status Berhalangan (Uzur)'
-      );
-      return { data: createdUzur } as T;
+      return { data: savedUzur } as T;
     }
 
     const kegiatan = store.kegiatanRumahMaster.find((k) => k.id === kegiatanId);
@@ -10628,11 +11180,34 @@ export async function dispatchPortalRequest<T>(
           )
         : catatan;
 
+    const itemDelta: LaporanKegiatanRow = {
+      id: existing?.id || genId('lkr'),
+      periodeLiburanId: existing?.periodeLiburanId || config.id,
+      santriId: santri.id,
+      namaSantri: santri.nama,
+      tanggal,
+      kegiatanId: kegiatan.id,
+      namaKegiatan: kegiatan.nama,
+      status: status as 'sudah' | 'belum',
+      waktuPengisian:
+        status === 'sudah'
+          ? prevStatus === 'sudah' && existing?.waktuPengisian
+            ? existing.waktuPengisian
+            : nowIso
+          : null,
+      catatan: finalCatatan,
+    };
+
+    const savedItem = await persistLaporanKegiatanRumahCas(store, itemDelta, {
+      isAuthorizedCorrection,
+      isUzurToggle: false,
+    });
+
     if (isAuthorizedCorrection) {
       const prevLabel = prevStatus === 'sudah' ? 'Sudah dilaksanakan' : 'Tidak dilaksanakan';
       const nextLabel = status === 'sudah' ? 'Sudah dilaksanakan' : 'Tidak dilaksanakan';
       const reasonDetail = alasanValid ? ` (Alasan: ${alasanValid})` : '';
-      addAuditLog(store, {
+      const auditEntry = buildAuditEntry({
         aksi:
           isSuperadmin && body.superadminOverride === true
             ? 'OVERRIDE_CHECKLIST_LIBURAN'
@@ -10645,46 +11220,10 @@ export async function dispatchPortalRequest<T>(
         detail: `Koreksi manual ${kegiatan.nama}: ${prevLabel} -> ${nextLabel}${reasonDetail}. Catatan: ${catatan}`,
         status: 'berhasil',
       });
+      await persistAuditLogEntryCas(store, auditEntry);
     }
 
-    if (existing) {
-      existing.status = status;
-      existing.waktuPengisian =
-        status === 'sudah'
-          ? prevStatus === 'sudah' && existing.waktuPengisian
-            ? existing.waktuPengisian
-            : nowIso
-          : null;
-      existing.catatan = finalCatatan;
-      await persistOrThrow(
-        store,
-        collectionsToPersist,
-        snapshotLibLap,
-        'Menyimpan laporan harian liburan'
-      );
-      return { data: existing } as T;
-    }
-
-    const created = {
-      id: genId('lkr'),
-      periodeLiburanId: config.id,
-      santriId: santri.id,
-      namaSantri: santri.nama,
-      tanggal,
-      kegiatanId: kegiatan.id,
-      namaKegiatan: kegiatan.nama,
-      status: status as 'sudah' | 'belum',
-      waktuPengisian: status === 'sudah' ? nowIso : null,
-      catatan: finalCatatan,
-    };
-    store.laporanKegiatanRumah.unshift(created);
-    await persistOrThrow(
-      store,
-      collectionsToPersist,
-      snapshotLibLap,
-      'Menyimpan laporan harian liburan'
-    );
-    return { data: created } as T;
+    return { data: savedItem } as T;
   }
 
   // -------------------------------------------------------------------------

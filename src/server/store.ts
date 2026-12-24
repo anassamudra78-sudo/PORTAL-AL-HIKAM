@@ -158,6 +158,13 @@ export class PesantrenStore {
   private claimedPasscodeHash: string | null = null;
 
   private supabaseUrl: string;
+  private pendingLaporanCorrectionKeys = new Set<string>();
+
+  public markLaporanCorrectionOverride(naturalKey: string): void {
+    if (naturalKey) {
+      this.pendingLaporanCorrectionKeys.add(naturalKey);
+    }
+  }
   private supabaseKey: string;
   private dirtyKeys = new Set<string>();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -417,9 +424,11 @@ export class PesantrenStore {
       this.dirtyKeys.add('auditLogs');
     }
 
-    // 2. Laporan Kegiatan Liburan: pertahankan 90 hari terakhir
+    // 2. Laporan Kegiatan Liburan: pertahankan 90 hari terakhir (berdasarkan WIB)
     if (Array.isArray(this.laporanKegiatanRumah) && this.laporanKegiatanRumah.length > 0) {
-      const cutoffLiburan = new Date(nowMs - daysToMs(90)).toISOString().slice(0, 10);
+      const cutoffLiburan = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Jakarta',
+      }).format(new Date(nowMs - daysToMs(90)));
       const prunedLiburan = this.laporanKegiatanRumah.filter((r) => r.tanggal >= cutoffLiburan);
       if (prunedLiburan.length !== this.laporanKegiatanRumah.length) {
         this.laporanKegiatanRumah = prunedLiburan;
@@ -463,41 +472,192 @@ export class PesantrenStore {
     const keysToFlush = Array.from(this.dirtyKeys);
     this.dirtyKeys.clear();
 
-    const nowIso = new Date().toISOString();
-    const payload = keysToFlush.map((key) => ({
-      key,
-      data:
-        key === 'system_meta'
-          ? { claimedPasscodeHash: this.claimedPasscodeHash }
-          : (this as unknown as Record<string, unknown>)[key],
-      updated_at: nowIso,
-    }));
+    const laporanIncluded = keysToFlush.includes('laporanKegiatanRumah');
+    const otherKeys = keysToFlush.filter((k) => k !== 'laporanKegiatanRumah');
 
-    try {
-      const res = await fetch(
-        `${this.supabaseUrl}/rest/v1/portal_collections?on_conflict=key`,
-        {
-          method: 'POST',
-          headers: this.getSupabaseHeaders({
-            Prefer: 'resolution=merge-duplicates,return=minimal',
-          }),
-          body: JSON.stringify(payload),
+    if (otherKeys.length > 0) {
+      const nowIso = new Date().toISOString();
+      const payload = otherKeys.map((key) => ({
+        key,
+        data:
+          key === 'system_meta'
+            ? { claimedPasscodeHash: this.claimedPasscodeHash }
+            : (this as unknown as Record<string, unknown>)[key],
+        updated_at: nowIso,
+      }));
+
+      try {
+        const res = await fetch(
+          `${this.supabaseUrl}/rest/v1/portal_collections?on_conflict=key`,
+          {
+            method: 'POST',
+            headers: this.getSupabaseHeaders({
+              Prefer: 'resolution=merge-duplicates,return=minimal',
+            }),
+            body: JSON.stringify(payload),
+          }
+        );
+
+        if (!res.ok) {
+          const errText = await res.text();
+          console.error(`[Supabase] Gagal menyimpan perubahan (${res.status}):`, errText);
+          for (const k of otherKeys) {
+            this.dirtyKeys.add(k);
+          }
         }
-      );
-
-      if (!res.ok) {
-        const errText = await res.text();
-        console.error(`[Supabase] Gagal menyimpan perubahan (${res.status}):`, errText);
-        for (const k of keysToFlush) {
+      } catch (err) {
+        console.error('[Supabase] Gagal menghubungi server saat simpan:', err);
+        for (const k of otherKeys) {
           this.dirtyKeys.add(k);
         }
       }
-    } catch (err) {
-      console.error('[Supabase] Gagal menghubungi server saat simpan:', err);
-      for (const k of keysToFlush) {
-        this.dirtyKeys.add(k);
+    }
+
+    if (laporanIncluded) {
+      const ok = await this.flushLaporanKegiatanRumahCas();
+      if (!ok) {
+        this.dirtyKeys.add('laporanKegiatanRumah');
       }
     }
+  }
+
+  private async flushLaporanKegiatanRumahCas(): Promise<boolean> {
+    const localSnapshot = Array.isArray(this.laporanKegiatanRumah)
+      ? this.laporanKegiatanRumah.map((r) => ({ ...r }))
+      : [];
+    const cutoffLiburan = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+    }).format(new Date(Date.now() - 90 * 86_400_000));
+
+    const toEpoch = (iso?: string | null) => {
+      if (!iso || typeof iso !== 'string') return 0;
+      const withTz = /(?:Z|[+-]\d{2}:\d{2})$/i.test(iso) ? iso : `${iso}+07:00`;
+      const ms = Date.parse(withTz);
+      return Number.isFinite(ms) ? ms : 0;
+    };
+
+    const mergeRows = (
+      serverRows: LaporanKegiatanRumahRecord[],
+      incomingRows: LaporanKegiatanRumahRecord[]
+    ): LaporanKegiatanRumahRecord[] => {
+      const map = new Map<string, LaporanKegiatanRumahRecord>();
+      const put = (row: LaporanKegiatanRumahRecord) => {
+        if (!row || typeof row !== 'object') return;
+        if (row.tanggal && row.tanggal < cutoffLiburan) return;
+        const key = `${row.santriId}::${row.tanggal}::${row.kegiatanId}`;
+        const prev = map.get(key);
+        if (!prev) {
+          map.set(key, row);
+          return;
+        }
+        if (prev.status === 'sudah' && row.status !== 'sudah') {
+          if (this.pendingLaporanCorrectionKeys.has(key)) {
+            map.set(key, row);
+          }
+          return;
+        }
+        if (row.status === 'sudah' && prev.status !== 'sudah') {
+          if (this.pendingLaporanCorrectionKeys.has(key)) {
+            return;
+          }
+          map.set(key, row);
+          return;
+        }
+        if (toEpoch(row.waktuPengisian) >= toEpoch(prev.waktuPengisian)) {
+          map.set(key, row);
+        }
+      };
+      for (const r of serverRows) put(r);
+      for (const r of incomingRows) put(r);
+      return Array.from(map.values());
+    };
+
+    const overrideSnapshot = Array.from(this.pendingLaporanCorrectionKeys);
+
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      try {
+        const getRes = await fetch(
+          `${this.supabaseUrl}/rest/v1/portal_collections?select=key,data,updated_at&key=eq.laporanKegiatanRumah`,
+          { method: 'GET', headers: this.getSupabaseHeaders() }
+        );
+        if (!getRes.ok) {
+          if (attempt < 3) continue;
+          return false;
+        }
+        const rows = (await getRes.json()) as Array<{
+          key?: unknown;
+          data?: unknown;
+          updated_at?: unknown;
+        }>;
+        const existingRow = Array.isArray(rows) ? rows[0] : undefined;
+        const serverData = Array.isArray(existingRow?.data)
+          ? (existingRow.data as LaporanKegiatanRumahRecord[])
+          : [];
+        const updatedAt =
+          typeof existingRow?.updated_at === 'string' && existingRow.updated_at.trim()
+            ? existingRow.updated_at.trim()
+            : null;
+        const merged = mergeRows(serverData, localSnapshot);
+        const nextIso = new Date().toISOString();
+
+        if (existingRow && updatedAt) {
+          const patchRes = await fetch(
+            `${this.supabaseUrl}/rest/v1/portal_collections?key=eq.laporanKegiatanRumah&updated_at=eq.${encodeURIComponent(
+              updatedAt
+            )}`,
+            {
+              method: 'PATCH',
+              headers: this.getSupabaseHeaders({
+                Prefer: 'return=representation',
+              }),
+              body: JSON.stringify({ data: merged, updated_at: nextIso }),
+            }
+          );
+          if (patchRes.ok) {
+            const returned = (await patchRes.json().catch(() => [])) as unknown;
+            if (Array.isArray(returned) && returned.length > 0) {
+              for (const k of overrideSnapshot) {
+                this.pendingLaporanCorrectionKeys.delete(k);
+              }
+              return true;
+            }
+          } else if (patchRes.status < 500 && patchRes.status !== 409 && patchRes.status !== 429) {
+            return false;
+          }
+        } else {
+          const postRes = await fetch(
+            `${this.supabaseUrl}/rest/v1/portal_collections?on_conflict=key`,
+            {
+              method: 'POST',
+              headers: this.getSupabaseHeaders({
+                Prefer: 'resolution=ignore-duplicates,return=representation',
+              }),
+              body: JSON.stringify({
+                key: 'laporanKegiatanRumah',
+                data: merged,
+                updated_at: nextIso,
+              }),
+            }
+          );
+          if (postRes.ok) {
+            const returned = (await postRes.json().catch(() => [])) as unknown;
+            if (Array.isArray(returned) && returned.length > 0) {
+              for (const k of overrideSnapshot) {
+                this.pendingLaporanCorrectionKeys.delete(k);
+              }
+              return true;
+            }
+          } else {
+            return false;
+          }
+        }
+      } catch (err) {
+        console.error('[Supabase] CAS flush laporanKegiatanRumah gagal:', err);
+        if (attempt >= 3) return false;
+      }
+      await new Promise((r) => setTimeout(r, 80 + attempt * 120));
+    }
+    return false;
   }
 
   public getJakartaTodayDate(): string {
@@ -522,8 +682,11 @@ export class PesantrenStore {
     return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}:${get('second')}`;
   }
 
-  public getEvaluatedModeLiburan(): ModeLiburanConfig {
-    const today = this.getJakartaTodayDate();
+  public getEvaluatedModeLiburan(todayOverride?: string): ModeLiburanConfig {
+    const today =
+      todayOverride && /^\d{4}-\d{2}-\d{2}$/.test(todayOverride)
+        ? todayOverride
+        : this.getJakartaTodayDate();
     let autoDisabled = false;
 
     if (this.modeLiburan.aktif && today > this.modeLiburan.tanggalBerakhir) {
