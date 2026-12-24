@@ -69,7 +69,6 @@ export function ManajemenAkunModule({
 
   // Reset Password Modal
   const [resetTarget, setResetTarget] = useState<AdminAccountView | null>(null);
-  const [resetMode, setResetMode] = useState<'kode' | 'password'>('kode');
   const [resetPasswordVal, setResetPasswordVal] = useState('');
 
   // Link Wali-Anak Modal
@@ -234,19 +233,17 @@ export function ManajemenAkunModule({
     setErrorMsg(null);
     setFeedback(null);
     try {
-      const isStaff =
-        resetTarget.role === 'superadmin' ||
-        resetTarget.role === 'dewan_pengasuh' ||
-        resetTarget.role === 'pengurus' ||
-        resetTarget.role === 'asatidz';
-      const payload =
-        isStaff || resetMode === 'password' ? { newPassword: resetPasswordVal } : {};
+      const trimmedPassword = resetPasswordVal.trim();
+      if (trimmedPassword.length < 8) {
+        setErrorMsg('Password baru wajib minimal 8 karakter.');
+        return;
+      }
 
-      const res = await apiRequest<{ data: AdminAccountView }>(
+      const res = await apiRequest<{ data: AdminAccountView; auditWarning?: string }>(
         `/api/admin/accounts/${resetTarget.id}/reset-password`,
         {
           method: 'POST',
-          body: payload,
+          body: { newPassword: trimmedPassword },
         }
       );
 
@@ -254,10 +251,11 @@ export function ManajemenAkunModule({
       setResetPasswordVal('');
       await onReload();
       setFeedback(
-        res.data.activationCode
-          ? `Password ${res.data.nama} direset dan sesi aktif dicabut. Kode Aktivasi Baru: ${res.data.activationCode}`
-          : `Password ${res.data.nama} berhasil diperbarui oleh administrator dan seluruh sesi lama dicabut.`
+        `Password ${res.data.nama} berhasil diperbarui tanpa mengubah status aktivasi atau relasi akun. Sisa lockout dibersihkan dan sesi lama dicabut.`
       );
+      if (res.auditWarning) {
+        setErrorMsg(`Password berhasil diperbarui, tetapi audit log gagal dicatat: ${res.auditWarning}`);
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mereset password.');
     } finally {
@@ -272,16 +270,22 @@ export function ManajemenAkunModule({
     setErrorMsg(null);
     setFeedback(null);
     try {
-      await apiRequest(`/api/admin/accounts/${linkTarget.id}/link-wali`, {
-        method: 'PATCH',
-        body: {
-          anakIds: linkAnakIds,
-          hubunganWali: linkHubungan,
-        },
-      });
+      const res = await apiRequest<{ data: AdminAccountView; auditWarning?: string }>(
+        `/api/admin/accounts/${linkTarget.id}/link-wali`,
+        {
+          method: 'PATCH',
+          body: {
+            anakIds: linkAnakIds,
+            hubunganWali: linkHubungan,
+          },
+        }
+      );
       setLinkTarget(null);
       await onReload();
       setFeedback(`Tautan resmi anak untuk ${linkTarget.nama} berhasil diperbarui.`);
+      if (res.auditWarning) {
+        setErrorMsg(`Tautan wali berhasil diperbarui, tetapi audit log gagal dicatat: ${res.auditWarning}`);
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui tautan wali.');
     } finally {
@@ -299,16 +303,22 @@ export function ManajemenAkunModule({
     setErrorMsg(null);
     setFeedback(null);
     try {
-      await apiRequest(`/api/admin/accounts/${acc.id}/status`, {
-        method: 'PATCH',
-        body: { isActive: !acc.isActive },
-      });
+      const res = await apiRequest<{ data: AdminAccountView; auditWarning?: string }>(
+        `/api/admin/accounts/${acc.id}/status`,
+        {
+          method: 'PATCH',
+          body: { isActive: !acc.isActive },
+        }
+      );
       await onReload();
       setFeedback(
         !acc.isActive
           ? `Akun ${acc.nama} diaktifkan kembali.`
           : `Akun ${acc.nama} dinonaktifkan dan seluruh sesi aktif dicabut.`
       );
+      if (res.auditWarning) {
+        setErrorMsg(`Status akun berhasil diperbarui, tetapi audit log gagal dicatat: ${res.auditWarning}`);
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mengubah status akun.');
     }
@@ -769,11 +779,6 @@ export function ManajemenAkunModule({
                                 type="button"
                                 onClick={() => {
                                   setResetTarget(acc);
-                                  setResetMode(
-                                    acc.role === 'santri' || acc.role === 'wali_santri'
-                                      ? 'kode'
-                                      : 'password'
-                                  );
                                   setResetPasswordVal('');
                                   setErrorMsg(null);
                                 }}
@@ -1143,67 +1148,44 @@ export function ManajemenAkunModule({
       {/* MODAL: RESET PASSWORD ADMIN */}
       <Modal
         open={resetTarget !== null}
-        onClose={() => setResetTarget(null)}
+        onClose={() => {
+          if (!submitting) setResetTarget(null);
+        }}
         title={resetTarget ? `Reset Password — ${resetTarget.nama}` : ''}
         subtitle="Seluruh sesi login aktif pengguna ini akan segera dicabut."
       >
         {resetTarget && (
           <form onSubmit={handleResetPassword} className="space-y-4">
-            {(resetTarget.role === 'santri' || resetTarget.role === 'wali_santri') && (
-              <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => setResetMode('kode')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
-                    resetMode === 'kode' ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs' : 'text-[#526B61] dark:text-slate-300'
-                  }`}
-                >
-                  Terbitkan Kode Aktivasi Baru
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setResetMode('password')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
-                    resetMode === 'password'
-                      ? 'bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 shadow-xs'
-                      : 'text-[#526B61] dark:text-slate-300'
-                  }`}
-                >
-                  Tetapkan Password Baru Langsung
-                </button>
-              </div>
-            )}
+            <div className="p-3.5 rounded-lg bg-[#F3FAF6] dark:bg-[#10261F] border border-[#BBDCC9] dark:border-emerald-800/60 text-xs text-[#1F352D] dark:text-emerald-100 leading-relaxed">
+              Hanya <span className="font-semibold">password</span> yang diperbarui dan sisa lockout
+              gagal login dibersihkan. Status aktivasi, keaktifan,{' '}
+              <span className="font-semibold">santriId</span>, dan relasi wali tetap dipertahankan
+              (pengguna tidak perlu daftar ulang).
+            </div>
 
-            {resetMode === 'kode' &&
-            (resetTarget.role === 'santri' || resetTarget.role === 'wali_santri') ? (
-              <div className="p-3.5 rounded-lg bg-[#FFFBEB] dark:bg-amber-950/40 border border-[#F59E0B]/30 dark:border-amber-700/50 text-xs text-[#78350F] dark:text-amber-200 leading-relaxed">
-                Password lama akan dihapus dan sistem menerbitkan{' '}
-                <span className="font-semibold">Kode Aktivasi baru</span> agar santri/wali dapat
-                mengatur ulang password pribadinya secara mandiri.
-              </div>
-            ) : (
-              <div>
-                <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
-                  Password Baru (Min. 8 Karakter)
-                </label>
-                <input
-                  type="password"
-                  minLength={8}
-                  maxLength={72}
-                  required
-                  value={resetPasswordVal}
-                  onChange={(e) => setResetPasswordVal(e.target.value)}
-                  placeholder="Masukkan password baru minimal 8 karakter"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237]"
-                />
-              </div>
-            )}
+            <div>
+              <label className="block text-xs font-semibold text-[#1F352D] dark:text-slate-100 mb-1">
+                Password Baru (Min. 8 Karakter)
+              </label>
+              <input
+                type="password"
+                minLength={8}
+                maxLength={72}
+                required
+                disabled={submitting}
+                value={resetPasswordVal}
+                onChange={(e) => setResetPasswordVal(e.target.value)}
+                placeholder="Masukkan password baru minimal 8 karakter"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD7D1] dark:border-[#214237] disabled:opacity-60"
+              />
+            </div>
 
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
+                disabled={submitting}
                 onClick={() => setResetTarget(null)}
-                className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer"
+                className="px-4 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] text-xs font-semibold cursor-pointer disabled:opacity-60"
               >
                 Batal
               </button>
