@@ -800,6 +800,24 @@ async function delayMs(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const SUPABASE_READ_TIMEOUT_MS = 8_000;
+
+function isAbortOrTimeoutError(err: unknown): boolean {
+  if (
+    err &&
+    typeof err === 'object' &&
+    'name' in err &&
+    (err as { name?: unknown }).name === 'AbortError'
+  ) {
+    return true;
+  }
+  const msg =
+    err instanceof Error
+      ? err.message.toLowerCase()
+      : String(err ?? '').toLowerCase();
+  return msg.includes('abort') || msg.includes('timeout') || msg.includes('timed out');
+}
+
 async function fetchSupabaseCollectionRowsResilient(): Promise<{
   ok: boolean;
   rows: Array<{ key?: unknown; data?: unknown }>;
@@ -809,11 +827,21 @@ async function fetchSupabaseCollectionRowsResilient(): Promise<{
   let lastError = 'Koneksi Supabase tidak tersedia.';
 
   for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timedOut = false;
+    const timer = controller
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, SUPABASE_READ_TIMEOUT_MS)
+      : null;
+
     try {
       const response = await fetch(`${SUPABASE_REST_URL}?select=key,data`, {
         method: 'GET',
         cache: 'no-store',
         headers: buildSupabaseRestHeaders(),
+        ...(controller ? { signal: controller.signal } : {}),
       });
 
       if (response.ok) {
@@ -825,15 +853,23 @@ async function fetchSupabaseCollectionRowsResilient(): Promise<{
       }
 
       lastError = await parseSupabaseRestError(response);
-      const retryableStatus = response.status === 408 || response.status === 429 || response.status >= 500;
-      if (!retryableStatus) {
+      // Hentikan retry berulang & lewati fallback SDK pada timeout/504/5xx
+      if (response.status === 408 || response.status >= 500 || response.status !== 429) {
         return { ok: false, rows: [], error: lastError };
       }
     } catch (err) {
+      if (timedOut || isAbortOrTimeoutError(err)) {
+        lastError = timedOut
+          ? 'Batas waktu koneksi Supabase habis (timeout 8 detik).'
+          : formatSupabaseError(err);
+        return { ok: false, rows: [], error: lastError };
+      }
       lastError = formatSupabaseError(err);
       if (!isRetryableNetworkFailure(err) && attempt >= retryDelays.length) {
         break;
       }
+    } finally {
+      if (timer) clearTimeout(timer);
     }
 
     if (attempt < retryDelays.length) {
@@ -841,7 +877,7 @@ async function fetchSupabaseCollectionRowsResilient(): Promise<{
     }
   }
 
-  // Fallback melalui @supabase/supabase-js client resmi jika fetch REST langsung terkendala
+  // Fallback melalui @supabase/supabase-js client resmi jika fetch REST langsung terkendala non-timeout/non-5xx
   try {
     const supabase = getSupabaseClient();
     if (supabase) {
@@ -881,11 +917,21 @@ async function fetchSupabaseCollectionRowsByKeys(
   let lastError = 'Koneksi Supabase tidak tersedia.';
 
   for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timedOut = false;
+    const timer = controller
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, SUPABASE_READ_TIMEOUT_MS)
+      : null;
+
     try {
       const response = await fetch(url, {
         method: 'GET',
         cache: 'no-store',
         headers: buildSupabaseRestHeaders(),
+        ...(controller ? { signal: controller.signal } : {}),
       });
       if (response.ok) {
         const rows = (await response.json()) as unknown;
@@ -897,16 +943,23 @@ async function fetchSupabaseCollectionRowsByKeys(
         };
       }
       lastError = await parseSupabaseRestError(response);
-      const retryableStatus =
-        response.status === 408 || response.status === 429 || response.status >= 500;
-      if (!retryableStatus) {
+      // Hentikan retry berulang & lewati fallback SDK pada timeout/504/5xx
+      if (response.status === 408 || response.status >= 500 || response.status !== 429) {
         return { ok: false, rows: [], error: lastError };
       }
     } catch (err) {
+      if (timedOut || isAbortOrTimeoutError(err)) {
+        lastError = timedOut
+          ? 'Batas waktu koneksi Supabase habis (timeout 8 detik).'
+          : formatSupabaseError(err);
+        return { ok: false, rows: [], error: lastError };
+      }
       lastError = formatSupabaseError(err);
       if (!isRetryableNetworkFailure(err) && attempt >= retryDelays.length) {
         break;
       }
+    } finally {
+      if (timer) clearTimeout(timer);
     }
     if (attempt < retryDelays.length) {
       await delayMs(retryDelays[attempt]);

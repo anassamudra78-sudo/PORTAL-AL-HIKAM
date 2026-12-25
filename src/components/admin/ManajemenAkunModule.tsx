@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Clock,
@@ -24,6 +24,7 @@ import {
 } from '../../shared/types';
 import { apiRequest } from '../../lib/api';
 import { formatDateTimeId, getRoleDisplayLabel } from '../../lib/format';
+import { getSupabaseClient, isSupabaseConfigured } from '../../lib/supabaseClient';
 import {
   DataPanel,
   EmptyState,
@@ -126,6 +127,274 @@ export function ManajemenAkunModule({
     () => accounts.filter((a) => a.passwordResetRequest?.status === 'pending').length,
     [accounts]
   );
+
+  const [deviceTokenMap, setDeviceTokenMap] = useState<Map<string, string>>(() => new Map());
+
+  useEffect(() => {
+    if (!isSupabaseConfigured() || accounts.length === 0) return;
+    let cancelled = false;
+
+    const loadDeviceTokenOwners = async () => {
+      try {
+        const supabase = getSupabaseClient();
+        if (!supabase) return;
+        const { data: row, error } = await supabase
+          .from('portal_collections')
+          .select('data')
+          .eq('key', 'deviceTokens')
+          .maybeSingle();
+        if (cancelled || error || !row) return;
+
+        const rawData = row.data;
+        const parsed =
+          typeof rawData === 'string' ? (JSON.parse(rawData) as unknown) : rawData;
+        if (!Array.isArray(parsed)) return;
+
+        const nextMap = new Map<string, string>();
+        for (const item of parsed) {
+          if (!item || typeof item !== 'object') continue;
+          const rec = item as { userId?: unknown; updatedAt?: unknown };
+          const userId = typeof rec.userId === 'string' ? rec.userId.trim() : '';
+          if (!userId) continue;
+          const updatedAt = typeof rec.updatedAt === 'string' ? rec.updatedAt.trim() : '';
+          const prev = nextMap.get(userId);
+          if (prev === undefined || (updatedAt && (!prev || updatedAt > prev))) {
+            nextMap.set(userId, updatedAt);
+          }
+        }
+
+        if (!cancelled) {
+          setDeviceTokenMap(nextMap);
+        }
+      } catch {
+        // Fallback tampilan hanya-baca; abaikan jika bacaan deviceTokens tidak tersedia.
+      }
+    };
+
+    void loadDeviceTokenOwners();
+    return () => {
+      cancelled = true;
+    };
+  }, [accounts]);
+
+  const accountActivityMap = useMemo(() => {
+    const parseEpoch = (iso?: string | null): number => {
+      if (!iso || typeof iso !== 'string') return 0;
+      const trimmed = iso.trim();
+      if (!trimmed) return 0;
+      const normalized = /(?:Z|[+-]\d{2}:\d{2})$/i.test(trimmed)
+        ? trimmed
+        : `${trimmed}+07:00`;
+      const ms = Date.parse(normalized);
+      return Number.isFinite(ms) ? ms : 0;
+    };
+
+    const LOGIN_ACTIONS = new Set(['LOGIN_BERHASIL']);
+    const RESET_COMPLETE_ACTIONS = new Set(['RESET_SANDI_MANDIRI_BERHASIL']);
+    const ACTIVATE_ACTIONS = new Set([
+      'AKTIVASI_AKUN',
+      'AKTIVASI_AKUN_STAF_MANDIRI',
+      'AKTIVASI_AKUN_WALI_MANDIRI',
+    ]);
+
+    const latestByAktor = new Map<
+      string,
+      {
+        latestAuthIso: string | null;
+        latestAuthEpoch: number;
+        latestAuthKind: 'login' | 'reset' | 'activate' | 'audit' | null;
+        latestAdminResetCodeEpoch: number;
+      }
+    >();
+
+    for (const log of auditLogs) {
+      if (!log || log.status !== 'berhasil') continue;
+      const epoch = parseEpoch(log.waktu);
+      if (epoch <= 0) continue;
+
+      if (log.aktorId) {
+        const cur = latestByAktor.get(log.aktorId) ?? {
+          latestAuthIso: null,
+          latestAuthEpoch: 0,
+          latestAuthKind: null,
+          latestAdminResetCodeEpoch: 0,
+        };
+        const isPrimaryAuth =
+          LOGIN_ACTIONS.has(log.aksi) ||
+          RESET_COMPLETE_ACTIONS.has(log.aksi) ||
+          ACTIVATE_ACTIONS.has(log.aksi);
+        const kind: 'login' | 'reset' | 'activate' | 'audit' = LOGIN_ACTIONS.has(log.aksi)
+          ? 'login'
+          : RESET_COMPLETE_ACTIONS.has(log.aksi)
+          ? 'reset'
+          : ACTIVATE_ACTIONS.has(log.aksi)
+          ? 'activate'
+          : 'audit';
+
+        if (
+          isPrimaryAuth &&
+          (cur.latestAuthKind === 'audit' ||
+            cur.latestAuthKind === null ||
+            epoch >= cur.latestAuthEpoch)
+        ) {
+          cur.latestAuthIso = log.waktu;
+          cur.latestAuthEpoch = epoch;
+          cur.latestAuthKind = kind;
+        } else if (!cur.latestAuthKind && epoch >= cur.latestAuthEpoch) {
+          cur.latestAuthIso = log.waktu;
+          cur.latestAuthEpoch = epoch;
+          cur.latestAuthKind = 'audit';
+        }
+        latestByAktor.set(log.aktorId, cur);
+      }
+
+      if (log.aksi === 'RESET_PASSWORD_ADMIN' || log.aksi === 'RESET_PASSWORD') {
+        const detailLower = String(log.detail || '').toLowerCase();
+        if (detailLower.includes('kode aktivasi')) {
+          const targetLower = String(log.target || '').toLowerCase();
+          for (const acc of accounts) {
+            const matchesUsername =
+              acc.username && targetLower.includes(acc.username.toLowerCase());
+            const matchesKode =
+              acc.kodeIdentitas && targetLower.includes(acc.kodeIdentitas.toLowerCase());
+            if (matchesUsername || matchesKode) {
+              const cur = latestByAktor.get(acc.id) ?? {
+                latestAuthIso: null,
+                latestAuthEpoch: 0,
+                latestAuthKind: null,
+                latestAdminResetCodeEpoch: 0,
+              };
+              if (epoch > cur.latestAdminResetCodeEpoch) {
+                cur.latestAdminResetCodeEpoch = epoch;
+              }
+              latestByAktor.set(acc.id, cur);
+            }
+          }
+        }
+      }
+    }
+
+    const result = new Map<
+      string,
+      {
+        displayLoginText: string;
+        isUnloggedActivity: boolean;
+        hasDeviceToken: boolean;
+        deviceTokenUpdatedAt: string;
+        hasRecentProof: boolean;
+        hideStaleActivationCode: boolean;
+        credentialLabel: string;
+      }
+    >();
+
+    for (const acc of accounts) {
+      const fromAudit = latestByAktor.get(acc.id);
+      const lastLoginEpoch = parseEpoch(acc.lastLoginAt);
+      const resetCompletedAt = acc.passwordResetRequest?.completedAt ?? null;
+      const resetCompletedEpoch = parseEpoch(resetCompletedAt);
+      const hasReports =
+        (acc.jumlahLaporanLiburan ?? 0) > 0 || Boolean(acc.adaUzurLiburan);
+      const hasDeviceToken = deviceTokenMap.has(acc.id);
+      const deviceTokenUpdatedAt = deviceTokenMap.get(acc.id) ?? '';
+      const hasActivityWithoutLogin = hasReports || hasDeviceToken;
+
+      let bestEpoch = lastLoginEpoch;
+      let bestIso: string | null = acc.lastLoginAt || null;
+      let bestSource: 'last_login' | 'audit_login' | 'audit_reset' | 'audit_activate' | 'audit_other' | 'none' =
+        acc.lastLoginAt ? 'last_login' : 'none';
+
+      if (fromAudit && fromAudit.latestAuthIso && fromAudit.latestAuthEpoch > bestEpoch) {
+        if (fromAudit.latestAuthKind === 'login') {
+          bestEpoch = fromAudit.latestAuthEpoch;
+          bestIso = fromAudit.latestAuthIso;
+          bestSource = 'audit_login';
+        } else if (fromAudit.latestAuthKind === 'reset') {
+          bestEpoch = fromAudit.latestAuthEpoch;
+          bestIso = fromAudit.latestAuthIso;
+          bestSource = 'audit_reset';
+        } else if (fromAudit.latestAuthKind === 'activate') {
+          bestEpoch = fromAudit.latestAuthEpoch;
+          bestIso = fromAudit.latestAuthIso;
+          bestSource = 'audit_activate';
+        } else if (!acc.lastLoginAt) {
+          bestEpoch = fromAudit.latestAuthEpoch;
+          bestIso = fromAudit.latestAuthIso;
+          bestSource = 'audit_other';
+        }
+      }
+
+      if (resetCompletedAt && resetCompletedEpoch > bestEpoch) {
+        bestEpoch = resetCompletedEpoch;
+        bestIso = resetCompletedAt;
+        bestSource = 'audit_reset';
+      }
+
+      const displayLoginText =
+        bestIso && bestSource === 'last_login'
+          ? `Login ${formatDateTimeId(bestIso)}`
+          : bestIso && bestSource === 'audit_login'
+          ? `Login ${formatDateTimeId(bestIso)} (audit)`
+          : bestIso && bestSource === 'audit_reset'
+          ? `Sandi baru & login ${formatDateTimeId(bestIso)}`
+          : bestIso && bestSource === 'audit_activate'
+          ? `Aktivasi & login ${formatDateTimeId(bestIso)}`
+          : bestIso && bestSource === 'audit_other'
+          ? `Aktif ${formatDateTimeId(bestIso)} (audit)`
+          : hasActivityWithoutLogin
+          ? 'Ada aktivitas · login belum tercatat'
+          : 'Belum pernah login';
+
+      const isUnloggedActivity = bestSource === 'none' && hasActivityWithoutLogin;
+
+      const hasRecentProof =
+        bestSource !== 'none' || hasReports || (acc.jumlahAuditMandiri ?? 0) > 0;
+
+      const latestAdminCodeEpoch = fromAudit?.latestAdminResetCodeEpoch ?? 0;
+      const hasNewerAdminCode = latestAdminCodeEpoch > 0;
+      const completedResetAfterCode =
+        resetCompletedEpoch > 0 &&
+        (!hasNewerAdminCode || resetCompletedEpoch >= latestAdminCodeEpoch);
+      const completedAuditAfterCode =
+        fromAudit &&
+        (fromAudit.latestAuthKind === 'reset' || fromAudit.latestAuthKind === 'activate') &&
+        (!hasNewerAdminCode || fromAudit.latestAuthEpoch >= latestAdminCodeEpoch);
+      const loggedInAfterCode =
+        hasNewerAdminCode &&
+        ((lastLoginEpoch > latestAdminCodeEpoch) ||
+          (fromAudit?.latestAuthKind === 'login' &&
+            fromAudit.latestAuthEpoch > latestAdminCodeEpoch));
+
+      const hideStaleActivationCode = Boolean(
+        acc.activationCode &&
+          acc.isActivated &&
+          (hasNewerAdminCode
+            ? completedResetAfterCode || completedAuditAfterCode || loggedInAfterCode
+            : acc.passwordResetRequest?.status === 'completed' ||
+              completedAuditAfterCode ||
+              (!acc.mustChangePassword && hasRecentProof))
+      );
+
+      const credentialLabel =
+        hideStaleActivationCode &&
+        (acc.passwordResetRequest?.status === 'completed' || bestSource === 'audit_reset')
+          ? 'Sandi baru aktif'
+          : acc.isActivated
+          ? 'Password pribadi aktif'
+          : '—';
+
+      result.set(acc.id, {
+        displayLoginText,
+        isUnloggedActivity,
+        hasDeviceToken,
+        deviceTokenUpdatedAt,
+        hasRecentProof,
+        hideStaleActivationCode,
+        credentialLabel,
+      });
+    }
+
+    return result;
+  }, [accounts, auditLogs, deviceTokenMap]);
 
   const isSuperadminActor = isTrueSuperadminAccount(currentUser);
   const canManageTargetAccount = (acc: Pick<UserAccount, 'role' | 'roles'>) =>
@@ -882,62 +1151,95 @@ export function ManajemenAkunModule({
                               ))}
                             </div>
                           )}
-                          {acc.activationCode ? (
-                            <div className="inline-block px-2 py-0.5 rounded bg-[#FEF3C7] dark:bg-amber-950/60 border border-[#F59E0B]/30 dark:border-amber-700/50 font-mono text-[11px] font-semibold text-[#92400E] dark:text-amber-200">
-                              Kode: {acc.activationCode}
-                            </div>
-                          ) : (
-                            <span className="text-[11px] text-[#647D73] dark:text-slate-400">
-                              {acc.isActivated ? 'Password pribadi aktif' : '—'}
-                            </span>
-                          )}
+                          {(() => {
+                            const info = accountActivityMap.get(acc.id);
+                            const showCode =
+                              Boolean(acc.activationCode) && !info?.hideStaleActivationCode;
+                            return showCode ? (
+                              <div className="inline-block px-2 py-0.5 rounded bg-[#FEF3C7] dark:bg-amber-950/60 border border-[#F59E0B]/30 dark:border-amber-700/50 font-mono text-[11px] font-semibold text-[#92400E] dark:text-amber-200">
+                                Kode: {acc.activationCode}
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-[#647D73] dark:text-slate-400">
+                                {info?.credentialLabel ??
+                                  (acc.isActivated ? 'Password pribadi aktif' : '—')}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
-                          <div className="flex flex-col gap-1">
-                            <StatusIndicator
-                              label={
-                                !acc.isActive
-                                  ? 'Dinonaktifkan'
-                                  : acc.isActivated
-                                  ? 'Aktif'
-                                  : 'Menunggu Aktivasi'
-                              }
-                              tone={
-                                !acc.isActive
-                                  ? 'danger'
-                                  : acc.isActivated
-                                  ? 'success'
-                                  : 'warning'
-                              }
-                            />
-                            <span className="text-[11px] font-mono text-[#647D73] dark:text-slate-400">
-                              {acc.lastLoginAt
-                                ? `Login ${formatDateTimeId(acc.lastLoginAt)}`
-                                : 'Belum pernah login'}
-                            </span>
-                            {!acc.isActivated &&
+                          {(() => {
+                            const info = accountActivityMap.get(acc.id);
+                            const showActivityChips =
+                              (!acc.isActivated || Boolean(info?.isUnloggedActivity)) &&
                               ((acc.jumlahLaporanLiburan ?? 0) > 0 ||
-                                acc.adaUzurLiburan ||
-                                (acc.jumlahAuditMandiri ?? 0) > 0) && (
-                                <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                                  {(acc.jumlahLaporanLiburan ?? 0) > 0 && (
-                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 border border-amber-300/70 dark:border-amber-700/60 text-[10px] font-semibold text-[#855200] dark:text-amber-200">
-                                      {acc.jumlahLaporanLiburan} laporan
-                                    </span>
-                                  )}
-                                  {acc.adaUzurLiburan && (
-                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#E5F3EC] dark:bg-[#132B23] border border-[#8FB9A8] dark:border-emerald-700/60 text-[10px] font-semibold text-[#0C3B2E] dark:text-emerald-200">
-                                      Uzur
-                                    </span>
-                                  )}
-                                  {(acc.jumlahAuditMandiri ?? 0) > 0 && (
-                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800/60 text-[10px] font-semibold text-sky-800 dark:text-sky-200">
-                                      {acc.jumlahAuditMandiri} audit
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-                          </div>
+                                Boolean(acc.adaUzurLiburan) ||
+                                (acc.jumlahAuditMandiri ?? 0) > 0 ||
+                                Boolean(info?.hasDeviceToken && !acc.lastLoginAt));
+                            return (
+                              <div className="flex flex-col gap-1">
+                                <StatusIndicator
+                                  label={
+                                    !acc.isActive
+                                      ? 'Dinonaktifkan'
+                                      : acc.isActivated
+                                      ? 'Aktif'
+                                      : 'Menunggu Aktivasi'
+                                  }
+                                  tone={
+                                    !acc.isActive
+                                      ? 'danger'
+                                      : acc.isActivated
+                                      ? 'success'
+                                      : 'warning'
+                                  }
+                                />
+                                <span
+                                  className={`text-[11px] font-mono ${
+                                    info?.isUnloggedActivity
+                                      ? 'text-[#855200] dark:text-amber-200 font-medium'
+                                      : 'text-[#647D73] dark:text-slate-400'
+                                  }`}
+                                >
+                                  {info?.displayLoginText ??
+                                    (acc.lastLoginAt
+                                      ? `Login ${formatDateTimeId(acc.lastLoginAt)}`
+                                      : 'Belum pernah login')}
+                                </span>
+                                {showActivityChips && (
+                                  <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                    {(acc.jumlahLaporanLiburan ?? 0) > 0 && (
+                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 border border-amber-300/70 dark:border-amber-700/60 text-[10px] font-semibold text-[#855200] dark:text-amber-200">
+                                        {acc.jumlahLaporanLiburan} laporan
+                                      </span>
+                                    )}
+                                    {acc.adaUzurLiburan && (
+                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#E5F3EC] dark:bg-[#132B23] border border-[#8FB9A8] dark:border-emerald-700/60 text-[10px] font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                                        Uzur
+                                      </span>
+                                    )}
+                                    {(acc.jumlahAuditMandiri ?? 0) > 0 && (
+                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800/60 text-[10px] font-semibold text-sky-800 dark:text-sky-200">
+                                        {acc.jumlahAuditMandiri} audit
+                                      </span>
+                                    )}
+                                    {info?.hasDeviceToken && !acc.lastLoginAt && (
+                                      <span
+                                        title={
+                                          info.deviceTokenUpdatedAt
+                                            ? `Perangkat tercatat ${formatDateTimeId(info.deviceTokenUpdatedAt)}`
+                                            : 'Perangkat tercatat di sistem'
+                                        }
+                                        className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/70 border border-slate-300/70 dark:border-slate-700 text-[10px] font-semibold text-slate-700 dark:text-slate-200"
+                                      >
+                                        Perangkat tercatat
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">
                           <div className="inline-flex flex-wrap justify-end gap-1.5">
