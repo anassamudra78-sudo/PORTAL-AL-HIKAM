@@ -649,6 +649,7 @@ let storeState: PortalStoreState | null = null;
 let initPromise: Promise<PortalStoreState> | null = null;
 let supabaseReadError: string | null = null;
 let lastFullSyncAt = 0;
+let lastFullSyncFailureAt = 0;
 let activeFullSyncPromise: Promise<{ ok: boolean; error?: string }> | null = null;
 const inFlightWriteKeys = new Set<string>();
 const lastKeySyncAt = new Map<string, number>();
@@ -677,6 +678,7 @@ export function clearLocalPortalStore(): void {
   initPromise = null;
   supabaseReadError = null;
   lastFullSyncAt = 0;
+  lastFullSyncFailureAt = 0;
   lastKeySyncAt.clear();
   activeFullSyncPromise = null;
   activeFullSyncResultPromise = null;
@@ -1965,6 +1967,7 @@ async function fetchAllCollectionsFromSupabase(
   const laporanSeqAtStart = laporanConfirmedCommitSeq;
   const res = await fetchSupabaseCollectionRowsResilient();
   if (!res.ok) {
+    lastFullSyncFailureAt = Date.now();
     supabaseReadError = res.error || 'Koneksi Supabase tidak tersedia.';
     if (throwOnError) {
       throw new BackendHttpError(`Gagal membaca data dari Supabase: ${supabaseReadError}`, 502);
@@ -1972,6 +1975,7 @@ async function fetchAllCollectionsFromSupabase(
     return { ok: false, rowCount: 0, error: supabaseReadError };
   }
 
+  lastFullSyncFailureAt = 0;
   supabaseReadError = null;
   if (res.rows.length > 0 && epochAtStart === storeSessionEpoch) {
     const rowsToApply =
@@ -1986,8 +1990,10 @@ async function fetchAllCollectionsFromSupabase(
   return { ok: true, rowCount: res.rows.length };
 }
 
-const SUPABASE_SWR_TTL_MS = 60_000;
-const SUPABASE_BACKGROUND_REVALIDATE_MIN_AGE_MS = 12_000;
+const SUPABASE_SWR_TTL_MS = 180_000;
+const SUPABASE_BACKGROUND_REVALIDATE_MIN_AGE_MS = 120_000;
+const SUPABASE_FULL_SYNC_FAILURE_COOLDOWN_MS = 45_000;
+const SUPABASE_FORCE_SYNC_FAILURE_COOLDOWN_MS = 10_000;
 
 let activeFullSyncResultPromise: Promise<{ ok: boolean; rowCount: number; error?: string }> | null =
   null;
@@ -1995,6 +2001,12 @@ let activeFullSyncResultPromise: Promise<{ ok: boolean; rowCount: number; error?
 function triggerBackgroundSupabaseRefresh(state: PortalStoreState): void {
   if (!isSupabaseConfigured()) return;
   if (activeFullSyncResultPromise || activeFullSyncPromise) return;
+  if (
+    lastFullSyncFailureAt > 0 &&
+    Date.now() - lastFullSyncFailureAt < SUPABASE_FULL_SYNC_FAILURE_COOLDOWN_MS
+  ) {
+    return;
+  }
   const syncPromise = fetchAllCollectionsFromSupabase(state, false)
     .catch(() => ({ ok: false, rowCount: 0, error: 'Background refresh gagal.' }))
     .finally(() => {
@@ -2014,8 +2026,21 @@ async function refreshAllFromSupabaseIfStale(
 ): Promise<{ ok: boolean; rowCount: number; error?: string }> {
   if (!isSupabaseConfigured()) return { ok: true, rowCount: 0 };
 
+  const now = Date.now();
+  const failureCooldownMs = force
+    ? SUPABASE_FORCE_SYNC_FAILURE_COOLDOWN_MS
+    : SUPABASE_FULL_SYNC_FAILURE_COOLDOWN_MS;
+  // Tahan full hydrate (2,19 MB) bertubi-tubi setelah timeout/error (termasuk saat lastFullSyncAt === 0)
+  if (lastFullSyncFailureAt > 0 && now - lastFullSyncFailureAt < failureCooldownMs) {
+    return {
+      ok: false,
+      rowCount: 0,
+      error: supabaseReadError || 'Sinkronisasi penuh ditunda sementara setelah kegagalan koneksi.',
+    };
+  }
+
   if (!force && lastFullSyncAt > 0) {
-    const ageMs = Date.now() - lastFullSyncAt;
+    const ageMs = now - lastFullSyncAt;
     if (ageMs < SUPABASE_SWR_TTL_MS) {
       if (ageMs >= SUPABASE_BACKGROUND_REVALIDATE_MIN_AGE_MS) {
         triggerBackgroundSupabaseRefresh(state);
@@ -2026,10 +2051,11 @@ async function refreshAllFromSupabaseIfStale(
     return { ok: true, rowCount: 0 };
   }
 
-  if (activeFullSyncResultPromise && !force) {
+  // Deduplikasi single-flight bahkan saat force=true agar tidak menarik full hydrate paralel ganda
+  if (activeFullSyncResultPromise) {
     return activeFullSyncResultPromise;
   }
-  if (activeFullSyncPromise && !force) {
+  if (activeFullSyncPromise) {
     const res = await activeFullSyncPromise;
     return { ok: res.ok, rowCount: 0, error: res.error };
   }
@@ -2322,6 +2348,7 @@ async function initializeStore(): Promise<PortalStoreState> {
 
   const res = await fetchSupabaseCollectionRowsResilient();
   if (!res.ok) {
+    lastFullSyncFailureAt = Date.now();
     supabaseReadError = res.error || 'Koneksi Supabase tidak tersedia.';
     const fallback = localCached ?? base;
     ensureSuperadminExists(fallback);
@@ -2330,6 +2357,7 @@ async function initializeStore(): Promise<PortalStoreState> {
     return fallback;
   }
 
+  lastFullSyncFailureAt = 0;
   supabaseReadError = null;
   if (res.rows.length > 0) {
     const hydrated: PortalStoreState = { ...base };

@@ -151,31 +151,48 @@ export function startPortalRealtimeSubscription(
         })
     : null;
 
-  const runResync = async () => {
-    if (disposed) return;
-    const res = await syncPortalCollectionsFromSupabase(true);
-    if (disposed || !res.ok) return;
-    const snap = await getRealtimeCollectionSnapshot();
-    if (disposed) return;
-    if (!snapshotReady) {
-      seedSnapshot(snap.pengumuman, snap.perizinan);
-    } else {
-      evaluatePengumumanDiff(snap.pengumuman, true);
-      evaluatePerizinanDiff(snap.perizinan, true);
+  const RESYNC_MIN_COOLDOWN_MS = 30_000;
+  const FALLBACK_POLL_INTERVAL_MS = 90_000;
+  let resyncInFlight = false;
+  let lastResyncAttemptAt = 0;
+
+  const runResync = async (reason: 'visibility' | 'online' | 'poll') => {
+    if (disposed || resyncInFlight) return;
+    if (document.visibilityState !== 'visible') return;
+    if (reason === 'visibility' && realtimeSubscribed) return;
+
+    const now = Date.now();
+    if (now - lastResyncAttemptAt < RESYNC_MIN_COOLDOWN_MS) return;
+
+    resyncInFlight = true;
+    lastResyncAttemptAt = now;
+    try {
+      const res = await syncPortalCollectionsFromSupabase(false);
+      if (disposed || !res.ok || res.rowCount <= 0) return;
+      const snap = await getRealtimeCollectionSnapshot();
+      if (disposed) return;
+      if (!snapshotReady) {
+        seedSnapshot(snap.pengumuman, snap.perizinan);
+      } else {
+        evaluatePengumumanDiff(snap.pengumuman, true);
+        evaluatePerizinanDiff(snap.perizinan, true);
+      }
+      notifyPortalDataMutated();
+      window.dispatchEvent(
+        new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key: 'all' } })
+      );
+    } finally {
+      resyncInFlight = false;
     }
-    notifyPortalDataMutated();
-    window.dispatchEvent(
-      new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key: 'all' } })
-    );
   };
 
   const onVisibilityOrFocus = () => {
     if (document.visibilityState === 'visible') {
-      void runResync();
+      void runResync('visibility');
     }
   };
   const onOnline = () => {
-    void runResync();
+    void runResync('online');
   };
   const onStorageSync = (event: StorageEvent) => {
     if (disposed || event.key !== PORTAL_LOCAL_STORAGE_KEY) return;
@@ -205,9 +222,9 @@ export function startPortalRealtimeSubscription(
 
   const fallbackPollId = window.setInterval(() => {
     if (!realtimeSubscribed && document.visibilityState === 'visible') {
-      void runResync();
+      void runResync('poll');
     }
-  }, 25_000);
+  }, FALLBACK_POLL_INTERVAL_MS);
 
   return () => {
     disposed = true;
