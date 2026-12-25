@@ -27,6 +27,7 @@ import {
   type JenjangRecord,
   type KedisiplinanRecord,
   type KelasRecord,
+  type LaporanKegiatanRumahRecord,
   type MonitoringLiburanResponse,
   type NilaiRecord,
   type PengumumanRecord,
@@ -56,7 +57,9 @@ import {
   computeLiburanPercentage,
   evaluateLiburanItemTimeWindow,
   getJakartaTimePartsFromEpoch,
+  parseLiburanItemCatatan,
   parseServerWibIsoToEpochMs,
+  parseUzurDayCatatan,
   TIDAK_DILAKSANAKAN_REASONS,
   UZUR_SENTINEL_KEGIATAN_ID,
   type TidakDilaksanakanReason,
@@ -224,8 +227,27 @@ export function SantriPortal({
   const [selectedReason, setSelectedReason] = useState<TidakDilaksanakanReason>('Sakit');
   const [optionalNote, setOptionalNote] = useState('');
   const [liburanError, setLiburanError] = useState<string | null>(null);
+  const [liburanNotice, setLiburanNotice] = useState<string | null>(null);
+  const [itemFeedback, setItemFeedback] = useState<{
+    kegiatanId: string;
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
   const liburanMutatingRef = useRef(false);
   const pendingRealtimeRefreshRef = useRef(false);
+  const liburanReqSeqRef = useRef(0);
+  const confirmedMutationsRef = useRef<Map<string, LaporanKegiatanRumahRecord>>(new Map());
+  const latestLiburanDataRef = useRef<MonitoringLiburanResponse | null>(
+    initialCache?.data.liburanData ?? null
+  );
+  useEffect(() => {
+    latestLiburanDataRef.current = liburanData;
+  }, [liburanData]);
+  useEffect(() => {
+    confirmedMutationsRef.current.clear();
+    setItemFeedback(null);
+    setLiburanNotice(null);
+  }, [user.id, user.santriId]);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoImgFailed, setPhotoImgFailed] = useState(false);
   const [photoStatus, setPhotoStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -305,18 +327,136 @@ export function SantriPortal({
     }
   };
 
-  const loadLiburan = useCallback(async (tgl?: string) => {
-    const q = tgl ? `?tanggal=${encodeURIComponent(tgl)}` : '';
-    const res = await apiRequest<MonitoringLiburanResponse>(`/api/liburan/monitoring${q}`);
-    setLiburanData(res);
-    setSelectedDate(res.tanggalTerpilih);
-  }, []);
+  const mergeConfirmedIntoLiburanData = useCallback(
+    (incoming: MonitoringLiburanResponse): MonitoringLiburanResponse => {
+      const pendingMap = confirmedMutationsRef.current;
+      if (pendingMap.size === 0 || !incoming?.santriReports?.length) return incoming;
+
+      const updatedReports = incoming.santriReports.map((report) => {
+        let changed = false;
+        let nextUzurHariIni = report.uzurHariIni;
+        let nextUzurCatatan = report.uzurCatatan ?? null;
+
+        const uzurKey = `${report.santriId}::${incoming.tanggalTerpilih}::${UZUR_SENTINEL_KEGIATAN_ID}`;
+        const pendingUzur = pendingMap.get(uzurKey);
+        if (pendingUzur) {
+          const parsedUzur = parseUzurDayCatatan(pendingUzur.catatan);
+          if (report.uzurHariIni === parsedUzur.active && (report.uzurCatatan ?? null) === parsedUzur.note) {
+            pendingMap.delete(uzurKey);
+          } else {
+            nextUzurHariIni = parsedUzur.active;
+            nextUzurCatatan = parsedUzur.note;
+            changed = true;
+          }
+        }
+
+        const nextDetails = report.detailHarian.map((item) => {
+          const key = `${report.santriId}::${incoming.tanggalTerpilih}::${item.kegiatanId}`;
+          const saved = pendingMap.get(key);
+          if (!saved) return item;
+          const parsedCatatan = parseLiburanItemCatatan(saved.catatan);
+          if (
+            item.status === saved.status &&
+            (saved.status !== 'sudah' || Boolean(item.waktuPengisian)) &&
+            (item.catatan ?? null) === (parsedCatatan.displayText ?? null)
+          ) {
+            pendingMap.delete(key);
+            return item;
+          }
+          if (item.status === 'sudah' && saved.status !== 'sudah') {
+            pendingMap.delete(key);
+            return item;
+          }
+          changed = true;
+          return {
+            ...item,
+            status: saved.status,
+            waktuPengisian: saved.waktuPengisian ?? item.waktuPengisian ?? null,
+            catatan: parsedCatatan.displayText,
+            tidakDilaksanakan: saved.status === 'belum' && parsedCatatan.isTidakDilaksanakan,
+            alasanSingkat:
+              saved.status === 'belum' && parsedCatatan.isTidakDilaksanakan
+                ? parsedCatatan.reason
+                : null,
+          };
+        });
+
+        if (!changed) return report;
+
+        const sudahSelesai = nextDetails.filter((d) => d.status === 'sudah').length;
+        const totalKegiatan = report.totalKegiatan || nextDetails.length;
+        const belumSelesai = Math.max(0, totalKegiatan - sudahSelesai);
+        const persentase = computeLiburanPercentage(sudahSelesai, totalKegiatan);
+        const filledTimes = nextDetails
+          .filter((d) => d.status === 'sudah' && d.waktuPengisian)
+          .map((d) => d.waktuPengisian as string)
+          .sort();
+        return {
+          ...report,
+          uzurHariIni: nextUzurHariIni,
+          uzurCatatan: nextUzurCatatan,
+          detailHarian: nextDetails,
+          sudahSelesai,
+          belumSelesai,
+          persentase,
+          sudahMengisiTanggalIni: sudahSelesai > 0,
+          waktuPengisianTerakhir:
+            filledTimes.length > 0 ? filledTimes[filledTimes.length - 1] : report.waktuPengisianTerakhir,
+        };
+      });
+
+      return { ...incoming, santriReports: updatedReports };
+    },
+    []
+  );
+
+  const patchSwrLiburanSnapshot = useCallback(
+    (nextLiburan: MonitoringLiburanResponse, nextSelectedDate: string) => {
+      const existing = swrCache.getSnapshot<SantriCacheSnapshot>(cacheKey);
+      if (!existing) return;
+      swrCache.setSnapshot<SantriCacheSnapshot>(cacheKey, {
+        ...existing.data,
+        liburanData: nextLiburan,
+        selectedDate: nextSelectedDate,
+      });
+    },
+    [cacheKey, swrCache]
+  );
+
+  const loadLiburan = useCallback(
+    async (tgl?: string) => {
+      const seq = ++liburanReqSeqRef.current;
+      const q = tgl ? `?tanggal=${encodeURIComponent(tgl)}` : '';
+      const rawRes = await apiRequest<MonitoringLiburanResponse>(`/api/liburan/monitoring${q}`);
+      if (seq !== liburanReqSeqRef.current) return;
+      const mergedRes = mergeConfirmedIntoLiburanData(rawRes);
+      setLiburanData(mergedRes);
+      setSelectedDate(mergedRes.tanggalTerpilih);
+      patchSwrLiburanSnapshot(mergedRes, mergedRes.tanggalTerpilih);
+    },
+    [mergeConfirmedIntoLiburanData, patchSwrLiburanSnapshot]
+  );
+
+  const refreshLiburanSafe = useCallback(
+    (tgl?: string) => {
+      void loadLiburan(tgl).catch((err) => {
+        setLiburanError(
+          err instanceof Error
+            ? err.message
+            : 'Gagal memuat data laporan liburan terbaru dari server.'
+        );
+      });
+    },
+    [loadLiburan]
+  );
 
   const loadData = useCallback(async () => {
     if (!hasLoadedRef.current) {
       setLoading(true);
     }
+    const seq = ++liburanReqSeqRef.current;
     try {
+      let liburanLoadErr: string | null = null;
       const [snt, jdw, jpl, abs, nil, hfl, pgm, dsp, izn, keu, lib, tck, kls, jnj] = await Promise.all([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
         apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian'),
@@ -330,7 +470,13 @@ export function SantriPortal({
         apiRequest<{ tagihan: TagihanRecord[] }>('/api/keuangan').catch(() => ({
           tagihan: [] as TagihanRecord[],
         })),
-        apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring'),
+        apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring').catch((err) => {
+          liburanLoadErr =
+            err instanceof Error
+              ? err.message
+              : 'Gagal memuat data laporan liburan terbaru dari server.';
+          return null;
+        }),
         apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({
           data: null as TickerConfig | null,
         })),
@@ -354,7 +500,17 @@ export function SantriPortal({
       const nextTickerConfig = tck?.data ?? null;
       const nextKelasList = Array.isArray(kls?.data) ? kls.data : [];
       const nextJenjangList = Array.isArray(jnj?.data) ? jnj.data : [];
-      const nextSelectedDate = lib?.tanggalTerpilih ?? '';
+      const isLatestLiburanResp =
+        Boolean(lib) && seq === liburanReqSeqRef.current && !liburanMutatingRef.current;
+      const nextLiburanData = isLatestLiburanResp && lib
+        ? mergeConfirmedIntoLiburanData(lib)
+        : latestLiburanDataRef.current ?? null;
+      const nextSelectedDate = isLatestLiburanResp
+        ? nextLiburanData?.tanggalTerpilih ?? ''
+        : latestLiburanDataRef.current?.tanggalTerpilih ?? '';
+      if (liburanLoadErr && !liburanMutatingRef.current) {
+        setLiburanError(liburanLoadErr);
+      }
 
       setSantriList(nextSantriList);
       setJadwal(nextJadwal);
@@ -366,11 +522,13 @@ export function SantriPortal({
       setKedisiplinan(nextKedisiplinan);
       setRawPerizinan(nextPerizinan);
       setTagihan(nextTagihan);
-      setLiburanData(lib ?? null);
+      if (isLatestLiburanResp) {
+        setLiburanData(nextLiburanData);
+        setSelectedDate(nextSelectedDate);
+      }
       setTickerConfig(nextTickerConfig);
       setKelasList(nextKelasList);
       setJenjangList(nextJenjangList);
-      setSelectedDate(nextSelectedDate);
       hasLoadedRef.current = true;
       swrCache.setSnapshot<SantriCacheSnapshot>(cacheKey, {
         santriList: nextSantriList,
@@ -383,7 +541,7 @@ export function SantriPortal({
         kedisiplinan: nextKedisiplinan,
         perizinan: nextPerizinan,
         tagihan: nextTagihan,
-        liburanData: lib ?? null,
+        liburanData: nextLiburanData,
         tickerConfig: nextTickerConfig,
         kelasList: nextKelasList,
         jenjangList: nextJenjangList,
@@ -396,7 +554,7 @@ export function SantriPortal({
     } finally {
       setLoading(false);
     }
-  }, [cacheKey, swrCache]);
+  }, [cacheKey, mergeConfirmedIntoLiburanData, swrCache]);
 
   const handleSaveMyBiodata = async (_id: string, payload: Record<string, unknown>) => {
     const res = await updateMySantriBiodata(payload);
@@ -471,8 +629,11 @@ export function SantriPortal({
         : getJakartaTimePartsFromEpoch(Date.now()).date;
 
       if (nowWibDate !== liburanData.hariIni) {
+        confirmedMutationsRef.current.clear();
         setLiburanError(null);
-        void loadLiburan();
+        setLiburanNotice(null);
+        setItemFeedback(null);
+        refreshLiburanSafe();
       }
     };
 
@@ -488,7 +649,7 @@ export function SantriPortal({
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [liburanData?.hariIni, loadLiburan]);
+  }, [liburanData?.hariIni, refreshLiburanSafe]);
 
   const myLiburanReport = useMemo(
     () =>
@@ -555,6 +716,28 @@ export function SantriPortal({
       ? Math.round((nilai.reduce((a, b) => a + b.nilaiAkhir, 0) / nilai.length) * 10) / 10
       : 0;
 
+  const applyConfirmedRecordLocally = useCallback(
+    (saved: LaporanKegiatanRumahRecord) => {
+      const naturalKey = `${saved.santriId}::${saved.tanggal}::${saved.kegiatanId}`;
+      confirmedMutationsRef.current.set(naturalKey, saved);
+      liburanReqSeqRef.current += 1;
+      setLiburanData((prev) => {
+        if (!prev) return prev;
+        const merged = mergeConfirmedIntoLiburanData(prev);
+        patchSwrLiburanSnapshot(merged, merged.tanggalTerpilih);
+        return merged;
+      });
+    },
+    [mergeConfirmedIntoLiburanData, patchSwrLiburanSnapshot]
+  );
+
+  const flushPendingRealtimeIfIdle = useCallback(() => {
+    if (!liburanMutatingRef.current && pendingRealtimeRefreshRef.current) {
+      pendingRealtimeRefreshRef.current = false;
+      void loadData();
+    }
+  }, [loadData]);
+
   const handleToggleKegiatan = async (
     kegiatanId: string,
     currentStatus: 'sudah' | 'belum',
@@ -562,19 +745,23 @@ export function SantriPortal({
     kategori?: string | null
   ) => {
     if (!canFillSelectedDate) {
-      setLiburanError(
-        'Pengisian hanya berlaku untuk tanggal hari ini (WIB). Tanggal lampau atau depan terkunci otomatis.'
-      );
+      const msg =
+        'Pengisian hanya berlaku untuk tanggal hari ini (WIB). Tanggal lampau atau depan terkunci otomatis.';
+      setLiburanError(msg);
+      setItemFeedback({ kegiatanId, type: 'err', text: msg });
       return;
     }
     if (currentStatus === 'sudah') {
-      setLiburanError('Kegiatan yang sudah diselesaikan terkunci dan tidak dapat diubah kembali.');
+      const msg = 'Kegiatan yang sudah diselesaikan terkunci dan tidak dapat diubah kembali.';
+      setLiburanError(msg);
+      setItemFeedback({ kegiatanId, type: 'err', text: msg });
       return;
     }
     if (currentServerWib === null) {
-      setLiburanError(
-        'Waktu server WIB belum terverifikasi. Muat ulang halaman dengan koneksi internet aktif.'
-      );
+      const msg =
+        'Waktu server WIB belum terverifikasi. Muat ulang halaman dengan koneksi internet aktif.';
+      setLiburanError(msg);
+      setItemFeedback({ kegiatanId, type: 'err', text: msg });
       return;
     }
     const windowEval = evaluateLiburanItemTimeWindow({
@@ -587,22 +774,26 @@ export function SantriPortal({
       kategori,
     });
     if (!windowEval.canToggle) {
-      setLiburanError(
+      const msg =
         windowEval.state === 'uzur_exempt'
           ? 'Hari ini ditandai Berhalangan (Uzur). Item ibadah khusus dikecualikan dari status mangkir/takzir.'
           : windowEval.state === 'before_start'
           ? `${windowEval.label}. Centang hanya dibuka sesuai rentang jadwal WIB.`
           : windowEval.state === 'expired'
-          ? `Waktu pelaksanaan kegiatan sudah terlewat (batas ${windowEval.endTime} WIB).`
-          : windowEval.label
-      );
+          ? `Waktu pelaksanaan kegiatan sudah terlewat (batas ${windowEval.endTime} WIB). Hubungi Wali/Pengurus bila perlu koreksi data.`
+          : windowEval.label;
+      setLiburanError(msg);
+      setItemFeedback({ kegiatanId, type: 'err', text: msg });
       return;
     }
     setLiburanError(null);
+    setLiburanNotice(null);
+    setItemFeedback(null);
     setTogglingId(kegiatanId);
+    liburanMutatingRef.current = true;
     let savedOk = false;
     try {
-      await apiRequest('/api/liburan/laporan', {
+      const res = await apiRequest<{ data: LaporanKegiatanRumahRecord }>('/api/liburan/laporan', {
         method: 'POST',
         body: {
           kegiatanId,
@@ -611,26 +802,34 @@ export function SantriPortal({
         },
       });
       savedOk = true;
+      if (res?.data) {
+        applyConfirmedRecordLocally(res.data);
+      }
       if (tidakDilaksanakanItemId === kegiatanId) {
         setTidakDilaksanakanItemId(null);
         setOptionalNote('');
       }
-    } catch (err) {
-      setLiburanError(
-        err instanceof Error ? err.message : 'Gagal memperbarui status kegiatan.'
-      );
-    } finally {
-      setTogglingId(null);
-    }
-    if (savedOk) {
+      const okMsg = 'Berhasil disimpan ke server.';
+      setLiburanNotice(okMsg);
+      setItemFeedback({ kegiatanId, type: 'ok', text: okMsg });
       try {
         await loadLiburan();
       } catch (reloadErr) {
-        setLiburanError(
-          `Laporan sudah tersimpan di server, namun daftar belum termuat ulang: ${
-            reloadErr instanceof Error ? reloadErr.message : 'periksa koneksi.'
-          }`
-        );
+        const warnMsg = `Laporan sudah tersimpan di server, namun daftar belum termuat ulang: ${
+          reloadErr instanceof Error ? reloadErr.message : 'periksa koneksi.'
+        }`;
+        setLiburanError(warnMsg);
+        setItemFeedback({ kegiatanId, type: 'ok', text: 'Tersimpan di server (gagal muat ulang daftar).' });
+      }
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Gagal memperbarui status kegiatan.';
+      setLiburanError(errMsg);
+      setItemFeedback({ kegiatanId, type: 'err', text: errMsg });
+    } finally {
+      setTogglingId(null);
+      liburanMutatingRef.current = false;
+      if (savedOk) {
+        flushPendingRealtimeIfIdle();
       }
     }
   };
@@ -642,19 +841,23 @@ export function SantriPortal({
     kategori?: string | null
   ) => {
     if (!canFillSelectedDate) {
-      setLiburanError(
-        'Pengisian hanya berlaku untuk tanggal hari ini (WIB). Tanggal lampau atau depan terkunci otomatis.'
-      );
+      const msg =
+        'Pengisian hanya berlaku untuk tanggal hari ini (WIB). Tanggal lampau atau depan terkunci otomatis.';
+      setLiburanError(msg);
+      setItemFeedback({ kegiatanId, type: 'err', text: msg });
       return;
     }
     if (currentStatus === 'sudah') {
-      setLiburanError('Kegiatan yang sudah diselesaikan terkunci dan tidak dapat diubah kembali.');
+      const msg = 'Kegiatan yang sudah diselesaikan terkunci dan tidak dapat diubah kembali.';
+      setLiburanError(msg);
+      setItemFeedback({ kegiatanId, type: 'err', text: msg });
       return;
     }
     if (currentServerWib === null) {
-      setLiburanError(
-        'Waktu server WIB belum terverifikasi. Muat ulang halaman dengan koneksi internet aktif.'
-      );
+      const msg =
+        'Waktu server WIB belum terverifikasi. Muat ulang halaman dengan koneksi internet aktif.';
+      setLiburanError(msg);
+      setItemFeedback({ kegiatanId, type: 'err', text: msg });
       return;
     }
     const windowEval = evaluateLiburanItemTimeWindow({
@@ -668,13 +871,17 @@ export function SantriPortal({
     });
     if (!windowEval.canToggle) {
       setLiburanError(windowEval.label);
+      setItemFeedback({ kegiatanId, type: 'err', text: windowEval.label });
       return;
     }
     setLiburanError(null);
+    setLiburanNotice(null);
+    setItemFeedback(null);
     setTogglingId(kegiatanId);
+    liburanMutatingRef.current = true;
     let savedOk = false;
     try {
-      await apiRequest('/api/liburan/laporan', {
+      const res = await apiRequest<{ data: LaporanKegiatanRumahRecord }>('/api/liburan/laporan', {
         method: 'POST',
         body: {
           kegiatanId,
@@ -685,24 +892,33 @@ export function SantriPortal({
         },
       });
       savedOk = true;
+      if (res?.data) {
+        applyConfirmedRecordLocally(res.data);
+      }
       setTidakDilaksanakanItemId(null);
       setOptionalNote('');
-    } catch (err) {
-      setLiburanError(
-        err instanceof Error ? err.message : 'Gagal menyimpan alasan tidak dilaksanakan.'
-      );
-    } finally {
-      setTogglingId(null);
-    }
-    if (savedOk) {
+      const okMsg = 'Alasan tidak dilaksanakan berhasil disimpan ke server.';
+      setLiburanNotice(okMsg);
+      setItemFeedback({ kegiatanId, type: 'ok', text: okMsg });
       try {
         await loadLiburan();
       } catch (reloadErr) {
-        setLiburanError(
-          `Alasan sudah tersimpan di server, namun daftar belum termuat ulang: ${
-            reloadErr instanceof Error ? reloadErr.message : 'periksa koneksi.'
-          }`
-        );
+        const warnMsg = `Alasan sudah tersimpan di server, namun daftar belum termuat ulang: ${
+          reloadErr instanceof Error ? reloadErr.message : 'periksa koneksi.'
+        }`;
+        setLiburanError(warnMsg);
+        setItemFeedback({ kegiatanId, type: 'ok', text: 'Alasan tersimpan di server (gagal muat ulang daftar).' });
+      }
+    } catch (err) {
+      const errMsg =
+        err instanceof Error ? err.message : 'Gagal menyimpan alasan tidak dilaksanakan.';
+      setLiburanError(errMsg);
+      setItemFeedback({ kegiatanId, type: 'err', text: errMsg });
+    } finally {
+      setTogglingId(null);
+      liburanMutatingRef.current = false;
+      if (savedOk) {
+        flushPendingRealtimeIfIdle();
       }
     }
   };
@@ -721,10 +937,12 @@ export function SantriPortal({
       return;
     }
     setLiburanError(null);
+    setLiburanNotice(null);
     setUzurSaving(true);
+    liburanMutatingRef.current = true;
     let savedOk = false;
     try {
-      await apiRequest('/api/liburan/laporan', {
+      const res = await apiRequest<{ data: LaporanKegiatanRumahRecord }>('/api/liburan/laporan', {
         method: 'POST',
         body: {
           kegiatanId: UZUR_SENTINEL_KEGIATAN_ID,
@@ -734,15 +952,15 @@ export function SantriPortal({
         },
       });
       savedOk = true;
+      if (res?.data) {
+        applyConfirmedRecordLocally(res.data);
+      }
       setTidakDilaksanakanItemId(null);
-    } catch (err) {
-      setLiburanError(
-        err instanceof Error ? err.message : 'Gagal memperbarui status Berhalangan (Uzur).'
+      setLiburanNotice(
+        nextActive
+          ? 'Status Berhalangan (Uzur) berhasil disimpan ke server.'
+          : 'Status Berhalangan (Uzur) dinonaktifkan dan tersimpan ke server.'
       );
-    } finally {
-      setUzurSaving(false);
-    }
-    if (savedOk) {
       try {
         await loadLiburan();
       } catch (reloadErr) {
@@ -752,13 +970,31 @@ export function SantriPortal({
           }`
         );
       }
+    } catch (err) {
+      setLiburanError(
+        err instanceof Error ? err.message : 'Gagal memperbarui status Berhalangan (Uzur).'
+      );
+    } finally {
+      setUzurSaving(false);
+      liburanMutatingRef.current = false;
+      if (savedOk) {
+        flushPendingRealtimeIfIdle();
+      }
     }
   };
 
   const handleChangeTanggal = async (tgl: string) => {
     setLiburanError(null);
+    setLiburanNotice(null);
+    setItemFeedback(null);
     setSelectedDate(tgl);
-    await loadLiburan(tgl);
+    try {
+      await loadLiburan(tgl);
+    } catch (err) {
+      setLiburanError(
+        err instanceof Error ? err.message : 'Gagal memuat laporan untuk tanggal yang dipilih.'
+      );
+    }
   };
 
   return (
@@ -770,7 +1006,7 @@ export function SantriPortal({
       onSelectSection={(id) => {
         setLiburanError(null);
         if (id === 'kegiatan_rumah') {
-          void loadLiburan();
+          refreshLiburanSafe();
         }
         setSection(id);
       }}
@@ -889,7 +1125,7 @@ export function SantriPortal({
                     <button
                       type="button"
                       onClick={() => {
-                        void loadLiburan();
+                        refreshLiburanSafe();
                         setSection('kegiatan_rumah');
                       }}
                       className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-[#0B3D2E] dark:bg-[#14533E] hover:bg-[#155742] text-white text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
@@ -933,7 +1169,7 @@ export function SantriPortal({
                     icon: ClipboardCheck,
                     tint: 'bg-amber-100/80 dark:bg-amber-950/60 text-[#9A6700] dark:text-amber-300',
                     onClick: () => {
-                      void loadLiburan();
+                      refreshLiburanSafe();
                       setSection('kegiatan_rumah');
                     },
                   },
@@ -1008,7 +1244,7 @@ export function SantriPortal({
                   accent="emerald"
                   icon={ClipboardCheck}
                   onClick={() => {
-                    void loadLiburan();
+                    refreshLiburanSafe();
                     setSection('kegiatan_rumah');
                   }}
                 />
@@ -1066,7 +1302,7 @@ export function SantriPortal({
                 <button
                   type="button"
                   onClick={() => {
-                    void loadLiburan();
+                    refreshLiburanSafe();
                     setSection('kegiatan_rumah');
                   }}
                   className="w-full text-left bg-gradient-to-r from-emerald-50 dark:from-emerald-950/50 to-amber-50/70 dark:to-amber-950/30 border border-emerald-200/80 dark:border-emerald-800/70 rounded-2xl p-3.5 flex items-center justify-between gap-3 hover:shadow-sm transition-all cursor-pointer"
@@ -1106,7 +1342,7 @@ export function SantriPortal({
                     <button
                       type="button"
                       onClick={() => {
-                        void loadLiburan();
+                        refreshLiburanSafe();
                         setSection('kegiatan_rumah');
                       }}
                       className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200 hover:text-[#9A721A] dark:hover:text-[#E8C55A] cursor-pointer"
@@ -1453,7 +1689,7 @@ export function SantriPortal({
                     {!isTodaySelected && (
                       <button
                         type="button"
-                        onClick={() => void loadLiburan()}
+                        onClick={() => refreshLiburanSafe()}
                         className="px-3 py-2 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] text-white text-xs font-semibold hover:bg-[#134E3D] cursor-pointer"
                       >
                         Kembali ke Hari Ini
@@ -1508,6 +1744,15 @@ export function SantriPortal({
                     Setelah pukul 00:00 WIB, daftar otomatis ter-reset untuk hari baru dan catatan
                     kemarin tidak dapat diubah maupun diisi susulan.
                   </div>
+                </div>
+              )}
+
+              {liburanNotice && (
+                <div
+                  role="status"
+                  className="p-3.5 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-800/70 text-xs font-medium text-[#0C3B2E] dark:text-emerald-200"
+                >
+                  {liburanNotice}
                 </div>
               )}
 
@@ -1752,6 +1997,38 @@ export function SantriPortal({
                                   {isDone && item.catatan && (
                                     <div className="text-[11px] text-[#597067] dark:text-slate-400">
                                       Catatan: {item.catatan}
+                                    </div>
+                                  )}
+                                  {!isDone && !isUzurExempt && isDisabled && (
+                                    <div className="text-[11px] text-[#647D73] dark:text-slate-400 flex items-start gap-1 pt-0.5">
+                                      <Lock className="w-3 h-3 shrink-0 mt-0.5" />
+                                      <span>
+                                        {windowEval.state === 'expired'
+                                          ? `Terkunci otomatis setelah batas ${windowEval.endTime} WIB. Bila sudah melaksanakan, hubungi Wali/Pengurus untuk koreksi data.`
+                                          : windowEval.state === 'past_locked'
+                                          ? 'Terkunci karena tanggal sudah lewat (reset 00:00 WIB). Hubungi Pengurus untuk koreksi data.'
+                                          : windowEval.state === 'before_start'
+                                          ? `Belum dibuka. Centang aktif mulai pukul ${windowEval.startTime} WIB.`
+                                          : windowEval.state === 'future_date'
+                                          ? 'Terkunci karena tanggal belum berlangsung.'
+                                          : currentServerWib === null
+                                          ? 'Terkunci sementara menunggu verifikasi waktu server WIB.'
+                                          : !canFillSelectedDate
+                                          ? 'Terkunci karena periode liburan tidak aktif atau di luar tanggal pengisian hari ini.'
+                                          : 'Terkunci sementara.'}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {itemFeedback?.kegiatanId === item.kegiatanId && (
+                                    <div
+                                      role={itemFeedback.type === 'err' ? 'alert' : 'status'}
+                                      className={`text-[11px] font-medium pt-0.5 ${
+                                        itemFeedback.type === 'ok'
+                                          ? 'text-[#0C3B2E] dark:text-emerald-300'
+                                          : 'text-[#991B1B] dark:text-rose-300'
+                                      }`}
+                                    >
+                                      {itemFeedback.text}
                                     </div>
                                   )}
                                 </div>

@@ -654,6 +654,7 @@ const inFlightWriteKeys = new Set<string>();
 const lastKeySyncAt = new Map<string, number>();
 let storeSessionEpoch = 0;
 let activeStoreOwnerId: string | null = null;
+let laporanConfirmedCommitSeq = 0;
 
 export function setActivePortalStoreOwner(ownerId: string | null): void {
   const normalized = typeof ownerId === 'string' && ownerId.trim() ? ownerId.trim() : null;
@@ -1175,6 +1176,7 @@ async function persistLaporanKegiatanRumahCas(
             const updatedRows = (await patchRes.json().catch(() => [])) as unknown;
             if (Array.isArray(updatedRows) && updatedRows.length > 0) {
               if (epochAtStart === storeSessionEpoch) {
+                laporanConfirmedCommitSeq += 1;
                 state.laporanKegiatanRumah = mergedRows;
                 lastKeySyncAt.set('laporanKegiatanRumah', Date.now());
                 writeStateToLocalStorage(state);
@@ -1194,16 +1196,57 @@ async function persistLaporanKegiatanRumahCas(
               );
             }
           }
+        } else if (row && !rowUpdatedAt) {
+          // Row sudah ada tapi tanpa updated_at -> CAS updated_at=is.null tanpa blind overwrite
+          const patchNullRes = await fetch(
+            `${SUPABASE_REST_URL}?key=eq.laporanKegiatanRumah&updated_at=is.null`,
+            {
+              method: 'PATCH',
+              cache: 'no-store',
+              headers: buildSupabaseRestHeaders({
+                'Content-Type': 'application/json',
+                Prefer: 'return=representation',
+              }),
+              body: JSON.stringify({
+                data: mergedRows,
+                updated_at: nextUpdatedAt,
+              }),
+            }
+          );
+          if (patchNullRes.ok) {
+            const updatedRows = (await patchNullRes.json().catch(() => [])) as unknown;
+            if (Array.isArray(updatedRows) && updatedRows.length > 0) {
+              if (epochAtStart === storeSessionEpoch) {
+                laporanConfirmedCommitSeq += 1;
+                state.laporanKegiatanRumah = mergedRows;
+                lastKeySyncAt.set('laporanKegiatanRumah', Date.now());
+                writeStateToLocalStorage(state);
+              }
+              return canonical;
+            }
+            lastError = 'Konflik versi data laporan (updated_at berubah), mencoba ulang...';
+          } else {
+            lastError = await parseSupabaseRestError(patchNullRes);
+            const retryable =
+              patchNullRes.status === 408 ||
+              patchNullRes.status === 409 ||
+              patchNullRes.status === 429 ||
+              patchNullRes.status >= 500;
+            if (!retryable) {
+              throw new BackendHttpError(
+                `Menyimpan laporan harian liburan gagal disinkronkan ke Supabase: ${lastError}`,
+                502
+              );
+            }
+          }
         } else {
-          // Row belum ada atau tanpa updated_at -> insert jika belum ada tanpa menimpa blind overwrite
-          const insertRes = await fetch(SUPABASE_REST_URL, {
+          // Row belum ada -> insert aman dengan on_conflict=key & ignore-duplicates
+          const insertRes = await fetch(`${SUPABASE_REST_URL}?on_conflict=key`, {
             method: 'POST',
             cache: 'no-store',
             headers: buildSupabaseRestHeaders({
               'Content-Type': 'application/json',
-              Prefer: row
-                ? 'resolution=merge-duplicates,return=representation'
-                : 'resolution=ignore-duplicates,return=representation',
+              Prefer: 'resolution=ignore-duplicates,return=representation',
             }),
             body: JSON.stringify({
               key: 'laporanKegiatanRumah',
@@ -1215,6 +1258,7 @@ async function persistLaporanKegiatanRumahCas(
             const inserted = (await insertRes.json().catch(() => [])) as unknown;
             if (Array.isArray(inserted) && inserted.length > 0) {
               if (epochAtStart === storeSessionEpoch) {
+                laporanConfirmedCommitSeq += 1;
                 state.laporanKegiatanRumah = mergedRows;
                 lastKeySyncAt.set('laporanKegiatanRumah', Date.now());
                 writeStateToLocalStorage(state);
@@ -1828,6 +1872,7 @@ async function refreshCollectionsFromSupabase(
   if (uniqueKeys.length === 0) return { ok: true, rowCount: 0 };
 
   const epochAtStart = storeSessionEpoch;
+  const laporanSeqAtStart = laporanConfirmedCommitSeq;
   const res = await fetchSupabaseCollectionRowsByKeys(uniqueKeys);
   if (!res.ok) {
     supabaseReadError = res.error || 'Koneksi Supabase tidak tersedia.';
@@ -1841,23 +1886,30 @@ async function refreshCollectionsFromSupabase(
     return { ok: true, rowCount: 0 };
   }
 
+  const rowsToApply =
+    laporanConfirmedCommitSeq !== laporanSeqAtStart
+      ? res.rows.filter((r) => r.key !== 'laporanKegiatanRumah')
+      : res.rows;
+
   supabaseReadError = null;
-  if (res.rows.length > 0) {
-    applyRowsToStoreState(state, res.rows, uniqueKeys.includes('users'), true);
+  if (rowsToApply.length > 0) {
+    applyRowsToStoreState(state, rowsToApply, uniqueKeys.includes('users'), true);
     const now = Date.now();
-    for (const r of res.rows) {
+    for (const r of rowsToApply) {
       if (typeof r.key === 'string' && r.key && !inFlightWriteKeys.has(r.key)) {
         lastKeySyncAt.set(r.key, now);
       }
     }
   }
-  return { ok: true, rowCount: res.rows.length };
+  return { ok: true, rowCount: rowsToApply.length };
 }
 
 async function fetchAllCollectionsFromSupabase(
   state: PortalStoreState,
   throwOnError = false
 ): Promise<{ ok: boolean; rowCount: number; error?: string }> {
+  const epochAtStart = storeSessionEpoch;
+  const laporanSeqAtStart = laporanConfirmedCommitSeq;
   const res = await fetchSupabaseCollectionRowsResilient();
   if (!res.ok) {
     supabaseReadError = res.error || 'Koneksi Supabase tidak tersedia.';
@@ -1867,10 +1919,15 @@ async function fetchAllCollectionsFromSupabase(
     return { ok: false, rowCount: 0, error: supabaseReadError };
   }
 
-  const epochAtStart = storeSessionEpoch;
   supabaseReadError = null;
   if (res.rows.length > 0 && epochAtStart === storeSessionEpoch) {
-    applyRowsToStoreState(state, res.rows, true, true);
+    const rowsToApply =
+      laporanConfirmedCommitSeq !== laporanSeqAtStart
+        ? res.rows.filter((r) => r.key !== 'laporanKegiatanRumah')
+        : res.rows;
+    if (rowsToApply.length > 0) {
+      applyRowsToStoreState(state, rowsToApply, true, true);
+    }
     lastFullSyncAt = Date.now();
   }
   return { ok: true, rowCount: res.rows.length };
@@ -11168,11 +11225,19 @@ export async function dispatchPortalRequest<T>(
 
   if (method === 'GET' && route === '/liburan/monitoring') {
     if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(
+      const readRes = await refreshCollectionsFromSupabase(
         store,
         ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan', 'users', 'auditLogs', 'santri'],
         false
       );
+      if (!readRes.ok) {
+        throw new BackendHttpError(
+          `Gagal memuat data laporan liburan terbaru dari server: ${
+            readRes.error || 'periksa koneksi internet Anda.'
+          }`,
+          502
+        );
+      }
     }
     const verifiedServerNow = await fetchVerifiedServerWibTime();
     const fallbackNow = getJakartaTimePartsFromEpoch(Date.now());
