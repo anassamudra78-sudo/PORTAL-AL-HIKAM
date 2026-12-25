@@ -364,12 +364,24 @@ export function extractUserLinkedSantriIds(
   return Array.from(collected);
 }
 
+export interface PasswordResetRequestInfo {
+  status: 'pending' | 'approved' | 'rejected' | 'completed';
+  requestedAt: string;
+  requestedByNis: string;
+  roleTarget: 'santri' | 'wali_santri';
+  approvedAt?: string | null;
+  approvedBy?: string | null;
+  approvedExpiresAt?: string | null;
+  completedAt?: string | null;
+}
+
 export interface AdminAccountView extends UserAccount {
   nisTerkait: string | null;
   namaAnakTerkait: string[];
   activationCode: string | null;
   mustChangePassword: boolean;
   lastLoginAt: string | null;
+  passwordResetRequest?: PasswordResetRequestInfo | null;
   jumlahLaporanLiburan?: number;
   adaUzurLiburan?: boolean;
   jumlahAuditMandiri?: number;

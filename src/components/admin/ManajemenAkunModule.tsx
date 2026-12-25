@@ -1,5 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  Check,
+  Clock,
+  Copy,
   KeyRound,
   Link2,
   Plus,
@@ -7,6 +10,7 @@ import {
   ShieldCheck,
   UserCheck,
   UserX,
+  XCircle,
 } from 'lucide-react';
 import {
   hasProtectedLeadershipRole,
@@ -53,6 +57,14 @@ export function ManajemenAkunModule({
   const [selectedPengurusId, setSelectedPengurusId] = useState('');
   const [savingPembantuId, setSavingPembantuId] = useState<string | null>(null);
   const [activatingId, setActivatingId] = useState<string | null>(null);
+  const [resetDecisionId, setResetDecisionId] = useState<string | null>(null);
+  const [approvedCodeBanner, setApprovedCodeBanner] = useState<{
+    nama: string;
+    username: string;
+    kode: string;
+    expiresAt: string;
+  } | null>(null);
+  const [copiedApprovalCode, setCopiedApprovalCode] = useState(false);
 
   // Create Account Modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -102,6 +114,18 @@ export function ManajemenAkunModule({
   const activeCount = accounts.filter((a) => a.isActive).length;
   const pendingActivationCount = accounts.filter((a) => !a.isActivated).length;
   const waliCount = accounts.filter((a) => a.role === 'wali_santri').length;
+  const pendingResetRequests = useMemo(
+    () =>
+      accounts.filter((a) => {
+        const st = a.passwordResetRequest?.status;
+        return st === 'pending' || st === 'approved';
+      }),
+    [accounts]
+  );
+  const pendingResetOnlyCount = useMemo(
+    () => accounts.filter((a) => a.passwordResetRequest?.status === 'pending').length,
+    [accounts]
+  );
 
   const isSuperadminActor = isTrueSuperadminAccount(currentUser);
   const canManageTargetAccount = (acc: Pick<UserAccount, 'role' | 'roles'>) =>
@@ -339,6 +363,66 @@ export function ManajemenAkunModule({
     }
   };
 
+  const handlePasswordResetDecision = async (
+    acc: AdminAccountView,
+    decision: 'approve' | 'reject'
+  ) => {
+    if (!canManageTargetAccount(acc)) {
+      setErrorMsg(
+        'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak memproses permintaan reset sandi akun Superadmin, Dewan Pengasuh, atau Pengurus.'
+      );
+      return;
+    }
+    setResetDecisionId(acc.id);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{
+        data: AdminAccountView;
+        kodePersetujuan?: string;
+        approvedExpiresAt?: string;
+        auditWarning?: string;
+      }>(`/api/admin/accounts/${encodeURIComponent(acc.id)}/approve-password-reset`, {
+        method: 'POST',
+        body: { decision },
+      });
+      await onReload();
+      if (decision === 'approve' && res.kodePersetujuan) {
+        setCopiedApprovalCode(false);
+        setApprovedCodeBanner({
+          nama: res.data.nama,
+          username: res.data.username,
+          kode: res.kodePersetujuan,
+          expiresAt: res.approvedExpiresAt ?? '',
+        });
+        setFeedback(
+          `Permintaan lupa sandi ${res.data.nama} disetujui. Sesi lama dicabut, lockout dibersihkan, dan status akun tetap aktif.`
+        );
+      } else {
+        setFeedback(`Permintaan lupa sandi untuk ${res.data.nama} telah ditolak.`);
+      }
+      if (res.auditWarning) {
+        setErrorMsg(res.auditWarning);
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal memproses permintaan lupa sandi.'
+      );
+    } finally {
+      setResetDecisionId(null);
+    }
+  };
+
+  const handleCopyApprovalCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedApprovalCode(true);
+      window.setTimeout(() => setCopiedApprovalCode(false), 2000);
+    } catch {
+      setCopiedApprovalCode(false);
+    }
+  };
+
   const santriNameMap = useMemo(
     () => new Map(santriList.map((s) => [s.id, `${s.nama} (${s.nis})`])),
     [santriList]
@@ -412,6 +496,11 @@ export function ManajemenAkunModule({
             }`}
           >
             Manajemen Akun &amp; Kode Aktivasi ({accounts.length})
+            {pendingResetOnlyCount > 0 && (
+              <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 border border-amber-300/70 dark:border-amber-700/60 text-[10px] font-bold text-[#855200] dark:text-amber-200">
+                {pendingResetOnlyCount} lupa sandi
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -551,6 +640,134 @@ export function ManajemenAkunModule({
                       </button>
                     </span>
                   ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {(approvedCodeBanner || pendingResetRequests.length > 0) && (
+            <div className="rounded-xl border border-amber-300/80 dark:border-amber-700/70 bg-amber-50/70 dark:bg-amber-950/30 p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-[#92400E] dark:text-amber-300 shrink-0" />
+                  <span className="text-xs font-bold text-[#92400E] dark:text-amber-200">
+                    Antrean Permintaan Lupa Sandi ({pendingResetRequests.length})
+                  </span>
+                </div>
+                <span className="text-[11px] text-[#855200]/90 dark:text-amber-200/80">
+                  Persetujuan tidak menonaktifkan akun, mempertahankan tautan wali, mencabut sesi lama, dan membuka akses &ldquo;Buat Sandi Baru&rdquo;.
+                </span>
+              </div>
+
+              {approvedCodeBanner && (
+                <div className="rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-[#0D201A] p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="text-xs font-bold text-[#0C3B2E] dark:text-emerald-200">
+                      Kode Persetujuan Satu Kali — {approvedCodeBanner.nama} ({approvedCodeBanner.username})
+                    </div>
+                    <div className="text-[11px] text-[#526B61] dark:text-slate-300">
+                      Berikan 6 digit kode ini kepada yang bersangkutan untuk mengisi form &ldquo;Buat Sandi Baru&rdquo; di halaman login. Kode hanya ditampilkan sekali ini.
+                      {approvedCodeBanner.expiresAt
+                        ? ` Berlaku sampai ${formatDateTimeId(approvedCodeBanner.expiresAt)}.`
+                        : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="px-3 py-1.5 rounded-lg bg-[#E5F3EC] dark:bg-[#132B23] border border-[#BBDCC9] dark:border-emerald-700 font-mono text-base font-extrabold tracking-[0.2em] text-[#0C3B2E] dark:text-[#E8C55A]">
+                      {approvedCodeBanner.kode}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyApprovalCode(approvedCodeBanner.kode)}
+                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0A1914] text-[11px] font-semibold text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer"
+                    >
+                      {copiedApprovalCode ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-300" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>{copiedApprovalCode ? 'Disalin' : 'Salin'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setApprovedCodeBanner(null)}
+                      className="px-2.5 py-2 rounded-lg text-[11px] font-semibold text-[#526B61] dark:text-slate-300 hover:underline cursor-pointer"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {pendingResetRequests.length > 0 && (
+                <div className="divide-y divide-amber-200/70 dark:divide-amber-800/50 rounded-lg border border-amber-200/80 dark:border-amber-800/60 bg-white dark:bg-[#0D201A]">
+                  {pendingResetRequests.map((acc) => {
+                    const req = acc.passwordResetRequest;
+                    const isApproved = req?.status === 'approved';
+                    const isBusy = resetDecisionId === acc.id;
+                    return (
+                      <div
+                        key={acc.id}
+                        className="p-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5"
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-semibold text-[#0C3B2E] dark:text-emerald-200">
+                              {acc.nama}
+                            </span>
+                            <span className="text-[11px] text-[#597067] dark:text-slate-300">
+                              {getRoleDisplayLabel(acc.role)} · NIS {req?.requestedByNis || acc.kodeIdentitas}
+                            </span>
+                            <span
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                isApproved
+                                  ? 'bg-emerald-100 dark:bg-emerald-950/70 text-[#0C3B2E] dark:text-emerald-200'
+                                  : 'bg-amber-100 dark:bg-amber-950/70 text-[#855200] dark:text-amber-200'
+                              }`}
+                            >
+                              {isApproved ? 'Akses Buat Sandi Terbuka' : 'Menunggu Persetujuan'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-mono text-[#647D73] dark:text-slate-400">
+                            {acc.username}
+                            {req?.requestedAt ? ` · Diajukan ${formatDateTimeId(req.requestedAt)}` : ''}
+                            {isApproved && req?.approvedExpiresAt
+                              ? ` · Berlaku s/d ${formatDateTimeId(req.approvedExpiresAt)}`
+                              : ''}
+                          </div>
+                        </div>
+
+                        {canManageTargetAccount(acc) && (
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handlePasswordResetDecision(acc, 'approve')}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0C3B2E] dark:bg-[#14533E] hover:bg-[#134E3D] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              <KeyRound className="w-3 h-3 text-[#E3BA54]" />
+                              <span>
+                                {isBusy
+                                  ? 'Memproses...'
+                                  : isApproved
+                                  ? 'Terbitkan Kode Baru'
+                                  : 'Setujui & Buka Akses'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handlePasswordResetDecision(acc, 'reject')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/70 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              <XCircle className="w-3 h-3" />
+                              <span>Tolak</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

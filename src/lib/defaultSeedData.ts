@@ -20,6 +20,7 @@ import type {
   ModeLiburanConfig,
   NilaiRecord,
   PengumumanRecord,
+  PasswordResetRequestInfo,
   PerizinanRecord,
   RaporConfig,
   RaporSantriRecord,
@@ -30,6 +31,10 @@ import type {
   UserAccount,
 } from '../shared/types';
 
+export interface PasswordResetRequestRecord extends PasswordResetRequestInfo {
+  resetCodeHash?: string | null;
+}
+
 export interface StoredUserRecord extends UserAccount {
   passwordHash: string;
   activationCode: string | null;
@@ -37,6 +42,7 @@ export interface StoredUserRecord extends UserAccount {
   isActive: boolean;
   mustChangePassword: boolean;
   lastLoginAt: string | null;
+  passwordResetRequest?: PasswordResetRequestRecord | null;
 }
 
 export const COLLECTION_KEYS = [

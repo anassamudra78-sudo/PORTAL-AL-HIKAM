@@ -436,6 +436,69 @@ export async function activateAccount(
   return res.user;
 }
 
+export interface ForgotPasswordRequestResponse {
+  ok: boolean;
+  status: 'pending' | 'approved' | 'submitted';
+  message: string;
+  cooldownSeconds?: number;
+  auditWarning?: string;
+}
+
+export interface ForgotPasswordStatusResponse {
+  status: 'none' | 'pending' | 'approved' | 'expired' | 'rejected';
+  approvedExpiresAt?: string | null;
+  requiresApprovalCode: boolean;
+  message: string;
+}
+
+export async function requestForgotPassword(payload: {
+  role: 'santri' | 'wali_santri';
+  nis: string;
+  identifier?: string;
+}) {
+  return apiRequest<ForgotPasswordRequestResponse>('/api/auth/forgot-password/request', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function checkForgotPasswordStatus(payload: {
+  role: 'santri' | 'wali_santri';
+  nis: string;
+  identifier?: string;
+}) {
+  return apiRequest<ForgotPasswordStatusResponse>('/api/auth/forgot-password/status', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function completeForgotPassword(payload: {
+  role: 'santri' | 'wali_santri';
+  nis: string;
+  identifier?: string;
+  kodePersetujuan: string;
+  passwordBaru: string;
+}) {
+  const res = await apiRequest<{ token: string; user: UserAccount; auditWarning?: string }>(
+    '/api/auth/forgot-password/complete',
+    {
+      method: 'POST',
+      body: payload,
+    }
+  );
+  setAuthToken(res.token);
+  setActivePortalStoreOwner(res.user.id);
+  savePersistedSession({
+    token: res.token,
+    user: res.user,
+    role: res.user.role,
+    portal: res.user.role,
+    loginAt: new Date().toISOString(),
+  });
+  return res;
+}
+
 export interface StaffOnboardingOptionItem {
   id: string;
   nip: string;

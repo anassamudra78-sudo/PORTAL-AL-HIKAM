@@ -8,6 +8,7 @@ import {
   getJakartaNowIso,
   getJakartaTodayDate,
   type CollectionKey,
+  type PasswordResetRequestRecord,
   type PortalStoreState,
   type StoredUserRecord,
 } from './defaultSeedData';
@@ -478,6 +479,50 @@ function recordFailedLogin(key: string): {
 
 function clearFailedLogins(key: string): void {
   loginAttempts.delete(key);
+}
+
+const FORGOT_PASSWORD_COOLDOWN_MS = 5 * 60 * 1000; // 5 menit anti-spam per NIS
+const FORGOT_PASSWORD_APPROVAL_TTL_MS = 24 * 60 * 60 * 1000; // 24 jam
+const forgotPasswordCooldownMap = new Map<string, number>();
+
+function generateSixDigitApprovalCode(): string {
+  const buf = new Uint32Array(1);
+  if (typeof globalThis.crypto !== 'undefined' && globalThis.crypto.getRandomValues) {
+    globalThis.crypto.getRandomValues(buf);
+  } else {
+    throw new BackendHttpError('Generator keamanan perangkat tidak tersedia.', 500);
+  }
+  return String(buf[0] % 1_000_000).padStart(6, '0');
+}
+
+function clearFailedLoginsForUser(state: PortalStoreState, target: StoredUserRecord): void {
+  const identifiers = new Set<string>();
+  if (target.username?.trim()) identifiers.add(target.username.trim().toLowerCase());
+  if (target.kodeIdentitas?.trim()) identifiers.add(target.kodeIdentitas.trim().toLowerCase());
+  const relatedSantriIds = new Set<string>();
+  if (target.santriId) relatedSantriIds.add(target.santriId);
+  if (Array.isArray(target.anakIds)) {
+    for (const id of target.anakIds) {
+      if (id) relatedSantriIds.add(id);
+    }
+  }
+  if (Array.isArray(target.santriIds)) {
+    for (const id of target.santriIds) {
+      if (id) relatedSantriIds.add(id);
+    }
+  }
+  for (const s of state.santri) {
+    if (relatedSantriIds.has(s.id) && s.nis?.trim()) {
+      identifiers.add(s.nis.trim().toLowerCase());
+    }
+  }
+  for (const id of identifiers) {
+    clearFailedLogins(`santri:client:${id}`);
+    clearFailedLogins(`wali:client:${id}`);
+    clearFailedLogins(`staf:client:${id}`);
+    clearFailedLogins(`forgot-complete:santri:${id}`);
+    clearFailedLogins(`forgot-complete:wali_santri:${id}`);
+  }
 }
 
 function checkPublicReadRateLimit(key: string, maxRequests = 60, windowMs = 60_000): boolean {
@@ -1208,28 +1253,192 @@ async function persistLaporanKegiatanRumahCas(
   }
 }
 
+async function persistUsersPatchCas(
+  state: PortalStoreState,
+  patches: Array<{ id: string } & Partial<StoredUserRecord>>,
+  options: { maxAttempts?: number; actionLabel?: string } = {}
+): Promise<StoredUserRecord[]> {
+  const maxAttempts = options.maxAttempts ?? 5;
+  const actionLabel = options.actionLabel ?? 'Menyimpan perubahan akun';
+
+  if (!isSupabaseConfigured()) {
+    const updatedList: StoredUserRecord[] = [];
+    for (const patch of patches) {
+      const idx = state.users.findIndex((u) => u.id === patch.id);
+      if (idx < 0) {
+        throw new BackendHttpError('Akun pengguna tidak ditemukan.', 404);
+      }
+      const nextRec: StoredUserRecord = {
+        ...state.users[idx],
+        ...cloneCollectionValue(patch),
+      };
+      state.users[idx] = nextRec;
+      updatedList.push(nextRec);
+    }
+    writeStateToLocalStorage(state);
+    return updatedList;
+  }
+
+  const epochAtStart = storeSessionEpoch;
+  inFlightWriteKeys.add('users');
+  let lastError = 'Gagal menyinkronkan perubahan akun ke server.';
+
+  try {
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const fetchRes = await fetchSupabaseCollectionRowsByKeys(['users']);
+      if (!fetchRes.ok) {
+        lastError = fetchRes.error || lastError;
+        if (attempt < maxAttempts - 1) {
+          await delayMs(120 + Math.floor(Math.random() * 140) + attempt * 120);
+          continue;
+        }
+        break;
+      }
+
+      const row = fetchRes.rows.find((r) => r.key === 'users');
+      const serverData = row ? parseRowDataValue(row.data) : [];
+      const serverUsers = Array.isArray(serverData) ? (serverData as StoredUserRecord[]) : [];
+      const rowUpdatedAt =
+        row && typeof row.updated_at === 'string' && row.updated_at.trim()
+          ? row.updated_at.trim()
+          : null;
+
+      const mergedUsers = serverUsers.map((u) => cloneCollectionValue(u));
+      const updatedTargets: StoredUserRecord[] = [];
+      for (const patch of patches) {
+        const idx = mergedUsers.findIndex((u) => u && u.id === patch.id);
+        if (idx < 0) {
+          throw new BackendHttpError('Akun pengguna tidak ditemukan di server.', 404);
+        }
+        const mergedRecord: StoredUserRecord = {
+          ...mergedUsers[idx],
+          ...cloneCollectionValue(patch),
+        };
+        mergedUsers[idx] = mergedRecord;
+        updatedTargets.push(mergedRecord);
+      }
+
+      const nextUpdatedAt = new Date().toISOString();
+      try {
+        if (row) {
+          const casFilter = rowUpdatedAt
+            ? `updated_at=eq.${encodeURIComponent(rowUpdatedAt)}`
+            : 'updated_at=is.null';
+          const patchRes = await fetch(`${SUPABASE_REST_URL}?key=eq.users&${casFilter}`, {
+            method: 'PATCH',
+            cache: 'no-store',
+            headers: buildSupabaseRestHeaders({
+              'Content-Type': 'application/json',
+              Prefer: 'return=representation',
+            }),
+            body: JSON.stringify({ data: mergedUsers, updated_at: nextUpdatedAt }),
+          });
+          if (patchRes.ok) {
+            const updatedRows = (await patchRes.json().catch(() => [])) as unknown;
+            if (Array.isArray(updatedRows) && updatedRows.length > 0) {
+              if (epochAtStart === storeSessionEpoch) {
+                state.users = mergedUsers;
+                lastKeySyncAt.set('users', Date.now());
+                writeStateToLocalStorage(state);
+              }
+              return updatedTargets;
+            }
+            lastError = 'Terjadi pembaruan akun bersamaan, mencoba penggabungan ulang...';
+          } else {
+            lastError = await parseSupabaseRestError(patchRes);
+            const retryable =
+              patchRes.status === 408 ||
+              patchRes.status === 409 ||
+              patchRes.status === 429 ||
+              patchRes.status >= 500;
+            if (!retryable) {
+              throw new BackendHttpError(
+                `${actionLabel} gagal disinkronkan ke Supabase: ${lastError}`,
+                502
+              );
+            }
+          }
+        } else {
+          const postRes = await fetch(SUPABASE_REST_URL, {
+            method: 'POST',
+            cache: 'no-store',
+            headers: buildSupabaseRestHeaders({
+              'Content-Type': 'application/json',
+              Prefer: 'resolution=ignore-duplicates,return=representation',
+            }),
+            body: JSON.stringify({ key: 'users', data: mergedUsers, updated_at: nextUpdatedAt }),
+          });
+          if (postRes.ok) {
+            const inserted = (await postRes.json().catch(() => [])) as unknown;
+            if (Array.isArray(inserted) && inserted.length > 0) {
+              if (epochAtStart === storeSessionEpoch) {
+                state.users = mergedUsers;
+                lastKeySyncAt.set('users', Date.now());
+                writeStateToLocalStorage(state);
+              }
+              return updatedTargets;
+            }
+            lastError = 'Konflik inisialisasi koleksi akun, mencoba ulang...';
+          } else {
+            lastError = await parseSupabaseRestError(postRes);
+            const retryable =
+              postRes.status === 408 ||
+              postRes.status === 409 ||
+              postRes.status === 429 ||
+              postRes.status >= 500;
+            if (!retryable) {
+              throw new BackendHttpError(
+                `${actionLabel} gagal disinkronkan ke Supabase: ${lastError}`,
+                502
+              );
+            }
+          }
+        }
+      } catch (err) {
+        if (err instanceof BackendHttpError) throw err;
+        lastError = formatSupabaseError(err);
+      }
+
+      if (attempt < maxAttempts - 1) {
+        await delayMs(90 + Math.floor(Math.random() * 160) + attempt * 140);
+      }
+    }
+
+    throw new BackendHttpError(
+      `${actionLabel} gagal setelah ${maxAttempts} percobaan penggabungan aman: ${lastError}`,
+      409
+    );
+  } finally {
+    inFlightWriteKeys.delete('users');
+  }
+}
+
 async function persistAuditLogEntryCas(
   state: PortalStoreState,
-  entry: AuditLogRecord
-): Promise<void> {
+  entry: AuditLogRecord,
+  options: { throwOnError?: boolean } = {}
+): Promise<{ ok: boolean; error?: string }> {
   if (!isSupabaseConfigured()) {
     state.auditLogs.unshift(entry);
     if (state.auditLogs.length > 200) state.auditLogs.length = 200;
     writeStateToLocalStorage(state);
-    return;
+    return { ok: true };
   }
 
   const epochAtStart = storeSessionEpoch;
+  const maxAttempts = 5;
+  let lastError = 'Gagal menyimpan audit log ke Supabase.';
   inFlightWriteKeys.add('auditLogs');
   try {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       const fetchRes = await fetchSupabaseCollectionRowsByKeys(['auditLogs']);
       if (!fetchRes.ok) {
-        if (attempt < 2) {
-          await delayMs(120 + attempt * 120);
+        lastError = fetchRes.error || lastError;
+        if (attempt < maxAttempts - 1) {
+          await delayMs(100 + Math.floor(Math.random() * 120) + attempt * 120);
           continue;
         }
-        return;
+        break;
       }
       const row = fetchRes.rows.find((r) => r.key === 'auditLogs');
       const existing = row ? parseRowDataValue(row.data) : [];
@@ -1244,19 +1453,19 @@ async function persistAuditLogEntryCas(
       const nextUpdatedAt = new Date().toISOString();
 
       try {
-        if (row && rowUpdatedAt) {
-          const patchRes = await fetch(
-            `${SUPABASE_REST_URL}?key=eq.auditLogs&updated_at=eq.${encodeURIComponent(rowUpdatedAt)}`,
-            {
-              method: 'PATCH',
-              cache: 'no-store',
-              headers: buildSupabaseRestHeaders({
-                'Content-Type': 'application/json',
-                Prefer: 'return=representation',
-              }),
-              body: JSON.stringify({ data: merged, updated_at: nextUpdatedAt }),
-            }
-          );
+        if (row) {
+          const casFilter = rowUpdatedAt
+            ? `updated_at=eq.${encodeURIComponent(rowUpdatedAt)}`
+            : 'updated_at=is.null';
+          const patchRes = await fetch(`${SUPABASE_REST_URL}?key=eq.auditLogs&${casFilter}`, {
+            method: 'PATCH',
+            cache: 'no-store',
+            headers: buildSupabaseRestHeaders({
+              'Content-Type': 'application/json',
+              Prefer: 'return=representation',
+            }),
+            body: JSON.stringify({ data: merged, updated_at: nextUpdatedAt }),
+          });
           if (patchRes.ok) {
             const updatedRows = (await patchRes.json().catch(() => [])) as unknown;
             if (Array.isArray(updatedRows) && updatedRows.length > 0) {
@@ -1265,33 +1474,91 @@ async function persistAuditLogEntryCas(
                 lastKeySyncAt.set('auditLogs', Date.now());
                 writeStateToLocalStorage(state);
               }
-              return;
+              return { ok: true };
+            }
+            lastError = 'Konflik versi audit log (updated_at berubah).';
+          } else {
+            lastError = await parseSupabaseRestError(patchRes);
+            const retryable =
+              patchRes.status === 408 ||
+              patchRes.status === 409 ||
+              patchRes.status === 429 ||
+              patchRes.status >= 500;
+            if (!retryable) {
+              console.error('[AuditLog] Gagal menulis auditLogs secara CAS:', {
+                aksi: entry.aksi,
+                status: patchRes.status,
+                error: lastError,
+              });
+              if (options.throwOnError) {
+                throw new BackendHttpError(`Gagal menyimpan audit log ke Supabase: ${lastError}`, 502);
+              }
+              return { ok: false, error: lastError };
             }
           }
         } else {
-          const postRes = await fetch(`${SUPABASE_REST_URL}?on_conflict=key`, {
+          const postRes = await fetch(SUPABASE_REST_URL, {
             method: 'POST',
             cache: 'no-store',
             headers: buildSupabaseRestHeaders({
               'Content-Type': 'application/json',
-              Prefer: 'resolution=merge-duplicates,return=representation',
+              Prefer: 'resolution=ignore-duplicates,return=representation',
             }),
             body: JSON.stringify({ key: 'auditLogs', data: merged, updated_at: nextUpdatedAt }),
           });
           if (postRes.ok) {
-            if (epochAtStart === storeSessionEpoch) {
-              state.auditLogs = merged;
-              lastKeySyncAt.set('auditLogs', Date.now());
-              writeStateToLocalStorage(state);
+            const inserted = (await postRes.json().catch(() => [])) as unknown;
+            if (Array.isArray(inserted) && inserted.length > 0) {
+              if (epochAtStart === storeSessionEpoch) {
+                state.auditLogs = merged;
+                lastKeySyncAt.set('auditLogs', Date.now());
+                writeStateToLocalStorage(state);
+              }
+              return { ok: true };
             }
-            return;
+            lastError = 'Konflik inisialisasi audit log.';
+          } else {
+            lastError = await parseSupabaseRestError(postRes);
+            const retryable =
+              postRes.status === 408 ||
+              postRes.status === 409 ||
+              postRes.status === 429 ||
+              postRes.status >= 500;
+            if (!retryable) {
+              console.error('[AuditLog] Gagal menginisialisasi auditLogs secara CAS:', {
+                aksi: entry.aksi,
+                status: postRes.status,
+                error: lastError,
+              });
+              if (options.throwOnError) {
+                throw new BackendHttpError(`Gagal menyimpan audit log ke Supabase: ${lastError}`, 502);
+              }
+              return { ok: false, error: lastError };
+            }
           }
         }
-      } catch {
-        // Retry bounded
+      } catch (err) {
+        if (err instanceof BackendHttpError) throw err;
+        lastError = formatSupabaseError(err);
       }
-      if (attempt < 2) await delayMs(100 + attempt * 120);
+      if (attempt < maxAttempts - 1) {
+        await delayMs(90 + Math.floor(Math.random() * 140) + attempt * 120);
+      }
     }
+
+    console.error('[AuditLog] Gagal menyimpan auditLogs setelah retry CAS:', {
+      aksi: entry.aksi,
+      target: entry.target,
+      attempts: maxAttempts,
+      error: lastError,
+    });
+    if (options.throwOnError) {
+      throw new BackendHttpError(
+        `Gagal menyimpan audit log setelah ${maxAttempts} percobaan penggabungan aman: ${lastError}`,
+        409
+      );
+    }
+    return { ok: false, error: lastError };
   } finally {
     inFlightWriteKeys.delete('auditLogs');
   }
@@ -1994,6 +2261,7 @@ function toPublicUser(u: StoredUserRecord, state?: PortalStoreState): UserAccoun
     activationCode: _omittedCode,
     mustChangePassword: _omittedMust,
     lastLoginAt: _omittedLast,
+    passwordResetRequest: _omittedResetReq,
     ...publicUser
   } = u;
   let roles = getUserRoles(publicUser);
@@ -2111,6 +2379,19 @@ function toAdminAccountView(state: PortalStoreState, u: StoredUserRecord): Admin
     (l) => l.aktorId === u.id && l.status === 'berhasil'
   ).length;
 
+  const safeResetReq = u.passwordResetRequest
+    ? {
+        status: u.passwordResetRequest.status,
+        requestedAt: u.passwordResetRequest.requestedAt,
+        requestedByNis: u.passwordResetRequest.requestedByNis,
+        roleTarget: u.passwordResetRequest.roleTarget,
+        approvedAt: u.passwordResetRequest.approvedAt ?? null,
+        approvedBy: u.passwordResetRequest.approvedBy ?? null,
+        approvedExpiresAt: u.passwordResetRequest.approvedExpiresAt ?? null,
+        completedAt: u.passwordResetRequest.completedAt ?? null,
+      }
+    : null;
+
   return {
     ...toPublicUser(u, state),
     nisTerkait: santriRef?.nis ?? null,
@@ -2118,6 +2399,7 @@ function toAdminAccountView(state: PortalStoreState, u: StoredUserRecord): Admin
     activationCode: u.activationCode,
     mustChangePassword: u.mustChangePassword,
     lastLoginAt: u.lastLoginAt,
+    passwordResetRequest: safeResetReq,
     jumlahLaporanLiburan,
     adaUzurLiburan,
     jumlahAuditMandiri,
@@ -4289,6 +4571,389 @@ export async function dispatchPortalRequest<T>(
       actionLabel: 'Menyimpan aktivasi akun',
     });
     return { token: nextToken, user: publicUser } as T;
+  }
+
+  // -------------------------------------------------------------------------
+  // LUPA SANDI -> MINTA AKTIVASI PENGURUS -> BUAT SANDI BARU (TANPA UBAH SKEMA)
+  // -------------------------------------------------------------------------
+
+  const findForgotPasswordCandidates = (
+    targetRole: 'santri' | 'wali_santri',
+    nisClean: string,
+    identifierClean: string
+  ): { santri: SantriRecord | undefined; users: StoredUserRecord[] } => {
+    const matchedSantri = store.santri.find(
+      (s) => s.nis.trim().toLowerCase() === nisClean
+    );
+    if (targetRole === 'santri') {
+      const matched = store.users.filter(
+        (u) =>
+          u.role === 'santri' &&
+          u.isActive &&
+          ((matchedSantri && u.santriId === matchedSantri.id) ||
+            u.kodeIdentitas.trim().toLowerCase() === nisClean ||
+            u.username.trim().toLowerCase() === nisClean)
+      );
+      return { santri: matchedSantri, users: matched };
+    }
+    const matchedWali = store.users.filter((u) => {
+      if (u.role !== 'wali_santri' || !u.isActive) return false;
+      const linked =
+        (matchedSantri && Array.isArray(u.anakIds) && u.anakIds.includes(matchedSantri.id)) ||
+        (matchedSantri && Array.isArray(u.santriIds) && u.santriIds.includes(matchedSantri.id));
+      if (!linked) return false;
+      if (!identifierClean) return true;
+      return (
+        u.username.trim().toLowerCase() === identifierClean ||
+        u.kodeIdentitas.trim().toLowerCase() === identifierClean
+      );
+    });
+    return { santri: matchedSantri, users: matchedWali };
+  };
+
+  if (method === 'POST' && route === '/auth/forgot-password/request') {
+    const roleRaw = cleanStr(body.role, 30).toLowerCase();
+    const targetRole: 'santri' | 'wali_santri' =
+      roleRaw === 'wali_santri' || roleRaw === 'wali' ? 'wali_santri' : 'santri';
+    const nis = cleanStr(body.nis, 40);
+    const identifier = cleanStr(body.identifier, 80);
+
+    if (!nis) {
+      throw new BackendHttpError('NIS santri wajib diisi untuk meminta bantuan lupa sandi.', 400);
+    }
+
+    const nisClean = nis.trim().toLowerCase();
+    const identifierClean = identifier.trim().toLowerCase();
+    const cooldownKey = `${targetRole}:${nisClean}`;
+    const nowMs = Date.now();
+    const memLast = forgotPasswordCooldownMap.get(cooldownKey) ?? 0;
+    if (nowMs - memLast < FORGOT_PASSWORD_COOLDOWN_MS) {
+      const remainSec = Math.max(1, Math.ceil((FORGOT_PASSWORD_COOLDOWN_MS - (nowMs - memLast)) / 1000));
+      const mins = Math.ceil(remainSec / 60);
+      throw new BackendHttpError(
+        `Permintaan untuk NIS ini baru saja dikirim. Mohon tunggu ${mins} menit sebelum mengirim ulang.`,
+        429
+      );
+    }
+
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['users', 'santri'], true);
+    }
+
+    const { santri: matchedSantri, users: candidates } = findForgotPasswordCandidates(
+      targetRole,
+      nisClean,
+      identifierClean
+    );
+
+    if (candidates.length === 0) {
+      forgotPasswordCooldownMap.set(cooldownKey, nowMs);
+      await persistAuditLogEntryCas(
+        store,
+        buildAuditEntry({
+          aksi: 'MINTA_RESET_SANDI',
+          kategori: 'Autentikasi',
+          aktorId: 'anonim',
+          aktorNama: identifier || `NIS ${nis}`,
+          aktorRole: 'anonim',
+          target: `${targetRole} NIS ${nis}`,
+          detail: 'Permintaan lupa sandi masuk tetapi tidak cocok dengan akun aktif terdaftar.',
+          status: 'ditolak',
+        })
+      );
+      return {
+        ok: true,
+        status: 'submitted',
+        cooldownSeconds: Math.ceil(FORGOT_PASSWORD_COOLDOWN_MS / 1000),
+        message:
+          'Permintaan bantuan lupa sandi telah dicatat. Jika NIS terdaftar aktif, pengurus akan meninjau di Manajemen Akun.',
+      } as T;
+    }
+
+    // Anti-spam cooldown berbasis timestamp DB (tahan refresh halaman)
+    const latestReqEpoch = candidates.reduce((max, u) => {
+      const ts = parseTimestampEpochSafe(u.passwordResetRequest?.requestedAt);
+      return ts > max ? ts : max;
+    }, 0);
+    if (latestReqEpoch > 0 && nowMs - latestReqEpoch < FORGOT_PASSWORD_COOLDOWN_MS) {
+      const remainSec = Math.max(
+        1,
+        Math.ceil((FORGOT_PASSWORD_COOLDOWN_MS - (nowMs - latestReqEpoch)) / 1000)
+      );
+      forgotPasswordCooldownMap.set(cooldownKey, latestReqEpoch);
+      const mins = Math.ceil(remainSec / 60);
+      throw new BackendHttpError(
+        `Permintaan untuk NIS ini sedang dalam masa tunggu anti-spam. Coba kirim ulang dalam ${mins} menit.`,
+        429
+      );
+    }
+
+    const nowIso = getJakartaNowIso();
+    const patches = candidates.map((u) => {
+      const nextReq: PasswordResetRequestRecord = {
+        status: 'pending',
+        requestedAt: nowIso,
+        requestedByNis: matchedSantri?.nis ?? nis,
+        roleTarget: targetRole,
+        approvedAt: null,
+        approvedBy: null,
+        approvedExpiresAt: null,
+        completedAt: null,
+        resetCodeHash: null,
+      };
+      return {
+        id: u.id,
+        passwordResetRequest: nextReq,
+      };
+    });
+
+    await persistUsersPatchCas(store, patches, {
+      actionLabel: 'Mengirim permintaan lupa sandi',
+    });
+    forgotPasswordCooldownMap.set(cooldownKey, nowMs);
+
+    const auditRes = await persistAuditLogEntryCas(
+      store,
+      buildAuditEntry({
+        aksi: 'MINTA_RESET_SANDI',
+        kategori: 'Autentikasi',
+        aktorId: candidates[0].id,
+        aktorNama: candidates[0].nama,
+        aktorRole: targetRole,
+        target: `${targetRole === 'santri' ? 'Santri' : 'Wali'} NIS ${matchedSantri?.nis ?? nis} (${candidates.length} akun)`,
+        detail: 'Permintaan lupa sandi dikirim ke antrean persetujuan pengurus di Manajemen Akun.',
+        status: 'peringatan',
+      })
+    );
+
+    return {
+      ok: true,
+      status: 'pending',
+      cooldownSeconds: Math.ceil(FORGOT_PASSWORD_COOLDOWN_MS / 1000),
+      message:
+        'Permintaan aktivasi reset sandi sudah masuk ke antrean pengurus. Setelah disetujui pengurus, Anda dapat membuat sandi baru dari sini.',
+      ...(auditRes.ok ? {} : { auditWarning: auditRes.error || 'Audit log gagal tersimpan.' }),
+    } as T;
+  }
+
+  if (method === 'POST' && route === '/auth/forgot-password/status') {
+    const roleRaw = cleanStr(body.role, 30).toLowerCase();
+    const targetRole: 'santri' | 'wali_santri' =
+      roleRaw === 'wali_santri' || roleRaw === 'wali' ? 'wali_santri' : 'santri';
+    const nis = cleanStr(body.nis, 40);
+    const identifier = cleanStr(body.identifier, 80);
+
+    if (!nis) {
+      throw new BackendHttpError('NIS santri wajib diisi.', 400);
+    }
+
+    const rateKey = `forgot-status:${targetRole}:${nis.toLowerCase()}`;
+    if (!checkPublicReadRateLimit(rateKey, 30, 60_000)) {
+      throw new BackendHttpError('Terlalu banyak pengecekan status. Tunggu sebentar.', 429);
+    }
+
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['users', 'santri'], true);
+    }
+
+    const { users: candidates } = findForgotPasswordCandidates(
+      targetRole,
+      nis.trim().toLowerCase(),
+      identifier.trim().toLowerCase()
+    );
+
+    if (candidates.length === 0) {
+      return {
+        status: 'none',
+        requiresApprovalCode: true,
+        message: 'Belum ada permintaan aktif yang disetujui untuk NIS tersebut.',
+      } as T;
+    }
+
+    const nowMs = Date.now();
+    const approved = candidates.find((u) => u.passwordResetRequest?.status === 'approved');
+    if (approved?.passwordResetRequest) {
+      const expMs = parseTimestampEpochSafe(approved.passwordResetRequest.approvedExpiresAt);
+      if (expMs > 0 && nowMs > expMs) {
+        return {
+          status: 'expired',
+          approvedExpiresAt: approved.passwordResetRequest.approvedExpiresAt ?? null,
+          requiresApprovalCode: true,
+          message: 'Masa persetujuan reset sandi sudah berakhir. Silakan kirim permintaan baru.',
+        } as T;
+      }
+      return {
+        status: 'approved',
+        approvedExpiresAt: approved.passwordResetRequest.approvedExpiresAt ?? null,
+        requiresApprovalCode: true,
+        message:
+          'Permintaan telah disetujui pengurus. Masukkan Kode Persetujuan 6 digit dari pengurus lalu buat sandi baru Anda.',
+      } as T;
+    }
+
+    const pending = candidates.find((u) => u.passwordResetRequest?.status === 'pending');
+    if (pending) {
+      return {
+        status: 'pending',
+        requiresApprovalCode: true,
+        message: 'Permintaan masih menunggu persetujuan pengurus di Manajemen Akun.',
+      } as T;
+    }
+
+    const rejected = candidates.find((u) => u.passwordResetRequest?.status === 'rejected');
+    if (rejected) {
+      return {
+        status: 'rejected',
+        requiresApprovalCode: true,
+        message: 'Permintaan sebelumnya ditolak pengurus. Silakan hubungi pengurus atau kirim ulang.',
+      } as T;
+    }
+
+    return {
+      status: 'none',
+      requiresApprovalCode: true,
+      message: 'Belum ada permintaan reset sandi yang sedang berjalan.',
+    } as T;
+  }
+
+  if (method === 'POST' && route === '/auth/forgot-password/complete') {
+    const roleRaw = cleanStr(body.role, 30).toLowerCase();
+    const targetRole: 'santri' | 'wali_santri' =
+      roleRaw === 'wali_santri' || roleRaw === 'wali' ? 'wali_santri' : 'santri';
+    const nis = cleanStr(body.nis, 40);
+    const identifier = cleanStr(body.identifier, 80);
+    const kodePersetujuan = cleanStr(body.kodePersetujuan, 16).replace(/\s+/g, '');
+    const passwordBaru = typeof body.passwordBaru === 'string' ? body.passwordBaru.trim() : '';
+
+    if (!nis || !kodePersetujuan || !passwordBaru) {
+      throw new BackendHttpError(
+        'NIS, Kode Persetujuan pengurus, dan kata sandi baru wajib diisi.',
+        400
+      );
+    }
+    if (passwordBaru.length < 8) {
+      throw new BackendHttpError('Kata sandi baru minimal 8 karakter.', 400);
+    }
+
+    const nisClean = nis.trim().toLowerCase();
+    const rateKey = `forgot-complete:${targetRole}:${nisClean}`;
+    const limit = checkLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      const mins = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
+      throw new BackendHttpError(
+        `Terlalu banyak percobaan kode persetujuan gagal. Coba lagi dalam ${mins} menit.`,
+        429
+      );
+    }
+
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['users', 'santri'], true);
+    }
+
+    const { users: candidates } = findForgotPasswordCandidates(
+      targetRole,
+      nisClean,
+      identifier.trim().toLowerCase()
+    );
+    const nowMs = Date.now();
+    const approvedCandidates = candidates.filter((u) => {
+      const req = u.passwordResetRequest;
+      if (!req || req.status !== 'approved' || !req.resetCodeHash) return false;
+      const expMs = parseTimestampEpochSafe(req.approvedExpiresAt);
+      return !(expMs > 0 && nowMs > expMs);
+    });
+
+    if (approvedCandidates.length === 0) {
+      throw new BackendHttpError(
+        'Akses Buat Sandi Baru belum disetujui pengurus atau sudah kedaluwarsa.',
+        403
+      );
+    }
+
+    let verifiedUser: StoredUserRecord | undefined;
+    for (const cand of approvedCandidates) {
+      const codeHash = cand.passwordResetRequest?.resetCodeHash ?? '';
+      if (codeHash && (await verifyPasswordBrowser(kodePersetujuan, codeHash))) {
+        verifiedUser = cand;
+        break;
+      }
+    }
+
+    if (!verifiedUser) {
+      const fail = recordFailedLogin(rateKey);
+      await persistAuditLogEntryCas(
+        store,
+        buildAuditEntry({
+          aksi: 'RESET_SANDI_MANDIRI_GAGAL',
+          kategori: 'Autentikasi',
+          aktorId: approvedCandidates[0].id,
+          aktorNama: approvedCandidates[0].nama,
+          aktorRole: targetRole,
+          target: `${targetRole} NIS ${nis}`,
+          detail: `Kode persetujuan reset sandi salah. Sisa percobaan: ${fail.remainingAttempts}.`,
+          status: 'ditolak',
+        })
+      );
+      throw new BackendHttpError(
+        fail.locked
+          ? 'Terlalu banyak percobaan gagal. Coba lagi dalam 10 menit.'
+          : `Kode persetujuan pengurus tidak sesuai. Sisa percobaan: ${fail.remainingAttempts}.`,
+        fail.locked ? 429 : 401
+      );
+    }
+
+    const nowIso = getJakartaNowIso();
+    const nextHash = await hashPasswordBrowser(passwordBaru);
+    const completedReq: PasswordResetRequestRecord = {
+      status: 'completed',
+      requestedAt: verifiedUser.passwordResetRequest?.requestedAt ?? nowIso,
+      requestedByNis: verifiedUser.passwordResetRequest?.requestedByNis ?? nis,
+      roleTarget: targetRole,
+      approvedAt: verifiedUser.passwordResetRequest?.approvedAt ?? null,
+      approvedBy: verifiedUser.passwordResetRequest?.approvedBy ?? null,
+      approvedExpiresAt: verifiedUser.passwordResetRequest?.approvedExpiresAt ?? null,
+      completedAt: nowIso,
+      resetCodeHash: null,
+    };
+
+    // Simpan HANYA passwordHash & status permintaan; pertahankan isActivated, isActive, santriId, relasi wali.
+    const [updatedUser] = await persistUsersPatchCas(
+      store,
+      [
+        {
+          id: verifiedUser.id,
+          passwordHash: nextHash,
+          passwordResetRequest: completedReq,
+        },
+      ],
+      { actionLabel: 'Menyimpan sandi baru' }
+    );
+
+    clearFailedLoginsForUser(store, updatedUser ?? verifiedUser);
+    revokeAllUserSessions(verifiedUser.id);
+    const publicUser = toPublicUser(updatedUser ?? verifiedUser, store);
+    const nextToken = createSessionToken(publicUser);
+
+    const auditRes = await persistAuditLogEntryCas(
+      store,
+      buildAuditEntry({
+        aksi: 'RESET_SANDI_MANDIRI_BERHASIL',
+        kategori: 'Autentikasi',
+        aktorId: verifiedUser.id,
+        aktorNama: verifiedUser.nama,
+        aktorRole: verifiedUser.role,
+        target: `${verifiedUser.nama} (${verifiedUser.kodeIdentitas})`,
+        detail:
+          'Sandi baru berhasil ditetapkan setelah persetujuan pengurus. Status aktivasi, keaktifan, santriId, dan relasi wali dipertahankan.',
+        status: 'berhasil',
+      })
+    );
+
+    return {
+      token: nextToken,
+      user: publicUser,
+      ...(auditRes.ok ? {} : { auditWarning: auditRes.error || 'Audit log gagal tersimpan.' }),
+    } as T;
   }
 
   // -------------------------------------------------------------------------
@@ -11491,6 +12156,9 @@ export async function dispatchPortalRequest<T>(
         403
       );
     }
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['users', 'santri'], true);
+    }
     const id = decodeURIComponent(resetPassMatch[1]);
     const target = store.users.find((u) => u.id === id);
     if (!target) {
@@ -11498,18 +12166,20 @@ export async function dispatchPortalRequest<T>(
     }
 
     if (!isTrueSuperadminAccount(user) && hasProtectedLeadershipRole(target)) {
-      addAuditLog(store, {
-        aksi: 'AKSES_DITOLAK_RESET_PASSWORD',
-        kategori: 'Manajemen Akun',
-        aktorId: user.id,
-        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
-        aktorRole: user.role,
-        target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
-        detail:
-          'Penolakan RBAC: Akun non-Superadmin dilarang mereset sandi akun Superadmin, Dewan Pengasuh, atau Pengurus.',
-        status: 'ditolak',
-      });
-      await persistChanges(store, ['auditLogs']).catch(() => undefined);
+      await persistAuditLogEntryCas(
+        store,
+        buildAuditEntry({
+          aksi: 'AKSES_DITOLAK_RESET_PASSWORD',
+          kategori: 'Manajemen Akun',
+          aktorId: user.id,
+          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+          aktorRole: user.role,
+          target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+          detail:
+            'Penolakan RBAC: Akun non-Superadmin dilarang mereset sandi akun Superadmin, Dewan Pengasuh, atau Pengurus.',
+          status: 'ditolak',
+        })
+      );
       throw new BackendHttpError(
         'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak mereset sandi akun Superadmin, Dewan Pengasuh, atau Pengurus.',
         403
@@ -11517,20 +12187,25 @@ export async function dispatchPortalRequest<T>(
     }
 
     const newPassword = typeof body.newPassword === 'string' ? body.newPassword.trim() : '';
-    const snapshotReset = captureCollectionSnapshot(store, ['users', 'auditLogs']);
+    let userPatch: { id: string } & Partial<StoredUserRecord>;
+    let issuedActivationCode: string | null = null;
 
     if (target.role === 'santri' || target.role === 'wali_santri') {
       if (newPassword && newPassword.length >= 8) {
-        target.passwordHash = await hashPasswordBrowser(newPassword);
-        target.isActivated = true;
-        target.activationCode = null;
-        target.mustChangePassword = false;
+        userPatch = {
+          id: target.id,
+          passwordHash: await hashPasswordBrowser(newPassword),
+        };
       } else {
         const prefix = target.role === 'santri' ? 'SNT' : 'WLI';
-        target.passwordHash = '';
-        target.isActivated = false;
-        target.mustChangePassword = true;
-        target.activationCode = generateActivationCode(prefix);
+        issuedActivationCode = generateActivationCode(prefix);
+        userPatch = {
+          id: target.id,
+          passwordHash: '',
+          isActivated: false,
+          mustChangePassword: true,
+          activationCode: issuedActivationCode,
+        };
       }
     } else {
       if (newPassword.length < 8) {
@@ -11539,27 +12214,172 @@ export async function dispatchPortalRequest<T>(
           400
         );
       }
-      target.passwordHash = await hashPasswordBrowser(newPassword);
-      target.isActivated = true;
-      target.mustChangePassword = false;
+      userPatch = {
+        id: target.id,
+        passwordHash: await hashPasswordBrowser(newPassword),
+        isActivated: true,
+        mustChangePassword: false,
+      };
     }
 
-    addAuditLog(store, {
-      aksi: 'RESET_PASSWORD_ADMIN',
-      kategori: 'Manajemen Akun',
-      aktorId: user.id,
-      aktorNama: `${user.nama} (${user.kodeIdentitas})`,
-      aktorRole: user.role,
-      target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
-      detail: target.activationCode
-        ? `Password direset oleh ${user.nama} (${user.kodeIdentitas}) dan seluruh sesi dicabut. Kode aktivasi ulang: ${target.activationCode}.`
-        : `Password baru ditetapkan oleh ${user.nama} (${user.kodeIdentitas}) dan seluruh sesi lama dicabut.`,
-      status: 'peringatan',
+    const [updatedTarget] = await persistUsersPatchCas(store, [userPatch], {
+      actionLabel: 'Mereset password akun',
     });
-
-    await persistOrThrow(store, ['users', 'auditLogs'], snapshotReset, 'Mereset password akun');
+    clearFailedLoginsForUser(store, updatedTarget ?? target);
     revokeAllUserSessions(target.id);
-    return { data: toAdminAccountView(store, target) } as T;
+
+    const auditRes = await persistAuditLogEntryCas(
+      store,
+      buildAuditEntry({
+        aksi: 'RESET_PASSWORD_ADMIN',
+        kategori: 'Manajemen Akun',
+        aktorId: user.id,
+        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+        aktorRole: user.role,
+        target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+        detail: issuedActivationCode
+          ? `Password direset oleh ${user.nama} (${user.kodeIdentitas}) dan seluruh sesi dicabut. Kode aktivasi ulang: ${issuedActivationCode}.`
+          : `Password baru ditetapkan oleh ${user.nama} (${user.kodeIdentitas}), sisa lockout dibersihkan, dan seluruh sesi lama dicabut.`,
+        status: 'peringatan',
+      })
+    );
+
+    return {
+      data: toAdminAccountView(store, updatedTarget ?? target),
+      ...(auditRes.ok ? {} : { auditWarning: auditRes.error || 'Audit log gagal tersimpan.' }),
+    } as T;
+  }
+
+  const approveResetMatch = route.match(/^\/admin\/accounts\/([^/]+)\/approve-password-reset$/);
+  if (method === 'POST' && approveResetMatch) {
+    requireRole(user, ['pengurus', 'dewan_pengasuh']);
+    if (
+      userHasRole(user, 'pengurus') &&
+      !userHasRole(user, 'dewan_pengasuh') &&
+      !hasPengurusCapability(user, 'manajemen_akun')
+    ) {
+      throw new BackendHttpError(
+        'Akses ditolak: Persetujuan lupa sandi hanya untuk wewenang Sekretaris & PSB.',
+        403
+      );
+    }
+    if (isSupabaseConfigured()) {
+      await refreshCollectionsFromSupabase(store, ['users', 'santri'], true);
+    }
+    const id = decodeURIComponent(approveResetMatch[1]);
+    const target = store.users.find((u) => u.id === id);
+    if (!target) {
+      throw new BackendHttpError('Akun pengguna tidak ditemukan.', 404);
+    }
+    if (!isTrueSuperadminAccount(user) && hasProtectedLeadershipRole(target)) {
+      await persistAuditLogEntryCas(
+        store,
+        buildAuditEntry({
+          aksi: 'AKSES_DITOLAK_SETUJUI_RESET_SANDI',
+          kategori: 'Manajemen Akun',
+          aktorId: user.id,
+          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+          aktorRole: user.role,
+          target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+          detail:
+            'Penolakan RBAC: Hanya Superadmin (ID SA-001) yang berhak menyetujui reset sandi akun pimpinan.',
+          status: 'ditolak',
+        })
+      );
+      throw new BackendHttpError(
+        'Akses ditolak: Hanya Superadmin (ID SA-001) yang berhak menyetujui reset sandi akun pimpinan.',
+        403
+      );
+    }
+
+    const decision = cleanStr(body.decision, 20).toLowerCase() === 'reject' ? 'reject' : 'approve';
+    const nowIso = getJakartaNowIso();
+    const prevReq = target.passwordResetRequest;
+    const roleTarget: 'santri' | 'wali_santri' =
+      prevReq?.roleTarget === 'wali_santri' || target.role === 'wali_santri'
+        ? 'wali_santri'
+        : 'santri';
+
+    if (decision === 'reject') {
+      const rejectedReq: PasswordResetRequestRecord = {
+        status: 'rejected',
+        requestedAt: prevReq?.requestedAt ?? nowIso,
+        requestedByNis: prevReq?.requestedByNis ?? target.kodeIdentitas,
+        roleTarget,
+        approvedAt: null,
+        approvedBy: user.nama,
+        approvedExpiresAt: null,
+        completedAt: null,
+        resetCodeHash: null,
+      };
+      const [updatedTarget] = await persistUsersPatchCas(
+        store,
+        [{ id: target.id, passwordResetRequest: rejectedReq }],
+        { actionLabel: 'Menolak permintaan lupa sandi' }
+      );
+      const auditRes = await persistAuditLogEntryCas(
+        store,
+        buildAuditEntry({
+          aksi: 'TOLAK_RESET_SANDI',
+          kategori: 'Manajemen Akun',
+          aktorId: user.id,
+          aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+          aktorRole: user.role,
+          target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+          detail: `Permintaan lupa sandi ditolak oleh ${user.nama}.`,
+          status: 'peringatan',
+        })
+      );
+      return {
+        data: toAdminAccountView(store, updatedTarget ?? target),
+        ...(auditRes.ok ? {} : { auditWarning: auditRes.error || 'Audit log gagal tersimpan.' }),
+      } as T;
+    }
+
+    const kodePersetujuan = generateSixDigitApprovalCode();
+    const resetCodeHash = await hashPasswordBrowser(kodePersetujuan);
+    const expiresAtIso = new Date(Date.now() + FORGOT_PASSWORD_APPROVAL_TTL_MS).toISOString();
+    const approvedReq: PasswordResetRequestRecord = {
+      status: 'approved',
+      requestedAt: prevReq?.requestedAt ?? nowIso,
+      requestedByNis: prevReq?.requestedByNis ?? target.kodeIdentitas,
+      roleTarget,
+      approvedAt: nowIso,
+      approvedBy: `${user.nama} (${user.kodeIdentitas})`,
+      approvedExpiresAt: expiresAtIso,
+      completedAt: null,
+      resetCodeHash,
+    };
+
+    // Pertahankan isActivated, isActive, santriId, relasi wali, dan passwordHash lama sampai pengguna selesai membuat sandi baru.
+    const [updatedTarget] = await persistUsersPatchCas(
+      store,
+      [{ id: target.id, passwordResetRequest: approvedReq }],
+      { actionLabel: 'Menyetujui permintaan lupa sandi' }
+    );
+    clearFailedLoginsForUser(store, updatedTarget ?? target);
+    revokeAllUserSessions(target.id);
+
+    const auditRes = await persistAuditLogEntryCas(
+      store,
+      buildAuditEntry({
+        aksi: 'SETUJUI_RESET_SANDI',
+        kategori: 'Manajemen Akun',
+        aktorId: user.id,
+        aktorNama: `${user.nama} (${user.kodeIdentitas})`,
+        aktorRole: user.role,
+        target: `${target.nama} (${target.kodeIdentitas} · ${target.role})`,
+        detail: `Permintaan lupa sandi disetujui oleh ${user.nama}. Status aktivasi, keaktifan, santriId, dan relasi wali dipertahankan; sesi lama dicabut & lockout dibersihkan.`,
+        status: 'berhasil',
+      })
+    );
+
+    return {
+      data: toAdminAccountView(store, updatedTarget ?? target),
+      kodePersetujuan,
+      approvedExpiresAt: expiresAtIso,
+      ...(auditRes.ok ? {} : { auditWarning: auditRes.error || 'Audit log gagal tersimpan.' }),
+    } as T;
   }
 
   const activateAccountMatch = route.match(/^\/admin\/accounts\/([^/]+)\/activate$/);

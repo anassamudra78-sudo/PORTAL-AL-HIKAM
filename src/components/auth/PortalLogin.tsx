@@ -33,6 +33,8 @@ import {
   activateAccount,
   apiRegisterWali,
   apiRequest,
+  checkForgotPasswordStatus,
+  completeForgotPassword,
   completeSantriOnboarding,
   completeStaffOnboarding,
   fetchSantriOnboardingOptions,
@@ -42,6 +44,7 @@ import {
   loginWali,
   lookupSantriByNisForWali,
   previewStaffOnboarding,
+  requestForgotPassword,
   verifySantriOnboarding,
   type SantriOnboardingOptionsResponse,
   type SantriOnboardingVerifyResponse,
@@ -50,8 +53,8 @@ import {
 } from '../../lib/api';
 
 type LoginTab = 'santri' | 'wali' | 'staf' | 'aktivasi';
-type SantriAuthMode = 'masuk' | 'buat_akun';
-type WaliAuthMode = 'masuk' | 'buat_akun';
+type SantriAuthMode = 'masuk' | 'buat_akun' | 'lupa_sandi';
+type WaliAuthMode = 'masuk' | 'buat_akun' | 'lupa_sandi';
 type StafAuthMode = 'masuk' | 'aktivasi_staf';
 
 function computeWaliUsernamePreview(fullName: string, nisAnak: string): string {
@@ -215,6 +218,32 @@ export function PortalLogin({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+
+  // Lupa Sandi -> Minta Aktivasi Pengurus
+  const [santriLoginFailed, setSantriLoginFailed] = useState(false);
+  const [waliLoginFailed, setWaliLoginFailed] = useState(false);
+  const [forgotNis, setForgotNis] = useState('');
+  const [forgotWaliUsername, setForgotWaliUsername] = useState('');
+  const [forgotStatus, setForgotStatus] = useState<
+    'idle' | 'pending' | 'approved' | 'expired' | 'rejected' | 'submitted' | 'none'
+  >('idle');
+  const [forgotMessage, setForgotMessage] = useState<string | null>(null);
+  const [forgotExpiresAt, setForgotExpiresAt] = useState<string | null>(null);
+  const [forgotCode, setForgotCode] = useState('');
+  const [forgotNewPass, setForgotNewPass] = useState('');
+  const [forgotConfirmPass, setForgotConfirmPass] = useState('');
+  const [showForgotPass1, setShowForgotPass1] = useState(false);
+  const [showForgotPass2, setShowForgotPass2] = useState(false);
+  const [forgotBusy, setForgotBusy] = useState(false);
+  const [forgotCooldownSec, setForgotCooldownSec] = useState(0);
+
+  useEffect(() => {
+    if (forgotCooldownSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setForgotCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [forgotCooldownSec]);
 
   useEffect(() => {
     let active = true;
@@ -492,6 +521,8 @@ export function PortalLogin({
 
   const switchTab = (tab: LoginTab) => {
     setActiveTab(tab);
+    setSantriLoginFailed(false);
+    setWaliLoginFailed(false);
     setError(null);
     setInfo(null);
     onClearNotice?.();
@@ -499,6 +530,7 @@ export function PortalLogin({
 
   const switchSantriMode = (mode: SantriAuthMode) => {
     setSantriMode(mode);
+    if (mode !== 'lupa_sandi') setSantriLoginFailed(false);
     setError(null);
     setInfo(null);
     onClearNotice?.();
@@ -516,9 +548,382 @@ export function PortalLogin({
       setRegWaliNisAnak(waliIdentifier.trim());
     }
     setWaliMode(mode);
+    if (mode !== 'lupa_sandi') setWaliLoginFailed(false);
     setError(null);
     setInfo(null);
     onClearNotice?.();
+  };
+
+  const openForgotPassword = (role: 'santri' | 'wali_santri', prefill: string) => {
+    const trimmed = prefill.trim();
+    const looksLikeUsername = trimmed.includes('.') || trimmed.includes('@');
+    if (role === 'wali_santri' && looksLikeUsername) {
+      setForgotNis('');
+      setForgotWaliUsername(trimmed);
+    } else {
+      setForgotNis(trimmed);
+      setForgotWaliUsername('');
+    }
+    setForgotStatus('idle');
+    setForgotMessage(null);
+    setForgotExpiresAt(null);
+    setForgotCode('');
+    setForgotNewPass('');
+    setForgotConfirmPass('');
+    setShowForgotPass1(false);
+    setShowForgotPass2(false);
+    setError(null);
+    setInfo(null);
+    onClearNotice?.();
+    if (role === 'santri') {
+      setSantriMode('lupa_sandi');
+    } else {
+      setWaliMode('lupa_sandi');
+    }
+  };
+
+  const handleRequestForgotPassword = async (
+    e: React.FormEvent,
+    role: 'santri' | 'wali_santri'
+  ) => {
+    e.preventDefault();
+    const cleanNis = forgotNis.trim();
+    if (!cleanNis) {
+      setError('Masukkan NIS santri terlebih dahulu.');
+      return;
+    }
+    setForgotBusy(true);
+    setError(null);
+    setInfo(null);
+    try {
+      const res = await requestForgotPassword({
+        role,
+        nis: cleanNis,
+        identifier:
+          role === 'wali_santri' && forgotWaliUsername.trim()
+            ? forgotWaliUsername.trim()
+            : undefined,
+      });
+      setForgotStatus(res.status);
+      setForgotMessage(res.message);
+      if (res.cooldownSeconds && res.cooldownSeconds > 0) {
+        setForgotCooldownSec(Math.ceil(res.cooldownSeconds));
+      }
+      if (res.auditWarning) {
+        console.warn('[LupaSandi] Peringatan audit:', res.auditWarning);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal mengirim permintaan reset sandi.';
+      setError(msg);
+      const matchSec = msg.match(/(\d+)\s*detik/i);
+      if (matchSec) {
+        setForgotCooldownSec(Math.max(1, Number(matchSec[1])));
+      }
+    } finally {
+      setForgotBusy(false);
+    }
+  };
+
+  const handleCheckForgotStatus = async (role: 'santri' | 'wali_santri') => {
+    const cleanNis = forgotNis.trim();
+    if (!cleanNis) {
+      setError('Masukkan NIS santri untuk mengecek status persetujuan.');
+      return;
+    }
+    setForgotBusy(true);
+    setError(null);
+    setInfo(null);
+    try {
+      const res = await checkForgotPasswordStatus({
+        role,
+        nis: cleanNis,
+        identifier:
+          role === 'wali_santri' && forgotWaliUsername.trim()
+            ? forgotWaliUsername.trim()
+            : undefined,
+      });
+      setForgotStatus(res.status);
+      setForgotMessage(res.message);
+      setForgotExpiresAt(res.approvedExpiresAt ?? null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengecek status permintaan reset sandi.');
+    } finally {
+      setForgotBusy(false);
+    }
+  };
+
+  const handleCompleteForgotPassword = async (
+    e: React.FormEvent,
+    role: 'santri' | 'wali_santri'
+  ) => {
+    e.preventDefault();
+    const cleanNis = forgotNis.trim();
+    const cleanCode = forgotCode.replace(/\D/g, '');
+    if (!cleanNis) {
+      setError('NIS santri wajib diisi.');
+      return;
+    }
+    if (cleanCode.length !== 6) {
+      setError('Masukkan 6 digit Kode Persetujuan dari Pengurus.');
+      return;
+    }
+    if (forgotNewPass.length < 8) {
+      setError('Kata sandi baru minimal 8 karakter.');
+      return;
+    }
+    if (forgotNewPass !== forgotConfirmPass) {
+      setError('Konfirmasi kata sandi baru belum cocok.');
+      return;
+    }
+    setForgotBusy(true);
+    setError(null);
+    setInfo(null);
+    try {
+      const res = await completeForgotPassword({
+        role,
+        nis: cleanNis,
+        identifier:
+          role === 'wali_santri' && forgotWaliUsername.trim()
+            ? forgotWaliUsername.trim()
+            : undefined,
+        kodePersetujuan: cleanCode,
+        passwordBaru: forgotNewPass,
+      });
+      if (res.auditWarning) {
+        console.warn('[LupaSandi] Peringatan audit selesai reset:', res.auditWarning);
+      }
+      setSantriLoginFailed(false);
+      setWaliLoginFailed(false);
+      onAuthenticated(res.user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal menyimpan kata sandi baru.');
+    } finally {
+      setForgotBusy(false);
+    }
+  };
+
+  const renderForgotPasswordPanel = (role: 'santri' | 'wali_santri') => {
+    const isApproved = forgotStatus === 'approved';
+    const isPending = forgotStatus === 'pending' || forgotStatus === 'submitted';
+    const isBadStatus = forgotStatus === 'rejected' || forgotStatus === 'expired';
+    const backAction = () =>
+      role === 'santri' ? switchSantriMode('masuk') : switchWaliMode('masuk');
+
+    return (
+      <div className="space-y-3.5">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <button
+            type="button"
+            onClick={backAction}
+            className="inline-flex items-center gap-1.5 font-semibold text-[#0B3D2E] dark:text-[#E8C55A] hover:underline cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Kembali ke Login</span>
+          </button>
+        </div>
+
+        <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-[11px] text-[#0B3D2E] dark:text-emerald-200 leading-relaxed">
+          <span className="font-bold">Lupa Sandi?</span> Masukkan{' '}
+          <span className="font-semibold">NIS Santri</span> untuk mengirim permintaan aktivasi
+          ulang ke antrean Pengurus. Data akun dan riwayat laporan Anda tetap aman tanpa daftar
+          ulang.
+        </div>
+
+        <form onSubmit={(e) => void handleRequestForgotPassword(e, role)} className="space-y-3">
+          <div>
+            <label
+              htmlFor={`forgot-nis-${role}`}
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
+            >
+              NIS Santri
+            </label>
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400 pointer-events-none">
+                <Hash className="w-4 h-4" />
+              </span>
+              <input
+                id={`forgot-nis-${role}`}
+                type="text"
+                required
+                value={forgotNis}
+                onChange={(e) => setForgotNis(e.target.value)}
+                placeholder="Contoh: 0131"
+                className={uniformInputClass}
+              />
+            </div>
+          </div>
+
+          {role === 'wali_santri' && (
+            <div>
+              <label
+                htmlFor="forgot-wali-username"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
+              >
+                Username Wali (opsional)
+              </label>
+              <div className="relative">
+                <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400 pointer-events-none">
+                  <User className="w-4 h-4" />
+                </span>
+                <input
+                  id="forgot-wali-username"
+                  type="text"
+                  value={forgotWaliUsername}
+                  onChange={(e) => setForgotWaliUsername(e.target.value)}
+                  placeholder="Isi jika 1 anak memiliki 2 akun wali"
+                  className={uniformInputClass}
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <button
+              type="submit"
+              disabled={forgotBusy || forgotCooldownSec > 0}
+              className={`${primaryButtonClass} flex-1`}
+            >
+              <span>
+                {forgotBusy
+                  ? 'Memproses...'
+                  : forgotCooldownSec > 0
+                  ? `Tunggu ${forgotCooldownSec} dtk`
+                  : 'Kirim Permintaan ke Pengurus'}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={forgotBusy}
+              onClick={() => void handleCheckForgotStatus(role)}
+              className="px-3.5 py-2.5 rounded-xl border border-[#0B3D2E]/25 dark:border-[#D4AF37]/35 bg-white dark:bg-[#0D201A] text-xs font-semibold text-[#0B3D2E] dark:text-[#E8C55A] hover:bg-emerald-50 dark:hover:bg-[#132B23] cursor-pointer disabled:opacity-60 whitespace-nowrap inline-flex items-center justify-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${forgotBusy ? 'animate-spin' : ''}`} />
+              <span>Cek Status</span>
+            </button>
+          </div>
+        </form>
+
+        {forgotMessage && (
+          <div
+            className={`p-3 rounded-xl border text-[11px] leading-relaxed ${
+              isApproved
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-[#0B3D2E] dark:text-emerald-200'
+                : isPending
+                ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-700/70 text-[#855200] dark:text-amber-200'
+                : isBadStatus
+                ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
+                : 'bg-slate-50 dark:bg-[#0A1914] border-slate-200 dark:border-[#1E3B31] text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            <div className="font-medium">{forgotMessage}</div>
+            {isApproved && forgotExpiresAt && (
+              <div className="mt-1 text-[10px] opacity-85">
+                Berlaku sampai: {new Date(forgotExpiresAt).toLocaleString('id-ID')}
+              </div>
+            )}
+          </div>
+        )}
+
+        {isApproved && (
+          <form
+            onSubmit={(e) => void handleCompleteForgotPassword(e, role)}
+            className="p-3.5 rounded-2xl border border-[#D4AF37]/50 bg-[#FFFDF5] dark:bg-[#0B2019] space-y-3"
+          >
+            <div className="flex items-center gap-2 text-xs font-bold text-[#0B3D2E] dark:text-[#E8C55A]">
+              <KeyRound className="w-4 h-4 shrink-0" />
+              <span>Buat Sandi Baru</span>
+            </div>
+
+            <div>
+              <label
+                htmlFor={`forgot-code-${role}`}
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
+              >
+                Kode Persetujuan Pengurus (6 digit)
+              </label>
+              <input
+                id={`forgot-code-${role}`}
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                required
+                value={forgotCode}
+                onChange={(e) => setForgotCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="Masukkan 6 digit kode dari Pengurus"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-[#214237] bg-white dark:bg-[#0A1914] text-sm font-mono tracking-[0.25em] text-[#0B3D2E] dark:text-[#E8C55A] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/50"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor={`forgot-new-pass-${role}`}
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
+              >
+                Kata Sandi Baru (min. 8 karakter)
+              </label>
+              <div className="relative">
+                <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400 pointer-events-none">
+                  <Lock className="w-4 h-4" />
+                </span>
+                <input
+                  id={`forgot-new-pass-${role}`}
+                  type={showForgotPass1 ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  value={forgotNewPass}
+                  onChange={(e) => setForgotNewPass(e.target.value)}
+                  placeholder="Minimal 8 karakter"
+                  className={uniformInputClass}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowForgotPass1((v) => !v)}
+                  className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer"
+                >
+                  {showForgotPass1 ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor={`forgot-confirm-pass-${role}`}
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
+              >
+                Konfirmasi Kata Sandi Baru
+              </label>
+              <div className="relative">
+                <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400 pointer-events-none">
+                  <Lock className="w-4 h-4" />
+                </span>
+                <input
+                  id={`forgot-confirm-pass-${role}`}
+                  type={showForgotPass2 ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  value={forgotConfirmPass}
+                  onChange={(e) => setForgotConfirmPass(e.target.value)}
+                  placeholder="Ulangi kata sandi baru"
+                  className={uniformInputClass}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowForgotPass2((v) => !v)}
+                  className="absolute inset-y-0 right-0 min-w-[44px] px-3 flex items-center justify-center text-slate-400 hover:text-[#0B3D2E] dark:hover:text-[#E8C55A] cursor-pointer"
+                >
+                  {showForgotPass2 ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <button type="submit" disabled={forgotBusy} className={primaryButtonClass}>
+              <span>{forgotBusy ? 'Menyimpan...' : 'Simpan Sandi Baru & Masuk'}</span>
+              <ArrowRight className="w-4 h-4 text-[#E8C55A] shrink-0" />
+            </button>
+          </form>
+        )}
+      </div>
+    );
   };
 
   const handleSetupPasscode = async (e: React.FormEvent) => {
@@ -620,8 +1025,10 @@ export function PortalLogin({
     setSubmitting(true);
     try {
       const user = await loginSantri(santriIdentifier, santriPassword);
+      setSantriLoginFailed(false);
       onAuthenticated(user);
     } catch (err) {
+      setSantriLoginFailed(true);
       setError(err instanceof Error ? err.message : 'Autentikasi santri gagal.');
     } finally {
       setSubmitting(false);
@@ -700,8 +1107,10 @@ export function PortalLogin({
     setSubmitting(true);
     try {
       const user = await loginWali(waliIdentifier, waliPassword);
+      setWaliLoginFailed(false);
       onAuthenticated(user);
     } catch (err) {
+      setWaliLoginFailed(true);
       setError(err instanceof Error ? err.message : 'Autentikasi wali santri gagal.');
     } finally {
       setSubmitting(false);
@@ -1133,7 +1542,26 @@ export function PortalLogin({
                   <ArrowRight className="w-4 h-4 text-[#E8C55A] shrink-0" />
                 </button>
 
-                <div className="pt-1 lg:pt-0 lg:mt-2 text-center text-xs lg:text-xs text-slate-600 dark:text-slate-300">
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={() => openForgotPassword('santri', santriIdentifier)}
+                    className={`inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                      santriLoginFailed
+                        ? 'w-full px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/70 text-[#855200] dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+                        : 'text-[#0B3D2E] dark:text-[#E8C55A] hover:underline'
+                    }`}
+                  >
+                    <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {santriLoginFailed
+                        ? 'Lupa sandi? Minta aktivasi ke Pengurus →'
+                        : 'Lupa Sandi?'}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="pt-1 lg:pt-0 lg:mt-1 text-center text-xs lg:text-xs text-slate-600 dark:text-slate-300">
                   Santri baru belum punya akun?{' '}
                   <button
                     type="button"
@@ -1145,6 +1573,8 @@ export function PortalLogin({
                 </div>
               </form>
             )}
+
+            {santriMode === 'lupa_sandi' && renderForgotPasswordPanel('santri')}
 
             {santriMode === 'buat_akun' && (
               <div className="space-y-3.5">
@@ -1602,7 +2032,26 @@ export function PortalLogin({
                   <ArrowRight className="w-4 h-4 text-[#E8C55A] shrink-0" />
                 </button>
 
-                <div className="pt-1 lg:pt-0 lg:mt-2 text-center text-xs lg:text-xs text-slate-600 dark:text-slate-300 flex flex-col items-center gap-0.5">
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={() => openForgotPassword('wali_santri', waliIdentifier)}
+                    className={`inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                      waliLoginFailed
+                        ? 'w-full px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/70 text-[#855200] dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+                        : 'text-[#0B3D2E] dark:text-[#E8C55A] hover:underline'
+                    }`}
+                  >
+                    <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {waliLoginFailed
+                        ? 'Lupa sandi? Minta aktivasi ke Pengurus →'
+                        : 'Lupa Sandi?'}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="pt-1 lg:pt-0 lg:mt-1 text-center text-xs lg:text-xs text-slate-600 dark:text-slate-300 flex flex-col items-center gap-0.5">
                   <span>Wali santri belum punya akun?</span>
                   <button
                     type="button"
@@ -1614,6 +2063,8 @@ export function PortalLogin({
                 </div>
               </form>
             )}
+
+            {waliMode === 'lupa_sandi' && renderForgotPasswordPanel('wali_santri')}
 
             {waliMode === 'buat_akun' && (
               <form onSubmit={handleRegisterWali} className="space-y-3.5">
