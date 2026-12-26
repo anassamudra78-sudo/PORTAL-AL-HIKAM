@@ -6,16 +6,43 @@ export type SheetsLogCollection =
   | 'attendance_logs'
   | 'permissions_logs';
 
+export interface AuditSheetPayload {
+  id: string;
+  ts: string;
+  actor: string;
+  role: string;
+  action: string;
+  key: string;
+  meta_json: string;
+}
+
+export interface SheetsCanonicalLogInput {
+  id: string;
+  ts?: string;
+  actor?: string;
+  role?: string;
+  action: string;
+  key: string;
+  meta?: Record<string, unknown>;
+  meta_json?: string;
+}
+
+export interface SheetsAuditOptions {
+  key?: string;
+  meta?: Record<string, unknown>;
+}
+
 interface SheetsConfig {
   url: string;
-  token: string;
+  token?: string;
 }
 
 const SHEETS_REQUEST_TIMEOUT_MS = 6_000;
 const MAX_STRING_LENGTH = 1_000;
-const MAX_SENT_AUDIT_IDS = 500;
+const MAX_META_JSON_LENGTH = 8_000;
+const MAX_SENT_LOG_IDS = 1_000;
 
-const sentAuditLogIds = new Set<string>();
+const sentSheetLogIds = new Set<string>();
 let hasWarnedFailure = false;
 
 function readEnvValue(key: 'VITE_SHEETS_WEBAPP_URL' | 'VITE_SHEETS_TOKEN'): string {
@@ -41,11 +68,11 @@ function isValidHttpUrl(value: string): boolean {
 
 function getSheetsConfig(): SheetsConfig | null {
   const url = readEnvValue('VITE_SHEETS_WEBAPP_URL');
-  const token = readEnvValue('VITE_SHEETS_TOKEN');
-  if (!url || !token || !isValidHttpUrl(url)) {
+  if (!url || !isValidHttpUrl(url)) {
     return null;
   }
-  return { url, token };
+  const token = readEnvValue('VITE_SHEETS_TOKEN');
+  return token ? { url, token } : { url };
 }
 
 export function isSheetsLoggingEnabled(): boolean {
@@ -79,37 +106,90 @@ function sanitizeStringField(value: unknown, maxLength = MAX_STRING_LENGTH): str
   return sanitized;
 }
 
-function sanitizePayloadValue(value: unknown, depth = 0): unknown {
-  if (depth > 3) return '[truncated]';
+function isSensitiveKey(key: string): boolean {
+  const lowerKey = key.toLowerCase();
+  return (
+    lowerKey.includes('password') ||
+    lowerKey.includes('passcode') ||
+    lowerKey.includes('secret') ||
+    lowerKey.includes('token') ||
+    lowerKey.includes('kodeaktivasi') ||
+    lowerKey.includes('kodepersetujuan') ||
+    lowerKey.includes('foto') ||
+    lowerKey.includes('photo') ||
+    lowerKey.includes('avatar') ||
+    lowerKey.includes('base64')
+  );
+}
+
+function sanitizePayloadValue(
+  value: unknown,
+  depth = 0,
+  seen: WeakSet<object> = new WeakSet()
+): unknown {
+  if (depth > 4) return '[truncated]';
   if (value === null || value === undefined) return value;
-  if (typeof value === 'boolean' || typeof value === 'number') return value;
+  if (typeof value === 'boolean' || typeof value === 'number') {
+    return Number.isFinite(value) || typeof value === 'boolean' ? value : String(value);
+  }
+  if (typeof value === 'bigint') return value.toString();
   if (typeof value === 'string') return sanitizeStringField(value);
+  if (value instanceof Error) {
+    return sanitizeStringField(value.message || value.name);
+  }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? '' : value.toISOString();
+  }
+  if (typeof value !== 'object') {
+    return '';
+  }
+
+  if (seen.has(value)) {
+    return '[circular]';
+  }
+  seen.add(value);
+
   if (Array.isArray(value)) {
-    return value.slice(0, 50).map((item) => sanitizePayloadValue(item, depth + 1));
+    return value.slice(0, 50).map((item) => sanitizePayloadValue(item, depth + 1, seen));
   }
-  if (typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      const lowerKey = k.toLowerCase();
-      if (
-        lowerKey.includes('password') ||
-        lowerKey.includes('passcode') ||
-        lowerKey.includes('secret') ||
-        lowerKey.includes('token') ||
-        lowerKey.includes('kodeaktivasi') ||
-        lowerKey.includes('kodepersetujuan') ||
-        lowerKey.includes('foto') ||
-        lowerKey.includes('photo') ||
-        lowerKey.includes('avatar') ||
-        lowerKey.includes('base64')
-      ) {
-        continue;
-      }
-      out[k] = sanitizePayloadValue(v, depth + 1);
+
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (isSensitiveKey(k) || v === undefined) {
+      continue;
     }
-    return out;
+    out[k] = sanitizePayloadValue(v, depth + 1, seen);
   }
-  return '';
+  return out;
+}
+
+export function safeStringifyMeta(value: unknown, maxLength = MAX_META_JSON_LENGTH): string {
+  try {
+    const sanitized =
+      typeof value === 'string'
+        ? (() => {
+            const trimmed = value.trim();
+            if (!trimmed) return {};
+            try {
+              return sanitizePayloadValue(JSON.parse(trimmed));
+            } catch {
+              return { raw: sanitizeStringField(trimmed, MAX_STRING_LENGTH) };
+            }
+          })()
+        : sanitizePayloadValue(value ?? {});
+
+    const json = JSON.stringify(sanitized ?? {});
+    if (typeof json !== 'string') return '{}';
+    if (json.length <= maxLength) return json;
+
+    return JSON.stringify({
+      truncated: true,
+      originalLength: json.length,
+      preview: json.slice(0, Math.max(0, maxLength - 80)),
+    });
+  } catch {
+    return JSON.stringify({ serializationError: true });
+  }
 }
 
 export function sanitizeAuditLogForSheets(entry: AuditLogRecord): AuditLogRecord {
@@ -127,14 +207,79 @@ export function sanitizeAuditLogForSheets(entry: AuditLogRecord): AuditLogRecord
   };
 }
 
-function recordSentAuditId(id: string): boolean {
+export function mapAuditLogToSheetPayload(
+  entry: AuditLogRecord,
+  options?: SheetsAuditOptions
+): AuditSheetPayload {
+  const clean = sanitizeAuditLogForSheets(entry);
+  const explicitKey =
+    options?.key && typeof options.key === 'string' ? sanitizeStringField(options.key, 300) : '';
+  const fallbackKey = sanitizeStringField(
+    clean.target || `${clean.kategori}:${clean.aksi}` || clean.id,
+    300
+  );
+
+  const metaObject: Record<string, unknown> = {
+    kategori: clean.kategori,
+    aktorId: clean.aktorId,
+    target: clean.target,
+    detail: clean.detail,
+    status: clean.status,
+  };
+
+  if (options?.meta && typeof options.meta === 'object') {
+    for (const [k, v] of Object.entries(options.meta)) {
+      if (isSensitiveKey(k) || v === undefined) continue;
+      metaObject[k] = v;
+    }
+  }
+
+  return {
+    id: clean.id,
+    ts: clean.waktu || new Date().toISOString(),
+    actor: clean.aktorNama || clean.aktorId || 'sistem',
+    role: clean.aktorRole || 'sistem',
+    action: clean.aksi || clean.kategori || 'AUDIT',
+    key: explicitKey || fallbackKey,
+    meta_json: safeStringifyMeta(metaObject),
+  };
+}
+
+export function mapCanonicalSheetPayload(input: SheetsCanonicalLogInput): AuditSheetPayload {
+  const id = sanitizeStringField(input.id, 120);
+  const ts = sanitizeStringField(input.ts, 80) || new Date().toISOString();
+  const actor = sanitizeStringField(input.actor || 'sistem', 180) || 'sistem';
+  const role = sanitizeStringField(input.role || 'sistem', 60) || 'sistem';
+  const action = sanitizeStringField(input.action || 'LOG', 160) || 'LOG';
+  const key = sanitizeStringField(input.key || id, 300) || id;
+
+  const metaSource =
+    input.meta !== undefined
+      ? input.meta
+      : input.meta_json !== undefined
+      ? input.meta_json
+      : {};
+
+  return {
+    id,
+    ts,
+    actor,
+    role,
+    action,
+    key,
+    meta_json: safeStringifyMeta(metaSource),
+  };
+}
+
+function recordSentLogId(collection: SheetsLogCollection, id: string): boolean {
   if (!id) return false;
-  if (sentAuditLogIds.has(id)) return false;
-  sentAuditLogIds.add(id);
-  if (sentAuditLogIds.size > MAX_SENT_AUDIT_IDS) {
-    const oldest = sentAuditLogIds.values().next().value;
+  const dedupeKey = `${collection}:${id}`;
+  if (sentSheetLogIds.has(dedupeKey)) return false;
+  sentSheetLogIds.add(dedupeKey);
+  if (sentSheetLogIds.size > MAX_SENT_LOG_IDS) {
+    const oldest = sentSheetLogIds.values().next().value;
     if (oldest !== undefined) {
-      sentAuditLogIds.delete(oldest);
+      sentSheetLogIds.delete(oldest);
     }
   }
   return true;
@@ -150,12 +295,28 @@ export function appendSheetLog(
   }
 
   const sanitizedPayload = sanitizePayloadValue(payload) as Record<string, unknown>;
-  const body = JSON.stringify({
-    token: config.token,
+  if ('meta_json' in sanitizedPayload) {
+    sanitizedPayload.meta_json = safeStringifyMeta(payload.meta_json);
+  } else if ('meta' in sanitizedPayload) {
+    sanitizedPayload.meta_json = safeStringifyMeta(payload.meta);
+    delete sanitizedPayload.meta;
+  }
+
+  const bodyObject: Record<string, unknown> = {
     action: 'append',
     collection,
     payload: sanitizedPayload,
-  });
+  };
+  if (config.token) {
+    bodyObject.token = config.token;
+  }
+
+  let body: string;
+  try {
+    body = JSON.stringify(bodyObject);
+  } catch {
+    return;
+  }
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timeoutId =
@@ -192,13 +353,30 @@ export function appendSheetLog(
     });
 }
 
-export function appendAuditLogToSheets(entry: AuditLogRecord): void {
+export function appendLogToSheets(
+  collection: SheetsLogCollection,
+  payload: SheetsCanonicalLogInput
+): void {
+  if (!isSheetsLoggingEnabled() || !payload || typeof payload.id !== 'string') {
+    return;
+  }
+  if (!recordSentLogId(collection, payload.id)) {
+    return;
+  }
+  const canonicalPayload = mapCanonicalSheetPayload(payload);
+  appendSheetLog(collection, canonicalPayload as unknown as Record<string, unknown>);
+}
+
+export function appendAuditLogToSheets(
+  entry: AuditLogRecord,
+  options?: SheetsAuditOptions
+): void {
   if (!isSheetsLoggingEnabled() || !entry || typeof entry.id !== 'string') {
     return;
   }
-  if (!recordSentAuditId(entry.id)) {
+  if (!recordSentLogId('audit_logs', entry.id)) {
     return;
   }
-  const cleanEntry = sanitizeAuditLogForSheets(entry);
-  appendSheetLog('audit_logs', cleanEntry as unknown as Record<string, unknown>);
+  const sheetPayload = mapAuditLogToSheetPayload(entry, options);
+  appendSheetLog('audit_logs', sheetPayload as unknown as Record<string, unknown>);
 }

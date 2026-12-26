@@ -1,5 +1,5 @@
 import { fetchMatchedDeviceTokensForRoles } from '../../utils/pushNotifications';
-import { appendAuditLogToSheets } from '../sheetsAdapter';
+import { appendAuditLogToSheets, type SheetsAuditOptions } from '../sheetsAdapter';
 import {
   COLLECTION_KEYS,
   createDefaultSeedData,
@@ -853,7 +853,8 @@ export function buildAuditEntry(
 
 export function addAuditLog(
   state: PortalStoreState,
-  entry: Omit<AuditLogRecord, 'id' | 'waktu'>
+  entry: Omit<AuditLogRecord, 'id' | 'waktu'>,
+  sheetsOptions?: SheetsAuditOptions
 ): AuditLogRecord {
   const log: AuditLogRecord = {
     id: `aud-${randomHex(4)}`,
@@ -864,20 +865,28 @@ export function addAuditLog(
   if (state.auditLogs.length > 200) {
     state.auditLogs.length = 200;
   }
-  appendAuditLogToSheets(log);
+  appendAuditLogToSheets(log, sheetsOptions);
   return log;
 }
 
 export async function persistAuditLogEntryCas(
   state: PortalStoreState,
   entry: AuditLogRecord,
-  options: { throwOnError?: boolean } = {}
+  options: {
+    throwOnError?: boolean;
+    sheetsKey?: string;
+    sheetsMeta?: Record<string, unknown>;
+  } = {}
 ): Promise<{ ok: boolean; error?: string }> {
+  const sheetsOptions: SheetsAuditOptions | undefined =
+    options.sheetsKey || options.sheetsMeta
+      ? { key: options.sheetsKey, meta: options.sheetsMeta }
+      : undefined;
   if (!isSupabaseConfigured()) {
     state.auditLogs.unshift(entry);
     if (state.auditLogs.length > 200) state.auditLogs.length = 200;
     writeStateToLocalStorage(state);
-    appendAuditLogToSheets(entry);
+    appendAuditLogToSheets(entry, sheetsOptions);
     return { ok: true };
   }
 
@@ -930,7 +939,7 @@ export async function persistAuditLogEntryCas(
                 lastKeySyncAt.set('auditLogs', Date.now());
                 writeStateToLocalStorage(state);
               }
-              appendAuditLogToSheets(entry);
+              appendAuditLogToSheets(entry, sheetsOptions);
               return { ok: true };
             }
             lastError = 'Konflik versi audit log (updated_at berubah).';
@@ -971,7 +980,7 @@ export async function persistAuditLogEntryCas(
                 lastKeySyncAt.set('auditLogs', Date.now());
                 writeStateToLocalStorage(state);
               }
-              appendAuditLogToSheets(entry);
+              appendAuditLogToSheets(entry, sheetsOptions);
               return { ok: true };
             }
             lastError = 'Konflik inisialisasi audit log.';

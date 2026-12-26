@@ -12,6 +12,7 @@
  * ../../components/liburan/liburanTimeValidation, ../../shared/relations, ../../shared/types.
  */
 
+import { appendLogToSheets } from '../sheetsAdapter';
 import {
   computeLiburanPercentage,
   evaluateLiburanItemTimeWindow,
@@ -3153,12 +3154,37 @@ export async function handleSantriRoutes<T>(
         isUzurToggle: true,
       });
 
+      const holidayUzurAction = isAuthorizedCorrection
+        ? isSuperadmin && body.superadminOverride === true
+          ? 'OVERRIDE_CHECKLIST_LIBURAN'
+          : 'KOREKSI_CHECKLIST_LIBURAN'
+        : 'CHECKLIST_LIBURAN_UZUR';
+      appendLogToSheets('holiday_logs', {
+        id: genId('hol'),
+        ts: nowIso,
+        actor: user.nama || user.id || 'sistem',
+        role: user.role || 'sistem',
+        action: holidayUzurAction,
+        key: `${santri.id}|${tanggal}|${UZUR_SENTINEL_KEGIATAN_ID}`,
+        meta: {
+          laporanId: savedUzur.id,
+          periodeLiburanId: savedUzur.periodeLiburanId,
+          santriId: santri.id,
+          namaSantri: santri.nama,
+          tanggal,
+          kegiatanId: UZUR_SENTINEL_KEGIATAN_ID,
+          namaKegiatan: 'Status Berhalangan (Uzur)',
+          prevValue: prevUzur ? 'Aktif' : 'Nonaktif',
+          nextValue: uzurAktif ? 'Aktif' : 'Nonaktif',
+          isAuthorizedCorrection,
+          superadminOverride: isSuperadmin && body.superadminOverride === true,
+          catatan: catatan || null,
+        },
+      });
+
       if (isAuthorizedCorrection) {
         const auditEntry = buildAuditEntry({
-          aksi:
-            isSuperadmin && body.superadminOverride === true
-              ? 'OVERRIDE_CHECKLIST_LIBURAN'
-              : 'KOREKSI_CHECKLIST_LIBURAN',
+          aksi: holidayUzurAction,
           kategori: 'Mode Liburan',
           aktorId: user.id,
           aktorNama: user.nama,
@@ -3169,7 +3195,21 @@ export async function handleSantriRoutes<T>(
           } -> ${uzurAktif ? 'Aktif' : 'Nonaktif'}. Catatan: ${catatan}`,
           status: 'berhasil',
         });
-        await persistAuditLogEntryCas(store, auditEntry);
+        await persistAuditLogEntryCas(store, auditEntry, {
+          sheetsKey: `${santri.id}|${tanggal}|${UZUR_SENTINEL_KEGIATAN_ID}`,
+          sheetsMeta: {
+            periodeLiburanId: uzurDelta.periodeLiburanId,
+            santriId: santri.id,
+            namaSantri: santri.nama,
+            tanggal,
+            kegiatanId: UZUR_SENTINEL_KEGIATAN_ID,
+            namaKegiatan: 'Status Berhalangan (Uzur)',
+            prevValue: prevUzur ? 'Aktif' : 'Nonaktif',
+            nextValue: uzurAktif ? 'Aktif' : 'Nonaktif',
+            superadminOverride: isSuperadmin && body.superadminOverride === true,
+            catatan,
+          },
+        });
       }
 
       return { data: savedUzur } as T;
@@ -3287,15 +3327,41 @@ export async function handleSantriRoutes<T>(
       isUzurToggle: false,
     });
 
+    const holidayItemAction = isAuthorizedCorrection
+      ? isSuperadmin && body.superadminOverride === true
+        ? 'OVERRIDE_CHECKLIST_LIBURAN'
+        : 'KOREKSI_CHECKLIST_LIBURAN'
+      : 'CHECKLIST_LIBURAN';
+    appendLogToSheets('holiday_logs', {
+      id: genId('hol'),
+      ts: nowIso,
+      actor: user.nama || user.id || 'sistem',
+      role: user.role || 'sistem',
+      action: holidayItemAction,
+      key: `${santri.id}|${tanggal}|${kegiatan.id}`,
+      meta: {
+        laporanId: savedItem.id,
+        periodeLiburanId: savedItem.periodeLiburanId,
+        santriId: santri.id,
+        namaSantri: santri.nama,
+        tanggal,
+        kegiatanId: kegiatan.id,
+        namaKegiatan: kegiatan.nama,
+        prevStatus: prevStatus || null,
+        nextStatus: savedItem.status,
+        alasan: alasanValid || null,
+        isAuthorizedCorrection,
+        superadminOverride: isSuperadmin && body.superadminOverride === true,
+        catatan: catatan || null,
+      },
+    });
+
     if (isAuthorizedCorrection) {
       const prevLabel = prevStatus === 'sudah' ? 'Sudah dilaksanakan' : 'Tidak dilaksanakan';
       const nextLabel = status === 'sudah' ? 'Sudah dilaksanakan' : 'Tidak dilaksanakan';
       const reasonDetail = alasanValid ? ` (Alasan: ${alasanValid})` : '';
       const auditEntry = buildAuditEntry({
-        aksi:
-          isSuperadmin && body.superadminOverride === true
-            ? 'OVERRIDE_CHECKLIST_LIBURAN'
-            : 'KOREKSI_CHECKLIST_LIBURAN',
+        aksi: holidayItemAction,
         kategori: 'Mode Liburan',
         aktorId: user.id,
         aktorNama: user.nama,
@@ -3304,7 +3370,22 @@ export async function handleSantriRoutes<T>(
         detail: `Koreksi manual ${kegiatan.nama}: ${prevLabel} -> ${nextLabel}${reasonDetail}. Catatan: ${catatan}`,
         status: 'berhasil',
       });
-      await persistAuditLogEntryCas(store, auditEntry);
+      await persistAuditLogEntryCas(store, auditEntry, {
+        sheetsKey: `${santri.id}|${tanggal}|${kegiatan.id}`,
+        sheetsMeta: {
+          periodeLiburanId: itemDelta.periodeLiburanId,
+          santriId: santri.id,
+          namaSantri: santri.nama,
+          tanggal,
+          kegiatanId: kegiatan.id,
+          namaKegiatan: kegiatan.nama,
+          prevValue: prevLabel,
+          nextValue: nextLabel,
+          alasan: alasanValid || null,
+          superadminOverride: isSuperadmin && body.superadminOverride === true,
+          catatan,
+        },
+      });
     }
 
     return { data: savedItem } as T;

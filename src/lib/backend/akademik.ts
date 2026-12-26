@@ -10,6 +10,7 @@
  * One-way DAG: imports only from ./core, ../defaultSeedData, ../../shared/relations, ../../shared/types.
  */
 
+import { appendLogToSheets } from '../sheetsAdapter';
 import {
   createDefaultRaporConfig,
   getJakartaNowIso,
@@ -790,6 +791,25 @@ export async function handleAkademikRoutes<T>(
 
     store.absensi.unshift(record);
     await persistOrThrow(store, ['absensi'], snapshotAbsensi, 'Menyimpan absensi');
+    appendLogToSheets('attendance_logs', {
+      id: genId('att'),
+      ts: getJakartaNowIso(),
+      actor: user.nama || user.id || 'sistem',
+      role: user.role || 'sistem',
+      action: 'SIMPAN_ABSENSI',
+      key: `${record.santriId}|${record.tanggal}|${record.kelasId}`,
+      meta: {
+        absensiId: record.id,
+        santriId: record.santriId,
+        namaSantri: record.namaSantri,
+        kelasId: record.kelasId,
+        namaKelas: record.namaKelas,
+        tanggal: record.tanggal,
+        sesi: record.sesi,
+        status: record.status,
+        keterangan: record.keterangan,
+      },
+    });
     return { data: record } as T;
   }
 
@@ -903,6 +923,29 @@ export async function handleAkademikRoutes<T>(
       snapshotBatch,
       'Menyimpan absensi kelas'
     );
+    appendLogToSheets('attendance_logs', {
+      id: genId('att'),
+      ts: getJakartaNowIso(),
+      actor: user.nama || user.id || 'sistem',
+      role: user.role || 'sistem',
+      action: 'SIMPAN_ABSENSI_KELAS',
+      key: `${kelas.id}|${tanggal}|${kitabObj?.id || kitabId || namaKitab}`,
+      meta: {
+        kelasId: kelas.id,
+        namaKelas: kelas.namaKelas,
+        tanggal,
+        waktuCatat,
+        kitabId: kitabObj?.id || kitabId || null,
+        namaKitab,
+        totalSantri: savedRecords.length,
+        rekap: {
+          hadir: hadirCount,
+          izin: izinCount,
+          sakit: sakitCount,
+          alpa: alpaCount,
+        },
+      },
+    });
     return { data: savedRecords, waktuCatat } as T;
   }
 

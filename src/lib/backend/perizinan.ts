@@ -11,6 +11,7 @@
  * ../../shared/relations, ../../shared/types.
  */
 
+import { appendLogToSheets } from '../sheetsAdapter';
 import { getJakartaNowIso, type PortalStoreState } from '../defaultSeedData';
 import { normalizeRefId } from '../../shared/relations';
 import {
@@ -261,6 +262,38 @@ export async function handlePerizinanRoutes<T>(
       });
     }
     await persistOrThrow(store, izinDirty, izinSnapshot, 'Menyimpan pengajuan izin');
+    appendLogToSheets('permissions_logs', {
+      id: genId('prm'),
+      ts: record.tanggalPengajuan || getJakartaNowIso(),
+      actor: autoApproved
+        ? user.jabatan
+          ? `${user.nama} (${user.jabatan})`
+          : user.nama
+        : diajukanOlehLabel,
+      role: isWaliSubmission ? 'wali_santri' : user.role,
+      action: autoApproved
+        ? 'PENGAJUAN_DAN_PERSETUJUAN_IZIN'
+        : isWaliSubmission
+        ? 'PENGAJUAN_IZIN_WALI'
+        : 'PENGAJUAN_IZIN',
+      key: `${record.kodeIzin}|${record.santriId}`,
+      meta: {
+        izinId: record.id,
+        kodeIzin: record.kodeIzin,
+        santriId: record.santriId,
+        namaSantri: record.namaSantri,
+        nisSantri: record.nisSantri,
+        asrama: record.asrama,
+        jenisIzin: record.jenisIzin,
+        tujuan: record.tujuan,
+        alasan: record.alasan,
+        penjemput: record.penjemput,
+        status: record.status,
+        sumberPengajuan: record.sumberPengajuan,
+        waktuKeluarRencana: record.waktuKeluarRencana,
+        batasKembali: record.batasKembali,
+      },
+    });
     fireAndForgetPushNotification({
       title: autoApproved
         ? `Izin Santri Dicatat: ${record.namaSantri}`
@@ -339,6 +372,25 @@ export async function handlePerizinanRoutes<T>(
       snapshotDecision,
       'Menyimpan keputusan izin'
     );
+    appendLogToSheets('permissions_logs', {
+      id: genId('prm'),
+      ts: getJakartaNowIso(),
+      actor: user.jabatan ? `${user.nama} (${user.jabatan})` : user.nama,
+      role: user.role,
+      action: decision === 'disetujui' ? 'PERSETUJUAN_IZIN' : 'PENOLAKAN_IZIN',
+      key: `${izin.kodeIzin}|${izin.santriId}`,
+      meta: {
+        izinId: izin.id,
+        kodeIzin: izin.kodeIzin,
+        santriId: izin.santriId,
+        namaSantri: izin.namaSantri,
+        nisSantri: izin.nisSantri,
+        jenisIzin: izin.jenisIzin,
+        status: izin.status,
+        disetujuiOleh: izin.disetujuiOleh,
+        catatanPetugas: catatan || null,
+      },
+    });
     fireAndForgetPushNotification({
       title:
         decision === 'disetujui'
@@ -528,6 +580,33 @@ export async function handlePerizinanRoutes<T>(
       snapshotGateOut,
       'Menyimpan izin keluar gerbang'
     );
+    appendLogToSheets('permissions_logs', {
+      id: genId('prm'),
+      ts: getJakartaNowIso(),
+      actor: petugasNama,
+      role: user.role,
+      action: isLiburanMode
+        ? metode === 'manual'
+          ? 'VERIFIKASI_MANUAL_LIBURAN_KELUAR'
+          : 'VERIFIKASI_LIBURAN_KELUAR'
+        : metode === 'manual'
+        ? 'VERIFIKASI_MANUAL_KELUAR'
+        : 'VERIFIKASI_KELUAR',
+      key: `${record.kodeIzin}|${record.santriId}`,
+      meta: {
+        izinId: record.id,
+        kodeIzin: record.kodeIzin,
+        santriId: record.santriId,
+        namaSantri: record.namaSantri,
+        nisSantri: record.nisSantri,
+        jenisIzin: record.jenisIzin,
+        metode,
+        waktuKeluarAktual: waktuAktual,
+        batasKembali,
+        status: record.status,
+        isLiburanMode,
+      },
+    });
     fireAndForgetPushNotification({
       title: `Santri Keluar Pondok: ${record.namaSantri}`,
       body: `${record.alasan} (${record.kodeIzin}) — tercatat keluar pada ${waktuAktual}. Batas kembali ${batasKembali}.`,
@@ -638,6 +717,25 @@ export async function handlePerizinanRoutes<T>(
       snapshotCheckout,
       'Menyimpan verifikasi keluar'
     );
+    appendLogToSheets('permissions_logs', {
+      id: genId('prm'),
+      ts: getJakartaNowIso(),
+      actor: petugasNama,
+      role: user.role,
+      action: metode === 'manual' ? 'VERIFIKASI_MANUAL_KELUAR' : 'VERIFIKASI_KELUAR',
+      key: `${izin.kodeIzin}|${izin.santriId}`,
+      meta: {
+        izinId: izin.id,
+        kodeIzin: izin.kodeIzin,
+        santriId: izin.santriId,
+        namaSantri: izin.namaSantri,
+        nisSantri: izin.nisSantri,
+        metode,
+        waktuKeluarAktual: waktuAktual,
+        alasanManual: metode === 'manual' ? alasanManual : null,
+        status: izin.status,
+      },
+    });
     fireAndForgetPushNotification({
       title: `Santri Keluar Pondok: ${izin.namaSantri}`,
       body: `${izin.jenisIzin} (${izin.kodeIzin}) telah diverifikasi keluar gerbang pada ${waktuAktual}.`,
@@ -785,6 +883,33 @@ export async function handlePerizinanRoutes<T>(
       snapshotCheckin,
       'Menyimpan verifikasi kembali'
     );
+    appendLogToSheets('permissions_logs', {
+      id: genId('prm'),
+      ts: getJakartaNowIso(),
+      actor: petugasNama,
+      role: user.role,
+      action: isLiburanReturn
+        ? metode === 'manual'
+          ? 'VERIFIKASI_MANUAL_LIBURAN_KEMBALI'
+          : 'VERIFIKASI_LIBURAN_KEMBALI'
+        : metode === 'manual'
+        ? 'VERIFIKASI_MANUAL_KEMBALI'
+        : 'VERIFIKASI_KEMBALI',
+      key: `${izin.kodeIzin}|${izin.santriId}`,
+      meta: {
+        izinId: izin.id,
+        kodeIzin: izin.kodeIzin,
+        santriId: izin.santriId,
+        namaSantri: izin.namaSantri,
+        nisSantri: izin.nisSantri,
+        metode,
+        waktuKembaliAktual: waktuAktual,
+        keterlambatanMenit: lateMinutes,
+        alasanManual: metode === 'manual' ? alasanManual : null,
+        catatanPetugas: catatanPetugas || null,
+        status: izin.status,
+      },
+    });
     fireAndForgetPushNotification({
       title: `Santri Kembali ke Pondok: ${izin.namaSantri}`,
       body:
