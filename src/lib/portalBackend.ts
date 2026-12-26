@@ -65,6 +65,7 @@ export async function dispatchPortalRequest<T>(
     method === 'GET' &&
     route !== '/auth/config' &&
     route !== '/auth/me' &&
+    route !== '/auth/staff-onboarding/options' &&
     route !== '/liburan/monitoring'
   ) {
     await refreshAllFromSupabaseIfStale(store, query.get('refresh') === '1', false);

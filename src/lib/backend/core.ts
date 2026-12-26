@@ -54,6 +54,7 @@ export const SUPABASE_SWR_TTL_MS = 180_000;
 export const SUPABASE_BACKGROUND_REVALIDATE_MIN_AGE_MS = 120_000;
 export const SUPABASE_FULL_SYNC_FAILURE_COOLDOWN_MS = 45_000;
 export const SUPABASE_FORCE_SYNC_FAILURE_COOLDOWN_MS = 10_000;
+export const SUPABASE_FORCE_SYNC_SUCCESS_COOLDOWN_MS = 10_000;
 
 export const TOKEN_TTL_MS = 1000 * 60 * 60 * 8; // 8 hours
 export const IDLE_TIMEOUT_MS = 1000 * 60 * 60 * 2; // 2 hours idle timeout
@@ -1394,6 +1395,10 @@ export async function refreshAllFromSupabaseIfStale(
       return { ok: true, rowCount: 0 };
     }
     triggerBackgroundSupabaseRefresh(state);
+    return { ok: true, rowCount: 0 };
+  }
+
+  if (force && lastFullSyncAt > 0 && now - lastFullSyncAt < SUPABASE_FORCE_SYNC_SUCCESS_COOLDOWN_MS) {
     return { ok: true, rowCount: 0 };
   }
 

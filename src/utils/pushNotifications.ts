@@ -317,15 +317,102 @@ interface BackupFcmTokenRow {
   token?: unknown;
 }
 
+const FCM_TOKENS_AUTH_BLOCK_STORAGE_KEY = 'alhikam_fcm_tokens_auth_blocked_until';
+const FCM_TOKENS_AUTH_BLOCK_TTL_MS = 30 * 60 * 1000; // 30 menit
+let fcmTokensAuthBlockedUntil = 0;
+let fcmTokensAuthWarned = false;
+let lastSyncedBackupFcmSignature = '';
+
+function getFcmTokensBlockKey(): string {
+  const keyTail = (SUPABASE_ANON_KEY || '').trim().slice(-8) || 'anon';
+  return `${FCM_TOKENS_AUTH_BLOCK_STORAGE_KEY}:${keyTail}`;
+}
+
+function hasValidFcmBackupAuthConfig(): boolean {
+  const url = (SUPABASE_URL || '').trim();
+  const key = (SUPABASE_ANON_KEY || '').trim();
+  if (!url || !key) return false;
+  if (key === 'undefined' || key === 'null' || key.toLowerCase().includes('placeholder')) {
+    return false;
+  }
+  return true;
+}
+
+function isFcmTokensBackupBlocked(): boolean {
+  if (!hasValidFcmBackupAuthConfig()) return true;
+  const now = Date.now();
+  if (fcmTokensAuthBlockedUntil > now) return true;
+  if (typeof window !== 'undefined') {
+    try {
+      const stored = window.sessionStorage.getItem(getFcmTokensBlockKey());
+      if (stored) {
+        const until = Number(stored);
+        if (Number.isFinite(until) && until > now) {
+          fcmTokensAuthBlockedUntil = until;
+          return true;
+        }
+        window.sessionStorage.removeItem(getFcmTokensBlockKey());
+      }
+    } catch {
+      // Abaikan error sessionStorage
+    }
+  }
+  return false;
+}
+
+function isFcmAuthDeniedError(status: number | undefined, error: unknown): boolean {
+  if (status === 401 || status === 403) return true;
+  if (error && typeof error === 'object') {
+    const e = error as { code?: unknown; message?: unknown };
+    const code = typeof e.code === 'string' ? e.code.trim().toUpperCase() : '';
+    if (code === '42501' || code === 'PGRST301') return true;
+    const msg = typeof e.message === 'string' ? e.message.toLowerCase() : '';
+    if (
+      msg.includes('permission denied') ||
+      msg.includes('unauthorized') ||
+      msg.includes('row-level security') ||
+      msg.includes('jwt') ||
+      msg.includes('401')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function tripFcmTokensAuthBlock(status: number | undefined, error: unknown): void {
+  const until = Date.now() + FCM_TOKENS_AUTH_BLOCK_TTL_MS;
+  fcmTokensAuthBlockedUntil = until;
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.setItem(getFcmTokensBlockKey(), String(until));
+    } catch {
+      // Abaikan error sessionStorage
+    }
+  }
+  if (!fcmTokensAuthWarned) {
+    fcmTokensAuthWarned = true;
+    const detail = formatErrorMessage(error);
+    console.warn(
+      `[FCM] Akses tabel backup fcm_tokens ditolak (${status ?? '401/403'}: ${detail}). Retry dihentikan 30 menit; penyimpanan utama portal_collections tetap aktif.`
+    );
+  }
+}
+
 async function fetchBackupFcmTokens(): Promise<BackupFcmTokenRow[]> {
+  if (isFcmTokensBackupBlocked()) return [];
   try {
     const supabase = getSupabaseClient();
     if (supabase) {
-      const { data, error } = await supabase
+      const { data, error, status } = await supabase
         .from('fcm_tokens')
         .select('user_id, role, token')
         .limit(500);
       if (error) {
+        if (isFcmAuthDeniedError(status, error)) {
+          tripFcmTokensAuthBlock(status, error);
+          return [];
+        }
         console.warn('[FCM] Fallback select fcm_tokens dilewati:', error.message);
         return [];
       }
@@ -337,6 +424,9 @@ async function fetchBackupFcmTokens(): Promise<BackupFcmTokenRow[]> {
       { headers: buildRestHeaders() }
     );
     if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        tripFcmTokensAuthBlock(res.status, res.statusText || 'Unauthorized');
+      }
       return [];
     }
     const rows = (await res.json()) as BackupFcmTokenRow[];
@@ -350,11 +440,17 @@ async function fetchBackupFcmTokens(): Promise<BackupFcmTokenRow[]> {
 async function deleteBackupFcmToken(token: string): Promise<void> {
   const cleanToken = token.trim();
   if (!cleanToken) return;
+  lastSyncedBackupFcmSignature = '';
+  if (isFcmTokensBackupBlocked()) return;
   try {
     const supabase = getSupabaseClient();
     if (supabase) {
-      const { error } = await supabase.from('fcm_tokens').delete().eq('token', cleanToken);
+      const { error, status } = await supabase.from('fcm_tokens').delete().eq('token', cleanToken);
       if (error) {
+        if (isFcmAuthDeniedError(status, error)) {
+          tripFcmTokensAuthBlock(status, error);
+          return;
+        }
         console.warn('[FCM] Backup delete fcm_tokens dilewati:', error.message);
       }
       return;
@@ -368,6 +464,10 @@ async function deleteBackupFcmToken(token: string): Promise<void> {
       }
     );
     if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        tripFcmTokensAuthBlock(res.status, res.statusText || 'Unauthorized');
+        return;
+      }
       console.warn('[FCM] Backup REST delete fcm_tokens gagal:', res.status);
     }
   } catch (err) {
@@ -376,10 +476,15 @@ async function deleteBackupFcmToken(token: string): Promise<void> {
 }
 
 async function upsertBackupFcmTokensTable(record: DeviceTokenRecord): Promise<void> {
+  if (!isRealFcmToken(record.token) || !record.userId?.trim()) return;
+  if (isFcmTokensBackupBlocked()) return;
+  const signature = `${record.userId}::${record.role}::${record.token}`;
+  if (lastSyncedBackupFcmSignature === signature) return;
+
   try {
     const supabase = getSupabaseClient();
     if (!supabase) return;
-    const { error } = await supabase.from('fcm_tokens').upsert(
+    const { error, status } = await supabase.from('fcm_tokens').upsert(
       {
         user_id: record.userId,
         role: record.role,
@@ -389,8 +494,14 @@ async function upsertBackupFcmTokensTable(record: DeviceTokenRecord): Promise<vo
       { onConflict: 'token' }
     );
     if (error) {
+      if (isFcmAuthDeniedError(status, error)) {
+        tripFcmTokensAuthBlock(status, error);
+        return;
+      }
       console.warn('[FCM] Backup upsert fcm_tokens dilewati:', error.message);
+      return;
     }
+    lastSyncedBackupFcmSignature = signature;
   } catch (err) {
     console.warn('[FCM] Backup upsert fcm_tokens gagal:', err);
   }
