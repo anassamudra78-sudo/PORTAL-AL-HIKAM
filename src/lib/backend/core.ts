@@ -10,10 +10,23 @@ import {
 } from '../defaultSeedData';
 import {
   SUPABASE_ANON_KEY,
+  SUPABASE_PAYMENT_BLOCK_EVENT,
+  SUPABASE_PAYMENT_BLOCK_MESSAGE,
   SUPABASE_URL,
   getSupabaseClient,
+  isPaymentRequiredError,
   isSupabaseConfigured as isClientSupabaseConfigured,
+  isSupabasePaymentBlocked,
+  tripSupabasePaymentBlock,
 } from '../supabaseClient';
+
+export {
+  SUPABASE_PAYMENT_BLOCK_EVENT,
+  SUPABASE_PAYMENT_BLOCK_MESSAGE,
+  isPaymentRequiredError,
+  isSupabasePaymentBlocked,
+  tripSupabasePaymentBlock,
+};
 import {
   getJakartaTimePartsFromEpoch,
   parseServerWibIsoToEpochMs,
@@ -152,8 +165,8 @@ export async function fetchVerifiedServerWibTime(): Promise<JakartaTimeParts | n
     }
   }
 
-  // 3. Fallback: Supabase REST HTTP Date header
-  if (isSupabaseConfigured()) {
+  // 3. Fallback: Supabase REST HTTP Date header (lewati bila circuit breaker 402 aktif)
+  if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
     const sbHeaders: Record<string, string> = { apikey: SUPABASE_API_KEY };
     if (SUPABASE_API_KEY.startsWith('eyJ')) {
       sbHeaders['Authorization'] = `Bearer ${SUPABASE_API_KEY}`;
@@ -162,6 +175,10 @@ export async function fetchVerifiedServerWibTime(): Promise<JakartaTimeParts | n
       `${SUPABASE_REST_URL}?select=key&limit=1`,
       { method: 'HEAD', headers: sbHeaders }
     );
+    if (sbRes && sbRes.status === 402) {
+      tripSupabasePaymentBlock('HTTP 402 pada pemeriksaan waktu server Supabase.');
+      return null;
+    }
     const sbEpoch = extractHttpDateEpochMs(sbRes);
     if (sbEpoch !== null) {
       return getJakartaTimePartsFromEpoch(sbEpoch);
@@ -473,11 +490,16 @@ export function revokeAllUserSessions(userId: string): void {
 let storeState: PortalStoreState | null = null;
 let initPromise: Promise<PortalStoreState> | null = null;
 let supabaseReadError: string | null = null;
+let supabaseReadStatus: number | null = null;
 let lastFullSyncAt = 0;
 let lastFullSyncFailureAt = 0;
-let activeFullSyncPromise: Promise<{ ok: boolean; error?: string }> | null = null;
-let activeFullSyncResultPromise: Promise<{ ok: boolean; rowCount: number; error?: string }> | null =
-  null;
+let activeFullSyncPromise: Promise<{ ok: boolean; error?: string; status?: number }> | null = null;
+let activeFullSyncResultPromise: Promise<{
+  ok: boolean;
+  rowCount: number;
+  error?: string;
+  status?: number;
+}> | null = null;
 export const inFlightWriteKeys = new Set<string>();
 export const lastKeySyncAt = new Map<string, number>();
 let storeSessionEpoch = 0;
@@ -497,8 +519,13 @@ export function getSupabaseReadError(): string | null {
   return supabaseReadError;
 }
 
-export function setSupabaseReadError(value: string | null): void {
+export function getSupabaseReadStatus(): number | null {
+  return supabaseReadStatus;
+}
+
+export function setSupabaseReadError(value: string | null, status: number | null = null): void {
   supabaseReadError = value;
+  supabaseReadStatus = status;
 }
 
 export function getStoreSessionEpoch(): number {
@@ -530,10 +557,14 @@ export function setActivePortalStoreOwner(ownerId: string | null): void {
 }
 
 export function clearLocalPortalStore(): void {
+  const preserveSnapshot = isSupabasePaymentBlocked() || Boolean(supabaseReadError);
   storeSessionEpoch += 1;
   storeState = null;
   initPromise = null;
-  supabaseReadError = null;
+  if (!isSupabasePaymentBlocked()) {
+    supabaseReadError = null;
+    supabaseReadStatus = null;
+  }
   lastFullSyncAt = 0;
   lastFullSyncFailureAt = 0;
   lastKeySyncAt.clear();
@@ -544,7 +575,8 @@ export function clearLocalPortalStore(): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
   try {
     window.localStorage.removeItem(LOCAL_STORAGE_STORE_OWNER_KEY);
-    if (isSupabaseConfigured()) {
+    // Pertahankan snapshot alhikam_portal_store_v1 saat logout jika Supabase sedang error/402
+    if (isSupabaseConfigured() && !preserveSnapshot) {
       window.localStorage.removeItem(LOCAL_STORAGE_STORE_KEY);
     }
   } catch {
@@ -679,9 +711,15 @@ export async function fetchSupabaseCollectionRowsResilient(): Promise<{
   ok: boolean;
   rows: Array<{ key?: unknown; data?: unknown }>;
   error?: string;
+  status?: number;
 }> {
+  if (isSupabasePaymentBlocked()) {
+    return { ok: false, rows: [], status: 402, error: SUPABASE_PAYMENT_BLOCK_MESSAGE };
+  }
+
   const retryDelays = [250, 650];
   let lastError = 'Koneksi Supabase tidak tersedia.';
+  let lastStatus: number | undefined;
 
   for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -706,20 +744,25 @@ export async function fetchSupabaseCollectionRowsResilient(): Promise<{
         const rowList = Array.isArray(rows)
           ? (rows as Array<{ key?: unknown; data?: unknown }>)
           : [];
-        return { ok: true, rows: rowList };
+        return { ok: true, rows: rowList, status: response.status };
       }
 
+      lastStatus = response.status;
       lastError = await parseSupabaseRestError(response);
-      // Hentikan retry berulang & lewati fallback SDK pada timeout/504/5xx
+      if (isPaymentRequiredError(response.status, lastError)) {
+        tripSupabasePaymentBlock(lastError);
+        return { ok: false, rows: [], status: 402, error: lastError || SUPABASE_PAYMENT_BLOCK_MESSAGE };
+      }
+      // Hentikan retry berulang & lewati fallback SDK pada timeout/504/5xx/non-429
       if (response.status === 408 || response.status >= 500 || response.status !== 429) {
-        return { ok: false, rows: [], error: lastError };
+        return { ok: false, rows: [], status: response.status, error: lastError };
       }
     } catch (err) {
       if (timedOut || isAbortOrTimeoutError(err)) {
         lastError = timedOut
           ? 'Batas waktu koneksi Supabase habis (timeout 8 detik).'
           : formatSupabaseError(err);
-        return { ok: false, rows: [], error: lastError };
+        return { ok: false, rows: [], status: lastStatus, error: lastError };
       }
       lastError = formatSupabaseError(err);
       if (!isRetryableNetworkFailure(err) && attempt >= retryDelays.length) {
@@ -735,27 +778,36 @@ export async function fetchSupabaseCollectionRowsResilient(): Promise<{
   }
 
   // Fallback melalui @supabase/supabase-js client resmi jika fetch REST langsung terkendala non-timeout/non-5xx
+  if (isSupabasePaymentBlocked()) {
+    return { ok: false, rows: [], status: 402, error: SUPABASE_PAYMENT_BLOCK_MESSAGE };
+  }
   try {
     const supabase = getSupabaseClient();
     if (supabase) {
-      const { data, error } = await supabase
+      const { data, error, status } = await supabase
         .from('portal_collections')
         .select('key, data');
       if (!error && Array.isArray(data)) {
         return {
           ok: true,
           rows: data as Array<{ key?: unknown; data?: unknown }>,
+          status,
         };
       }
       if (error) {
+        lastStatus = status ?? lastStatus;
         lastError = formatSupabaseError(error);
+        if (isPaymentRequiredError(status, error)) {
+          tripSupabasePaymentBlock(lastError);
+          return { ok: false, rows: [], status: 402, error: lastError };
+        }
       }
     }
   } catch (err) {
     lastError = formatSupabaseError(err);
   }
 
-  return { ok: false, rows: [], error: lastError };
+  return { ok: false, rows: [], status: lastStatus, error: lastError };
 }
 
 export async function fetchSupabaseCollectionRowsByKeys(
@@ -764,14 +816,20 @@ export async function fetchSupabaseCollectionRowsByKeys(
   ok: boolean;
   rows: Array<{ key?: unknown; data?: unknown; updated_at?: unknown }>;
   error?: string;
+  status?: number;
 }> {
   const uniqueKeys = Array.from(new Set(keys.filter(Boolean)));
   if (uniqueKeys.length === 0) return { ok: true, rows: [] };
+
+  if (isSupabasePaymentBlocked()) {
+    return { ok: false, rows: [], status: 402, error: SUPABASE_PAYMENT_BLOCK_MESSAGE };
+  }
 
   const filterValue = `(${uniqueKeys.map((k) => encodeURIComponent(k)).join(',')})`;
   const url = `${SUPABASE_REST_URL}?select=key,data,updated_at&key=in.${filterValue}`;
   const retryDelays = [200, 500];
   let lastError = 'Koneksi Supabase tidak tersedia.';
+  let lastStatus: number | undefined;
 
   for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -797,19 +855,25 @@ export async function fetchSupabaseCollectionRowsByKeys(
           rows: Array.isArray(rows)
             ? (rows as Array<{ key?: unknown; data?: unknown; updated_at?: unknown }>)
             : [],
+          status: response.status,
         };
       }
+      lastStatus = response.status;
       lastError = await parseSupabaseRestError(response);
-      // Hentikan retry berulang & lewati fallback SDK pada timeout/504/5xx
+      if (isPaymentRequiredError(response.status, lastError)) {
+        tripSupabasePaymentBlock(lastError);
+        return { ok: false, rows: [], status: 402, error: lastError || SUPABASE_PAYMENT_BLOCK_MESSAGE };
+      }
+      // Hentikan retry berulang & lewati fallback SDK pada timeout/504/5xx/non-429
       if (response.status === 408 || response.status >= 500 || response.status !== 429) {
-        return { ok: false, rows: [], error: lastError };
+        return { ok: false, rows: [], status: response.status, error: lastError };
       }
     } catch (err) {
       if (timedOut || isAbortOrTimeoutError(err)) {
         lastError = timedOut
           ? 'Batas waktu koneksi Supabase habis (timeout 8 detik).'
           : formatSupabaseError(err);
-        return { ok: false, rows: [], error: lastError };
+        return { ok: false, rows: [], status: lastStatus, error: lastError };
       }
       lastError = formatSupabaseError(err);
       if (!isRetryableNetworkFailure(err) && attempt >= retryDelays.length) {
@@ -823,10 +887,13 @@ export async function fetchSupabaseCollectionRowsByKeys(
     }
   }
 
+  if (isSupabasePaymentBlocked()) {
+    return { ok: false, rows: [], status: 402, error: SUPABASE_PAYMENT_BLOCK_MESSAGE };
+  }
   try {
     const supabase = getSupabaseClient();
     if (supabase) {
-      const { data, error } = await supabase
+      const { data, error, status } = await supabase
         .from('portal_collections')
         .select('key, data, updated_at')
         .in('key', uniqueKeys);
@@ -834,15 +901,23 @@ export async function fetchSupabaseCollectionRowsByKeys(
         return {
           ok: true,
           rows: data as Array<{ key?: unknown; data?: unknown; updated_at?: unknown }>,
+          status,
         };
       }
-      if (error) lastError = formatSupabaseError(error);
+      if (error) {
+        lastStatus = status ?? lastStatus;
+        lastError = formatSupabaseError(error);
+        if (isPaymentRequiredError(status, error)) {
+          tripSupabasePaymentBlock(lastError);
+          return { ok: false, rows: [], status: 402, error: lastError };
+        }
+      }
     }
   } catch (err) {
     lastError = formatSupabaseError(err);
   }
 
-  return { ok: false, rows: [], error: lastError };
+  return { ok: false, rows: [], status: lastStatus, error: lastError };
 }
 
 // =========================================================================
@@ -902,11 +977,15 @@ export async function persistAuditLogEntryCas(
 export async function syncKeysToSupabase(
   state: PortalStoreState,
   keys: Iterable<string>
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; status?: number }> {
   const uniqueKeys = Array.from(new Set(keys)).filter(
     (key) => !SUPABASE_DISABLED_LOG_KEYS.has(key)
   );
   if (uniqueKeys.length === 0) return { ok: true };
+
+  if (isSupabasePaymentBlocked()) {
+    return { ok: false, status: 402, error: SUPABASE_PAYMENT_BLOCK_MESSAGE };
+  }
 
   for (const k of uniqueKeys) inFlightWriteKeys.add(k);
   const nowIso = new Date().toISOString();
@@ -921,6 +1000,7 @@ export async function syncKeysToSupabase(
 
   const retryDelays = [250, 600];
   let lastError = 'Koneksi Supabase tidak tersedia.';
+  let lastStatus: number | undefined;
 
   try {
     for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
@@ -935,14 +1015,19 @@ export async function syncKeysToSupabase(
           body: JSON.stringify(payload.length === 1 ? payload[0] : payload),
         });
         if (response.ok) {
-          return { ok: true };
+          return { ok: true, status: response.status };
         }
+        lastStatus = response.status;
         lastError = await parseSupabaseRestError(response);
+        if (isPaymentRequiredError(response.status, lastError)) {
+          tripSupabasePaymentBlock(lastError);
+          return { ok: false, status: 402, error: lastError || SUPABASE_PAYMENT_BLOCK_MESSAGE };
+        }
         const retryableStatus =
           response.status === 408 || response.status === 429 || response.status >= 500;
         if (!retryableStatus) {
           console.warn('[Supabase] Menyimpan ke cache lokal (upsert gagal):', lastError);
-          return { ok: false, error: lastError };
+          return { ok: false, status: response.status, error: lastError };
         }
       } catch (err) {
         lastError = formatSupabaseError(err);
@@ -953,23 +1038,31 @@ export async function syncKeysToSupabase(
       }
     }
 
+    if (isSupabasePaymentBlocked()) {
+      return { ok: false, status: 402, error: SUPABASE_PAYMENT_BLOCK_MESSAGE };
+    }
     try {
       const supabase = getSupabaseClient();
       if (supabase) {
-        const { error } = await supabase
+        const { error, status } = await supabase
           .from('portal_collections')
           .upsert(payload, { onConflict: 'key' });
         if (!error) {
-          return { ok: true };
+          return { ok: true, status };
         }
+        lastStatus = status ?? lastStatus;
         lastError = formatSupabaseError(error);
+        if (isPaymentRequiredError(status, error)) {
+          tripSupabasePaymentBlock(lastError);
+          return { ok: false, status: 402, error: lastError };
+        }
       }
     } catch (err) {
       lastError = formatSupabaseError(err);
     }
 
     console.warn('[Supabase] Koneksi tidak tersedia, perubahan tersimpan di localStorage:', lastError);
-    return { ok: false, error: lastError };
+    return { ok: false, status: lastStatus, error: lastError };
   } finally {
     for (const k of uniqueKeys) inFlightWriteKeys.delete(k);
   }
@@ -1160,19 +1253,32 @@ export async function refreshCollectionsFromSupabase(
   state: PortalStoreState,
   keys: string[],
   throwOnError = false
-): Promise<{ ok: boolean; rowCount: number; error?: string }> {
+): Promise<{ ok: boolean; rowCount: number; error?: string; status?: number }> {
   const uniqueKeys = Array.from(new Set(keys.filter(Boolean)));
   if (uniqueKeys.length === 0) return { ok: true, rowCount: 0 };
+
+  if (isSupabasePaymentBlocked()) {
+    supabaseReadStatus = 402;
+    supabaseReadError = SUPABASE_PAYMENT_BLOCK_MESSAGE;
+    if (throwOnError) {
+      throw new BackendHttpError(SUPABASE_PAYMENT_BLOCK_MESSAGE, 402);
+    }
+    return { ok: false, rowCount: 0, status: 402, error: SUPABASE_PAYMENT_BLOCK_MESSAGE };
+  }
 
   const epochAtStart = storeSessionEpoch;
   const laporanSeqAtStart = laporanConfirmedCommitSeq;
   const res = await fetchSupabaseCollectionRowsByKeys(uniqueKeys);
   if (!res.ok) {
+    supabaseReadStatus = res.status ?? null;
     supabaseReadError = res.error || 'Koneksi Supabase tidak tersedia.';
     if (throwOnError) {
-      throw new BackendHttpError(`Gagal membaca data dari Supabase: ${supabaseReadError}`, 502);
+      throw new BackendHttpError(
+        `Gagal membaca data dari Supabase: ${supabaseReadError}`,
+        res.status === 402 ? 402 : 502
+      );
     }
-    return { ok: false, rowCount: 0, error: supabaseReadError };
+    return { ok: false, rowCount: 0, status: res.status, error: supabaseReadError };
   }
 
   if (epochAtStart !== storeSessionEpoch) {
@@ -1185,6 +1291,7 @@ export async function refreshCollectionsFromSupabase(
       : res.rows;
 
   supabaseReadError = null;
+  supabaseReadStatus = null;
   if (rowsToApply.length > 0) {
     applyRowsToStoreState(state, rowsToApply, uniqueKeys.includes('users'), true);
     const now = Date.now();
@@ -1194,27 +1301,41 @@ export async function refreshCollectionsFromSupabase(
       }
     }
   }
-  return { ok: true, rowCount: rowsToApply.length };
+  return { ok: true, rowCount: rowsToApply.length, status: res.status };
 }
 
 export async function fetchAllCollectionsFromSupabase(
   state: PortalStoreState,
   throwOnError = false
-): Promise<{ ok: boolean; rowCount: number; error?: string }> {
+): Promise<{ ok: boolean; rowCount: number; error?: string; status?: number }> {
+  if (isSupabasePaymentBlocked()) {
+    supabaseReadStatus = 402;
+    supabaseReadError = SUPABASE_PAYMENT_BLOCK_MESSAGE;
+    if (throwOnError) {
+      throw new BackendHttpError(SUPABASE_PAYMENT_BLOCK_MESSAGE, 402);
+    }
+    return { ok: false, rowCount: 0, status: 402, error: SUPABASE_PAYMENT_BLOCK_MESSAGE };
+  }
+
   const epochAtStart = storeSessionEpoch;
   const laporanSeqAtStart = laporanConfirmedCommitSeq;
   const res = await fetchSupabaseCollectionRowsResilient();
   if (!res.ok) {
     lastFullSyncFailureAt = Date.now();
+    supabaseReadStatus = res.status ?? null;
     supabaseReadError = res.error || 'Koneksi Supabase tidak tersedia.';
     if (throwOnError) {
-      throw new BackendHttpError(`Gagal membaca data dari Supabase: ${supabaseReadError}`, 502);
+      throw new BackendHttpError(
+        `Gagal membaca data dari Supabase: ${supabaseReadError}`,
+        res.status === 402 ? 402 : 502
+      );
     }
-    return { ok: false, rowCount: 0, error: supabaseReadError };
+    return { ok: false, rowCount: 0, status: res.status, error: supabaseReadError };
   }
 
   lastFullSyncFailureAt = 0;
   supabaseReadError = null;
+  supabaseReadStatus = null;
   if (res.rows.length > 0 && epochAtStart === storeSessionEpoch) {
     const rowsToApply =
       laporanConfirmedCommitSeq !== laporanSeqAtStart
@@ -1225,11 +1346,11 @@ export async function fetchAllCollectionsFromSupabase(
     }
     lastFullSyncAt = Date.now();
   }
-  return { ok: true, rowCount: res.rows.length };
+  return { ok: true, rowCount: res.rows.length, status: res.status };
 }
 
 function triggerBackgroundSupabaseRefresh(state: PortalStoreState): void {
-  if (!isSupabaseConfigured()) return;
+  if (!isSupabaseConfigured() || isSupabasePaymentBlocked()) return;
   if (activeFullSyncResultPromise || activeFullSyncPromise) return;
   if (
     lastFullSyncFailureAt > 0 &&
@@ -1253,8 +1374,13 @@ export async function refreshAllFromSupabaseIfStale(
   state: PortalStoreState,
   force = false,
   throwOnError = false
-): Promise<{ ok: boolean; rowCount: number; error?: string }> {
+): Promise<{ ok: boolean; rowCount: number; error?: string; status?: number }> {
   if (!isSupabaseConfigured()) return { ok: true, rowCount: 0 };
+  if (isSupabasePaymentBlocked()) {
+    supabaseReadStatus = 402;
+    supabaseReadError = SUPABASE_PAYMENT_BLOCK_MESSAGE;
+    return { ok: false, rowCount: 0, status: 402, error: SUPABASE_PAYMENT_BLOCK_MESSAGE };
+  }
 
   const now = Date.now();
   const failureCooldownMs = force
@@ -1265,6 +1391,7 @@ export async function refreshAllFromSupabaseIfStale(
     return {
       ok: false,
       rowCount: 0,
+      status: supabaseReadStatus ?? undefined,
       error: supabaseReadError || 'Sinkronisasi penuh ditunda sementara setelah kegagalan koneksi.',
     };
   }
@@ -1308,10 +1435,12 @@ export async function initializeStore(): Promise<PortalStoreState> {
   const localCached = readStateFromLocalStorage();
   const base = createDefaultSeedData();
   supabaseReadError = null;
+  supabaseReadStatus = null;
 
   const res = await fetchSupabaseCollectionRowsResilient();
   if (!res.ok) {
     lastFullSyncFailureAt = Date.now();
+    supabaseReadStatus = res.status ?? null;
     supabaseReadError = res.error || 'Koneksi Supabase tidak tersedia.';
     const fallback = localCached ?? base;
     ensureSuperadminExists(fallback);
@@ -1322,6 +1451,7 @@ export async function initializeStore(): Promise<PortalStoreState> {
 
   lastFullSyncFailureAt = 0;
   supabaseReadError = null;
+  supabaseReadStatus = null;
   if (res.rows.length > 0) {
     const hydrated: PortalStoreState = { ...base };
     const modifiedSa = applyRowsToStoreState(hydrated, res.rows, true);
@@ -1455,7 +1585,7 @@ export function restoreCollectionSnapshot(
 export async function persistChanges(
   state: PortalStoreState,
   keys: Iterable<string>
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; status?: number }> {
   const dirty = new Set(keys);
   pruneCollectionsForStorageQuota(state, dirty);
   writeStateToLocalStorage(state);
@@ -1481,7 +1611,7 @@ export async function persistOrThrow(
     restoreCollectionSnapshot(state, snapshot);
     throw new BackendHttpError(
       `${actionLabel} gagal disinkronkan ke Supabase: ${syncRes.error || 'Upsert ditolak.'}`,
-      502
+      syncRes.status === 402 ? 402 : 502
     );
   }
 }

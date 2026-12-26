@@ -9,6 +9,9 @@ import {
   SUPABASE_ANON_KEY,
   SUPABASE_URL,
   getSupabaseClient,
+  isPaymentRequiredError,
+  isSupabasePaymentBlocked,
+  tripSupabasePaymentBlock,
 } from '../lib/supabaseClient';
 
 const SUPABASE_REST_URL = `${SUPABASE_URL}/rest/v1/portal_collections`;
@@ -206,17 +209,22 @@ function buildRestHeaders(extra?: Record<string, string>): Record<string, string
 async function fetchExistingDeviceTokens(options?: {
   throwOnError?: boolean;
 }): Promise<Array<DeviceTokenRecord | string>> {
+  if (isSupabasePaymentBlocked()) return [];
   const throwOnError = Boolean(options?.throwOnError);
   try {
     const supabase = getSupabaseClient();
     if (supabase) {
-      const { data: row, error } = await supabase
+      const { data: row, error, status } = await supabase
         .from('portal_collections')
         .select('key, data')
         .eq('key', DEVICE_TOKENS_KEY)
         .maybeSingle();
 
       if (error) {
+        if (isPaymentRequiredError(status, error)) {
+          tripSupabasePaymentBlock(formatErrorMessage(error));
+          return [];
+        }
         console.error('[FCM CLIENT REGISTER ERROR]: Gagal membaca deviceTokens:', error);
         if (throwOnError) {
           throw new Error(`Supabase select deviceTokens gagal: ${formatErrorMessage(error)}`);
@@ -239,6 +247,10 @@ async function fetchExistingDeviceTokens(options?: {
     );
     if (!res.ok) {
       const errText = await res.text().catch(() => res.statusText);
+      if (res.status === 402 || isPaymentRequiredError(res.status, errText)) {
+        tripSupabasePaymentBlock(errText || res.statusText);
+        return [];
+      }
       if (throwOnError) {
         throw new Error(`Supabase GET deviceTokens (${res.status}): ${errText || res.statusText}`);
       }
@@ -253,6 +265,10 @@ async function fetchExistingDeviceTokens(options?: {
         : rawData;
     return Array.isArray(parsed) ? (parsed as Array<DeviceTokenRecord | string>) : [];
   } catch (err) {
+    if (isPaymentRequiredError(undefined, err)) {
+      tripSupabasePaymentBlock(formatErrorMessage(err));
+      return [];
+    }
     console.error('[FCM CLIENT REGISTER ERROR]: Gagal membaca deviceTokens:', err);
     if (throwOnError) {
       throw err instanceof Error ? err : new Error(formatErrorMessage(err));
@@ -264,10 +280,11 @@ async function fetchExistingDeviceTokens(options?: {
 async function upsertDeviceTokensCollection(
   updatedTokens: Array<DeviceTokenRecord | string>
 ): Promise<boolean> {
+  if (isSupabasePaymentBlocked()) return false;
   const updatedAt = new Date().toISOString();
   const supabase = getSupabaseClient();
   if (supabase) {
-    const { error } = await supabase.from('portal_collections').upsert(
+    const { error, status } = await supabase.from('portal_collections').upsert(
       {
         key: DEVICE_TOKENS_KEY,
         data: updatedTokens,
@@ -276,6 +293,10 @@ async function upsertDeviceTokensCollection(
       { onConflict: 'key' }
     );
     if (error) {
+      if (isPaymentRequiredError(status, error)) {
+        tripSupabasePaymentBlock(formatErrorMessage(error));
+        return false;
+      }
       console.error(
         '[FCM CLIENT REGISTER ERROR]: Gagal upsert deviceTokens ke portal_collections:',
         error
@@ -299,6 +320,10 @@ async function upsertDeviceTokensCollection(
   });
   if (!res.ok) {
     const errText = await res.text().catch(() => res.statusText);
+    if (res.status === 402 || isPaymentRequiredError(res.status, errText)) {
+      tripSupabasePaymentBlock(errText || res.statusText);
+      return false;
+    }
     console.error(
       '[FCM CLIENT REGISTER ERROR]: Respons REST upsert portal_collections gagal:',
       res.status,
@@ -339,6 +364,7 @@ function hasValidFcmBackupAuthConfig(): boolean {
 }
 
 function isFcmTokensBackupBlocked(): boolean {
+  if (isSupabasePaymentBlocked()) return true;
   if (!hasValidFcmBackupAuthConfig()) return true;
   const now = Date.now();
   if (fcmTokensAuthBlockedUntil > now) return true;
@@ -361,7 +387,8 @@ function isFcmTokensBackupBlocked(): boolean {
 }
 
 function isFcmAuthDeniedError(status: number | undefined, error: unknown): boolean {
-  if (status === 401 || status === 403) return true;
+  if (status === 401 || status === 402 || status === 403) return true;
+  if (isPaymentRequiredError(status, error)) return true;
   if (error && typeof error === 'object') {
     const e = error as { code?: unknown; message?: unknown };
     const code = typeof e.code === 'string' ? e.code.trim().toUpperCase() : '';
@@ -372,7 +399,8 @@ function isFcmAuthDeniedError(status: number | undefined, error: unknown): boole
       msg.includes('unauthorized') ||
       msg.includes('row-level security') ||
       msg.includes('jwt') ||
-      msg.includes('401')
+      msg.includes('401') ||
+      msg.includes('402')
     ) {
       return true;
     }
@@ -381,6 +409,10 @@ function isFcmAuthDeniedError(status: number | undefined, error: unknown): boole
 }
 
 function tripFcmTokensAuthBlock(status: number | undefined, error: unknown): void {
+  const isPaymentError = status === 402 || isPaymentRequiredError(status, error);
+  if (isPaymentError) {
+    tripSupabasePaymentBlock(formatErrorMessage(error));
+  }
   const until = Date.now() + FCM_TOKENS_AUTH_BLOCK_TTL_MS;
   fcmTokensAuthBlockedUntil = until;
   if (typeof window !== 'undefined') {
@@ -394,7 +426,7 @@ function tripFcmTokensAuthBlock(status: number | undefined, error: unknown): voi
     fcmTokensAuthWarned = true;
     const detail = formatErrorMessage(error);
     console.warn(
-      `[FCM] Akses tabel backup fcm_tokens ditolak (${status ?? '401/403'}: ${detail}). Retry dihentikan 30 menit; penyimpanan utama portal_collections tetap aktif.`
+      `[FCM] Akses tabel backup fcm_tokens ditolak (${status ?? '401/402/403'}: ${detail}). Retry dihentikan sementara.`
     );
   }
 }
@@ -424,14 +456,21 @@ async function fetchBackupFcmTokens(): Promise<BackupFcmTokenRow[]> {
       { headers: buildRestHeaders() }
     );
     if (!res.ok) {
-      if (res.status === 401 || res.status === 403) {
-        tripFcmTokensAuthBlock(res.status, res.statusText || 'Unauthorized');
+      if (res.status === 401 || res.status === 402 || res.status === 403) {
+        tripFcmTokensAuthBlock(
+          res.status,
+          res.statusText || (res.status === 402 ? 'Payment Required' : 'Unauthorized')
+        );
       }
       return [];
     }
     const rows = (await res.json()) as BackupFcmTokenRow[];
     return Array.isArray(rows) ? rows : [];
   } catch (err) {
+    if (isPaymentRequiredError(undefined, err)) {
+      tripFcmTokensAuthBlock(402, err);
+      return [];
+    }
     console.warn('[FCM] Fallback select fcm_tokens gagal:', err);
     return [];
   }
@@ -464,13 +503,20 @@ async function deleteBackupFcmToken(token: string): Promise<void> {
       }
     );
     if (!res.ok) {
-      if (res.status === 401 || res.status === 403) {
-        tripFcmTokensAuthBlock(res.status, res.statusText || 'Unauthorized');
+      if (res.status === 401 || res.status === 402 || res.status === 403) {
+        tripFcmTokensAuthBlock(
+          res.status,
+          res.statusText || (res.status === 402 ? 'Payment Required' : 'Unauthorized')
+        );
         return;
       }
       console.warn('[FCM] Backup REST delete fcm_tokens gagal:', res.status);
     }
   } catch (err) {
+    if (isPaymentRequiredError(undefined, err)) {
+      tripFcmTokensAuthBlock(402, err);
+      return;
+    }
     console.warn('[FCM] Backup delete fcm_tokens gagal:', err);
   }
 }

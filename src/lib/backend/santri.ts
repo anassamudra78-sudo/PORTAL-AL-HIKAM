@@ -91,7 +91,9 @@ import {
   hasPengurusCapability,
   inFlightWriteKeys,
   isAllowedFotoUrl,
+  isPaymentRequiredError,
   isSupabaseConfigured,
+  isSupabasePaymentBlocked,
   lastKeySyncAt,
   parseRowDataValue,
   parseSupabaseRestError,
@@ -102,6 +104,7 @@ import {
   refreshCollectionsFromSupabase,
   requireRole,
   revokeAllUserSessions,
+  tripSupabasePaymentBlock,
   writeStateToLocalStorage,
 } from './core';
 
@@ -378,6 +381,86 @@ export function mergeLaporanDeltaIntoArray(
   };
 }
 
+const PENDING_LAPORAN_QUEUE_STORAGE_KEY = 'alhikam_pending_laporan_queue_v1';
+const PENDING_LAPORAN_QUEUE_MAX_ITEMS = 300;
+
+interface PendingLaporanQueueEntry {
+  key: string;
+  queuedAt: string;
+  delta: LaporanKegiatanRow;
+  options: { isAuthorizedCorrection: boolean; isUzurToggle: boolean };
+}
+
+function readPendingLaporanQueue(): PendingLaporanQueueEntry[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(PENDING_LAPORAN_QUEUE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as PendingLaporanQueueEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePendingLaporanQueue(entries: PendingLaporanQueueEntry[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const trimmed =
+      entries.length > PENDING_LAPORAN_QUEUE_MAX_ITEMS
+        ? entries.slice(entries.length - PENDING_LAPORAN_QUEUE_MAX_ITEMS)
+        : entries;
+    if (trimmed.length === 0) {
+      window.localStorage.removeItem(PENDING_LAPORAN_QUEUE_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(PENDING_LAPORAN_QUEUE_STORAGE_KEY, JSON.stringify(trimmed));
+    }
+  } catch {
+    // Abaikan jika quota localStorage penuh
+  }
+}
+
+function enqueuePendingLaporan(
+  delta: LaporanKegiatanRow,
+  options: { isAuthorizedCorrection: boolean; isUzurToggle: boolean }
+): void {
+  const key = getLaporanNaturalKey(delta);
+  const existing = readPendingLaporanQueue().filter((entry) => entry && entry.key !== key);
+  existing.push({
+    key,
+    queuedAt: new Date().toISOString(),
+    delta,
+    options,
+  });
+  writePendingLaporanQueue(existing);
+}
+
+function removePendingLaporanByKey(key: string): void {
+  const current = readPendingLaporanQueue();
+  if (current.length === 0) return;
+  const next = current.filter((entry) => entry && entry.key !== key);
+  if (next.length !== current.length) {
+    writePendingLaporanQueue(next);
+  }
+}
+
+function saveOfflineLaporanFallback(
+  state: PortalStoreState,
+  delta: LaporanKegiatanRow,
+  options: { isAuthorizedCorrection: boolean; isUzurToggle: boolean }
+): LaporanKegiatanRow {
+  const { mergedRows, canonical } = mergeLaporanDeltaIntoArray(
+    state.laporanKegiatanRumah,
+    delta,
+    options
+  );
+  state.laporanKegiatanRumah = mergedRows;
+  lastKeySyncAt.set('laporanKegiatanRumah', Date.now());
+  writeStateToLocalStorage(state);
+  enqueuePendingLaporan(canonical, options);
+  return canonical;
+}
+
 export async function persistLaporanKegiatanRumahCas(
   state: PortalStoreState,
   delta: LaporanKegiatanRow,
@@ -394,6 +477,11 @@ export async function persistLaporanKegiatanRumahCas(
     return canonical;
   }
 
+  if (isSupabasePaymentBlocked()) {
+    return saveOfflineLaporanFallback(state, delta, options);
+  }
+
+  const naturalKey = getLaporanNaturalKey(delta);
   const epochAtStart = getStoreSessionEpoch();
   inFlightWriteKeys.add('laporanKegiatanRumah');
   const maxAttempts = 5;
@@ -401,9 +489,17 @@ export async function persistLaporanKegiatanRumahCas(
 
   try {
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      if (isSupabasePaymentBlocked()) {
+        return saveOfflineLaporanFallback(state, delta, options);
+      }
+
       const fetchRes = await fetchSupabaseCollectionRowsByKeys(['laporanKegiatanRumah']);
       if (!fetchRes.ok) {
         lastError = fetchRes.error || lastError;
+        if (fetchRes.status === 402 || isPaymentRequiredError(fetchRes.status, lastError)) {
+          tripSupabasePaymentBlock(lastError);
+          return saveOfflineLaporanFallback(state, delta, options);
+        }
         if (attempt < maxAttempts - 1) {
           await delayMs(120 + Math.floor(Math.random() * 140) + attempt * 120);
           continue;
@@ -448,22 +544,28 @@ export async function persistLaporanKegiatanRumahCas(
                 lastKeySyncAt.set('laporanKegiatanRumah', Date.now());
                 writeStateToLocalStorage(state);
               }
+              removePendingLaporanByKey(naturalKey);
               return canonical;
             }
             // 0 baris ter-update = konflik versi/updated_at -> ambil ulang & gabungkan lagi
             lastError = 'Terjadi simpan bersamaan, mencoba penggabungan ulang...';
           } else {
             lastError = await parseSupabaseRestError(patchRes);
+            if (patchRes.status === 402 || isPaymentRequiredError(patchRes.status, lastError)) {
+              tripSupabasePaymentBlock(lastError);
+              return saveOfflineLaporanFallback(state, delta, options);
+            }
             const retryable =
               patchRes.status === 408 ||
               patchRes.status === 409 ||
               patchRes.status === 429 ||
               patchRes.status >= 500;
             if (!retryable) {
-              throw new BackendHttpError(
-                `Menyimpan laporan harian liburan gagal disinkronkan ke Supabase: ${lastError}`,
-                502
+              console.warn(
+                '[Liburan] Simpan laporan ke Supabase gagal, menggunakan antrean lokal:',
+                lastError
               );
+              return saveOfflineLaporanFallback(state, delta, options);
             }
           }
         } else if (row && !rowUpdatedAt) {
@@ -492,21 +594,30 @@ export async function persistLaporanKegiatanRumahCas(
                 lastKeySyncAt.set('laporanKegiatanRumah', Date.now());
                 writeStateToLocalStorage(state);
               }
+              removePendingLaporanByKey(naturalKey);
               return canonical;
             }
             lastError = 'Konflik versi data laporan (updated_at berubah), mencoba ulang...';
           } else {
             lastError = await parseSupabaseRestError(patchNullRes);
+            if (
+              patchNullRes.status === 402 ||
+              isPaymentRequiredError(patchNullRes.status, lastError)
+            ) {
+              tripSupabasePaymentBlock(lastError);
+              return saveOfflineLaporanFallback(state, delta, options);
+            }
             const retryable =
               patchNullRes.status === 408 ||
               patchNullRes.status === 409 ||
               patchNullRes.status === 429 ||
               patchNullRes.status >= 500;
             if (!retryable) {
-              throw new BackendHttpError(
-                `Menyimpan laporan harian liburan gagal disinkronkan ke Supabase: ${lastError}`,
-                502
+              console.warn(
+                '[Liburan] Simpan laporan ke Supabase gagal, menggunakan antrean lokal:',
+                lastError
               );
+              return saveOfflineLaporanFallback(state, delta, options);
             }
           }
         } else {
@@ -533,27 +644,37 @@ export async function persistLaporanKegiatanRumahCas(
                 lastKeySyncAt.set('laporanKegiatanRumah', Date.now());
                 writeStateToLocalStorage(state);
               }
+              removePendingLaporanByKey(naturalKey);
               return canonical;
             }
             lastError = 'Konflik inisialisasi data laporan, mencoba ulang...';
           } else {
             lastError = await parseSupabaseRestError(insertRes);
+            if (insertRes.status === 402 || isPaymentRequiredError(insertRes.status, lastError)) {
+              tripSupabasePaymentBlock(lastError);
+              return saveOfflineLaporanFallback(state, delta, options);
+            }
             const retryable =
               insertRes.status === 408 ||
               insertRes.status === 409 ||
               insertRes.status === 429 ||
               insertRes.status >= 500;
             if (!retryable) {
-              throw new BackendHttpError(
-                `Menyimpan laporan harian liburan gagal disinkronkan ke Supabase: ${lastError}`,
-                502
+              console.warn(
+                '[Liburan] Simpan laporan ke Supabase gagal, menggunakan antrean lokal:',
+                lastError
               );
+              return saveOfflineLaporanFallback(state, delta, options);
             }
           }
         }
       } catch (err) {
         if (err instanceof BackendHttpError) throw err;
         lastError = formatSupabaseError(err);
+        if (isPaymentRequiredError(undefined, err)) {
+          tripSupabasePaymentBlock(lastError);
+          return saveOfflineLaporanFallback(state, delta, options);
+        }
       }
 
       if (attempt < maxAttempts - 1) {
@@ -561,10 +682,10 @@ export async function persistLaporanKegiatanRumahCas(
       }
     }
 
-    throw new BackendHttpError(
-      `Menyimpan laporan harian liburan gagal setelah ${maxAttempts} percobaan penggabungan aman: ${lastError}`,
-      409
+    console.warn(
+      `[Liburan] Sinkronisasi laporan ke Supabase gagal (${lastError}). Disimpan ke snapshot lokal & antrean.`
     );
+    return saveOfflineLaporanFallback(state, delta, options);
   } finally {
     inFlightWriteKeys.delete('laporanKegiatanRumah');
   }
@@ -2579,18 +2700,16 @@ export async function handleSantriRoutes<T>(
   }
 
   if (method === 'GET' && route === '/liburan/monitoring') {
-    if (isSupabaseConfigured()) {
+    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
       const readRes = await refreshCollectionsFromSupabase(
         store,
-        ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan', 'users', 'auditLogs', 'santri'],
+        ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan', 'users', 'santri'],
         false
       );
       if (!readRes.ok) {
-        throw new BackendHttpError(
-          `Gagal memuat data laporan liburan terbaru dari server: ${
-            readRes.error || 'periksa koneksi internet Anda.'
-          }`,
-          502
+        console.warn(
+          '[Liburan] Gagal memuat data laporan terbaru dari Supabase, menggunakan snapshot lokal:',
+          readRes.error || readRes.status
         );
       }
     }
@@ -3034,12 +3153,18 @@ export async function handleSantriRoutes<T>(
     }
 
     // Tarik hanya koleksi relevan (bukan seluruh koleksi besar) sebelum validasi & merge CAS.
-    if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(
+    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
+      const readRes = await refreshCollectionsFromSupabase(
         store,
         ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan', 'users', 'santri'],
-        true
+        false
       );
+      if (!readRes.ok) {
+        console.warn(
+          '[Liburan] Refresh pra-simpan Supabase gagal, melanjutkan dengan snapshot lokal:',
+          readRes.error || readRes.status
+        );
+      }
     }
 
     if (!isAuthorizedCorrection) {

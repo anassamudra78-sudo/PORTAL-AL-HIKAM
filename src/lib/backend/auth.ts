@@ -108,10 +108,13 @@ import {
   getStore,
   getStoreSessionEpoch,
   getSupabaseReadError,
+  getSupabaseReadStatus,
   hasPengurusCapability,
   inFlightWriteKeys,
   isAllowedFotoUrl,
+  isPaymentRequiredError,
   isSupabaseConfigured,
+  isSupabasePaymentBlocked,
   lastKeySyncAt,
   mergeArrayIds,
   nextSequentialCode,
@@ -129,6 +132,7 @@ import {
   revokeAllUserSessions,
   revokeSessionToken,
   toPublicUser,
+  tripSupabasePaymentBlock,
   writeStateToLocalStorage,
 } from './core';
 
@@ -478,14 +482,28 @@ export async function commitAuthUserMutation(
     actionLabel: string;
   }
 ): Promise<void> {
-  const keys: string[] = ['users', 'auditLogs'];
+  const keys: string[] = ['users'];
   if (options.mutatedStaff && options.mutatedStaff.length > 0) {
     keys.push('staff');
   }
 
   try {
-    if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(state, keys, true);
+    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
+      const readRes = await refreshCollectionsFromSupabase(state, keys, false);
+      if (!readRes.ok) {
+        const isPaymentBlocked =
+          isSupabasePaymentBlocked() ||
+          readRes.status === 402 ||
+          isPaymentRequiredError(readRes.status, readRes.error);
+        if (isPaymentBlocked) {
+          tripSupabasePaymentBlock(readRes.error);
+        } else {
+          throw new BackendHttpError(
+            `Gagal menyinkronkan data dari Supabase: ${readRes.error || 'Koneksi terputus.'}`,
+            502
+          );
+        }
+      }
     }
 
     if (options.mutatedUsers) {
@@ -545,7 +563,26 @@ export async function commitAuthUserMutation(
       }
     }
 
-    await persistOrThrow(state, keys, options.snapshot, options.actionLabel);
+    const syncRes = await persistChanges(state, keys);
+    if (isSupabaseConfigured() && !syncRes.ok) {
+      const isPaymentBlocked =
+        isSupabasePaymentBlocked() ||
+        syncRes.status === 402 ||
+        isPaymentRequiredError(syncRes.status, syncRes.error);
+      if (isPaymentBlocked) {
+        tripSupabasePaymentBlock(syncRes.error);
+        writeStateToLocalStorage(state);
+        console.warn(
+          `[Auth] ${options.actionLabel} disimpan ke snapshot lokal karena Supabase HTTP 402.`
+        );
+      } else {
+        throw new BackendHttpError(
+          `${options.actionLabel} gagal disinkronkan ke Supabase: ${syncRes.error || 'Upsert ditolak.'}`,
+          502
+        );
+      }
+    }
+
     if (options.newAuditEntries && options.newAuditEntries.length > 0) {
       for (const auditEntry of options.newAuditEntries) {
         appendAuditLogToSheets(auditEntry);
@@ -879,7 +916,13 @@ export async function handleAuthPublicRoutes<T>(
 
   if (method === 'GET' && route === '/auth/config') {
     let activeStore = store;
-    if (getSupabaseReadError() !== null && isSupabaseConfigured()) {
+    const initialReadError = getSupabaseReadError();
+    const initialReadStatus = getSupabaseReadStatus();
+    const isPaymentBlocked =
+      isSupabasePaymentBlocked() ||
+      initialReadStatus === 402 ||
+      isPaymentRequiredError(initialReadStatus, initialReadError);
+    if (initialReadError !== null && isSupabaseConfigured() && !isPaymentBlocked) {
       resetStoreInitState();
       activeStore = await getStore();
     }
@@ -1310,8 +1353,14 @@ export async function handleAuthPublicRoutes<T>(
       );
     }
 
-    if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(store, ['users', 'santri', 'auditLogs'], true);
+    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
+      const readRes = await refreshCollectionsFromSupabase(store, ['users', 'santri'], false);
+      if (!readRes.ok && !isSupabasePaymentBlocked() && readRes.status !== 402) {
+        throw new BackendHttpError(
+          `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
+          502
+        );
+      }
     }
 
     const matchedSantri = store.santri.find(
@@ -1573,8 +1622,14 @@ export async function handleAuthPublicRoutes<T>(
       );
     }
 
-    if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(store, ['users', 'santri', 'auditLogs'], true);
+    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
+      const readRes = await refreshCollectionsFromSupabase(store, ['users', 'santri'], false);
+      if (!readRes.ok && !isSupabasePaymentBlocked() && readRes.status !== 402) {
+        throw new BackendHttpError(
+          `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
+          502
+        );
+      }
     }
 
     const santri = store.santri.find((s) => s.id === santriId && s.status === 'aktif');
@@ -1797,8 +1852,14 @@ export async function handleAuthPublicRoutes<T>(
       );
     }
 
-    if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(store, ['staff', 'users', 'auditLogs'], true);
+    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
+      const readRes = await refreshCollectionsFromSupabase(store, ['staff', 'users'], false);
+      if (!readRes.ok && !isSupabasePaymentBlocked() && readRes.status !== 402) {
+        throw new BackendHttpError(
+          `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
+          502
+        );
+      }
     }
 
     const snapshotStaffOnb = captureCollectionSnapshot(store, ['users', 'staff', 'auditLogs']);
@@ -2049,8 +2110,14 @@ export async function handleAuthPublicRoutes<T>(
       );
     }
 
-    if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(store, ['users', 'santri', 'auditLogs'], true);
+    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
+      const readRes = await refreshCollectionsFromSupabase(store, ['users', 'santri'], false);
+      if (!readRes.ok && !isSupabasePaymentBlocked() && readRes.status !== 402) {
+        throw new BackendHttpError(
+          `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
+          502
+        );
+      }
     }
 
     const matchedChildren: SantriRecord[] = [];
@@ -2292,8 +2359,14 @@ export async function handleAuthPublicRoutes<T>(
       );
     }
 
-    if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(store, ['users', 'santri', 'auditLogs'], true);
+    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
+      const readRes = await refreshCollectionsFromSupabase(store, ['users', 'santri'], false);
+      if (!readRes.ok && !isSupabasePaymentBlocked() && readRes.status !== 402) {
+        throw new BackendHttpError(
+          `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
+          502
+        );
+      }
     }
 
     let targetUser: StoredUserRecord | undefined;
@@ -3572,8 +3645,14 @@ export async function handleAuthProtectedRoutes<T>(
     if (!nis) {
       throw new BackendHttpError('NIS santri wajib diisi.', 400);
     }
-    if (isSupabaseConfigured()) {
-      await refreshCollectionsFromSupabase(store, ['santri', 'users', 'auditLogs'], true);
+    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
+      const readRes = await refreshCollectionsFromSupabase(store, ['santri', 'users'], false);
+      if (!readRes.ok && !isSupabasePaymentBlocked() && readRes.status !== 402) {
+        throw new BackendHttpError(
+          `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
+          502
+        );
+      }
     }
     const santri = store.santri.find(
       (s) => s.nis.trim().toLowerCase() === nis.trim().toLowerCase()

@@ -1,5 +1,9 @@
 import type { PengumumanRecord, PerizinanRecord } from '../shared/types';
-import { getSupabaseClient } from './supabaseClient';
+import {
+  SUPABASE_PAYMENT_BLOCK_EVENT,
+  getSupabaseClient,
+  isSupabasePaymentBlocked,
+} from './supabaseClient';
 import {
   PORTAL_LOCAL_STORAGE_KEY,
   REALTIME_SYNC_EVENT,
@@ -129,35 +133,54 @@ export function startPortalRealtimeSubscription(
 
   const supabase = getSupabaseClient();
   const channelName = `portal-alhikam-realtime-${Math.random().toString(36).slice(2, 8)}`;
-  const channel = supabase
-    ? supabase
-        .channel(channelName)
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'portal_collections' },
-          (payload) => {
+  let activeChannel =
+    supabase && !isSupabasePaymentBlocked()
+      ? supabase
+          .channel(channelName)
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'portal_collections' },
+            (payload) => {
+              if (disposed || isSupabasePaymentBlocked()) return;
+              const row = (payload.new || payload.old) as
+                | { key?: unknown; data?: unknown }
+                | undefined;
+              const key = typeof row?.key === 'string' ? row.key : '';
+              if (!key || !payload.new) return;
+              handleCollectionPayload(key, row?.data, true);
+            }
+          )
+          .subscribe((status) => {
             if (disposed) return;
-            const row = (payload.new || payload.old) as
-              | { key?: unknown; data?: unknown }
-              | undefined;
-            const key = typeof row?.key === 'string' ? row.key : '';
-            if (!key || !payload.new) return;
-            handleCollectionPayload(key, row?.data, true);
-          }
-        )
-        .subscribe((status) => {
-          if (disposed) return;
-          realtimeSubscribed = status === 'SUBSCRIBED';
-        })
-    : null;
+            realtimeSubscribed = status === 'SUBSCRIBED';
+          })
+      : null;
 
   const RESYNC_MIN_COOLDOWN_MS = 30_000;
   const FALLBACK_POLL_INTERVAL_MS = 90_000;
   let resyncInFlight = false;
   let lastResyncAttemptAt = 0;
+  let fallbackPollId: number | null = null;
+
+  const stopRealtimeForPaymentBlock = () => {
+    realtimeSubscribed = false;
+    if (fallbackPollId !== null) {
+      window.clearInterval(fallbackPollId);
+      fallbackPollId = null;
+    }
+    if (supabase && activeChannel) {
+      const ch = activeChannel;
+      activeChannel = null;
+      void supabase.removeChannel(ch).catch(() => {});
+    }
+  };
 
   const runResync = async (reason: 'visibility' | 'online' | 'poll') => {
     if (disposed || resyncInFlight) return;
+    if (isSupabasePaymentBlocked()) {
+      stopRealtimeForPaymentBlock();
+      return;
+    }
     if (document.visibilityState !== 'visible') return;
     if (reason === 'visibility' && realtimeSubscribed) return;
 
@@ -168,6 +191,10 @@ export function startPortalRealtimeSubscription(
     lastResyncAttemptAt = now;
     try {
       const res = await syncPortalCollectionsFromSupabase(false);
+      if (isSupabasePaymentBlocked()) {
+        stopRealtimeForPaymentBlock();
+        return;
+      }
       if (disposed || !res.ok || res.rowCount <= 0) return;
       const snap = await getRealtimeCollectionSnapshot();
       if (disposed) return;
@@ -215,25 +242,33 @@ export function startPortalRealtimeSubscription(
         notifyPortalDataMutated();
       });
   };
+  const onPaymentBlocked = () => {
+    stopRealtimeForPaymentBlock();
+  };
 
   document.addEventListener('visibilitychange', onVisibilityOrFocus);
   window.addEventListener('online', onOnline);
   window.addEventListener('storage', onStorageSync);
+  window.addEventListener(SUPABASE_PAYMENT_BLOCK_EVENT, onPaymentBlocked);
 
-  const fallbackPollId = window.setInterval(() => {
-    if (!realtimeSubscribed && document.visibilityState === 'visible') {
-      void runResync('poll');
-    }
-  }, FALLBACK_POLL_INTERVAL_MS);
+  if (!isSupabasePaymentBlocked()) {
+    fallbackPollId = window.setInterval(() => {
+      if (isSupabasePaymentBlocked()) {
+        stopRealtimeForPaymentBlock();
+        return;
+      }
+      if (!realtimeSubscribed && document.visibilityState === 'visible') {
+        void runResync('poll');
+      }
+    }, FALLBACK_POLL_INTERVAL_MS);
+  }
 
   return () => {
     disposed = true;
-    window.clearInterval(fallbackPollId);
     document.removeEventListener('visibilitychange', onVisibilityOrFocus);
     window.removeEventListener('online', onOnline);
     window.removeEventListener('storage', onStorageSync);
-    if (supabase && channel) {
-      void supabase.removeChannel(channel).catch(() => {});
-    }
+    window.removeEventListener(SUPABASE_PAYMENT_BLOCK_EVENT, onPaymentBlocked);
+    stopRealtimeForPaymentBlock();
   };
 }
