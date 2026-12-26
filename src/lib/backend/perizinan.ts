@@ -34,7 +34,7 @@ import {
   isSupabaseConfigured,
   nextSequentialCode,
   persistChanges,
-  persistOrThrow,
+  persistOrLocalFallbackOn402,
   refreshAllFromSupabaseIfStale,
   requireRole,
   syncStoreFromLocalStorage,
@@ -261,7 +261,12 @@ export async function handlePerizinanRoutes<T>(
         status: 'berhasil',
       });
     }
-    await persistOrThrow(store, izinDirty, izinSnapshot, 'Menyimpan pengajuan izin');
+    await persistOrLocalFallbackOn402(
+      store,
+      izinDirty,
+      izinSnapshot,
+      'Menyimpan pengajuan izin'
+    );
     appendLogToSheets('permissions_logs', {
       id: genId('prm'),
       ts: record.tanggalPengajuan || getJakartaNowIso(),
@@ -366,7 +371,7 @@ export async function handlePerizinanRoutes<T>(
       detail: `Status permohonan izin diubah menjadi ${decision} oleh ${user.nama} (Jabatan: ${user.jabatan || '-'} · ID ${user.kodeIdentitas}).`,
       status: 'berhasil',
     });
-    await persistOrThrow(
+    await persistOrLocalFallbackOn402(
       store,
       ['perizinan', 'auditLogs'],
       snapshotDecision,
@@ -574,7 +579,7 @@ export async function handlePerizinanRoutes<T>(
       status: metode === 'manual' ? 'peringatan' : 'berhasil',
     });
 
-    await persistOrThrow(
+    await persistOrLocalFallbackOn402(
       store,
       ['perizinan', 'auditLogs'],
       snapshotGateOut,
@@ -711,7 +716,7 @@ export async function handlePerizinanRoutes<T>(
       status: metode === 'manual' ? 'peringatan' : 'berhasil',
     });
 
-    await persistOrThrow(
+    await persistOrLocalFallbackOn402(
       store,
       ['perizinan', 'auditLogs'],
       snapshotCheckout,
@@ -877,7 +882,7 @@ export async function handlePerizinanRoutes<T>(
       status: lateMinutes > 0 || metode === 'manual' ? 'peringatan' : 'berhasil',
     });
 
-    await persistOrThrow(
+    await persistOrLocalFallbackOn402(
       store,
       dirtyKeys,
       snapshotCheckin,
@@ -960,7 +965,12 @@ export async function handlePerizinanRoutes<T>(
       detail: `Pos Gerbang · Metode: ${methodLabel}${confidence !== null ? ` (${confidence}%)` : ''} | Status Izin: ${statusIzinLabel} | Waktu: ${waktuAktual}`,
       status: 'berhasil',
     });
-    await persistOrThrow(store, ['auditLogs'], snapshotGateLog, 'Menyimpan log Pos Gerbang');
+    await persistOrLocalFallbackOn402(
+      store,
+      ['auditLogs'],
+      snapshotGateLog,
+      'Menyimpan log Pos Gerbang'
+    );
     return { data: logEntry } as T;
   }
 

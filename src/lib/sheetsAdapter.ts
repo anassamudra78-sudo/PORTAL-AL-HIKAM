@@ -380,3 +380,148 @@ export function appendAuditLogToSheets(
   const sheetPayload = mapAuditLogToSheetPayload(entry, options);
   appendSheetLog('audit_logs', sheetPayload as unknown as Record<string, unknown>);
 }
+
+export interface HolidaySheetLogRow extends AuditSheetPayload {
+  meta?: Record<string, unknown>;
+}
+
+const SHEETS_READ_TIMEOUT_MS = 5_000;
+
+function parseSheetTsEpoch(ts: string): number {
+  if (!ts) return 0;
+  const parsed = Date.parse(ts);
+  if (Number.isFinite(parsed)) return parsed;
+  const withTz = Date.parse(`${ts}+07:00`);
+  return Number.isFinite(withTz) ? withTz : 0;
+}
+
+function normalizeHolidaySheetLogRow(raw: unknown): HolidaySheetLogRow | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const row = raw as Record<string, unknown>;
+  const id = typeof row.id === 'string' ? row.id.trim() : '';
+  const ts = typeof row.ts === 'string' ? row.ts.trim() : '';
+  const actor = typeof row.actor === 'string' ? row.actor.trim() : '';
+  const role = typeof row.role === 'string' ? row.role.trim() : '';
+  const action = typeof row.action === 'string' ? row.action.trim() : '';
+  const key = typeof row.key === 'string' ? row.key.trim() : '';
+  const metaJsonRaw =
+    typeof row.meta_json === 'string'
+      ? row.meta_json
+      : row.meta && typeof row.meta === 'object'
+      ? safeStringifyMeta(row.meta)
+      : '{}';
+
+  if (!id && !key) return null;
+
+  let meta: Record<string, unknown> | undefined;
+  try {
+    const parsedMeta = JSON.parse(metaJsonRaw) as unknown;
+    if (parsedMeta && typeof parsedMeta === 'object' && !Array.isArray(parsedMeta)) {
+      meta = parsedMeta as Record<string, unknown>;
+    }
+  } catch {
+    meta = undefined;
+  }
+
+  return {
+    id: id || key,
+    ts,
+    actor,
+    role,
+    action,
+    key: key || id,
+    meta_json: metaJsonRaw,
+    ...(meta ? { meta } : {}),
+  };
+}
+
+/**
+ * Helper baca-balik opsional tab `holiday_logs` dari Google Sheets Apps Script.
+ * Aman (timeout pendek, gagal diam-diam -> []), tidak memblokir UI, dan melakukan
+ * deduplikasi per `key` dengan mempertahankan entri bertimestamp (`ts`) terbaru.
+ */
+export async function fetchHolidayLogsFromSheets(options?: {
+  timeoutMs?: number;
+  limit?: number;
+}): Promise<HolidaySheetLogRow[]> {
+  const config = getSheetsConfig();
+  if (!config || typeof fetch !== 'function') {
+    return [];
+  }
+
+  let requestUrl: string;
+  try {
+    const urlObj = new URL(config.url);
+    urlObj.searchParams.set('action', 'read');
+    urlObj.searchParams.set('collection', 'holiday_logs');
+    if (config.token) {
+      urlObj.searchParams.set('token', config.token);
+    }
+    if (typeof options?.limit === 'number' && Number.isFinite(options.limit) && options.limit > 0) {
+      urlObj.searchParams.set('limit', String(Math.floor(options.limit)));
+    }
+    requestUrl = urlObj.toString();
+  } catch {
+    return [];
+  }
+
+  const timeoutMs =
+    typeof options?.timeoutMs === 'number' && options.timeoutMs > 0
+      ? options.timeoutMs
+      : SHEETS_READ_TIMEOUT_MS;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId =
+    controller !== null
+      ? globalThis.setTimeout(() => {
+          controller.abort();
+        }, timeoutMs)
+      : null;
+
+  try {
+    const res = await fetch(requestUrl, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller ? controller.signal : undefined,
+    });
+    if (!res.ok) {
+      return [];
+    }
+    const json = (await res.json().catch(() => null)) as unknown;
+    const rawList: unknown[] = Array.isArray(json)
+      ? json
+      : json && typeof json === 'object'
+      ? Array.isArray((json as { rows?: unknown }).rows)
+        ? ((json as { rows: unknown[] }).rows)
+        : Array.isArray((json as { data?: unknown }).data)
+        ? ((json as { data: unknown[] }).data)
+        : Array.isArray((json as { items?: unknown }).items)
+        ? ((json as { items: unknown[] }).items)
+        : []
+      : [];
+
+    const dedupedByKey = new Map<string, HolidaySheetLogRow>();
+    for (const item of rawList) {
+      const normalized = normalizeHolidaySheetLogRow(item);
+      if (!normalized) continue;
+      const dedupeKey = normalized.key || normalized.id;
+      const existing = dedupedByKey.get(dedupeKey);
+      if (!existing) {
+        dedupedByKey.set(dedupeKey, normalized);
+        continue;
+      }
+      const nextEpoch = parseSheetTsEpoch(normalized.ts);
+      const prevEpoch = parseSheetTsEpoch(existing.ts);
+      if (nextEpoch > prevEpoch || (nextEpoch === prevEpoch && normalized.ts >= existing.ts)) {
+        dedupedByKey.set(dedupeKey, normalized);
+      }
+    }
+
+    return Array.from(dedupedByKey.values());
+  } catch {
+    return [];
+  } finally {
+    if (timeoutId !== null) {
+      globalThis.clearTimeout(timeoutId);
+    }
+  }
+}

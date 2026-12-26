@@ -677,32 +677,7 @@ export function PengurusPortal({
       setLoading(true);
     }
     try {
-      const [
-        snt,
-        stf,
-        kls,
-        asramaRes,
-        izn,
-        dsp,
-        keu,
-        ksn,
-        pgm,
-        pem,
-        lib,
-        acc,
-        aud,
-        ov,
-        jhr,
-        abs,
-        nil,
-        hfl,
-        jnj,
-        mpl,
-        jpl,
-        tck,
-        rpr,
-        rpc,
-      ] = await Promise.all([
+      const results = await Promise.allSettled([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
         apiRequest<{ data: StaffRecord[] }>('/api/staff'),
         apiRequest<{ data: KelasRecord[] }>('/api/kelas'),
@@ -732,105 +707,271 @@ export function PengurusPortal({
         apiRequest<{ data: JenjangRecord[] }>('/api/jenjang'),
         apiRequest<{ data: MataPelajaranRecord[] }>('/api/mata-pelajaran'),
         apiRequest<{ data: JadwalPelajaranItem[] }>('/api/jadwal-pelajaran'),
-        apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({
-          data: null as TickerConfig | null,
-        })),
-        apiRequest<{ data: RaporSantriRecord[] }>('/api/rapor').catch(() => ({
-          data: [] as RaporSantriRecord[],
-        })),
-        apiRequest<{ data: RaporConfig | null }>('/api/rapor-config').catch(() => ({
-          data: null as RaporConfig | null,
-        })),
+        apiRequest<{ data: TickerConfig }>('/api/ticker-config'),
+        apiRequest<{ data: RaporSantriRecord[] }>('/api/rapor'),
+        apiRequest<{ data: RaporConfig | null }>('/api/rapor-config'),
       ]);
-      const nextOverviewStats = {
-        persentaseHadir: ov?.metrics?.persentaseHadir ?? 0,
-        rataNilai: ov?.metrics?.rataNilai ?? 0,
+
+      const [
+        sntRes,
+        stfRes,
+        klsRes,
+        asramaRes,
+        iznRes,
+        dspRes,
+        keuRes,
+        ksnRes,
+        pgmRes,
+        pemRes,
+        libRes,
+        accRes,
+        audRes,
+        ovRes,
+        jhrRes,
+        absRes,
+        nilRes,
+        hflRes,
+        jnjRes,
+        mplRes,
+        jplRes,
+        tckRes,
+        rprRes,
+        rpcRes,
+      ] = results;
+
+      const prevCache = swrCache.getSnapshot<PengurusCacheSnapshot>(cacheKey)?.data;
+      const failures: string[] = [];
+      let fulfilledCount = 0;
+      const unwrap = <T,>(res: PromiseSettledResult<T>, label: string): T | null => {
+        if (res.status === 'fulfilled') {
+          fulfilledCount += 1;
+          return res.value;
+        }
+        const msg = res.reason instanceof Error ? res.reason.message : 'gagal dimuat';
+        failures.push(`${label}: ${msg}`);
+        return null;
       };
-      const nextSantri = Array.isArray(snt?.data) ? snt.data : [];
-      const nextStaff = Array.isArray(stf?.data) ? stf.data : [];
-      const nextKelas = Array.isArray(kls?.data) ? kls.data : [];
-      const nextDaerah = Array.isArray(asramaRes?.daerah) ? asramaRes.daerah : [];
-      const nextKamar = Array.isArray(asramaRes?.kamar) ? asramaRes.kamar : [];
-      const nextJenjang = Array.isArray(jnj?.data) ? jnj.data : [];
-      const nextMapel = Array.isArray(mpl?.data) ? mpl.data : [];
-      const nextJadwalPelajaran = Array.isArray(jpl?.data) ? jpl.data : [];
-      const nextPerizinan = Array.isArray(izn?.data) ? izn.data : [];
-      const nextKedisiplinan = Array.isArray(dsp?.data) ? dsp.data : [];
-      const nextTagihan = Array.isArray(keu?.tagihan) ? keu.tagihan : [];
-      const nextKas = Array.isArray(keu?.kas) ? keu.kas : [];
-      const nextKeuanganConfig = keu?.keuanganConfig ?? null;
-      const nextPengumuman = Array.isArray(pgm?.data) ? pgm.data : [];
-      const nextAccounts = Array.isArray(acc?.data) ? acc.data : [];
-      const nextAuditLogs = Array.isArray(aud?.data) ? aud.data : [];
-      const nextJadwalHarian = Array.isArray(jhr?.data) ? jhr.data : [];
-      const nextAbsensi = Array.isArray(abs?.data) ? abs.data : [];
-      const nextNilai = Array.isArray(nil?.data) ? nil.data : [];
-      const nextHafalan = Array.isArray(hfl?.data) ? hfl.data : [];
-      const nextRaporList = Array.isArray(rpr?.data) ? rpr.data : [];
-      const nextRaporConfig = rpc?.data ?? null;
-      const nextTickerConfig = tck?.data ?? null;
-      const nextSelectedLiburanDate = lib?.tanggalTerpilih ?? '';
 
-      setSantri(nextSantri);
-      setStaff(nextStaff);
-      setKelas(nextKelas);
-      setDaerahAsrama(nextDaerah);
-      setKamarAsrama(nextKamar);
-      setJenjangList(nextJenjang);
-      setMataPelajaranList(nextMapel);
-      setJadwalPelajaranList(nextJadwalPelajaran);
-      setPerizinan(nextPerizinan);
-      setKedisiplinan(nextKedisiplinan);
-      setTagihan(nextTagihan);
-      setKas(nextKas);
-      if (nextKeuanganConfig) setKeuanganConfig(nextKeuanganConfig);
-      setKasSantriData(ksn ?? null);
-      setPengumuman(nextPengumuman);
-      setTickerConfig(nextTickerConfig);
-      setPemantauanPulang(pem ?? null);
-      setLiburanData(lib ?? null);
-      setSelectedLiburanDate(nextSelectedLiburanDate);
-      setAccounts(nextAccounts);
-      setAuditLogs(nextAuditLogs);
-      setRaporList(nextRaporList);
-      setRaporConfig(nextRaporConfig);
-      setOverviewStats(nextOverviewStats);
-      setJadwalHarian(nextJadwalHarian);
-      setAbsensi(nextAbsensi);
-      setNilai(nextNilai);
-      setHafalan(nextHafalan);
-      hasLoadedRef.current = true;
+      const snt = unwrap(sntRes, 'santri');
+      const stf = unwrap(stfRes, 'staff');
+      const kls = unwrap(klsRes, 'kelas');
+      const asrama = unwrap(asramaRes, 'asrama-kamar');
+      const izn = unwrap(iznRes, 'perizinan');
+      const dsp = unwrap(dspRes, 'kedisiplinan');
+      const keu = unwrap(keuRes, 'keuangan');
+      const ksn = unwrap(ksnRes, 'kas-santri');
+      const pgm = unwrap(pgmRes, 'pengumuman');
+      const pem = unwrap(pemRes, 'pemantauan-pulang');
+      const lib = unwrap(libRes, 'liburan-monitoring');
+      const acc = unwrap(accRes, 'admin-accounts');
+      const aud = unwrap(audRes, 'audit-logs');
+      const ov = unwrap(ovRes, 'overview');
+      const jhr = unwrap(jhrRes, 'jadwal-harian');
+      const abs = unwrap(absRes, 'absensi');
+      const nil = unwrap(nilRes, 'nilai');
+      const hfl = unwrap(hflRes, 'hafalan');
+      const jnj = unwrap(jnjRes, 'jenjang');
+      const mpl = unwrap(mplRes, 'mata-pelajaran');
+      const jpl = unwrap(jplRes, 'jadwal-pelajaran');
+      const tck = unwrap(tckRes, 'ticker-config');
+      const rpr = unwrap(rprRes, 'rapor');
+      const rpc = unwrap(rpcRes, 'rapor-config');
 
-      swrCache.setSnapshot<PengurusCacheSnapshot>(cacheKey, {
-        santri: nextSantri,
-        staff: nextStaff,
-        kelas: nextKelas,
-        daerahAsrama: nextDaerah,
-        kamarAsrama: nextKamar,
-        jenjangList: nextJenjang,
-        mataPelajaranList: nextMapel,
-        jadwalPelajaranList: nextJadwalPelajaran,
-        perizinan: nextPerizinan,
-        kedisiplinan: nextKedisiplinan,
-        tagihan: nextTagihan,
-        kas: nextKas,
-        keuanganConfig: nextKeuanganConfig,
-        kasSantriData: ksn ?? null,
-        jadwalHarian: nextJadwalHarian,
-        absensi: nextAbsensi,
-        nilai: nextNilai,
-        hafalan: nextHafalan,
-        pengumuman: nextPengumuman,
-        tickerConfig: nextTickerConfig,
-        pemantauanPulang: pem ?? null,
-        liburanData: lib ?? null,
-        selectedLiburanDate: nextSelectedLiburanDate,
-        accounts: nextAccounts,
-        auditLogs: nextAuditLogs,
-        raporList: nextRaporList,
-        raporConfig: nextRaporConfig,
-        overviewStats: nextOverviewStats,
-      });
+      const nextSantri = snt
+        ? Array.isArray(snt.data)
+          ? snt.data
+          : []
+        : prevCache?.santri ?? [];
+      const nextStaff = stf
+        ? Array.isArray(stf.data)
+          ? stf.data
+          : []
+        : prevCache?.staff ?? [];
+      const nextKelas = kls
+        ? Array.isArray(kls.data)
+          ? kls.data
+          : []
+        : prevCache?.kelas ?? [];
+      const nextDaerah = asrama
+        ? Array.isArray(asrama.daerah)
+          ? asrama.daerah
+          : []
+        : prevCache?.daerahAsrama ?? [];
+      const nextKamar = asrama
+        ? Array.isArray(asrama.kamar)
+          ? asrama.kamar
+          : []
+        : prevCache?.kamarAsrama ?? [];
+      const nextJenjang = jnj
+        ? Array.isArray(jnj.data)
+          ? jnj.data
+          : []
+        : prevCache?.jenjangList ?? [];
+      const nextMapel = mpl
+        ? Array.isArray(mpl.data)
+          ? mpl.data
+          : []
+        : prevCache?.mataPelajaranList ?? [];
+      const nextJadwalPelajaran = jpl
+        ? Array.isArray(jpl.data)
+          ? jpl.data
+          : []
+        : prevCache?.jadwalPelajaranList ?? [];
+      const nextPerizinan = izn
+        ? Array.isArray(izn.data)
+          ? izn.data
+          : []
+        : prevCache?.perizinan ?? [];
+      const nextKedisiplinan = dsp
+        ? Array.isArray(dsp.data)
+          ? dsp.data
+          : []
+        : prevCache?.kedisiplinan ?? [];
+      const nextTagihan = keu
+        ? Array.isArray(keu.tagihan)
+          ? keu.tagihan
+          : []
+        : prevCache?.tagihan ?? [];
+      const nextKas = keu
+        ? Array.isArray(keu.kas)
+          ? keu.kas
+          : []
+        : prevCache?.kas ?? [];
+      const nextKeuanganConfig = keu
+        ? keu.keuanganConfig ?? null
+        : prevCache?.keuanganConfig ?? null;
+      const nextKasSantri = ksn ? ksn ?? null : prevCache?.kasSantriData ?? null;
+      const nextPengumuman = pgm
+        ? Array.isArray(pgm.data)
+          ? pgm.data
+          : []
+        : prevCache?.pengumuman ?? [];
+      const nextTickerConfig = tck
+        ? tck.data ?? null
+        : prevCache?.tickerConfig ?? null;
+      const nextPemantauanPulang = pem ? pem ?? null : prevCache?.pemantauanPulang ?? null;
+      const nextLiburanData = lib ? lib ?? null : prevCache?.liburanData ?? null;
+      const nextSelectedLiburanDate = lib
+        ? lib.tanggalTerpilih ?? ''
+        : prevCache?.selectedLiburanDate ?? '';
+      const nextAccounts = acc
+        ? Array.isArray(acc.data)
+          ? acc.data
+          : []
+        : prevCache?.accounts ?? [];
+      const nextAuditLogs = aud
+        ? Array.isArray(aud.data)
+          ? aud.data
+          : []
+        : prevCache?.auditLogs ?? [];
+      const nextJadwalHarian = jhr
+        ? Array.isArray(jhr.data)
+          ? jhr.data
+          : []
+        : prevCache?.jadwalHarian ?? [];
+      const nextAbsensi = abs
+        ? Array.isArray(abs.data)
+          ? abs.data
+          : []
+        : prevCache?.absensi ?? [];
+      const nextNilai = nil
+        ? Array.isArray(nil.data)
+          ? nil.data
+          : []
+        : prevCache?.nilai ?? [];
+      const nextHafalan = hfl
+        ? Array.isArray(hfl.data)
+          ? hfl.data
+          : []
+        : prevCache?.hafalan ?? [];
+      const nextRaporList = rpr
+        ? Array.isArray(rpr.data)
+          ? rpr.data
+          : []
+        : prevCache?.raporList ?? [];
+      const nextRaporConfig = rpc ? rpc.data ?? null : prevCache?.raporConfig ?? null;
+      const nextOverviewStats = ov
+        ? {
+            persentaseHadir: ov.metrics?.persentaseHadir ?? 0,
+            rataNilai: ov.metrics?.rataNilai ?? 0,
+          }
+        : prevCache?.overviewStats ?? { persentaseHadir: 0, rataNilai: 0 };
+
+      if (snt) setSantri(nextSantri);
+      if (stf) setStaff(nextStaff);
+      if (kls) setKelas(nextKelas);
+      if (asrama) {
+        setDaerahAsrama(nextDaerah);
+        setKamarAsrama(nextKamar);
+      }
+      if (jnj) setJenjangList(nextJenjang);
+      if (mpl) setMataPelajaranList(nextMapel);
+      if (jpl) setJadwalPelajaranList(nextJadwalPelajaran);
+      if (izn) setPerizinan(nextPerizinan);
+      if (dsp) setKedisiplinan(nextKedisiplinan);
+      if (keu) {
+        setTagihan(nextTagihan);
+        setKas(nextKas);
+        if (nextKeuanganConfig) setKeuanganConfig(nextKeuanganConfig);
+      }
+      if (ksn) setKasSantriData(nextKasSantri);
+      if (pgm) setPengumuman(nextPengumuman);
+      if (tck) setTickerConfig(nextTickerConfig);
+      if (pem) setPemantauanPulang(nextPemantauanPulang);
+      if (lib) {
+        setLiburanData(nextLiburanData);
+        setSelectedLiburanDate(nextSelectedLiburanDate);
+      }
+      if (acc) setAccounts(nextAccounts);
+      if (aud) setAuditLogs(nextAuditLogs);
+      if (rpr) setRaporList(nextRaporList);
+      if (rpc) setRaporConfig(nextRaporConfig);
+      if (ov) setOverviewStats(nextOverviewStats);
+      if (jhr) setJadwalHarian(nextJadwalHarian);
+      if (abs) setAbsensi(nextAbsensi);
+      if (nil) setNilai(nextNilai);
+      if (hfl) setHafalan(nextHafalan);
+
+      if (fulfilledCount > 0) {
+        hasLoadedRef.current = true;
+        swrCache.setSnapshot<PengurusCacheSnapshot>(cacheKey, {
+          santri: nextSantri,
+          staff: nextStaff,
+          kelas: nextKelas,
+          daerahAsrama: nextDaerah,
+          kamarAsrama: nextKamar,
+          jenjangList: nextJenjang,
+          mataPelajaranList: nextMapel,
+          jadwalPelajaranList: nextJadwalPelajaran,
+          perizinan: nextPerizinan,
+          kedisiplinan: nextKedisiplinan,
+          tagihan: nextTagihan,
+          kas: nextKas,
+          keuanganConfig: nextKeuanganConfig,
+          kasSantriData: nextKasSantri,
+          jadwalHarian: nextJadwalHarian,
+          absensi: nextAbsensi,
+          nilai: nextNilai,
+          hafalan: nextHafalan,
+          pengumuman: nextPengumuman,
+          tickerConfig: nextTickerConfig,
+          pemantauanPulang: nextPemantauanPulang,
+          liburanData: nextLiburanData,
+          selectedLiburanDate: nextSelectedLiburanDate,
+          accounts: nextAccounts,
+          auditLogs: nextAuditLogs,
+          raporList: nextRaporList,
+          raporConfig: nextRaporConfig,
+          overviewStats: nextOverviewStats,
+        });
+      }
+
+      if (failures.length > 0) {
+        console.warn('[PengurusPortal] Sebagian data gagal dimuat, memakai cache lokal:', failures);
+        if (fulfilledCount === 0) {
+          setErrorNotice('Gagal memuat data portal pengurus. Menampilkan cache lokal.');
+        }
+      }
     } catch (err) {
       setErrorNotice(
         err instanceof Error ? err.message : 'Gagal memuat data portal pengurus.'

@@ -95,16 +95,20 @@ import {
   isSupabaseConfigured,
   isSupabasePaymentBlocked,
   lastKeySyncAt,
+  mergePendingLaporanQueueIntoRows,
   parseRowDataValue,
   parseSupabaseRestError,
   persistAuditLogEntryCas,
   persistChanges,
+  persistOrLocalFallbackOn402,
   persistOrThrow,
+  readPendingLaporanQueue,
   refreshAllFromSupabaseIfStale,
   refreshCollectionsFromSupabase,
   requireRole,
   revokeAllUserSessions,
   tripSupabasePaymentBlock,
+  writePendingLaporanQueue,
   writeStateToLocalStorage,
 } from './core';
 
@@ -381,45 +385,6 @@ export function mergeLaporanDeltaIntoArray(
   };
 }
 
-const PENDING_LAPORAN_QUEUE_STORAGE_KEY = 'alhikam_pending_laporan_queue_v1';
-const PENDING_LAPORAN_QUEUE_MAX_ITEMS = 300;
-
-interface PendingLaporanQueueEntry {
-  key: string;
-  queuedAt: string;
-  delta: LaporanKegiatanRow;
-  options: { isAuthorizedCorrection: boolean; isUzurToggle: boolean };
-}
-
-function readPendingLaporanQueue(): PendingLaporanQueueEntry[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(PENDING_LAPORAN_QUEUE_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as PendingLaporanQueueEntry[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writePendingLaporanQueue(entries: PendingLaporanQueueEntry[]): void {
-  if (typeof window === 'undefined') return;
-  try {
-    const trimmed =
-      entries.length > PENDING_LAPORAN_QUEUE_MAX_ITEMS
-        ? entries.slice(entries.length - PENDING_LAPORAN_QUEUE_MAX_ITEMS)
-        : entries;
-    if (trimmed.length === 0) {
-      window.localStorage.removeItem(PENDING_LAPORAN_QUEUE_STORAGE_KEY);
-    } else {
-      window.localStorage.setItem(PENDING_LAPORAN_QUEUE_STORAGE_KEY, JSON.stringify(trimmed));
-    }
-  } catch {
-    // Abaikan jika quota localStorage penuh
-  }
-}
-
 function enqueuePendingLaporan(
   delta: LaporanKegiatanRow,
   options: { isAuthorizedCorrection: boolean; isUzurToggle: boolean }
@@ -454,6 +419,7 @@ function saveOfflineLaporanFallback(
     delta,
     options
   );
+  bumpLaporanConfirmedCommitSeq();
   state.laporanKegiatanRumah = mergedRows;
   lastKeySyncAt.set('laporanKegiatanRumah', Date.now());
   writeStateToLocalStorage(state);
@@ -2713,6 +2679,8 @@ export async function handleSantriRoutes<T>(
         );
       }
     }
+    // Pastikan antrean offline perangkat ini selalu tergabung sebelum buildLiburanLogMap
+    store.laporanKegiatanRumah = mergePendingLaporanQueueIntoRows(store.laporanKegiatanRumah);
     const verifiedServerNow = await fetchVerifiedServerWibTime();
     const fallbackNow = getJakartaTimePartsFromEpoch(Date.now());
     const activeWibNow = verifiedServerNow ?? fallbackNow;
@@ -2994,7 +2962,7 @@ export async function handleSantriRoutes<T>(
       detail: `Status: ${evaluated.statusEfektif}, Periode: ${evaluated.tanggalMulai} s.d. ${evaluated.tanggalBerakhir}${jamInfo}, Kelompok: ${evaluated.kelompokTipe}.`,
       status: 'berhasil',
     });
-    await persistOrThrow(
+    await persistOrLocalFallbackOn402(
       store,
       ['modeLiburan', 'auditLogs'],
       snapshotLibConfig,
@@ -3047,7 +3015,7 @@ export async function handleSantriRoutes<T>(
       urutan: maxOrder + 1,
     };
     store.kegiatanRumahMaster.push(newItem);
-    await persistOrThrow(
+    await persistOrLocalFallbackOn402(
       store,
       ['kegiatanRumahMaster'],
       snapshotLibKeg,
@@ -3085,7 +3053,7 @@ export async function handleSantriRoutes<T>(
       item.kategori = kategoriRaw as KegiatanRumahItem['kategori'];
     }
 
-    await persistOrThrow(
+    await persistOrLocalFallbackOn402(
       store,
       ['kegiatanRumahMaster'],
       snapshotLibKegPatch,
@@ -3109,7 +3077,7 @@ export async function handleSantriRoutes<T>(
     }
     const snapshotLibKegDel = captureCollectionSnapshot(store, ['kegiatanRumahMaster']);
     const [removed] = store.kegiatanRumahMaster.splice(idx, 1);
-    await persistOrThrow(
+    await persistOrLocalFallbackOn402(
       store,
       ['kegiatanRumahMaster'],
       snapshotLibKegDel,
@@ -3143,13 +3111,20 @@ export async function handleSantriRoutes<T>(
       );
     }
 
-    // Wajib verifikasi waktu server/WIB (jangan percaya jam lokal HP mentah saat simpan).
-    const verifiedServerNow = await fetchVerifiedServerWibTime();
+    // Wajib verifikasi waktu server/WIB; saat HTTP 402 aktif fallback ke jam lokal WIB agar tidak macet 503.
+    let verifiedServerNow = await fetchVerifiedServerWibTime();
     if (!verifiedServerNow) {
-      throw new BackendHttpError(
-        'Gagal memverifikasi waktu server WIB. Periksa koneksi internet Anda lalu coba kembali.',
-        503
-      );
+      if (isSupabasePaymentBlocked()) {
+        verifiedServerNow = getJakartaTimePartsFromEpoch(Date.now());
+        console.warn(
+          '[Liburan] Menggunakan waktu lokal klien (WIB) karena verifikasi server tidak tersedia saat HTTP 402.'
+        );
+      } else {
+        throw new BackendHttpError(
+          'Gagal memverifikasi waktu server WIB. Periksa koneksi internet Anda lalu coba kembali.',
+          503
+        );
+      }
     }
 
     // Tarik hanya koleksi relevan (bukan seluruh koleksi besar) sebelum validasi & merge CAS.

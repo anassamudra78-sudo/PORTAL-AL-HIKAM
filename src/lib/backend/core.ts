@@ -1195,6 +1195,118 @@ export function sanitizeLegacyDefaultTargetJuz(state: PortalStoreState): boolean
   return cleaned;
 }
 
+const PENDING_LAPORAN_QUEUE_MAX_ITEMS = 300;
+export const PENDING_LAPORAN_QUEUE_STORAGE_KEY = 'alhikam_pending_laporan_queue_v1';
+
+export interface PendingLaporanQueueEntry {
+  key: string;
+  queuedAt: string;
+  delta: PortalStoreState['laporanKegiatanRumah'][number];
+  options: { isAuthorizedCorrection: boolean; isUzurToggle: boolean };
+}
+
+export function readPendingLaporanQueue(): PendingLaporanQueueEntry[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(PENDING_LAPORAN_QUEUE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as PendingLaporanQueueEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writePendingLaporanQueue(entries: PendingLaporanQueueEntry[]): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const trimmed =
+      entries.length > PENDING_LAPORAN_QUEUE_MAX_ITEMS
+        ? entries.slice(entries.length - PENDING_LAPORAN_QUEUE_MAX_ITEMS)
+        : entries;
+    if (trimmed.length === 0) {
+      window.localStorage.removeItem(PENDING_LAPORAN_QUEUE_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(PENDING_LAPORAN_QUEUE_STORAGE_KEY, JSON.stringify(trimmed));
+    }
+  } catch {
+    // Abaikan jika quota localStorage penuh
+  }
+}
+
+function parseQueueTsSafe(iso?: string | null): number {
+  if (!iso || typeof iso !== 'string') return 0;
+  const parsed = parseServerWibIsoToEpochMs(iso);
+  if (parsed !== null) return parsed;
+  const fallback = Date.parse(iso);
+  return Number.isFinite(fallback) ? fallback : 0;
+}
+
+export function mergePendingLaporanQueueIntoRows(
+  rowsRaw: unknown
+): PortalStoreState['laporanKegiatanRumah'] {
+  const baseRows = Array.isArray(rowsRaw)
+    ? ([...rowsRaw] as PortalStoreState['laporanKegiatanRumah'])
+    : [];
+  const queue = readPendingLaporanQueue();
+  if (queue.length === 0) {
+    return baseRows;
+  }
+
+  let merged = baseRows;
+  for (const entry of queue) {
+    if (!entry || !entry.delta || typeof entry.delta !== 'object') continue;
+    const delta = entry.delta;
+    const targetKey = `${delta.santriId}::${delta.tanggal}::${delta.kegiatanId}`;
+    const existingMatches: PortalStoreState['laporanKegiatanRumah'] = [];
+    const otherRows: PortalStoreState['laporanKegiatanRumah'] = [];
+
+    for (const row of merged) {
+      if (!row || typeof row !== 'object') continue;
+      const rowKey = `${row.santriId}::${row.tanggal}::${row.kegiatanId}`;
+      if (rowKey === targetKey) {
+        existingMatches.push(row);
+      } else {
+        otherRows.push(row);
+      }
+    }
+
+    let winner = { ...delta };
+    if (existingMatches.length > 0) {
+      const existingBest = existingMatches.reduce((acc, cur) => {
+        if (acc.status === 'sudah' && cur.status !== 'sudah') return acc;
+        if (cur.status === 'sudah' && acc.status !== 'sudah') return cur;
+        return parseQueueTsSafe(cur.waktuPengisian) > parseQueueTsSafe(acc.waktuPengisian)
+          ? cur
+          : acc;
+      });
+      const isCorrection = Boolean(entry.options?.isAuthorizedCorrection);
+      const isUzurToggle = Boolean(entry.options?.isUzurToggle);
+      if (isCorrection || isUzurToggle) {
+        winner = {
+          ...delta,
+          id: existingBest.id || delta.id,
+        };
+      } else if (existingBest.status === 'sudah' && delta.status !== 'sudah') {
+        winner = existingBest;
+      } else if (existingBest.status === 'sudah' && delta.status === 'sudah') {
+        winner = {
+          ...existingBest,
+          waktuPengisian: existingBest.waktuPengisian || delta.waktuPengisian,
+        };
+      } else {
+        const existingTs = parseQueueTsSafe(existingBest.waktuPengisian);
+        const deltaTs = parseQueueTsSafe(delta.waktuPengisian);
+        winner = deltaTs >= existingTs ? { ...delta, id: existingBest.id || delta.id } : existingBest;
+      }
+    }
+
+    merged = [winner, ...otherRows];
+  }
+
+  return merged;
+}
+
 export function applyRowsToStoreState(
   state: PortalStoreState,
   rows: Array<{ key?: unknown; data?: unknown }>,
@@ -1214,6 +1326,8 @@ export function applyRowsToStoreState(
       if (meta.claimedPasscodeHash) {
         state.claimedPasscodeHash = meta.claimedPasscodeHash;
       }
+    } else if (key === 'laporanKegiatanRumah' && parsedData != null) {
+      state.laporanKegiatanRumah = mergePendingLaporanQueueIntoRows(parsedData);
     } else if ((COLLECTION_KEYS as readonly string[]).includes(key) && parsedData != null) {
       (state as unknown as Record<string, unknown>)[key] = parsedData;
     } else if (key === 'spp' && !seenKeys.has('tagihan') && Array.isArray(parsedData)) {
@@ -1614,6 +1728,40 @@ export async function persistOrThrow(
       syncRes.status === 402 ? 402 : 502
     );
   }
+}
+
+export async function persistOrLocalFallbackOn402(
+  state: PortalStoreState,
+  keys: Iterable<string>,
+  snapshot: Record<string, unknown>,
+  actionLabel = 'Menyimpan perubahan'
+): Promise<{ ok: boolean; savedLocallyOn402: boolean; error?: string; status?: number }> {
+  const dirty = new Set(keys);
+  if (isSupabaseConfigured() && isSupabasePaymentBlocked()) {
+    pruneCollectionsForStorageQuota(state, dirty);
+    writeStateToLocalStorage(state);
+    console.warn(`[Supabase 402] ${actionLabel} disimpan ke snapshot lokal.`);
+    return { ok: true, savedLocallyOn402: true, status: 402 };
+  }
+  const syncRes = await persistChanges(state, dirty);
+  if (isSupabaseConfigured() && !syncRes.ok) {
+    const paymentBlocked =
+      isSupabasePaymentBlocked() ||
+      syncRes.status === 402 ||
+      isPaymentRequiredError(syncRes.status, syncRes.error);
+    if (paymentBlocked) {
+      tripSupabasePaymentBlock(syncRes.error);
+      writeStateToLocalStorage(state);
+      console.warn(`[Supabase 402] ${actionLabel} disimpan ke snapshot lokal.`);
+      return { ok: true, savedLocallyOn402: true, status: 402, error: syncRes.error };
+    }
+    restoreCollectionSnapshot(state, snapshot);
+    throw new BackendHttpError(
+      `${actionLabel} gagal disinkronkan ke Supabase: ${syncRes.error || 'Upsert ditolak.'}`,
+      502
+    );
+  }
+  return { ok: true, savedLocallyOn402: false };
 }
 
 // =========================================================================
