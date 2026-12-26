@@ -62,6 +62,14 @@ export const IDLE_TIMEOUT_MS = 1000 * 60 * 60 * 2; // 2 hours idle timeout
 
 export const ROUTE_NOT_HANDLED = Symbol('ROUTE_NOT_HANDLED');
 
+const SUPABASE_DISABLED_LOG_KEYS = new Set<string>([
+  'auditLogs',
+  'audit_logs',
+  'holiday_logs',
+  'attendance_logs',
+  'permissions_logs',
+]);
+
 export class BackendHttpError extends Error {
   public status: number;
   constructor(message: string, status: number) {
@@ -882,160 +890,22 @@ export async function persistAuditLogEntryCas(
     options.sheetsKey || options.sheetsMeta
       ? { key: options.sheetsKey, meta: options.sheetsMeta }
       : undefined;
-  if (!isSupabaseConfigured()) {
+  if (!state.auditLogs.some((l) => l && l.id === entry.id)) {
     state.auditLogs.unshift(entry);
     if (state.auditLogs.length > 200) state.auditLogs.length = 200;
-    writeStateToLocalStorage(state);
-    appendAuditLogToSheets(entry, sheetsOptions);
-    return { ok: true };
   }
-
-  const epochAtStart = storeSessionEpoch;
-  const maxAttempts = 5;
-  let lastError = 'Gagal menyimpan audit log ke Supabase.';
-  inFlightWriteKeys.add('auditLogs');
-  try {
-    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      const fetchRes = await fetchSupabaseCollectionRowsByKeys(['auditLogs']);
-      if (!fetchRes.ok) {
-        lastError = fetchRes.error || lastError;
-        if (attempt < maxAttempts - 1) {
-          await delayMs(100 + Math.floor(Math.random() * 120) + attempt * 120);
-          continue;
-        }
-        break;
-      }
-      const row = fetchRes.rows.find((r) => r.key === 'auditLogs');
-      const existing = row ? parseRowDataValue(row.data) : [];
-      const currentList = Array.isArray(existing) ? (existing as AuditLogRecord[]) : [];
-      const merged = currentList.some((l) => l && l.id === entry.id)
-        ? currentList
-        : [entry, ...currentList].slice(0, 200);
-      const rowUpdatedAt =
-        row && typeof row.updated_at === 'string' && row.updated_at.trim()
-          ? row.updated_at.trim()
-          : null;
-      const nextUpdatedAt = new Date().toISOString();
-
-      try {
-        if (row) {
-          const casFilter = rowUpdatedAt
-            ? `updated_at=eq.${encodeURIComponent(rowUpdatedAt)}`
-            : 'updated_at=is.null';
-          const patchRes = await fetch(`${SUPABASE_REST_URL}?key=eq.auditLogs&${casFilter}`, {
-            method: 'PATCH',
-            cache: 'no-store',
-            headers: buildSupabaseRestHeaders({
-              'Content-Type': 'application/json',
-              Prefer: 'return=representation',
-            }),
-            body: JSON.stringify({ data: merged, updated_at: nextUpdatedAt }),
-          });
-          if (patchRes.ok) {
-            const updatedRows = (await patchRes.json().catch(() => [])) as unknown;
-            if (Array.isArray(updatedRows) && updatedRows.length > 0) {
-              if (epochAtStart === storeSessionEpoch) {
-                state.auditLogs = merged;
-                lastKeySyncAt.set('auditLogs', Date.now());
-                writeStateToLocalStorage(state);
-              }
-              appendAuditLogToSheets(entry, sheetsOptions);
-              return { ok: true };
-            }
-            lastError = 'Konflik versi audit log (updated_at berubah).';
-          } else {
-            lastError = await parseSupabaseRestError(patchRes);
-            const retryable =
-              patchRes.status === 408 ||
-              patchRes.status === 409 ||
-              patchRes.status === 429 ||
-              patchRes.status >= 500;
-            if (!retryable) {
-              console.error('[AuditLog] Gagal menulis auditLogs secara CAS:', {
-                aksi: entry.aksi,
-                status: patchRes.status,
-                error: lastError,
-              });
-              if (options.throwOnError) {
-                throw new BackendHttpError(`Gagal menyimpan audit log ke Supabase: ${lastError}`, 502);
-              }
-              return { ok: false, error: lastError };
-            }
-          }
-        } else {
-          const postRes = await fetch(SUPABASE_REST_URL, {
-            method: 'POST',
-            cache: 'no-store',
-            headers: buildSupabaseRestHeaders({
-              'Content-Type': 'application/json',
-              Prefer: 'resolution=ignore-duplicates,return=representation',
-            }),
-            body: JSON.stringify({ key: 'auditLogs', data: merged, updated_at: nextUpdatedAt }),
-          });
-          if (postRes.ok) {
-            const inserted = (await postRes.json().catch(() => [])) as unknown;
-            if (Array.isArray(inserted) && inserted.length > 0) {
-              if (epochAtStart === storeSessionEpoch) {
-                state.auditLogs = merged;
-                lastKeySyncAt.set('auditLogs', Date.now());
-                writeStateToLocalStorage(state);
-              }
-              appendAuditLogToSheets(entry, sheetsOptions);
-              return { ok: true };
-            }
-            lastError = 'Konflik inisialisasi audit log.';
-          } else {
-            lastError = await parseSupabaseRestError(postRes);
-            const retryable =
-              postRes.status === 408 ||
-              postRes.status === 409 ||
-              postRes.status === 429 ||
-              postRes.status >= 500;
-            if (!retryable) {
-              console.error('[AuditLog] Gagal menginisialisasi auditLogs secara CAS:', {
-                aksi: entry.aksi,
-                status: postRes.status,
-                error: lastError,
-              });
-              if (options.throwOnError) {
-                throw new BackendHttpError(`Gagal menyimpan audit log ke Supabase: ${lastError}`, 502);
-              }
-              return { ok: false, error: lastError };
-            }
-          }
-        }
-      } catch (err) {
-        if (err instanceof BackendHttpError) throw err;
-        lastError = formatSupabaseError(err);
-      }
-      if (attempt < maxAttempts - 1) {
-        await delayMs(90 + Math.floor(Math.random() * 140) + attempt * 120);
-      }
-    }
-
-    console.error('[AuditLog] Gagal menyimpan auditLogs setelah retry CAS:', {
-      aksi: entry.aksi,
-      target: entry.target,
-      attempts: maxAttempts,
-      error: lastError,
-    });
-    if (options.throwOnError) {
-      throw new BackendHttpError(
-        `Gagal menyimpan audit log setelah ${maxAttempts} percobaan penggabungan aman: ${lastError}`,
-        409
-      );
-    }
-    return { ok: false, error: lastError };
-  } finally {
-    inFlightWriteKeys.delete('auditLogs');
-  }
+  writeStateToLocalStorage(state);
+  appendAuditLogToSheets(entry, sheetsOptions);
+  return { ok: true };
 }
 
 export async function syncKeysToSupabase(
   state: PortalStoreState,
   keys: Iterable<string>
 ): Promise<{ ok: boolean; error?: string }> {
-  const uniqueKeys = Array.from(new Set(keys));
+  const uniqueKeys = Array.from(new Set(keys)).filter(
+    (key) => !SUPABASE_DISABLED_LOG_KEYS.has(key)
+  );
   if (uniqueKeys.length === 0) return { ok: true };
 
   for (const k of uniqueKeys) inFlightWriteKeys.add(k);
@@ -1114,7 +984,6 @@ export function pruneCollectionsForStorageQuota(
 
   if (Array.isArray(state.auditLogs) && state.auditLogs.length > 200) {
     state.auditLogs.length = 200;
-    dirtyKeys.add('auditLogs');
   }
 
   if (Array.isArray(state.laporanKegiatanRumah) && state.laporanKegiatanRumah.length > 0) {
@@ -1590,7 +1459,11 @@ export async function persistChanges(
   const dirty = new Set(keys);
   pruneCollectionsForStorageQuota(state, dirty);
   writeStateToLocalStorage(state);
-  const res = await syncKeysToSupabase(state, dirty);
+  const syncableKeys = Array.from(dirty).filter((k) => !SUPABASE_DISABLED_LOG_KEYS.has(k));
+  if (syncableKeys.length === 0) {
+    return { ok: true };
+  }
+  const res = await syncKeysToSupabase(state, syncableKeys);
   if (res.ok) {
     lastFullSyncAt = Date.now();
   }

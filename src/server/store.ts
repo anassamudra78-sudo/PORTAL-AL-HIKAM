@@ -81,6 +81,14 @@ const COLLECTION_KEYS = [
 
 type CollectionKey = (typeof COLLECTION_KEYS)[number];
 
+const SUPABASE_DISABLED_LOG_KEYS = new Set<string>([
+  'auditLogs',
+  'audit_logs',
+  'holiday_logs',
+  'attendance_logs',
+  'permissions_logs',
+]);
+
 const proxiedObjects = new WeakSet<object>();
 
 function createDeepProxy<T>(target: T, onMutate: () => void): T {
@@ -315,7 +323,7 @@ export class PesantrenStore {
   }
 
   private markDirty(key: string): void {
-    if (this.isHydrating || !this.isSupabaseEnabled()) {
+    if (this.isHydrating || !this.isSupabaseEnabled() || SUPABASE_DISABLED_LOG_KEYS.has(key)) {
       return;
     }
     this.dirtyKeys.add(key);
@@ -418,10 +426,9 @@ export class PesantrenStore {
     const nowMs = Date.now();
     const daysToMs = (d: number) => d * 86_400_000;
 
-    // 1. Audit Logs: pertahankan 200 log terbaru
+    // 1. Audit Logs: pertahankan 200 log terbaru (hanya di memori lokal, tidak dikirim ke Supabase)
     if (Array.isArray(this.auditLogs) && this.auditLogs.length > 200) {
       this.auditLogs.length = 200;
-      this.dirtyKeys.add('auditLogs');
     }
 
     // 2. Laporan Kegiatan Liburan: pertahankan 90 hari terakhir (berdasarkan WIB)
@@ -469,7 +476,9 @@ export class PesantrenStore {
     }
 
     this.pruneCollectionsForStorageQuota();
-    const keysToFlush = Array.from(this.dirtyKeys);
+    const keysToFlush = Array.from(this.dirtyKeys).filter(
+      (k) => !SUPABASE_DISABLED_LOG_KEYS.has(k)
+    );
     this.dirtyKeys.clear();
 
     const laporanIncluded = keysToFlush.includes('laporanKegiatanRumah');
