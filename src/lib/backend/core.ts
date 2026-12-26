@@ -1,4 +1,5 @@
 import { fetchMatchedDeviceTokensForRoles } from '../../utils/pushNotifications';
+import { appendAuditLogToSheets } from '../sheetsAdapter';
 import {
   COLLECTION_KEYS,
   createDefaultSeedData,
@@ -863,6 +864,7 @@ export function addAuditLog(
   if (state.auditLogs.length > 200) {
     state.auditLogs.length = 200;
   }
+  appendAuditLogToSheets(log);
   return log;
 }
 
@@ -875,6 +877,7 @@ export async function persistAuditLogEntryCas(
     state.auditLogs.unshift(entry);
     if (state.auditLogs.length > 200) state.auditLogs.length = 200;
     writeStateToLocalStorage(state);
+    appendAuditLogToSheets(entry);
     return { ok: true };
   }
 
@@ -927,6 +930,7 @@ export async function persistAuditLogEntryCas(
                 lastKeySyncAt.set('auditLogs', Date.now());
                 writeStateToLocalStorage(state);
               }
+              appendAuditLogToSheets(entry);
               return { ok: true };
             }
             lastError = 'Konflik versi audit log (updated_at berubah).';
@@ -967,6 +971,7 @@ export async function persistAuditLogEntryCas(
                 lastKeySyncAt.set('auditLogs', Date.now());
                 writeStateToLocalStorage(state);
               }
+              appendAuditLogToSheets(entry);
               return { ok: true };
             }
             lastError = 'Konflik inisialisasi audit log.';

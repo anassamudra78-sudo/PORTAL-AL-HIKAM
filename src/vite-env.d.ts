@@ -6,6 +6,8 @@ interface ImportMetaEnv {
   readonly SSR: boolean;
   readonly VITE_SUPABASE_URL?: string;
   readonly VITE_SUPABASE_ANON_KEY?: string;
+  readonly VITE_SHEETS_WEBAPP_URL?: string;
+  readonly VITE_SHEETS_TOKEN?: string;
   readonly [key: string]: string | boolean | undefined;
 }
 

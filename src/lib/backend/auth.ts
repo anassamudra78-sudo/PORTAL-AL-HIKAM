@@ -53,6 +53,7 @@
  */
 
 import { hashPasswordBrowser, verifyPasswordBrowser } from '../clientCrypto';
+import { appendAuditLogToSheets } from '../sheetsAdapter';
 import {
   getJakartaNowIso,
   type PasswordResetRequestRecord,
@@ -545,6 +546,11 @@ export async function commitAuthUserMutation(
     }
 
     await persistOrThrow(state, keys, options.snapshot, options.actionLabel);
+    if (options.newAuditEntries && options.newAuditEntries.length > 0) {
+      for (const auditEntry of options.newAuditEntries) {
+        appendAuditLogToSheets(auditEntry);
+      }
+    }
   } catch (err) {
     if (options.tokenToRevokeOnError) {
       revokeSessionToken(options.tokenToRevokeOnError);
