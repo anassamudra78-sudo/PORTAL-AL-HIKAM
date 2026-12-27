@@ -381,9 +381,11 @@ export function appendAuditLogToSheets(
   appendSheetLog('audit_logs', sheetPayload as unknown as Record<string, unknown>);
 }
 
-export interface HolidaySheetLogRow extends AuditSheetPayload {
+export interface SheetLogRow extends AuditSheetPayload {
   meta?: Record<string, unknown>;
 }
+
+export type HolidaySheetLogRow = SheetLogRow;
 
 const SHEETS_READ_TIMEOUT_MS = 5_000;
 
@@ -395,7 +397,7 @@ function parseSheetTsEpoch(ts: string): number {
   return Number.isFinite(withTz) ? withTz : 0;
 }
 
-function normalizeHolidaySheetLogRow(raw: unknown): HolidaySheetLogRow | null {
+function normalizeSheetLogRow(raw: unknown): SheetLogRow | null {
   if (!raw || typeof raw !== 'object') return null;
   const row = raw as Record<string, unknown>;
   const id = typeof row.id === 'string' ? row.id.trim() : '';
@@ -436,14 +438,18 @@ function normalizeHolidaySheetLogRow(raw: unknown): HolidaySheetLogRow | null {
 }
 
 /**
- * Helper baca-balik opsional tab `holiday_logs` dari Google Sheets Apps Script.
- * Aman (timeout pendek, gagal diam-diam -> []), tidak memblokir UI, dan melakukan
- * deduplikasi per `key` dengan mempertahankan entri bertimestamp (`ts`) terbaru.
+ * Helper baca-balik generik untuk tab log di Google Sheets Apps Script
+ * (`?action=read&collection=<collection>&limit=<limit>`).
+ * Aman (timeout pendek 5 detik, gagal diam-diam -> []), mendukung respons
+ * `{ ok: true, collection, rows: [...] }`, array langsung, `{ data }`, atau `{ items }`.
  */
-export async function fetchHolidayLogsFromSheets(options?: {
-  timeoutMs?: number;
-  limit?: number;
-}): Promise<HolidaySheetLogRow[]> {
+export async function readSheetLogs(
+  collection: SheetsLogCollection,
+  options?: {
+    timeoutMs?: number;
+    limit?: number;
+  }
+): Promise<SheetLogRow[]> {
   const config = getSheetsConfig();
   if (!config || typeof fetch !== 'function') {
     return [];
@@ -453,7 +459,7 @@ export async function fetchHolidayLogsFromSheets(options?: {
   try {
     const urlObj = new URL(config.url);
     urlObj.searchParams.set('action', 'read');
-    urlObj.searchParams.set('collection', 'holiday_logs');
+    urlObj.searchParams.set('collection', collection);
     if (config.token) {
       urlObj.searchParams.set('token', config.token);
     }
@@ -487,36 +493,36 @@ export async function fetchHolidayLogsFromSheets(options?: {
       return [];
     }
     const json = (await res.json().catch(() => null)) as unknown;
+    if (
+      json &&
+      typeof json === 'object' &&
+      !Array.isArray(json) &&
+      'ok' in json &&
+      (json as { ok?: unknown }).ok === false
+    ) {
+      return [];
+    }
+
     const rawList: unknown[] = Array.isArray(json)
       ? json
       : json && typeof json === 'object'
       ? Array.isArray((json as { rows?: unknown }).rows)
-        ? ((json as { rows: unknown[] }).rows)
+        ? (json as { rows: unknown[] }).rows
         : Array.isArray((json as { data?: unknown }).data)
-        ? ((json as { data: unknown[] }).data)
+        ? (json as { data: unknown[] }).data
         : Array.isArray((json as { items?: unknown }).items)
-        ? ((json as { items: unknown[] }).items)
+        ? (json as { items: unknown[] }).items
         : []
       : [];
 
-    const dedupedByKey = new Map<string, HolidaySheetLogRow>();
+    const out: SheetLogRow[] = [];
     for (const item of rawList) {
-      const normalized = normalizeHolidaySheetLogRow(item);
-      if (!normalized) continue;
-      const dedupeKey = normalized.key || normalized.id;
-      const existing = dedupedByKey.get(dedupeKey);
-      if (!existing) {
-        dedupedByKey.set(dedupeKey, normalized);
-        continue;
-      }
-      const nextEpoch = parseSheetTsEpoch(normalized.ts);
-      const prevEpoch = parseSheetTsEpoch(existing.ts);
-      if (nextEpoch > prevEpoch || (nextEpoch === prevEpoch && normalized.ts >= existing.ts)) {
-        dedupedByKey.set(dedupeKey, normalized);
+      const normalized = normalizeSheetLogRow(item);
+      if (normalized) {
+        out.push(normalized);
       }
     }
-
-    return Array.from(dedupedByKey.values());
+    return out;
   } catch {
     return [];
   } finally {
@@ -524,4 +530,44 @@ export async function fetchHolidayLogsFromSheets(options?: {
       globalThis.clearTimeout(timeoutId);
     }
   }
+}
+
+/**
+ * Membaca baris terbaru dari tab `audit_logs` di Google Sheets Apps Script.
+ */
+export async function fetchAuditLogsFromSheets(
+  limit = 200,
+  options?: { timeoutMs?: number }
+): Promise<SheetLogRow[]> {
+  return readSheetLogs('audit_logs', {
+    limit,
+    timeoutMs: options?.timeoutMs,
+  });
+}
+
+/**
+ * Helper baca-balik opsional tab `holiday_logs` dari Google Sheets Apps Script.
+ * Aman (timeout pendek, gagal diam-diam -> []), tidak memblokir UI, dan melakukan
+ * deduplikasi per `key` dengan mempertahankan entri bertimestamp (`ts`) terbaru.
+ */
+export async function fetchHolidayLogsFromSheets(options?: {
+  timeoutMs?: number;
+  limit?: number;
+}): Promise<HolidaySheetLogRow[]> {
+  const rows = await readSheetLogs('holiday_logs', options);
+  const dedupedByKey = new Map<string, HolidaySheetLogRow>();
+  for (const normalized of rows) {
+    const dedupeKey = normalized.key || normalized.id;
+    const existing = dedupedByKey.get(dedupeKey);
+    if (!existing) {
+      dedupedByKey.set(dedupeKey, normalized);
+      continue;
+    }
+    const nextEpoch = parseSheetTsEpoch(normalized.ts);
+    const prevEpoch = parseSheetTsEpoch(existing.ts);
+    if (nextEpoch > prevEpoch || (nextEpoch === prevEpoch && normalized.ts >= existing.ts)) {
+      dedupedByKey.set(dedupeKey, normalized);
+    }
+  }
+  return Array.from(dedupedByKey.values());
 }

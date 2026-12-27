@@ -53,7 +53,11 @@
  */
 
 import { hashPasswordBrowser, verifyPasswordBrowser } from '../clientCrypto';
-import { appendAuditLogToSheets } from '../sheetsAdapter';
+import {
+  appendAuditLogToSheets,
+  fetchAuditLogsFromSheets,
+  type SheetLogRow,
+} from '../sheetsAdapter';
 import {
   getJakartaNowIso,
   type PasswordResetRequestRecord,
@@ -3913,7 +3917,135 @@ export async function handleAuthProtectedRoutes<T>(
 
   if (method === 'GET' && route === '/admin/audit-logs') {
     requireRole(user, ['pengurus', 'dewan_pengasuh']);
-    return { data: store.auditLogs } as T;
+    const localLogs = Array.isArray(store.auditLogs) ? store.auditLogs : [];
+    const sheetRows = await fetchAuditLogsFromSheets(200);
+    if (sheetRows.length === 0) {
+      return { data: localLogs.slice(0, 200) } as T;
+    }
+
+    const validCategories: AuditLogRecord['kategori'][] = [
+      'Autentikasi',
+      'Manajemen Akun',
+      'Perizinan',
+      'Mode Liburan',
+      'Keuangan',
+      'Administrasi',
+    ];
+    const validRoles: AuditLogRecord['aktorRole'][] = [
+      'superadmin',
+      'dewan_pengasuh',
+      'pengurus',
+      'asatidz',
+      'santri',
+      'wali_santri',
+      'sistem',
+      'anonim',
+    ];
+    const validStatuses: AuditLogRecord['status'][] = ['berhasil', 'ditolak', 'peringatan'];
+
+    const parseTs = (ts: string | undefined): number => {
+      if (!ts) return 0;
+      const wib = parseServerWibIsoToEpochMs(ts);
+      if (wib !== null) return wib;
+      const parsed = Date.parse(ts);
+      if (Number.isFinite(parsed)) return parsed;
+      const withTz = Date.parse(`${ts}+07:00`);
+      return Number.isFinite(withTz) ? withTz : 0;
+    };
+
+    const inferCategory = (aksi: string): AuditLogRecord['kategori'] => {
+      const upper = aksi.toUpperCase();
+      if (upper.includes('LIBURAN') || upper.includes('CHECKLIST')) return 'Mode Liburan';
+      if (upper.includes('IZIN') || upper.includes('GERBANG') || upper.includes('VERIFIKASI')) {
+        return 'Perizinan';
+      }
+      if (upper.includes('LOGIN') || upper.includes('REGISTER') || upper.includes('PASSWORD') || upper.includes('AKTIVASI')) {
+        return 'Autentikasi';
+      }
+      if (upper.includes('AKUN') || upper.includes('PEMBANTU') || upper.includes('ADMIN')) {
+        return 'Manajemen Akun';
+      }
+      if (upper.includes('KAS') || upper.includes('TAGIHAN') || upper.includes('SPP') || upper.includes('KEUANGAN')) {
+        return 'Keuangan';
+      }
+      return 'Administrasi';
+    };
+
+    const mapSheetRow = (row: SheetLogRow): AuditLogRecord | null => {
+      const id = (row.id || row.key || '').trim();
+      if (!id) return null;
+      const meta = row.meta && typeof row.meta === 'object' ? row.meta : {};
+      const aksi = (row.action || 'AUDIT').trim();
+      const rawKategori = typeof meta.kategori === 'string' ? meta.kategori.trim() : '';
+      const kategori = validCategories.includes(rawKategori as AuditLogRecord['kategori'])
+        ? (rawKategori as AuditLogRecord['kategori'])
+        : inferCategory(aksi);
+      const rawRole = (row.role || '').trim();
+      const aktorRole = validRoles.includes(rawRole as AuditLogRecord['aktorRole'])
+        ? (rawRole as AuditLogRecord['aktorRole'])
+        : 'sistem';
+      const rawStatus = typeof meta.status === 'string' ? meta.status.trim().toLowerCase() : '';
+      const status = validStatuses.includes(rawStatus as AuditLogRecord['status'])
+        ? (rawStatus as AuditLogRecord['status'])
+        : 'berhasil';
+      const aktorNama = (row.actor || '').trim() || 'sistem';
+      const aktorId =
+        typeof meta.aktorId === 'string' && meta.aktorId.trim()
+          ? meta.aktorId.trim()
+          : aktorNama;
+      const target =
+        typeof meta.target === 'string' && meta.target.trim()
+          ? meta.target.trim()
+          : (row.key || '').trim() || '-';
+      const detail =
+        typeof meta.detail === 'string' && meta.detail.trim()
+          ? meta.detail.trim()
+          : typeof meta.catatan === 'string' && meta.catatan.trim()
+          ? `${aksi} · ${meta.catatan.trim()}`
+          : aksi;
+      const waktu = (row.ts || '').trim();
+
+      return {
+        id,
+        waktu,
+        aksi,
+        kategori,
+        aktorId,
+        aktorNama,
+        aktorRole,
+        target,
+        detail,
+        status,
+      };
+    };
+
+    const mergedById = new Map<string, AuditLogRecord>();
+    for (const localEntry of localLogs) {
+      if (!localEntry || !localEntry.id) continue;
+      mergedById.set(localEntry.id, localEntry);
+    }
+    for (const row of sheetRows) {
+      const mapped = mapSheetRow(row);
+      if (!mapped) continue;
+      const existing = mergedById.get(mapped.id);
+      if (!existing) {
+        mergedById.set(mapped.id, mapped);
+        continue;
+      }
+      if (parseTs(mapped.waktu) > parseTs(existing.waktu)) {
+        mergedById.set(mapped.id, mapped);
+      }
+    }
+
+    const merged = Array.from(mergedById.values())
+      .sort((a, b) => {
+        const diff = parseTs(b.waktu) - parseTs(a.waktu);
+        if (diff !== 0) return diff;
+        return (b.waktu || '').localeCompare(a.waktu || '');
+      })
+      .slice(0, 200);
+
+    return { data: merged } as T;
   }
 
   const accountIdMatch = route.match(/^\/admin\/accounts\/([^/]+)$/);
