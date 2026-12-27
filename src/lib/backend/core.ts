@@ -128,16 +128,53 @@ export function extractHttpDateEpochMs(res: Response | null): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+const SERVER_WIB_CACHE_TTL_MS = 45_000; // 45 detik
+const SERVER_TIME_FAST_TIMEOUT_MS = 1_500;
+let cachedServerWibOffsetMs: number | null = null;
+let cachedServerWibAtMs = 0;
+let lastServerWibTimeVerified = false;
+
+export function isLastServerWibTimeVerified(): boolean {
+  return lastServerWibTimeVerified;
+}
+
+function recordServerWibEpoch(serverEpochMs: number): JakartaTimeParts {
+  const now = Date.now();
+  cachedServerWibOffsetMs = serverEpochMs - now;
+  cachedServerWibAtMs = now;
+  lastServerWibTimeVerified = true;
+  return getJakartaTimePartsFromEpoch(serverEpochMs);
+}
+
 /**
- * Fetches verified server time (converted strictly to WIB / UTC+7).
- * Never trusts the local device clock for checklist save validation.
+ * Fetches verified server time (converted strictly to WIB / UTC+7) with a short offset cache.
+ * Falls back immediately to local Date.now() (marked unverified) when HTTP 402 is active or timeout occurs.
  */
 export async function fetchVerifiedServerWibTime(): Promise<JakartaTimeParts | null> {
+  const now = Date.now();
+  if (
+    cachedServerWibOffsetMs !== null &&
+    now - cachedServerWibAtMs < SERVER_WIB_CACHE_TTL_MS
+  ) {
+    lastServerWibTimeVerified = true;
+    return getJakartaTimePartsFromEpoch(now + cachedServerWibOffsetMs);
+  }
+
+  // Saat circuit breaker HTTP 402 aktif, langsung gunakan jam lokal WIB (ditandai belum terverifikasi)
+  if (isSupabasePaymentBlocked()) {
+    lastServerWibTimeVerified = false;
+    return getJakartaTimePartsFromEpoch(now);
+  }
+
   const isBrowser = typeof window !== 'undefined';
 
-  // 1. Primary: Express /api/liburan/server-time (same-origin)
+  // 1. Primary: Express /api/liburan/server-time (same-origin, timeout pendek 1.5 detik)
   if (isBrowser) {
-    const apiRes = await fetchWithShortTimeout('/api/liburan/server-time', { method: 'GET' });
+    const apiRes = await fetchWithShortTimeout(
+      '/api/liburan/server-time',
+      { method: 'GET' },
+      SERVER_TIME_FAST_TIMEOUT_MS
+    );
     if (apiRes) {
       const contentType = apiRes.headers.get('content-type') || '';
       if (apiRes.ok && contentType.includes('application/json')) {
@@ -145,7 +182,7 @@ export async function fetchVerifiedServerWibTime(): Promise<JakartaTimeParts | n
           const data = (await apiRes.json()) as { nowIso?: string };
           const isoEpoch = parseServerWibIsoToEpochMs(data?.nowIso);
           if (isoEpoch !== null) {
-            return getJakartaTimePartsFromEpoch(isoEpoch);
+            return recordServerWibEpoch(isoEpoch);
           }
         } catch {
           // fall through to HTTP Date header
@@ -153,19 +190,15 @@ export async function fetchVerifiedServerWibTime(): Promise<JakartaTimeParts | n
       }
       const apiHeaderEpoch = extractHttpDateEpochMs(apiRes);
       if (apiHeaderEpoch !== null) {
-        return getJakartaTimePartsFromEpoch(apiHeaderEpoch);
+        return recordServerWibEpoch(apiHeaderEpoch);
       }
     }
-
-    // 2. Fallback: Same-origin HTTP Date header (works on Vercel/CDN edge even without Express)
-    const headRes = await fetchWithShortTimeout('/', { method: 'HEAD' });
-    const headEpoch = extractHttpDateEpochMs(headRes);
-    if (headEpoch !== null) {
-      return getJakartaTimePartsFromEpoch(headEpoch);
-    }
+    // Endpoint utama timeout/gagal -> langsung fallback Date.now() (belum terverifikasi)
+    lastServerWibTimeVerified = false;
+    return getJakartaTimePartsFromEpoch(Date.now());
   }
 
-  // 3. Fallback: Supabase REST HTTP Date header (lewati bila circuit breaker 402 aktif)
+  // Non-browser fallback: cek Supabase REST HTTP Date header jika tidak sedang diblokir 402
   if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
     const sbHeaders: Record<string, string> = { apikey: SUPABASE_API_KEY };
     if (SUPABASE_API_KEY.startsWith('eyJ')) {
@@ -173,19 +206,22 @@ export async function fetchVerifiedServerWibTime(): Promise<JakartaTimeParts | n
     }
     const sbRes = await fetchWithShortTimeout(
       `${SUPABASE_REST_URL}?select=key&limit=1`,
-      { method: 'HEAD', headers: sbHeaders }
+      { method: 'HEAD', headers: sbHeaders },
+      SERVER_TIME_FAST_TIMEOUT_MS
     );
     if (sbRes && sbRes.status === 402) {
       tripSupabasePaymentBlock('HTTP 402 pada pemeriksaan waktu server Supabase.');
-      return null;
+      lastServerWibTimeVerified = false;
+      return getJakartaTimePartsFromEpoch(Date.now());
     }
     const sbEpoch = extractHttpDateEpochMs(sbRes);
     if (sbEpoch !== null) {
-      return getJakartaTimePartsFromEpoch(sbEpoch);
+      return recordServerWibEpoch(sbEpoch);
     }
   }
 
-  return null;
+  lastServerWibTimeVerified = false;
+  return getJakartaTimePartsFromEpoch(Date.now());
 }
 
 export function fireAndForgetPushNotification(payload: {
@@ -830,6 +866,7 @@ export async function fetchSupabaseCollectionRowsByKeys(
   const retryDelays = [200, 500];
   let lastError = 'Koneksi Supabase tidak tersedia.';
   let lastStatus: number | undefined;
+  let restNetworkOrCorsFailed = false;
 
   for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -876,6 +913,9 @@ export async function fetchSupabaseCollectionRowsByKeys(
         return { ok: false, rows: [], status: lastStatus, error: lastError };
       }
       lastError = formatSupabaseError(err);
+      if (err instanceof TypeError || isRetryableNetworkFailure(err)) {
+        restNetworkOrCorsFailed = true;
+      }
       if (!isRetryableNetworkFailure(err) && attempt >= retryDelays.length) {
         break;
       }
@@ -887,8 +927,14 @@ export async function fetchSupabaseCollectionRowsByKeys(
     }
   }
 
-  if (isSupabasePaymentBlocked()) {
-    return { ok: false, rows: [], status: 402, error: SUPABASE_PAYMENT_BLOCK_MESSAGE };
+  // Lewati fallback SDK (tanpa AbortController) saat 402 / timeout / CORS / network error
+  if (isSupabasePaymentBlocked() || restNetworkOrCorsFailed) {
+    return {
+      ok: false,
+      rows: [],
+      status: isSupabasePaymentBlocked() ? 402 : lastStatus,
+      error: isSupabasePaymentBlocked() ? SUPABASE_PAYMENT_BLOCK_MESSAGE : lastError,
+    };
   }
   try {
     const supabase = getSupabaseClient();
@@ -1217,8 +1263,30 @@ export function readPendingLaporanQueue(): PendingLaporanQueueEntry[] {
   }
 }
 
-export function writePendingLaporanQueue(entries: PendingLaporanQueueEntry[]): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+export interface LocalQueueWriteResult {
+  ok: boolean;
+  quotaExceeded?: boolean;
+  error?: string;
+}
+
+function isQuotaExceededError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { name?: unknown; code?: unknown; message?: unknown };
+  return (
+    e.name === 'QuotaExceededError' ||
+    e.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    e.code === 22 ||
+    e.code === 1014 ||
+    (typeof e.message === 'string' && /quota/i.test(e.message))
+  );
+}
+
+export function writePendingLaporanQueue(
+  entries: PendingLaporanQueueEntry[]
+): LocalQueueWriteResult {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return { ok: true };
+  }
   try {
     const trimmed =
       entries.length > PENDING_LAPORAN_QUEUE_MAX_ITEMS
@@ -1229,8 +1297,16 @@ export function writePendingLaporanQueue(entries: PendingLaporanQueueEntry[]): v
     } else {
       window.localStorage.setItem(PENDING_LAPORAN_QUEUE_STORAGE_KEY, JSON.stringify(trimmed));
     }
-  } catch {
-    // Abaikan jika quota localStorage penuh
+    return { ok: true };
+  } catch (err) {
+    const quotaExceeded = isQuotaExceededError(err);
+    const error =
+      err instanceof Error && err.message
+        ? err.message
+        : quotaExceeded
+        ? 'Penyimpanan lokal perangkat penuh.'
+        : 'Gagal menyimpan antrean lokal.';
+    return { ok: false, quotaExceeded, error };
   }
 }
 

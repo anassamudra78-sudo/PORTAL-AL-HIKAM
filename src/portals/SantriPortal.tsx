@@ -37,10 +37,14 @@ import {
   type TickerConfig,
   type UserAccount,
 } from '../shared/types';
-import { apiRequest, updateMySantriBiodata, updateMySantriPhoto } from '../lib/api';
+import { ApiError, apiRequest, updateMySantriBiodata, updateMySantriPhoto } from '../lib/api';
 import { uploadSantriPhoto } from '../lib/storage';
 import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
 import { PortalSuspenseFallback, usePortalSwrCache } from '../lib/portalSwrCache';
+import {
+  FriendlyNoticeBanner,
+  FriendlyNoticeModal,
+} from '../components/shared/FriendlyNoticeCard';
 import {
   formatDateId,
   formatDateTimeId,
@@ -228,6 +232,13 @@ export function SantriPortal({
   const [optionalNote, setOptionalNote] = useState('');
   const [liburanError, setLiburanError] = useState<string | null>(null);
   const [liburanNotice, setLiburanNotice] = useState<string | null>(null);
+  const [criticalNotice, setCriticalNotice] = useState<{
+    variant: 'storage_full' | 'offline_load';
+    title: string;
+    message: string;
+    hint?: string;
+    onRetry?: () => void;
+  } | null>(null);
   const [itemFeedback, setItemFeedback] = useState<{
     kegiatanId: string;
     type: 'ok' | 'err';
@@ -548,13 +559,26 @@ export function SantriPortal({
         selectedDate: nextSelectedDate,
       });
     } catch (err) {
-      setLiburanError(
-        err instanceof Error ? err.message : 'Gagal memuat sebagian data portal santri.'
-      );
+      const friendlyMsg =
+        'Sebagian data kegiatan belum berhasil dimuat saat ini. Periksa sambungan internet lalu coba lagi.';
+      setLiburanError(friendlyMsg);
+      if (!hasLoadedRef.current && !initialCache) {
+        setCriticalNotice({
+          variant: 'offline_load',
+          title: 'Data Portal Belum Termuat',
+          message:
+            'Koneksi sedang kurang stabil sehingga data utama belum dapat ditampilkan.',
+          hint: 'Pastikan internet aktif, lalu tekan tombol Coba Lagi.',
+          onRetry: () => {
+            setCriticalNotice(null);
+            void loadData();
+          },
+        });
+      }
     } finally {
       setLoading(false);
     }
-  }, [cacheKey, mergeConfirmedIntoLiburanData, swrCache]);
+  }, [cacheKey, initialCache, mergeConfirmedIntoLiburanData, swrCache]);
 
   const handleSaveMyBiodata = async (_id: string, payload: Record<string, unknown>) => {
     const res = await updateMySantriBiodata(payload);
@@ -738,6 +762,23 @@ export function SantriPortal({
     }
   }, [loadData]);
 
+  const isStorageFullFailure = (err: unknown): boolean => {
+    if (err instanceof ApiError && err.status === 507) return true;
+    const msg = err instanceof Error ? err.message : '';
+    return /penyimpanan.*penuh|quota/i.test(msg);
+  };
+
+  const toFriendlySantriError = (err: unknown, fallback: string): string => {
+    if (isStorageFullFailure(err)) {
+      return 'Ruang penyimpanan perangkat penuh sehingga catatan belum tersimpan. Kosongkan sedikit ruang lalu coba lagi.';
+    }
+    const raw = err instanceof Error ? err.message : '';
+    if (!raw || /402|502|503|507|supabase|payment required|quota|timeout|failed to fetch|cors|network/i.test(raw)) {
+      return fallback;
+    }
+    return raw.replace(/\bserver\b/gi, 'layanan');
+  };
+
   const handleToggleKegiatan = async (
     kegiatanId: string,
     currentStatus: 'sudah' | 'belum',
@@ -759,7 +800,7 @@ export function SantriPortal({
     }
     if (currentServerWib === null) {
       const msg =
-        'Waktu server WIB belum terverifikasi. Muat ulang halaman dengan koneksi internet aktif.';
+        'Waktu pelaksanaan belum dapat dipastikan. Pastikan internet aktif lalu muat ulang halaman.';
       setLiburanError(msg);
       setItemFeedback({ kegiatanId, type: 'err', text: msg });
       return;
@@ -809,28 +850,46 @@ export function SantriPortal({
         setTidakDilaksanakanItemId(null);
         setOptionalNote('');
       }
-      const okMsg = 'Berhasil disimpan ke server.';
+      const okMsg = 'Catatan kegiatan berhasil disimpan.';
       setLiburanNotice(okMsg);
       setItemFeedback({ kegiatanId, type: 'ok', text: okMsg });
-      try {
-        await loadLiburan();
-      } catch (reloadErr) {
-        const warnMsg = `Laporan sudah tersimpan di server, namun daftar belum termuat ulang: ${
-          reloadErr instanceof Error ? reloadErr.message : 'periksa koneksi.'
-        }`;
-        setLiburanError(warnMsg);
-        setItemFeedback({ kegiatanId, type: 'ok', text: 'Tersimpan di server (gagal muat ulang daftar).' });
-      }
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : 'Gagal memperbarui status kegiatan.';
+      const errMsg = toFriendlySantriError(
+        err,
+        'Catatan belum berhasil disimpan. Silakan coba lagi sebentar.'
+      );
       setLiburanError(errMsg);
       setItemFeedback({ kegiatanId, type: 'err', text: errMsg });
+      if (isStorageFullFailure(err)) {
+        setCriticalNotice({
+          variant: 'storage_full',
+          title: 'Penyimpanan Perangkat Penuh',
+          message:
+            'Catatan kegiatan belum bisa disimpan karena ruang penyimpanan di perangkat ini penuh.',
+          hint: 'Hapus beberapa foto atau berkas yang tidak diperlukan, lalu tekan Coba Lagi.',
+          onRetry: () => {
+            setCriticalNotice(null);
+            void handleToggleKegiatan(kegiatanId, currentStatus, jadwalWaktu, kategori);
+          },
+        });
+      }
     } finally {
       setTogglingId(null);
       liburanMutatingRef.current = false;
-      if (savedOk) {
-        flushPendingRealtimeIfIdle();
-      }
+    }
+
+    if (savedOk) {
+      flushPendingRealtimeIfIdle();
+      void loadLiburan().catch(() => {
+        const warnMsg =
+          'Catatan Anda sudah tersimpan. Pembaruan daftar akan menyusul otomatis saat sambungan lancar.';
+        setLiburanError(warnMsg);
+        setItemFeedback({
+          kegiatanId,
+          type: 'ok',
+          text: 'Catatan tersimpan (menunggu pembaruan daftar).',
+        });
+      });
     }
   };
 
@@ -855,7 +914,7 @@ export function SantriPortal({
     }
     if (currentServerWib === null) {
       const msg =
-        'Waktu server WIB belum terverifikasi. Muat ulang halaman dengan koneksi internet aktif.';
+        'Waktu pelaksanaan belum dapat dipastikan. Pastikan internet aktif lalu muat ulang halaman.';
       setLiburanError(msg);
       setItemFeedback({ kegiatanId, type: 'err', text: msg });
       return;
@@ -897,29 +956,46 @@ export function SantriPortal({
       }
       setTidakDilaksanakanItemId(null);
       setOptionalNote('');
-      const okMsg = 'Alasan tidak dilaksanakan berhasil disimpan ke server.';
+      const okMsg = 'Alasan tidak dilaksanakan berhasil disimpan.';
       setLiburanNotice(okMsg);
       setItemFeedback({ kegiatanId, type: 'ok', text: okMsg });
-      try {
-        await loadLiburan();
-      } catch (reloadErr) {
-        const warnMsg = `Alasan sudah tersimpan di server, namun daftar belum termuat ulang: ${
-          reloadErr instanceof Error ? reloadErr.message : 'periksa koneksi.'
-        }`;
-        setLiburanError(warnMsg);
-        setItemFeedback({ kegiatanId, type: 'ok', text: 'Alasan tersimpan di server (gagal muat ulang daftar).' });
-      }
     } catch (err) {
-      const errMsg =
-        err instanceof Error ? err.message : 'Gagal menyimpan alasan tidak dilaksanakan.';
+      const errMsg = toFriendlySantriError(
+        err,
+        'Alasan belum berhasil disimpan. Silakan coba lagi sebentar.'
+      );
       setLiburanError(errMsg);
       setItemFeedback({ kegiatanId, type: 'err', text: errMsg });
+      if (isStorageFullFailure(err)) {
+        setCriticalNotice({
+          variant: 'storage_full',
+          title: 'Penyimpanan Perangkat Penuh',
+          message:
+            'Alasan tidak dilaksanakan belum bisa disimpan karena ruang penyimpanan di perangkat ini penuh.',
+          hint: 'Hapus beberapa foto atau berkas yang tidak diperlukan, lalu tekan Coba Lagi.',
+          onRetry: () => {
+            setCriticalNotice(null);
+            void handleSaveTidakDilaksanakan(kegiatanId, currentStatus, jadwalWaktu, kategori);
+          },
+        });
+      }
     } finally {
       setTogglingId(null);
       liburanMutatingRef.current = false;
-      if (savedOk) {
-        flushPendingRealtimeIfIdle();
-      }
+    }
+
+    if (savedOk) {
+      flushPendingRealtimeIfIdle();
+      void loadLiburan().catch(() => {
+        const warnMsg =
+          'Alasan Anda sudah tersimpan. Pembaruan daftar akan menyusul otomatis saat sambungan lancar.';
+        setLiburanError(warnMsg);
+        setItemFeedback({
+          kegiatanId,
+          type: 'ok',
+          text: 'Alasan tersimpan (menunggu pembaruan daftar).',
+        });
+      });
     }
   };
 
@@ -932,7 +1008,7 @@ export function SantriPortal({
     }
     if (currentServerWib === null) {
       setLiburanError(
-        'Waktu server WIB belum terverifikasi. Muat ulang halaman dengan koneksi internet aktif.'
+        'Waktu pelaksanaan belum dapat dipastikan. Pastikan internet aktif lalu muat ulang halaman.'
       );
       return;
     }
@@ -958,28 +1034,40 @@ export function SantriPortal({
       setTidakDilaksanakanItemId(null);
       setLiburanNotice(
         nextActive
-          ? 'Status Berhalangan (Uzur) berhasil disimpan ke server.'
-          : 'Status Berhalangan (Uzur) dinonaktifkan dan tersimpan ke server.'
+          ? 'Status Berhalangan (Uzur) berhasil disimpan.'
+          : 'Status Berhalangan (Uzur) dinonaktifkan dan berhasil disimpan.'
       );
-      try {
-        await loadLiburan();
-      } catch (reloadErr) {
-        setLiburanError(
-          `Status Uzur sudah tersimpan di server, namun daftar belum termuat ulang: ${
-            reloadErr instanceof Error ? reloadErr.message : 'periksa koneksi.'
-          }`
-        );
-      }
     } catch (err) {
-      setLiburanError(
-        err instanceof Error ? err.message : 'Gagal memperbarui status Berhalangan (Uzur).'
+      const errMsg = toFriendlySantriError(
+        err,
+        'Status Berhalangan (Uzur) belum berhasil diperbarui. Silakan coba lagi sebentar.'
       );
+      setLiburanError(errMsg);
+      if (isStorageFullFailure(err)) {
+        setCriticalNotice({
+          variant: 'storage_full',
+          title: 'Penyimpanan Perangkat Penuh',
+          message:
+            'Status Berhalangan (Uzur) belum bisa disimpan karena ruang penyimpanan di perangkat ini penuh.',
+          hint: 'Hapus beberapa foto atau berkas yang tidak diperlukan, lalu tekan Coba Lagi.',
+          onRetry: () => {
+            setCriticalNotice(null);
+            void handleToggleUzurHari(nextActive);
+          },
+        });
+      }
     } finally {
       setUzurSaving(false);
       liburanMutatingRef.current = false;
-      if (savedOk) {
-        flushPendingRealtimeIfIdle();
-      }
+    }
+
+    if (savedOk) {
+      flushPendingRealtimeIfIdle();
+      void loadLiburan().catch(() => {
+        setLiburanError(
+          'Status Berhalangan (Uzur) sudah tersimpan. Pembaruan daftar akan menyusul otomatis saat sambungan lancar.'
+        );
+      });
     }
   };
 
@@ -1757,12 +1845,13 @@ export function SantriPortal({
               )}
 
               {liburanError && (
-                <div
-                  role="alert"
-                  className="p-3.5 rounded-lg bg-[#FEF2F2] dark:bg-rose-950/50 border border-[#FECACA] dark:border-rose-800/60 text-xs text-[#991B1B] dark:text-rose-300"
-                >
-                  {liburanError}
-                </div>
+                <FriendlyNoticeBanner
+                  variant="sync_pending"
+                  title="Pemberitahuan Kegiatan Liburan"
+                  message={liburanError}
+                  onRetry={() => refreshLiburanSafe()}
+                  onDismiss={() => setLiburanError(null)}
+                />
               )}
 
               {myLiburanReport && (
@@ -2623,6 +2712,15 @@ export function SantriPortal({
           />
         </Suspense>
       )}
+      <FriendlyNoticeModal
+        open={Boolean(criticalNotice)}
+        variant={criticalNotice?.variant ?? 'offline_load'}
+        title={criticalNotice?.title ?? ''}
+        message={criticalNotice?.message ?? ''}
+        hint={criticalNotice?.hint}
+        onRetry={criticalNotice?.onRetry}
+        onClose={() => setCriticalNotice(null)}
+      />
     </PortalShell>
   );
 }

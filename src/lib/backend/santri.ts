@@ -91,11 +91,13 @@ import {
   hasPengurusCapability,
   inFlightWriteKeys,
   isAllowedFotoUrl,
+  isLastServerWibTimeVerified,
   isPaymentRequiredError,
   isSupabaseConfigured,
   isSupabasePaymentBlocked,
   lastKeySyncAt,
   mergePendingLaporanQueueIntoRows,
+  type LocalQueueWriteResult,
   parseRowDataValue,
   parseSupabaseRestError,
   persistAuditLogEntryCas,
@@ -388,7 +390,7 @@ export function mergeLaporanDeltaIntoArray(
 function enqueuePendingLaporan(
   delta: LaporanKegiatanRow,
   options: { isAuthorizedCorrection: boolean; isUzurToggle: boolean }
-): void {
+): LocalQueueWriteResult {
   const key = getLaporanNaturalKey(delta);
   const existing = readPendingLaporanQueue().filter((entry) => entry && entry.key !== key);
   existing.push({
@@ -397,7 +399,7 @@ function enqueuePendingLaporan(
     delta,
     options,
   });
-  writePendingLaporanQueue(existing);
+  return writePendingLaporanQueue(existing);
 }
 
 function removePendingLaporanByKey(key: string): void {
@@ -419,18 +421,50 @@ function saveOfflineLaporanFallback(
     delta,
     options
   );
+  const queueRes = enqueuePendingLaporan(canonical, options);
+  if (!queueRes.ok) {
+    throw new BackendHttpError(
+      queueRes.quotaExceeded
+        ? 'Penyimpanan perangkat penuh sehingga laporan belum bisa disimpan. Kosongkan ruang lalu coba lagi.'
+        : 'Laporan belum bisa disimpan sementara di perangkat ini. Silakan coba kembali.',
+      queueRes.quotaExceeded ? 507 : 500
+    );
+  }
   bumpLaporanConfirmedCommitSeq();
   state.laporanKegiatanRumah = mergedRows;
   lastKeySyncAt.set('laporanKegiatanRumah', Date.now());
   writeStateToLocalStorage(state);
-  enqueuePendingLaporan(canonical, options);
   return canonical;
+}
+
+const LAPORAN_WRITE_TIMEOUT_MS = 4_000;
+
+async function fetchWithLaporanWriteTimeout(
+  url: string,
+  init: RequestInit
+): Promise<Response> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller
+    ? setTimeout(() => controller.abort(), LAPORAN_WRITE_TIMEOUT_MS)
+    : null;
+  try {
+    return await fetch(url, {
+      ...init,
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export async function persistLaporanKegiatanRumahCas(
   state: PortalStoreState,
   delta: LaporanKegiatanRow,
-  options: { isAuthorizedCorrection: boolean; isUzurToggle: boolean }
+  options: {
+    isAuthorizedCorrection: boolean;
+    isUzurToggle: boolean;
+    preferLocalFallback?: boolean;
+  }
 ): Promise<LaporanKegiatanRow> {
   if (!isSupabaseConfigured()) {
     const { mergedRows, canonical } = mergeLaporanDeltaIntoArray(
@@ -443,7 +477,7 @@ export async function persistLaporanKegiatanRumahCas(
     return canonical;
   }
 
-  if (isSupabasePaymentBlocked()) {
+  if (isSupabasePaymentBlocked() || options.preferLocalFallback) {
     return saveOfflineLaporanFallback(state, delta, options);
   }
 
@@ -464,13 +498,12 @@ export async function persistLaporanKegiatanRumahCas(
         lastError = fetchRes.error || lastError;
         if (fetchRes.status === 402 || isPaymentRequiredError(fetchRes.status, lastError)) {
           tripSupabasePaymentBlock(lastError);
-          return saveOfflineLaporanFallback(state, delta, options);
         }
-        if (attempt < maxAttempts - 1) {
-          await delayMs(120 + Math.floor(Math.random() * 140) + attempt * 120);
-          continue;
-        }
-        break;
+        // Langsung fallback lokal dalam 1 percobaan bila 402/timeout/CORS/network error
+        console.warn(
+          `[Liburan] Baca laporan pra-tulis Supabase gagal (${lastError}). Menggunakan fallback lokal.`
+        );
+        return saveOfflineLaporanFallback(state, delta, options);
       }
 
       const row = fetchRes.rows.find((r) => r.key === 'laporanKegiatanRumah');
@@ -488,7 +521,7 @@ export async function persistLaporanKegiatanRumahCas(
           const patchUrl = `${SUPABASE_REST_URL}?key=eq.laporanKegiatanRumah&updated_at=eq.${encodeURIComponent(
             rowUpdatedAt
           )}`;
-          const patchRes = await fetch(patchUrl, {
+          const patchRes = await fetchWithLaporanWriteTimeout(patchUrl, {
             method: 'PATCH',
             cache: 'no-store',
             headers: buildSupabaseRestHeaders({
@@ -536,7 +569,7 @@ export async function persistLaporanKegiatanRumahCas(
           }
         } else if (row && !rowUpdatedAt) {
           // Row sudah ada tapi tanpa updated_at -> CAS updated_at=is.null tanpa blind overwrite
-          const patchNullRes = await fetch(
+          const patchNullRes = await fetchWithLaporanWriteTimeout(
             `${SUPABASE_REST_URL}?key=eq.laporanKegiatanRumah&updated_at=is.null`,
             {
               method: 'PATCH',
@@ -588,7 +621,7 @@ export async function persistLaporanKegiatanRumahCas(
           }
         } else {
           // Row belum ada -> insert aman dengan on_conflict=key & ignore-duplicates
-          const insertRes = await fetch(`${SUPABASE_REST_URL}?on_conflict=key`, {
+          const insertRes = await fetchWithLaporanWriteTimeout(`${SUPABASE_REST_URL}?on_conflict=key`, {
             method: 'POST',
             cache: 'no-store',
             headers: buildSupabaseRestHeaders({
@@ -639,8 +672,12 @@ export async function persistLaporanKegiatanRumahCas(
         lastError = formatSupabaseError(err);
         if (isPaymentRequiredError(undefined, err)) {
           tripSupabasePaymentBlock(lastError);
-          return saveOfflineLaporanFallback(state, delta, options);
         }
+        // Timeout / abort / CORS / network error -> langsung fallback lokal dalam 1 percobaan
+        console.warn(
+          `[Liburan] Simpan laporan ke Supabase terputus (${lastError}). Disimpan ke snapshot lokal & antrean.`
+        );
+        return saveOfflineLaporanFallback(state, delta, options);
       }
 
       if (attempt < maxAttempts - 1) {
@@ -2838,7 +2875,7 @@ export async function handleSantriRoutes<T>(
       tanggalTerpilih,
       hariIni: today,
       serverNowIso: verifiedServerNow?.iso,
-      serverTimeVerified: Boolean(verifiedServerNow),
+      serverTimeVerified: Boolean(verifiedServerNow) && isLastServerWibTimeVerified(),
       ringkasan: {
         totalSantriLiburan,
         santriSudahMengisi,
@@ -3128,6 +3165,7 @@ export async function handleSantriRoutes<T>(
     }
 
     // Tarik hanya koleksi relevan (bukan seluruh koleksi besar) sebelum validasi & merge CAS.
+    let preSaveRefreshFailed = false;
     if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
       const readRes = await refreshCollectionsFromSupabase(
         store,
@@ -3135,8 +3173,15 @@ export async function handleSantriRoutes<T>(
         false
       );
       if (!readRes.ok) {
+        preSaveRefreshFailed = true;
+        if (
+          readRes.status === 402 ||
+          isPaymentRequiredError(readRes.status, readRes.error)
+        ) {
+          tripSupabasePaymentBlock(readRes.error);
+        }
         console.warn(
-          '[Liburan] Refresh pra-simpan Supabase gagal, melanjutkan dengan snapshot lokal:',
+          '[Liburan] Refresh pra-simpan Supabase gagal, langsung menggunakan fallback lokal:',
           readRes.error || readRes.status
         );
       }
@@ -3252,6 +3297,7 @@ export async function handleSantriRoutes<T>(
       const savedUzur = await persistLaporanKegiatanRumahCas(store, uzurDelta, {
         isAuthorizedCorrection,
         isUzurToggle: true,
+        preferLocalFallback: preSaveRefreshFailed,
       });
 
       const holidayUzurAction = isAuthorizedCorrection
@@ -3425,6 +3471,7 @@ export async function handleSantriRoutes<T>(
     const savedItem = await persistLaporanKegiatanRumahCas(store, itemDelta, {
       isAuthorizedCorrection,
       isUzurToggle: false,
+      preferLocalFallback: preSaveRefreshFailed,
     });
 
     const holidayItemAction = isAuthorizedCorrection
