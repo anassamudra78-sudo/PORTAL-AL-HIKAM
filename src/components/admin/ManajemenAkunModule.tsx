@@ -24,7 +24,13 @@ import {
 } from '../../shared/types';
 import { apiRequest } from '../../lib/api';
 import { formatDateTimeId, getRoleDisplayLabel } from '../../lib/format';
-import { getSupabaseClient, isSupabaseConfigured } from '../../lib/supabaseClient';
+import {
+  getSupabaseClient,
+  isPaymentRequiredError,
+  isSupabaseConfigured,
+  isSupabasePaymentBlocked,
+  tripSupabasePaymentBlock,
+} from '../../lib/supabaseClient';
 import {
   DataPanel,
   EmptyState,
@@ -131,19 +137,26 @@ export function ManajemenAkunModule({
   const [deviceTokenMap, setDeviceTokenMap] = useState<Map<string, string>>(() => new Map());
 
   useEffect(() => {
-    if (!isSupabaseConfigured() || accounts.length === 0) return;
+    if (!isSupabaseConfigured() || isSupabasePaymentBlocked() || accounts.length === 0) return;
     let cancelled = false;
 
     const loadDeviceTokenOwners = async () => {
+      if (isSupabasePaymentBlocked()) return;
       try {
         const supabase = getSupabaseClient();
         if (!supabase) return;
-        const { data: row, error } = await supabase
+        const { data: row, error, status } = await supabase
           .from('portal_collections')
           .select('data')
           .eq('key', 'deviceTokens')
           .maybeSingle();
-        if (cancelled || error || !row) return;
+        if (error) {
+          if (isPaymentRequiredError(status, error)) {
+            tripSupabasePaymentBlock(error.message);
+          }
+          return;
+        }
+        if (cancelled || !row) return;
 
         const rawData = row.data;
         const parsed =
@@ -166,7 +179,10 @@ export function ManajemenAkunModule({
         if (!cancelled) {
           setDeviceTokenMap(nextMap);
         }
-      } catch {
+      } catch (err) {
+        if (isPaymentRequiredError(undefined, err)) {
+          tripSupabasePaymentBlock(err instanceof Error ? err.message : undefined);
+        }
         // Fallback tampilan hanya-baca; abaikan jika bacaan deviceTokens tidak tersedia.
       }
     };

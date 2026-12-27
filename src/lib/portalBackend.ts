@@ -66,7 +66,9 @@ export async function dispatchPortalRequest<T>(
     route !== '/auth/config' &&
     route !== '/auth/me' &&
     route !== '/auth/staff-onboarding/options' &&
-    route !== '/liburan/monitoring'
+    route !== '/liburan/monitoring' &&
+    route !== '/admin/audit-logs' &&
+    route !== '/ticker-config'
   ) {
     await refreshAllFromSupabaseIfStale(store, query.get('refresh') === '1', false);
   }

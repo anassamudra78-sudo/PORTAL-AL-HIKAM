@@ -177,6 +177,9 @@ export class PesantrenStore {
   private dirtyKeys = new Set<string>();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private isHydrating = false;
+  private static readonly SUPABASE_PAYMENT_BLOCK_TTL_MS = 6 * 60 * 60 * 1000; // 6 jam
+  private supabasePaymentBlockedUntil = 0;
+  private supabasePaymentBlockWarned = false;
 
   constructor() {
     this.supabaseUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
@@ -295,6 +298,34 @@ export class PesantrenStore {
     return Boolean(this.supabaseUrl && this.supabaseKey);
   }
 
+  private isSupabasePaymentBlocked(): boolean {
+    return Date.now() < this.supabasePaymentBlockedUntil;
+  }
+
+  private isPaymentRequiredResponse(status: number, bodyText = ''): boolean {
+    if (status === 402) return true;
+    const lower = bodyText.toLowerCase();
+    return (
+      lower.includes('402') ||
+      lower.includes('payment required') ||
+      lower.includes('exceed_egress_quota')
+    );
+  }
+
+  private tripSupabasePaymentBlock(reason = ''): void {
+    this.supabasePaymentBlockedUntil = Date.now() + PesantrenStore.SUPABASE_PAYMENT_BLOCK_TTL_MS;
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    if (!this.supabasePaymentBlockWarned) {
+      this.supabasePaymentBlockWarned = true;
+      console.warn(
+        `[Supabase] Server circuit breaker HTTP 402 aktif selama 6 jam. ${reason || 'Payment Required'}`
+      );
+    }
+  }
+
   private getSupabaseHeaders(extra?: Record<string, string>): Record<string, string> {
     const headers: Record<string, string> = {
       apikey: this.supabaseKey,
@@ -327,6 +358,9 @@ export class PesantrenStore {
       return;
     }
     this.dirtyKeys.add(key);
+    if (this.isSupabasePaymentBlocked()) {
+      return;
+    }
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
     }
@@ -342,6 +376,9 @@ export class PesantrenStore {
       );
       return;
     }
+    if (this.isSupabasePaymentBlocked()) {
+      return;
+    }
 
     try {
       const res = await fetch(
@@ -354,6 +391,10 @@ export class PesantrenStore {
 
       if (!res.ok) {
         const errText = await res.text();
+        if (this.isPaymentRequiredResponse(res.status, errText)) {
+          this.tripSupabasePaymentBlock(errText);
+          return;
+        }
         console.error(`[Supabase] Gagal membaca data awal (${res.status}):`, errText);
         return;
       }
@@ -471,7 +512,7 @@ export class PesantrenStore {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    if (!this.isSupabaseEnabled() || this.dirtyKeys.size === 0) {
+    if (!this.isSupabaseEnabled() || this.dirtyKeys.size === 0 || this.isSupabasePaymentBlocked()) {
       return;
     }
 
@@ -509,10 +550,17 @@ export class PesantrenStore {
 
         if (!res.ok) {
           const errText = await res.text();
-          console.error(`[Supabase] Gagal menyimpan perubahan (${res.status}):`, errText);
           for (const k of otherKeys) {
             this.dirtyKeys.add(k);
           }
+          if (this.isPaymentRequiredResponse(res.status, errText)) {
+            this.tripSupabasePaymentBlock(errText);
+            if (laporanIncluded) {
+              this.dirtyKeys.add('laporanKegiatanRumah');
+            }
+            return;
+          }
+          console.error(`[Supabase] Gagal menyimpan perubahan (${res.status}):`, errText);
         }
       } catch (err) {
         console.error('[Supabase] Gagal menghubungi server saat simpan:', err);
@@ -523,6 +571,10 @@ export class PesantrenStore {
     }
 
     if (laporanIncluded) {
+      if (this.isSupabasePaymentBlocked()) {
+        this.dirtyKeys.add('laporanKegiatanRumah');
+        return;
+      }
       const ok = await this.flushLaporanKegiatanRumahCas();
       if (!ok) {
         this.dirtyKeys.add('laporanKegiatanRumah');
@@ -531,6 +583,9 @@ export class PesantrenStore {
   }
 
   private async flushLaporanKegiatanRumahCas(): Promise<boolean> {
+    if (this.isSupabasePaymentBlocked()) {
+      return false;
+    }
     const localSnapshot = Array.isArray(this.laporanKegiatanRumah)
       ? this.laporanKegiatanRumah.map((r) => ({ ...r }))
       : [];
@@ -584,12 +639,20 @@ export class PesantrenStore {
     const overrideSnapshot = Array.from(this.pendingLaporanCorrectionKeys);
 
     for (let attempt = 0; attempt < 4; attempt += 1) {
+      if (this.isSupabasePaymentBlocked()) {
+        return false;
+      }
       try {
         const getRes = await fetch(
           `${this.supabaseUrl}/rest/v1/portal_collections?select=key,data,updated_at&key=eq.laporanKegiatanRumah`,
           { method: 'GET', headers: this.getSupabaseHeaders() }
         );
         if (!getRes.ok) {
+          const errText = await getRes.text().catch(() => '');
+          if (this.isPaymentRequiredResponse(getRes.status, errText)) {
+            this.tripSupabasePaymentBlock(errText);
+            return false;
+          }
           if (attempt < 3) continue;
           return false;
         }
@@ -630,8 +693,15 @@ export class PesantrenStore {
               }
               return true;
             }
-          } else if (patchRes.status < 500 && patchRes.status !== 409 && patchRes.status !== 429) {
-            return false;
+          } else {
+            const errText = await patchRes.text().catch(() => '');
+            if (this.isPaymentRequiredResponse(patchRes.status, errText)) {
+              this.tripSupabasePaymentBlock(errText);
+              return false;
+            }
+            if (patchRes.status < 500 && patchRes.status !== 409 && patchRes.status !== 429) {
+              return false;
+            }
           }
         } else {
           const postRes = await fetch(
@@ -657,6 +727,10 @@ export class PesantrenStore {
               return true;
             }
           } else {
+            const errText = await postRes.text().catch(() => '');
+            if (this.isPaymentRequiredResponse(postRes.status, errText)) {
+              this.tripSupabasePaymentBlock(errText);
+            }
             return false;
           }
         }

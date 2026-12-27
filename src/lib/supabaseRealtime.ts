@@ -156,8 +156,8 @@ export function startPortalRealtimeSubscription(
           })
       : null;
 
-  const RESYNC_MIN_COOLDOWN_MS = 30_000;
-  const FALLBACK_POLL_INTERVAL_MS = 90_000;
+  const RESYNC_MIN_COOLDOWN_MS = 180_000; // 3 menit
+  const FALLBACK_POLL_INTERVAL_MS = 300_000; // 5 menit
   let resyncInFlight = false;
   let lastResyncAttemptAt = 0;
   let fallbackPollId: number | null = null;

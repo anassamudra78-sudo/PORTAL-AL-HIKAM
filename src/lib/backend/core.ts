@@ -64,9 +64,10 @@ export const PORTAL_LOCAL_STORAGE_KEY = LOCAL_STORAGE_STORE_KEY;
 export const LOCAL_STORAGE_STORE_OWNER_KEY = 'alhikam_portal_store_owner_v1';
 
 export const SUPABASE_READ_TIMEOUT_MS = 8_000;
-export const SUPABASE_SWR_TTL_MS = 180_000;
-export const SUPABASE_BACKGROUND_REVALIDATE_MIN_AGE_MS = 120_000;
-export const SUPABASE_FULL_SYNC_FAILURE_COOLDOWN_MS = 45_000;
+export const SUPABASE_SWR_TTL_MS = 600_000; // 10 menit
+export const SUPABASE_BACKGROUND_REVALIDATE_MIN_AGE_MS = 300_000; // 5 menit
+export const SUPABASE_FULL_SYNC_FAILURE_COOLDOWN_MS = 180_000; // 3 menit
+export const SUPABASE_KEY_SYNC_TTL_MS = 300_000; // 5 menit
 export const SUPABASE_FORCE_SYNC_FAILURE_COOLDOWN_MS = 10_000;
 export const SUPABASE_FORCE_SYNC_SUCCESS_COOLDOWN_MS = 10_000;
 
@@ -756,6 +757,7 @@ export async function fetchSupabaseCollectionRowsResilient(): Promise<{
   const retryDelays = [250, 650];
   let lastError = 'Koneksi Supabase tidak tersedia.';
   let lastStatus: number | undefined;
+  let restNetworkOrCorsFailed = false;
 
   for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -801,6 +803,9 @@ export async function fetchSupabaseCollectionRowsResilient(): Promise<{
         return { ok: false, rows: [], status: lastStatus, error: lastError };
       }
       lastError = formatSupabaseError(err);
+      if (err instanceof TypeError || isRetryableNetworkFailure(err)) {
+        restNetworkOrCorsFailed = true;
+      }
       if (!isRetryableNetworkFailure(err) && attempt >= retryDelays.length) {
         break;
       }
@@ -813,9 +818,14 @@ export async function fetchSupabaseCollectionRowsResilient(): Promise<{
     }
   }
 
-  // Fallback melalui @supabase/supabase-js client resmi jika fetch REST langsung terkendala non-timeout/non-5xx
-  if (isSupabasePaymentBlocked()) {
-    return { ok: false, rows: [], status: 402, error: SUPABASE_PAYMENT_BLOCK_MESSAGE };
+  // Fallback melalui @supabase/supabase-js client resmi dilewati saat 402 / timeout / CORS / network error
+  if (isSupabasePaymentBlocked() || restNetworkOrCorsFailed) {
+    return {
+      ok: false,
+      rows: [],
+      status: isSupabasePaymentBlocked() ? 402 : lastStatus,
+      error: isSupabasePaymentBlocked() ? SUPABASE_PAYMENT_BLOCK_MESSAGE : lastError,
+    };
   }
   try {
     const supabase = getSupabaseClient();
@@ -1442,7 +1452,8 @@ export function applyRowsToStoreState(
 export async function refreshCollectionsFromSupabase(
   state: PortalStoreState,
   keys: string[],
-  throwOnError = false
+  throwOnError = false,
+  forceRefresh = false
 ): Promise<{ ok: boolean; rowCount: number; error?: string; status?: number }> {
   const uniqueKeys = Array.from(new Set(keys.filter(Boolean)));
   if (uniqueKeys.length === 0) return { ok: true, rowCount: 0 };
@@ -1456,9 +1467,20 @@ export async function refreshCollectionsFromSupabase(
     return { ok: false, rowCount: 0, status: 402, error: SUPABASE_PAYMENT_BLOCK_MESSAGE };
   }
 
+  const nowCheck = Date.now();
+  const keysToFetch = forceRefresh
+    ? uniqueKeys
+    : uniqueKeys.filter((k) => {
+        const lastSynced = lastKeySyncAt.get(k) ?? 0;
+        return lastSynced <= 0 || nowCheck - lastSynced >= SUPABASE_KEY_SYNC_TTL_MS;
+      });
+  if (keysToFetch.length === 0) {
+    return { ok: true, rowCount: 0 };
+  }
+
   const epochAtStart = storeSessionEpoch;
   const laporanSeqAtStart = laporanConfirmedCommitSeq;
-  const res = await fetchSupabaseCollectionRowsByKeys(uniqueKeys);
+  const res = await fetchSupabaseCollectionRowsByKeys(keysToFetch);
   if (!res.ok) {
     supabaseReadStatus = res.status ?? null;
     supabaseReadError = res.error || 'Koneksi Supabase tidak tersedia.';
@@ -1483,7 +1505,7 @@ export async function refreshCollectionsFromSupabase(
   supabaseReadError = null;
   supabaseReadStatus = null;
   if (rowsToApply.length > 0) {
-    applyRowsToStoreState(state, rowsToApply, uniqueKeys.includes('users'), true);
+    applyRowsToStoreState(state, rowsToApply, keysToFetch.includes('users'), true);
     const now = Date.now();
     for (const r of rowsToApply) {
       if (typeof r.key === 'string' && r.key && !inFlightWriteKeys.has(r.key)) {

@@ -402,16 +402,30 @@ export function WaliSantriPortal({
   }, [loadData]);
 
   useEffect(() => {
+    const FOCUS_REFRESH_COOLDOWN_MS = 60_000;
+    let lastFocusRefreshAt = 0;
+    let focusDebounceTimer: number | null = null;
     const onRealtimeSync = (event: Event) => {
       const key = (event as CustomEvent<{ key?: string }>).detail?.key;
       if (key === 'deviceTokens') return;
       void loadData();
     };
     const onFocusOrVisible = () => {
-      if (document.visibilityState === 'visible') {
-        setNow(new Date());
-        void loadData();
+      if (document.visibilityState !== 'visible') return;
+      setNow(new Date());
+      const nowMs = Date.now();
+      if (nowMs - lastFocusRefreshAt < FOCUS_REFRESH_COOLDOWN_MS) return;
+      if (focusDebounceTimer !== null) {
+        window.clearTimeout(focusDebounceTimer);
       }
+      focusDebounceTimer = window.setTimeout(() => {
+        focusDebounceTimer = null;
+        if (document.visibilityState !== 'visible') return;
+        const firedAt = Date.now();
+        if (firedAt - lastFocusRefreshAt < FOCUS_REFRESH_COOLDOWN_MS) return;
+        lastFocusRefreshAt = firedAt;
+        void loadData();
+      }, 400);
     };
     window.addEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
     window.addEventListener('focus', onFocusOrVisible);
@@ -420,6 +434,9 @@ export function WaliSantriPortal({
       window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
+      if (focusDebounceTimer !== null) {
+        window.clearTimeout(focusDebounceTimer);
+      }
     };
   }, [loadData]);
 

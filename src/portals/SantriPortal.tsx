@@ -273,14 +273,18 @@ export function SantriPortal({
 
   useEffect(() => {
     const parsedEpoch = parseServerWibIsoToEpochMs(liburanData?.serverNowIso);
+    const nowMono = typeof performance !== 'undefined' ? performance.now() : Date.now();
     if (liburanData?.serverTimeVerified && parsedEpoch !== null) {
       serverClockAnchorRef.current = {
         serverEpochMs: parsedEpoch,
-        capturedAtMs: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+        capturedAtMs: nowMono,
       };
       setServerClockTick((t) => t + 1);
     } else if (liburanData && !liburanData.serverTimeVerified) {
-      serverClockAnchorRef.current = null;
+      serverClockAnchorRef.current = {
+        serverEpochMs: parsedEpoch ?? Date.now(),
+        capturedAtMs: nowMono,
+      };
       setServerClockTick((t) => t + 1);
     }
   }, [liburanData?.serverNowIso, liburanData?.serverTimeVerified]);
@@ -1985,7 +1989,7 @@ export function SantriPortal({
                     >
                       {liburanData && !liburanData.serverTimeVerified && isModeLiburanAktif && (
                         <div className="px-5 py-2.5 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200/70 dark:border-amber-800/60 text-[11px] text-amber-800 dark:text-amber-200">
-                          Waktu server WIB sedang tidak dapat diverifikasi. Centang sementara dikunci sampai koneksi server kembali tersedia.
+                          Waktu server WIB sedang menyesuaikan. Anda tetap dapat mengisi checklist menggunakan perkiraan waktu lokal (WIB).
                         </div>
                       )}
                       <div className="divide-y divide-[#EBF1EE] dark:divide-[#19332A]">

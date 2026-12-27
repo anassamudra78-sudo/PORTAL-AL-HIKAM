@@ -87,7 +87,7 @@ export function getSupabaseClient(): SupabaseClient | null {
 
 export const SUPABASE_PAYMENT_BLOCK_STORAGE_KEY = 'alhikam_supabase_402_blocked_until';
 export const SUPABASE_PAYMENT_BLOCK_EVENT = 'alhikam:supabase-402-blocked';
-export const SUPABASE_PAYMENT_BLOCK_TTL_MS = 45 * 60 * 1000; // 45 menit
+export const SUPABASE_PAYMENT_BLOCK_TTL_MS = 6 * 60 * 60 * 1000; // 6 jam
 export const SUPABASE_PAYMENT_BLOCK_MESSAGE =
   'Koneksi Supabase sedang dibatasi (HTTP 402 Payment Required). Menggunakan snapshot lokal sementara.';
 
@@ -170,7 +170,7 @@ export function tripSupabasePaymentBlock(reason?: string): void {
   if (!supabasePaymentBlockWarned) {
     supabasePaymentBlockWarned = true;
     console.warn(
-      `[Supabase] Circuit breaker HTTP 402 aktif selama 45 menit. ${reason || SUPABASE_PAYMENT_BLOCK_MESSAGE}`
+      `[Supabase] Circuit breaker HTTP 402 aktif selama 6 jam. ${reason || SUPABASE_PAYMENT_BLOCK_MESSAGE}`
     );
   }
 }
