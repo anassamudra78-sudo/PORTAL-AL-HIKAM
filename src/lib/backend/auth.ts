@@ -257,7 +257,12 @@ export function generateSixDigitApprovalCode(): string {
 export function clearFailedLoginsForUser(state: PortalStoreState, target: StoredUserRecord): void {
   const identifiers = new Set<string>();
   if (target.username?.trim()) identifiers.add(target.username.trim().toLowerCase());
-  if (target.kodeIdentitas?.trim()) identifiers.add(target.kodeIdentitas.trim().toLowerCase());
+  if (target.kodeIdentitas?.trim()) {
+    const rawKode = target.kodeIdentitas.trim().toLowerCase();
+    identifiers.add(rawKode);
+    const compactKode = rawKode.replace(/[\s-]+/g, '');
+    if (compactKode) identifiers.add(compactKode);
+  }
   const relatedSantriIds = new Set<string>();
   if (target.santriId) relatedSantriIds.add(target.santriId);
   if (Array.isArray(target.anakIds)) {
@@ -322,7 +327,7 @@ export async function persistUsersPatchCas(
   const maxAttempts = options.maxAttempts ?? 5;
   const actionLabel = options.actionLabel ?? 'Menyimpan perubahan akun';
 
-  if (!isSupabaseConfigured()) {
+  const applyPatchesLocally = (): StoredUserRecord[] => {
     const updatedList: StoredUserRecord[] = [];
     for (const patch of patches) {
       const idx = state.users.findIndex((u) => u.id === patch.id);
@@ -338,6 +343,17 @@ export async function persistUsersPatchCas(
     }
     writeStateToLocalStorage(state);
     return updatedList;
+  };
+
+  if (!isSupabaseConfigured()) {
+    return applyPatchesLocally();
+  }
+
+  if (isSupabasePaymentBlocked()) {
+    console.warn(
+      `[Auth] ${actionLabel} disimpan ke snapshot lokal karena Supabase HTTP 402.`
+    );
+    return applyPatchesLocally();
   }
 
   const epochAtStart = getStoreSessionEpoch();
@@ -349,6 +365,17 @@ export async function persistUsersPatchCas(
       const fetchRes = await fetchSupabaseCollectionRowsByKeys(['users']);
       if (!fetchRes.ok) {
         lastError = fetchRes.error || lastError;
+        const isPaymentBlocked =
+          isSupabasePaymentBlocked() ||
+          fetchRes.status === 402 ||
+          isPaymentRequiredError(fetchRes.status, fetchRes.error);
+        if (isPaymentBlocked) {
+          tripSupabasePaymentBlock(fetchRes.error);
+          console.warn(
+            `[Auth] ${actionLabel} disimpan ke snapshot lokal karena Supabase HTTP 402.`
+          );
+          return applyPatchesLocally();
+        }
         if (attempt < maxAttempts - 1) {
           await delayMs(120 + Math.floor(Math.random() * 140) + attempt * 120);
           continue;
@@ -407,6 +434,17 @@ export async function persistUsersPatchCas(
             lastError = 'Terjadi pembaruan akun bersamaan, mencoba penggabungan ulang...';
           } else {
             lastError = await parseSupabaseRestError(patchRes);
+            const isPaymentBlocked =
+              isSupabasePaymentBlocked() ||
+              patchRes.status === 402 ||
+              isPaymentRequiredError(patchRes.status, lastError);
+            if (isPaymentBlocked) {
+              tripSupabasePaymentBlock(lastError);
+              console.warn(
+                `[Auth] ${actionLabel} disimpan ke snapshot lokal karena Supabase HTTP 402.`
+              );
+              return applyPatchesLocally();
+            }
             const retryable =
               patchRes.status === 408 ||
               patchRes.status === 409 ||
@@ -442,6 +480,17 @@ export async function persistUsersPatchCas(
             lastError = 'Konflik inisialisasi koleksi akun, mencoba ulang...';
           } else {
             lastError = await parseSupabaseRestError(postRes);
+            const isPaymentBlocked =
+              isSupabasePaymentBlocked() ||
+              postRes.status === 402 ||
+              isPaymentRequiredError(postRes.status, lastError);
+            if (isPaymentBlocked) {
+              tripSupabasePaymentBlock(lastError);
+              console.warn(
+                `[Auth] ${actionLabel} disimpan ke snapshot lokal karena Supabase HTTP 402.`
+              );
+              return applyPatchesLocally();
+            }
             const retryable =
               postRes.status === 408 ||
               postRes.status === 409 ||
@@ -1037,9 +1086,35 @@ export async function handleAuthPublicRoutes<T>(
       kodeIdentitas.toLowerCase() !== username.toLowerCase() &&
       !body.identifier;
 
-    const found = hasLegacyPair
-      ? findStoredStaffUser(store, kodeIdentitas, username)
-      : findStoredStaffByIdentifier(store, identifier);
+    const findStaffCandidate = () =>
+      hasLegacyPair
+        ? findStoredStaffUser(store, kodeIdentitas, username)
+        : findStoredStaffByIdentifier(store, identifier);
+
+    let didRefreshUsers = false;
+    const tryRefreshUsersOnce = async (): Promise<boolean> => {
+      if (didRefreshUsers || !isSupabaseConfigured() || isSupabasePaymentBlocked()) {
+        return false;
+      }
+      didRefreshUsers = true;
+      const readRes = await refreshCollectionsFromSupabase(store, ['users'], true);
+      if (!readRes.ok) {
+        if (
+          isSupabasePaymentBlocked() ||
+          readRes.status === 402 ||
+          isPaymentRequiredError(readRes.status, readRes.error)
+        ) {
+          tripSupabasePaymentBlock(readRes.error);
+        }
+        return false;
+      }
+      return true;
+    };
+
+    let found = findStaffCandidate();
+    if (!found && (await tryRefreshUsersOnce())) {
+      found = findStaffCandidate();
+    }
 
     if (!found) {
       const fail = recordFailedLogin(rateKey);
@@ -1069,7 +1144,20 @@ export async function handleAuthPublicRoutes<T>(
       );
     }
 
-    const effectiveHash = getEffectivePasscodeHash(store, found);
+    let effectiveHash = getEffectivePasscodeHash(store, found);
+    if (!effectiveHash && (await tryRefreshUsersOnce())) {
+      const refreshedFound = findStaffCandidate();
+      if (refreshedFound) {
+        found = refreshedFound;
+        if (!found.isActive) {
+          throw new BackendHttpError(
+            'Akun ini sedang dinonaktifkan oleh administrator pesantren.',
+            403
+          );
+        }
+        effectiveHash = getEffectivePasscodeHash(store, found);
+      }
+    }
     if (!effectiveHash) {
       const readError = getSupabaseReadError();
       if (readError !== null && isSupabaseConfigured()) {
@@ -1084,7 +1172,23 @@ export async function handleAuthPublicRoutes<T>(
       );
     }
 
-    const matched = await verifyPasswordBrowser(password, effectiveHash);
+    let matched = await verifyPasswordBrowser(password, effectiveHash);
+    if (!matched && (await tryRefreshUsersOnce())) {
+      const refreshedFound = findStaffCandidate();
+      if (refreshedFound) {
+        if (!refreshedFound.isActive) {
+          throw new BackendHttpError(
+            'Akun ini sedang dinonaktifkan oleh administrator pesantren.',
+            403
+          );
+        }
+        const refreshedHash = getEffectivePasscodeHash(store, refreshedFound);
+        if (refreshedHash && (await verifyPasswordBrowser(password, refreshedHash))) {
+          found = refreshedFound;
+          matched = true;
+        }
+      }
+    }
     if (!matched) {
       const fail = recordFailedLogin(rateKey);
       addAuditLog(store, {
@@ -3378,7 +3482,16 @@ export async function handleAuthProtectedRoutes<T>(
     let userPatch: { id: string } & Partial<StoredUserRecord>;
     let issuedActivationCode: string | null = null;
 
-    if (target.role === 'santri' || target.role === 'wali_santri') {
+    const targetRoles = getUserRoles(target);
+    const staffRoles: UserAccount['role'][] = [
+      'superadmin',
+      'dewan_pengasuh',
+      'pengurus',
+      'asatidz',
+    ];
+    const hasStaffRole = targetRoles.some((r) => staffRoles.includes(r));
+
+    if (!hasStaffRole && (target.role === 'santri' || target.role === 'wali_santri')) {
       if (newPassword && newPassword.length >= 8) {
         userPatch = {
           id: target.id,
@@ -4137,6 +4250,9 @@ export async function handleAuthProtectedRoutes<T>(
     });
 
     await persistOrThrow(store, ['users', 'auditLogs'], snapshotPatchAcc, 'Memperbarui akun pengguna');
+    if (passwordChanged) {
+      clearFailedLoginsForUser(store, target);
+    }
     if (target.isActive === false || passwordChanged) {
       revokeAllUserSessions(target.id);
     }
