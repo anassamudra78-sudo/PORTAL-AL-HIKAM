@@ -1202,6 +1202,9 @@ export async function handleSantriRoutes<T>(
       const d1Write = await createSantriD1<SantriRecord>(
         newSantri as unknown as Record<string, unknown>
       );
+      if (!d1Write.ok) {
+        console.error('[D1 Santri] Gagal sync POST /api/santri ke Worker:', d1Write.error);
+      }
       if (!d1Write.ok && !d1Write.queued && d1Write.quotaExceeded) {
         console.warn('[D1 Santri] Gagal menyimpan ke antrean lokal karena penyimpanan penuh.');
       }

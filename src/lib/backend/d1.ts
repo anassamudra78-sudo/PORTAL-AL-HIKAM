@@ -8,6 +8,12 @@
  * mengembalikan status non-aktif tanpa melempar error dan tanpa memblokir UI.
  */
 
+import {
+  getD1ProxyBaseUrl,
+  getD1ProxyKey,
+  isD1ProxyConfigured,
+} from '../../services/d1Client';
+
 export interface D1PreparedStatementLike {
   bind(...values: unknown[]): D1PreparedStatementLike;
   all<T = Record<string, unknown>>(): Promise<{ results?: T[]; success?: boolean }>;
@@ -42,7 +48,11 @@ export interface D1WriteResult {
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const D1_TIMEOUT_MS = 3_500;
+const D1_TIMEOUT_MS = 5_000;
+
+function isSuccessHttpStatus(status: number): boolean {
+  return status === 200 || status === 201;
+}
 
 const SQL_SELECT_BY_TANGGAL =
   'SELECT id, santri_id, tanggal, item_key, status, updated_at, source FROM laporan_liburan WHERE tanggal = ?';
@@ -88,24 +98,32 @@ function resolveD1WorkerUrl(): string {
   const fromProcess =
     typeof process !== 'undefined' && process.env ? process.env.D1_WORKER_URL : undefined;
   const raw = (fromProcess || fromVite || '').trim().replace(/\/+$/, '');
-  if (!raw || raw === 'undefined' || raw === 'null') return '';
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-      return raw;
+  if (raw && raw !== 'undefined' && raw !== 'null') {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return raw;
+      }
+    } catch {
+      // Fall back to unified D1 proxy
     }
-  } catch {
-    return '';
+  }
+  if (isD1ProxyConfigured()) {
+    return getD1ProxyBaseUrl();
   }
   return '';
 }
 
 function buildD1ProxyHeaders(hasJsonBody = false): Record<string, string> {
   const headers: Record<string, string> = { Accept: 'application/json' };
+  const proxyKey = getD1ProxyKey();
+  if (proxyKey) {
+    headers['x-proxy-key'] = proxyKey;
+  }
   if (hasJsonBody) {
     headers['Content-Type'] = 'application/json';
   }
-  // Token privat hanya dibaca di sisi server (process.env), tidak pernah dari bundle browser.
+  // Token privat tambahan hanya dibaca di sisi server (process.env), tidak pernah dari bundle browser.
   if (typeof window === 'undefined' && typeof process !== 'undefined' && process.env?.D1_WORKER_TOKEN) {
     headers.Authorization = `Bearer ${process.env.D1_WORKER_TOKEN.trim()}`;
   }
@@ -190,21 +208,30 @@ export async function getByTanggalAndSantri(
     return { ok: false, available: false, rows: [] };
   }
 
-  try {
+  const url = `${workerUrl}/api/laporan-liburan?${(() => {
     const params = new URLSearchParams({ tanggal: cleanTanggal });
     if (cleanSantriId) {
       params.set('santri_id', cleanSantriId);
     }
-    const res = await fetchD1WithTimeout(`${workerUrl}/laporan-liburan?${params.toString()}`, {
+    return params.toString();
+  })()}`;
+
+  try {
+    const res = await fetchD1WithTimeout(url, {
       method: 'GET',
       headers: buildD1ProxyHeaders(false),
     });
-    if (!res.ok) {
+    if (!isSuccessHttpStatus(res.status)) {
+      const errText = await res.text().catch(() => res.statusText);
+      console.error(
+        `[D1 laporan_liburan] GET gagal (${res.status}) ${url}:`,
+        errText || res.statusText
+      );
       return {
         ok: false,
         available: true,
         rows: [],
-        error: `D1 HTTP ${res.status}`,
+        error: `D1 HTTP ${res.status}: ${errText || res.statusText}`,
       };
     }
     const payload = (await res.json().catch(() => null)) as
@@ -223,11 +250,13 @@ export async function getByTanggalAndSantri(
       .filter((r): r is D1LaporanLiburanRow => r !== null);
     return { ok: true, available: true, rows };
   } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Koneksi D1 gagal.';
+    console.error(`[D1 laporan_liburan] GET error ${url}:`, msg);
     return {
       ok: false,
       available: true,
       rows: [],
-      error: err instanceof Error ? err.message : 'Koneksi D1 gagal.',
+      error: msg,
     };
   }
 }
@@ -273,21 +302,33 @@ export async function upsertLaporanItem(row: D1LaporanLiburanRow): Promise<D1Wri
     return { ok: false, available: false };
   }
 
+  const url = `${workerUrl}/api/laporan-liburan`;
   try {
-    const res = await fetchD1WithTimeout(`${workerUrl}/laporan-liburan`, {
+    const res = await fetchD1WithTimeout(url, {
       method: 'POST',
       headers: buildD1ProxyHeaders(true),
       body: JSON.stringify(normalized),
     });
-    if (!res.ok) {
-      return { ok: false, available: true, error: `D1 HTTP ${res.status}` };
+    if (!isSuccessHttpStatus(res.status)) {
+      const errText = await res.text().catch(() => res.statusText);
+      console.error(
+        `[D1 laporan_liburan] POST gagal (${res.status}) ${url}:`,
+        errText || res.statusText
+      );
+      return {
+        ok: false,
+        available: true,
+        error: `D1 HTTP ${res.status}: ${errText || res.statusText}`,
+      };
     }
     return { ok: true, available: true };
   } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Gagal mengirim upsert ke D1.';
+    console.error(`[D1 laporan_liburan] POST error ${url}:`, msg);
     return {
       ok: false,
       available: true,
-      error: err instanceof Error ? err.message : 'Gagal mengirim upsert ke D1.',
+      error: msg,
     };
   }
 }

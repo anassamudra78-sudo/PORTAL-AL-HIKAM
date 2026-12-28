@@ -76,15 +76,26 @@ const inFlightGetRequests = new Map<string, Promise<D1ListResult<Record<string, 
 let flushInFlightPromise: Promise<{ flushed: number; remaining: number }> | null = null;
 
 function readEnvValue(key: 'VITE_D1_PROXY_URL' | 'VITE_PROXY_KEY'): string {
+  // Harus akses statis agar Vite dapat mengganti nilai saat production build.
   const fromVite =
     typeof import.meta !== 'undefined' && import.meta.env
-      ? (import.meta.env[key] as string | undefined)
+      ? key === 'VITE_D1_PROXY_URL'
+        ? (import.meta.env.VITE_D1_PROXY_URL as string | undefined)
+        : (import.meta.env.VITE_PROXY_KEY as string | undefined)
       : undefined;
   const fromProcess =
-    typeof process !== 'undefined' && process.env ? process.env[key] : undefined;
+    typeof process !== 'undefined' && process.env
+      ? key === 'VITE_D1_PROXY_URL'
+        ? process.env.VITE_D1_PROXY_URL
+        : process.env.VITE_PROXY_KEY
+      : undefined;
   const raw = (fromVite || fromProcess || '').trim();
   if (!raw || raw === 'undefined' || raw === 'null') return '';
   return raw;
+}
+
+function isSuccessHttpStatus(status: number): boolean {
+  return status === 200 || status === 201;
 }
 
 export function getD1ProxyBaseUrl(): string {
@@ -106,8 +117,17 @@ export function getD1ProxyKey(): string {
   return readEnvValue('VITE_PROXY_KEY');
 }
 
+let missingProxyKeyWarned = false;
+
 export function isD1ProxyConfigured(): boolean {
-  return Boolean(getD1ProxyBaseUrl() && getD1ProxyKey());
+  const configured = Boolean(getD1ProxyBaseUrl() && getD1ProxyKey());
+  if (!configured && !missingProxyKeyWarned && typeof console !== 'undefined') {
+    missingProxyKeyWarned = true;
+    console.warn(
+      '[D1 Proxy] VITE_PROXY_KEY belum terisi di environment build — permintaan D1 memakai fallback lokal/antrean.'
+    );
+  }
+  return configured;
 }
 
 export function clampD1Limit(rawLimit?: number): number {
@@ -390,8 +410,12 @@ async function executeCachedGet<T = Record<string, unknown>>(
         method: 'GET',
         headers: buildHeaders(false),
       });
-      if (!res.ok) {
+      if (!isSuccessHttpStatus(res.status)) {
         const errText = await res.text().catch(() => res.statusText);
+        console.error(
+          `[D1 Proxy] GET gagal (${res.status}) ${url}:`,
+          errText || res.statusText
+        );
         if (cached) {
           return {
             ok: true,
@@ -431,6 +455,7 @@ async function executeCachedGet<T = Record<string, unknown>>(
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Koneksi D1 proxy gagal.';
+      console.error(`[D1 Proxy] GET error ${url}:`, msg);
       if (cached) {
         return {
           ok: true,
@@ -487,8 +512,12 @@ async function executeMutation<T = Record<string, unknown>>(
       headers: buildHeaders(true),
       body: JSON.stringify(payload),
     });
-    if (!res.ok) {
+    if (!isSuccessHttpStatus(res.status)) {
       const errText = await res.text().catch(() => res.statusText);
+      console.error(
+        `[D1 Proxy] ${method} gagal (${res.status}) ${url}:`,
+        errText || res.statusText
+      );
       const q = enqueuePendingOp(type, payload);
       return {
         ok: false,
@@ -508,12 +537,14 @@ async function executeMutation<T = Record<string, unknown>>(
         : ((json ?? payload) as T);
     return { ok: true, data, queued: false };
   } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Gagal terhubung ke D1 proxy.';
+    console.error(`[D1 Proxy] ${method} error ${path}:`, msg);
     const q = enqueuePendingOp(type, payload);
     return {
       ok: false,
       queued: q.queued,
       quotaExceeded: q.quotaExceeded,
-      error: err instanceof Error ? err.message : 'Gagal terhubung ke D1 proxy.',
+      error: msg,
     };
   }
 }
@@ -765,18 +796,24 @@ export async function flushD1PendingQueue(): Promise<{ flushed: number; remainin
     for (const op of queue) {
       const path = op.type === 'santri_post' ? '/api/santri' : '/api/pulangan';
       const method = op.type === 'pulangan_patch' ? 'PATCH' : 'POST';
+      const url = `${getD1ProxyBaseUrl()}${path}`;
       try {
-        const res = await fetchWithTimeout(`${getD1ProxyBaseUrl()}${path}`, {
+        const res = await fetchWithTimeout(url, {
           method,
           headers: buildHeaders(true),
           body: JSON.stringify(op.payload),
         });
-        if (res.ok) {
+        if (isSuccessHttpStatus(res.status)) {
           flushed += 1;
           if (op.type === 'santri_post') invalidateSantri = true;
           else invalidatePulangan = true;
           continue;
         }
+        const errText = await res.text().catch(() => res.statusText);
+        console.error(
+          `[D1 Proxy Queue] ${method} gagal (${res.status}) ${url}:`,
+          errText || res.statusText
+        );
         // Berhenti lebih awal pada error auth / rate limit agar tidak memboroskan request
         if (res.status === 401 || res.status === 403 || res.status === 429) {
           remaining.push({ ...op, attempts: op.attempts + 1 });
@@ -784,7 +821,11 @@ export async function flushD1PendingQueue(): Promise<{ flushed: number; remainin
           break;
         }
         remaining.push({ ...op, attempts: op.attempts + 1 });
-      } catch {
+      } catch (err) {
+        console.error(
+          `[D1 Proxy Queue] ${method} error ${url}:`,
+          err instanceof Error ? err.message : String(err)
+        );
         remaining.push({ ...op, attempts: op.attempts + 1 });
         remaining.push(...queue.slice(queue.indexOf(op) + 1));
         break;
