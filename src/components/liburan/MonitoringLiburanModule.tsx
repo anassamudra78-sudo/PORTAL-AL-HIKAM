@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   CheckCircle2,
@@ -20,6 +20,10 @@ import type {
 } from '../../shared/types';
 import { apiRequest } from '../../lib/api';
 import { formatDateId, formatDateTimeId } from '../../lib/format';
+import {
+  readLiburanSnapshot,
+  updateLiburanSnapshotUiState,
+} from '../../lib/liburanSnapshotStorage';
 import {
   DataPanel,
   EmptyState,
@@ -131,9 +135,38 @@ export function MonitoringLiburanModule({
     return null;
   }, [safeData.serverNowIso, safeData.serverTimeVerified]);
 
-  const [subTab, setSubTab] = useState<'monitoring' | 'jadwal'>('monitoring');
-  const [search, setSearch] = useState('');
-  const [fillFilter, setFillFilter] = useState<'semua' | 'sudah' | 'belum'>('semua');
+  const initialSnapUi = useMemo(
+    () => readLiburanSnapshot(selectedDate || data?.tanggalTerpilih)?.ui ?? null,
+    // Hanya dibaca sinkron saat mount pertama
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+  const [subTab, setSubTab] = useState<'monitoring' | 'jadwal'>(
+    () => initialSnapUi?.subTab ?? 'monitoring'
+  );
+  const [search, setSearch] = useState(() => initialSnapUi?.search ?? '');
+  const [fillFilter, setFillFilter] = useState<'semua' | 'sudah' | 'belum'>(
+    () => initialSnapUi?.fillFilter ?? 'semua'
+  );
+
+  const activeUiDate = selectedDate || safeData.tanggalTerpilih;
+  const lastUiDateRef = useRef(activeUiDate);
+  useEffect(() => {
+    if (!activeUiDate || activeUiDate === lastUiDateRef.current) return;
+    lastUiDateRef.current = activeUiDate;
+    const dateSnap = readLiburanSnapshot(activeUiDate);
+    if (dateSnap?.ui) {
+      setSubTab(dateSnap.ui.subTab);
+      setFillFilter(dateSnap.ui.fillFilter);
+      setSearch(dateSnap.ui.search ?? '');
+    }
+  }, [activeUiDate]);
+
+  useEffect(() => {
+    if (!activeUiDate) return;
+    updateLiburanSnapshotUiState(activeUiDate, { subTab, fillFilter, search });
+  }, [activeUiDate, subTab, fillFilter, search]);
+
   const [detailSantriId, setDetailSantriId] = useState<string | null>(null);
   const detailSantri: SantriKegiatanMonitorRow | null = useMemo(
     () =>

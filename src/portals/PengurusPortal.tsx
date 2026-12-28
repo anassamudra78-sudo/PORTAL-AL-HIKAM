@@ -79,6 +79,11 @@ import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTicke
 import { NotificationBellModal } from '../components/shared/NotificationBellModal';
 import { canUserManageTicker, TickerManagerModal } from '../components/shared/TickerManagerModal';
 import { apiRequest } from '../lib/api';
+import {
+  mergeLiburanMonitoringResponses,
+  readLiburanSnapshot,
+  reconcileIncomingLiburanData,
+} from '../lib/liburanSnapshotStorage';
 import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
 import { formatDateId, formatRupiah } from '../lib/format';
 import {
@@ -547,12 +552,35 @@ export function PengurusPortal({
   const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(
     () => initialCache?.data?.pemantauanPulang ?? null
   );
+  const [initialLiburanBoot] = useState(() => {
+    const cachedLib = initialCache?.data?.liburanData ?? null;
+    const cachedDate = initialCache?.data?.selectedLiburanDate ?? cachedLib?.tanggalTerpilih ?? '';
+    const sharedSnap =
+      readLiburanSnapshot(cachedDate || undefined) ?? readLiburanSnapshot();
+    if (sharedSnap && cachedLib) {
+      const sameDate =
+        sharedSnap.tanggal === (cachedLib.tanggalTerpilih ?? '').trim().slice(0, 10);
+      if (sameDate) {
+        const merged = mergeLiburanMonitoringResponses(sharedSnap.data, cachedLib).merged;
+        return { data: merged, date: merged.tanggalTerpilih };
+      }
+      return { data: sharedSnap.data, date: sharedSnap.tanggal };
+    }
+    if (sharedSnap) {
+      return { data: sharedSnap.data, date: sharedSnap.tanggal };
+    }
+    return { data: cachedLib, date: cachedDate };
+  });
   const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(
-    () => initialCache?.data?.liburanData ?? null
+    () => initialLiburanBoot.data
   );
   const [selectedLiburanDate, setSelectedLiburanDate] = useState(
-    () => initialCache?.data?.selectedLiburanDate ?? ''
+    () => initialLiburanBoot.date
   );
+  const latestLiburanDataRef = useRef<MonitoringLiburanResponse | null>(initialLiburanBoot.data);
+  useEffect(() => {
+    latestLiburanDataRef.current = liburanData;
+  }, [liburanData]);
   const [accounts, setAccounts] = useState<AdminAccountView[]>(() =>
     Array.isArray(initialCache?.data?.accounts) ? initialCache.data.accounts : []
   );
@@ -702,28 +730,34 @@ export function PengurusPortal({
         if (seq !== liburanReloadSeqRef.current) return;
         const incomingReports = Array.isArray(lib?.santriReports) ? lib.santriReports : [];
         const incomingMaster = Array.isArray(lib?.kegiatanMaster) ? lib.kegiatanMaster : [];
-        const prevEntry =
-          swrCache.getSnapshot<PengurusCacheSnapshot>(cacheKey) ??
-          readPengurusLocalCache(cacheKey);
-        const prevReportsCount = Array.isArray(prevEntry?.data?.liburanData?.santriReports)
-          ? prevEntry.data.liburanData.santriReports.length
-          : 0;
-        if (incomingReports.length === 0 && incomingMaster.length === 0 && prevReportsCount > 0) {
+        const reconciled = reconcileIncomingLiburanData(lib, latestLiburanDataRef.current);
+        const winningLib = reconciled.data;
+        if (!winningLib) {
           console.warn(
-            `[PENGURUS GET] ${endpoint} | status=200 | rows=0 | guard=kept_prev(${prevReportsCount}) | err=empty_payload`
+            `[PENGURUS GET] ${endpoint} | status=200 | rows=0 | guard=kept_snapshot | err=empty_payload`
           );
           return;
         }
-        console.info(
-          `[PENGURUS GET] ${endpoint} | status=200 | santriReports=${incomingReports.length} | sudahMengisi=${lib.ringkasan?.santriSudahMengisi ?? 0} | master=${incomingMaster.length} | err=none`
-        );
-        setLiburanData(lib);
-        setSelectedLiburanDate(lib.tanggalTerpilih);
+        const prevEntry =
+          swrCache.getSnapshot<PengurusCacheSnapshot>(cacheKey) ??
+          readPengurusLocalCache(cacheKey);
+        if (reconciled.keptSnapshot) {
+          console.warn(
+            `[PENGURUS GET] ${endpoint} | status=200 | santriReports=${incomingReports.length} | guard=kept_max_wins(${winningLib.santriReports.length})`
+          );
+        } else {
+          console.info(
+            `[PENGURUS GET] ${endpoint} | status=200 | santriReports=${winningLib.santriReports.length} | sudahMengisi=${winningLib.ringkasan?.santriSudahMengisi ?? 0} | master=${winningLib.kegiatanMaster.length} | err=none`
+          );
+        }
+        latestLiburanDataRef.current = winningLib;
+        setLiburanData(winningLib);
+        setSelectedLiburanDate(winningLib.tanggalTerpilih);
         if (prevEntry) {
           const nextSnap: PengurusCacheSnapshot = {
             ...prevEntry.data,
-            liburanData: lib,
-            selectedLiburanDate: lib.tanggalTerpilih,
+            liburanData: winningLib,
+            selectedLiburanDate: winningLib.tanggalTerpilih,
           };
           swrCache.setSnapshot<PengurusCacheSnapshot>(cacheKey, nextSnap);
           writePengurusLocalCache(cacheKey, nextSnap);
@@ -962,9 +996,16 @@ export function PengurusPortal({
         ? tck.data ?? null
         : prevCache?.tickerConfig ?? null;
       const nextPemantauanPulang = pem ? pem ?? null : prevCache?.pemantauanPulang ?? null;
-      const nextLiburanData = lib ? lib ?? null : prevCache?.liburanData ?? null;
-      const nextSelectedLiburanDate = lib
-        ? lib.tanggalTerpilih ?? ''
+      const reconciledLib = lib
+        ? reconcileIncomingLiburanData(lib, latestLiburanDataRef.current ?? prevCache?.liburanData ?? null)
+        : null;
+      const nextLiburanData =
+        reconciledLib?.data ??
+        readLiburanSnapshot(prevCache?.selectedLiburanDate || undefined)?.data ??
+        prevCache?.liburanData ??
+        null;
+      const nextSelectedLiburanDate = nextLiburanData
+        ? nextLiburanData.tanggalTerpilih ?? ''
         : prevCache?.selectedLiburanDate ?? '';
       const nextAccounts = acc
         ? Array.isArray(acc.data)
@@ -2849,6 +2890,11 @@ export function PengurusPortal({
                     selectedDate={selectedLiburanDate || liburanData.tanggalTerpilih}
                     onChangeDate={(tgl) => {
                       setSelectedLiburanDate(tgl);
+                      const dateSnap = readLiburanSnapshot(tgl);
+                      if (dateSnap) {
+                        latestLiburanDataRef.current = dateSnap.data;
+                        setLiburanData(dateSnap.data);
+                      }
                       void reloadLiburan(tgl);
                     }}
                     onReload={reloadLiburan}

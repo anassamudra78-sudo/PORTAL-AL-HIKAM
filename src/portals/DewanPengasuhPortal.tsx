@@ -54,6 +54,11 @@ import {
   resolveSantriTargetJuz,
 } from '../shared/types';
 import { apiRequest } from '../lib/api';
+import {
+  mergeLiburanMonitoringResponses,
+  readLiburanSnapshot,
+  reconcileIncomingLiburanData,
+} from '../lib/liburanSnapshotStorage';
 import { formatDateId, formatRupiah } from '../lib/format';
 import { useNotificationInbox } from '../lib/notificationsRead';
 import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
@@ -339,12 +344,35 @@ export function DewanPengasuhPortal({
   const [pemantauanPulang, setPemantauanPulang] = useState<PemantauanPulangSummary | null>(
     () => initialCache?.data?.pemantauanPulang ?? null
   );
+  const [initialLiburanBoot] = useState(() => {
+    const cachedLib = initialCache?.data?.liburanData ?? null;
+    const cachedDate = initialCache?.data?.selectedLiburanDate ?? cachedLib?.tanggalTerpilih ?? '';
+    const sharedSnap =
+      readLiburanSnapshot(cachedDate || undefined) ?? readLiburanSnapshot();
+    if (sharedSnap && cachedLib) {
+      const sameDate =
+        sharedSnap.tanggal === (cachedLib.tanggalTerpilih ?? '').trim().slice(0, 10);
+      if (sameDate) {
+        const merged = mergeLiburanMonitoringResponses(sharedSnap.data, cachedLib).merged;
+        return { data: merged, date: merged.tanggalTerpilih };
+      }
+      return { data: sharedSnap.data, date: sharedSnap.tanggal };
+    }
+    if (sharedSnap) {
+      return { data: sharedSnap.data, date: sharedSnap.tanggal };
+    }
+    return { data: cachedLib, date: cachedDate };
+  });
   const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(
-    () => initialCache?.data?.liburanData ?? null
+    () => initialLiburanBoot.data
   );
   const [selectedLiburanDate, setSelectedLiburanDate] = useState(
-    () => initialCache?.data?.selectedLiburanDate ?? ''
+    () => initialLiburanBoot.date
   );
+  const latestLiburanDataRef = useRef<MonitoringLiburanResponse | null>(initialLiburanBoot.data);
+  useEffect(() => {
+    latestLiburanDataRef.current = liburanData;
+  }, [liburanData]);
   const [accounts, setAccounts] = useState<AdminAccountView[]>(() =>
     Array.isArray(initialCache?.data?.accounts) ? initialCache.data.accounts : []
   );
@@ -399,15 +427,37 @@ export function DewanPengasuhPortal({
   const [pj, setPj] = useState('Asatidz Pembina');
   const [savingJadwal, setSavingJadwal] = useState(false);
 
-  const reloadLiburan = useCallback(async (tgl?: string) => {
-    const params = new URLSearchParams({ refresh: '1' });
-    if (tgl) params.set('tanggal', tgl);
-    const lib = await apiRequest<MonitoringLiburanResponse>(
-      `/api/liburan/monitoring?${params.toString()}`
-    );
-    setLiburanData(lib);
-    setSelectedLiburanDate(lib.tanggalTerpilih);
-  }, []);
+  const reloadLiburan = useCallback(
+    async (tgl?: string, options?: { sheetReconcile?: boolean }) => {
+      const sheetReconcile = options?.sheetReconcile !== false;
+      const params = new URLSearchParams({
+        refresh: '1',
+        sheet: sheetReconcile ? '1' : '0',
+      });
+      if (tgl) params.set('tanggal', tgl);
+      const lib = await apiRequest<MonitoringLiburanResponse>(
+        `/api/liburan/monitoring?${params.toString()}`
+      );
+      const reconciled = reconcileIncomingLiburanData(lib, latestLiburanDataRef.current);
+      if (!reconciled.data) return;
+      latestLiburanDataRef.current = reconciled.data;
+      setLiburanData(reconciled.data);
+      setSelectedLiburanDate(reconciled.data.tanggalTerpilih);
+      const prevEntry =
+        swrCache.getSnapshot<DewanPengasuhCacheSnapshot>(cacheKey) ??
+        readPortalLocalCache<DewanPengasuhCacheSnapshot>(cacheKey);
+      if (prevEntry) {
+        const nextSnap: DewanPengasuhCacheSnapshot = {
+          ...prevEntry.data,
+          liburanData: reconciled.data,
+          selectedLiburanDate: reconciled.data.tanggalTerpilih,
+        };
+        swrCache.setSnapshot<DewanPengasuhCacheSnapshot>(cacheKey, nextSnap);
+        writePortalLocalCache(cacheKey, nextSnap);
+      }
+    },
+    [cacheKey, swrCache]
+  );
 
   const hasLoadedRef = useRef(Boolean(initialCache));
   const isLoadingDataRef = useRef(false);
@@ -460,7 +510,15 @@ export function DewanPengasuhPortal({
           apiRequest<{ data: LaporanPembelajaranRecord[] }>('/api/laporan-pembelajaran'),
           apiRequest<{ data: KedisiplinanRecord[] }>('/api/kedisiplinan'),
           apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang'),
-          apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring'),
+          apiRequest<MonitoringLiburanResponse>(
+            `/api/liburan/monitoring?${new URLSearchParams({
+              refresh: '1',
+              sheet: '0',
+              ...(selectedLiburanDateRef.current
+                ? { tanggal: selectedLiburanDateRef.current }
+                : {}),
+            }).toString()}`
+          ),
           apiRequest<{ data: AdminAccountView[] }>('/api/admin/accounts'),
           apiRequest<{ data: AuditLogRecord[] }>('/api/admin/audit-logs'),
           apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian'),
@@ -504,7 +562,15 @@ export function DewanPengasuhPortal({
       const nextPengumuman = Array.isArray(pgm?.data) ? pgm.data : [];
       const nextRaporList = Array.isArray(rpr?.data) ? rpr.data : [];
       const nextRaporConfig = rpc?.data ?? null;
-      const nextSelectedLiburanDate = lib?.tanggalTerpilih ?? '';
+      const reconciledLib = lib
+        ? reconcileIncomingLiburanData(lib, latestLiburanDataRef.current)
+        : null;
+      const nextLiburanData =
+        reconciledLib?.data ??
+        latestLiburanDataRef.current ??
+        readLiburanSnapshot(selectedLiburanDateRef.current || undefined)?.data ??
+        null;
+      const nextSelectedLiburanDate = nextLiburanData?.tanggalTerpilih ?? '';
 
       setKasUtamaVisible(canSeeKasUtama);
       setSantri(nextSantri);
@@ -524,8 +590,11 @@ export function DewanPengasuhPortal({
       setLaporanBelajar(nextLaporanBelajar);
       setKedisiplinan(nextKedisiplinan);
       setPemantauanPulang(pem ?? null);
-      setLiburanData(lib ?? null);
-      setSelectedLiburanDate(nextSelectedLiburanDate);
+      if (nextLiburanData) {
+        latestLiburanDataRef.current = nextLiburanData;
+        setLiburanData(nextLiburanData);
+        setSelectedLiburanDate(nextSelectedLiburanDate);
+      }
       setAccounts(nextAccounts);
       setAuditLogs(nextAuditLogs);
       setJadwalHarian(nextJadwalHarian);
@@ -557,7 +626,7 @@ export function DewanPengasuhPortal({
         kedisiplinan: nextKedisiplinan,
         jadwalHarian: nextJadwalHarian,
         pemantauanPulang: pem ?? null,
-        liburanData: lib ?? null,
+        liburanData: nextLiburanData,
         selectedLiburanDate: nextSelectedLiburanDate,
         accounts: nextAccounts,
         auditLogs: nextAuditLogs,
@@ -597,7 +666,9 @@ export function DewanPengasuhPortal({
         if (liburanTimer !== null) window.clearTimeout(liburanTimer);
         liburanTimer = window.setTimeout(() => {
           liburanTimer = null;
-          void reloadLiburan(selectedLiburanDateRef.current || undefined).catch(() => {});
+          void reloadLiburan(selectedLiburanDateRef.current || undefined, {
+            sheetReconcile: false,
+          }).catch(() => {});
         }, 300);
         return;
       }
@@ -1305,6 +1376,11 @@ export function DewanPengasuhPortal({
                 selectedDate={selectedLiburanDate || liburanData.tanggalTerpilih}
                 onChangeDate={(tgl) => {
                   setSelectedLiburanDate(tgl);
+                  const dateSnap = readLiburanSnapshot(tgl);
+                  if (dateSnap) {
+                    latestLiburanDataRef.current = dateSnap.data;
+                    setLiburanData(dateSnap.data);
+                  }
                   void reloadLiburan(tgl);
                 }}
                 onReload={reloadLiburan}

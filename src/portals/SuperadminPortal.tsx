@@ -32,6 +32,7 @@ import {
   getUserRoles,
   resolveStaffGolongan,
   type AdminAccountView,
+  type MonitoringLiburanResponse,
   type PengurusTask,
   type SantriRecord,
   type StaffRanah,
@@ -41,6 +42,10 @@ import {
   type UserRole,
 } from '../shared/types';
 import { apiRequest, syncAllCollections } from '../lib/api';
+import {
+  readLiburanSnapshot,
+  reconcileIncomingLiburanData,
+} from '../lib/liburanSnapshotStorage';
 import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
 import {
   PORTAL_REALTIME_COOLDOWN_MS,
@@ -364,11 +369,17 @@ export function SuperadminPortal({
     setFeedback(null);
     try {
       const syncRes = await syncAllCollections(true);
-      await Promise.all([
+      const prevLibSnap = readLiburanSnapshot();
+      const [, , libFresh] = await Promise.all([
         onRefreshSantri(),
         loadAuditOverview(true),
-        apiRequest('/api/liburan/monitoring?refresh=1').catch(() => null),
+        apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring?refresh=1&sheet=1').catch(
+          () => null
+        ),
       ]);
+      if (libFresh) {
+        reconcileIncomingLiburanData(libFresh, prevLibSnap?.data ?? null);
+      }
       if (!syncRes.ok) {
         setToast({
           type: 'err',
