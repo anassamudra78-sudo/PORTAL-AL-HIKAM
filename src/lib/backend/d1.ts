@@ -38,6 +38,7 @@ export interface D1ReadResult<T> {
   ok: boolean;
   available: boolean;
   rows: T[];
+  possiblyTruncated?: boolean;
   error?: string;
 }
 
@@ -49,6 +50,9 @@ export interface D1WriteResult {
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const D1_TIMEOUT_MS = 4_000;
+const D1_LAPORAN_PAGE_LIMIT = 1_000;
+const D1_LAPORAN_MAX_PAGES = 20;
+const D1_SUSPECTED_DEFAULT_LIMITS = new Set([50, 100, 200, 250, 500, D1_LAPORAN_PAGE_LIMIT]);
 
 function isSuccessHttpStatus(status: number): boolean {
   return status === 200 || status === 201;
@@ -248,64 +252,204 @@ export async function getByTanggalAndSantri(
   }
 
   const workerUrl = resolveD1WorkerUrl();
-  const qs = (() => {
-    const params = new URLSearchParams({ tanggal: cleanTanggal });
-    if (cleanSantriId) {
-      params.set('santri_id', cleanSantriId);
-    }
-    return params.toString();
-  })();
-  const diagEndpoint = `/api/laporan-liburan?${qs}`;
+  const baseParams = new URLSearchParams({ tanggal: cleanTanggal });
+  if (cleanSantriId) {
+    baseParams.set('santri_id', cleanSantriId);
+  }
+  const diagEndpoint = `/api/laporan-liburan?${baseParams.toString()}`;
   if (!workerUrl) {
     console.warn(
       `[D1 GET] ${diagEndpoint} | status=SKIP | rows=0 | proxyKey=${Boolean(getD1ProxyKey()) ? 'yes' : 'no'} | err=D1_WORKER_URL/VITE_PROXY_KEY belum terkonfigurasi`
     );
-    return { ok: false, available: false, rows: [], error: 'D1 proxy belum terkonfigurasi.' };
+    return {
+      ok: false,
+      available: false,
+      rows: [],
+      possiblyTruncated: true,
+      error: 'D1 proxy belum terkonfigurasi.',
+    };
   }
 
-  const url = `${workerUrl}${diagEndpoint}`;
   const reqHeaders = buildD1ProxyHeaders(false);
   const hasProxyKey = Boolean(reqHeaders['x-proxy-key']);
 
-  try {
-    const res = await fetchD1WithTimeout(url, {
-      method: 'GET',
-      headers: reqHeaders,
-    });
-    if (!isSuccessHttpStatus(res.status)) {
-      const errText = await res.text().catch(() => res.statusText);
-      const shortErr = (errText || res.statusText || 'HTTP error').replace(/\s+/g, ' ').slice(0, 120);
-      console.warn(
-        `[D1 GET] ${diagEndpoint} | status=${res.status} | rows=0 | proxyKey=${hasProxyKey ? 'yes' : 'no'} | err=${shortErr}`
-      );
-      return {
-        ok: false,
-        available: true,
-        rows: [],
-        error: `D1 HTTP ${res.status}: ${shortErr}`,
-      };
+  const deduped = new Map<string, D1LaporanLiburanRow>();
+  const mergeRow = (row: D1LaporanLiburanRow): boolean => {
+    const key = `${row.santri_id}::${row.tanggal}::${row.item_key}`;
+    const prev = deduped.get(key);
+    if (!prev) {
+      deduped.set(key, row);
+      return true;
     }
-    const payload = await res.json().catch(() => null);
-    const rawList = extractRawD1Rows(payload);
-    const rows = rawList
-      .map(normalizeD1Row)
-      .filter((r): r is D1LaporanLiburanRow => r !== null);
-    const limitHint =
-      rawList.length === 50 || rawList.length === 100 ? ' | hint=possible_limit' : '';
+    // Aturan mutlak: status 'sudah' tidak boleh ditimpa menjadi 'belum'
+    if (prev.status === 'sudah' && row.status !== 'sudah') {
+      return false;
+    }
+    if (row.status === 'sudah' && prev.status !== 'sudah') {
+      deduped.set(key, row);
+      return false;
+    }
+    const prevMs = Date.parse(prev.updated_at);
+    const nextMs = Date.parse(row.updated_at);
+    if (Number.isFinite(nextMs) && (!Number.isFinite(prevMs) || nextMs >= prevMs)) {
+      deduped.set(key, row);
+    }
+    return false;
+  };
+
+  let offset = 0;
+  let pagesFetched = 0;
+  let lastStatus = 0;
+  let possiblyTruncated = false;
+  let usePaginationParams = true;
+
+  try {
+    for (let page = 0; page < D1_LAPORAN_MAX_PAGES; page++) {
+      const pageParams = new URLSearchParams(baseParams);
+      if (usePaginationParams) {
+        pageParams.set('limit', String(D1_LAPORAN_PAGE_LIMIT));
+        pageParams.set('offset', String(offset));
+      }
+      const pageEndpoint = `/api/laporan-liburan?${pageParams.toString()}`;
+      const url = `${workerUrl}${pageEndpoint}`;
+
+      const res = await fetchD1WithTimeout(url, {
+        method: 'GET',
+        headers: reqHeaders,
+      });
+      lastStatus = res.status;
+
+      // Fallback aman bila worker menolak query limit/offset dengan HTTP 400
+      if (page === 0 && res.status === 400 && usePaginationParams) {
+        usePaginationParams = false;
+        page -= 1;
+        continue;
+      }
+
+      if (!isSuccessHttpStatus(res.status)) {
+        const errText = await res.text().catch(() => res.statusText);
+        const shortErr = (errText || res.statusText || 'HTTP error')
+          .replace(/\s+/g, ' ')
+          .slice(0, 120);
+        console.warn(
+          `[D1 GET] ${pageEndpoint} | status=${res.status} | rows=${deduped.size} | pages=${pagesFetched} | proxyKey=${hasProxyKey ? 'yes' : 'no'} | err=${shortErr}`
+        );
+        if (deduped.size > 0) {
+          possiblyTruncated = true;
+          break;
+        }
+        return {
+          ok: false,
+          available: true,
+          rows: [],
+          possiblyTruncated: true,
+          error: `D1 HTTP ${res.status}: ${shortErr}`,
+        };
+      }
+
+      pagesFetched += 1;
+      const payload = await res.json().catch(() => null);
+      const rawList = extractRawD1Rows(payload);
+      let addedNew = 0;
+      for (const item of rawList) {
+        const normalized = normalizeD1Row(item);
+        if (normalized && mergeRow(normalized)) {
+          addedNew += 1;
+        }
+      }
+
+      const payloadObj =
+        payload && typeof payload === 'object' && !Array.isArray(payload)
+          ? (payload as {
+              hasMore?: unknown;
+              has_more?: unknown;
+              total?: unknown;
+              limit?: unknown;
+            })
+          : null;
+      const hasMoreFlag = payloadObj?.hasMore === true || payloadObj?.has_more === true;
+      const reportedTotal =
+        typeof payloadObj?.total === 'number' && Number.isFinite(payloadObj.total)
+          ? payloadObj.total
+          : null;
+      const reportedLimit =
+        typeof payloadObj?.limit === 'number' && Number.isFinite(payloadObj.limit) && payloadObj.limit > 0
+          ? payloadObj.limit
+          : null;
+      const hitReportedLimit =
+        reportedLimit !== null && rawList.length >= reportedLimit;
+      const shortOfReportedTotal =
+        reportedTotal !== null && deduped.size < reportedTotal;
+
+      if (rawList.length === 0) {
+        if (shortOfReportedTotal) {
+          possiblyTruncated = true;
+        }
+        break;
+      }
+
+      if (!usePaginationParams) {
+        if (
+          hasMoreFlag ||
+          hitReportedLimit ||
+          shortOfReportedTotal ||
+          D1_SUSPECTED_DEFAULT_LIMITS.has(rawList.length)
+        ) {
+          possiblyTruncated = true;
+        }
+        break;
+      }
+
+      const shouldProbeNext =
+        hasMoreFlag ||
+        hitReportedLimit ||
+        shortOfReportedTotal ||
+        D1_SUSPECTED_DEFAULT_LIMITS.has(rawList.length);
+      if (!shouldProbeNext) {
+        break;
+      }
+
+      if (addedNew === 0) {
+        // Worker mengembalikan baris yang sama (offset diabaikan), hentikan agar tidak loop.
+        possiblyTruncated = true;
+        break;
+      }
+
+      if (page === D1_LAPORAN_MAX_PAGES - 1) {
+        possiblyTruncated = true;
+        break;
+      }
+
+      offset += rawList.length;
+    }
+
+    const rows = Array.from(deduped.values());
+    const truncHint = possiblyTruncated ? ' | hint=possibly_truncated' : '';
     console.info(
-      `[D1 GET] ${diagEndpoint} | status=${res.status} | rows=${rows.length} | raw=${rawList.length} | proxyKey=${hasProxyKey ? 'yes' : 'no'}${limitHint}`
+      `[D1 GET] ${diagEndpoint} | status=${lastStatus} | rows=${rows.length} | pages=${pagesFetched} | proxyKey=${hasProxyKey ? 'yes' : 'no'}${truncHint}`
     );
-    return { ok: true, available: true, rows };
+    return { ok: true, available: true, rows, possiblyTruncated };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Koneksi D1 gagal.';
     const shortErr = msg.replace(/\s+/g, ' ').slice(0, 120);
+    const partialRows = Array.from(deduped.values());
     console.warn(
-      `[D1 GET] ${diagEndpoint} | status=ERR | rows=0 | proxyKey=${hasProxyKey ? 'yes' : 'no'} | err=${shortErr}`
+      `[D1 GET] ${diagEndpoint} | status=ERR | rows=${partialRows.length} | pages=${pagesFetched} | proxyKey=${hasProxyKey ? 'yes' : 'no'} | err=${shortErr}`
     );
+    if (partialRows.length > 0) {
+      return {
+        ok: true,
+        available: true,
+        rows: partialRows,
+        possiblyTruncated: true,
+        error: shortErr,
+      };
+    }
     return {
       ok: false,
       available: true,
       rows: [],
+      possiblyTruncated: true,
       error: shortErr,
     };
   }

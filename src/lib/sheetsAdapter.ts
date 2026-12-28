@@ -37,7 +37,47 @@ interface SheetsConfig {
   token?: string;
 }
 
+/**
+ * Flag transisi jembatan rekonsiliasi Google Sheets `holiday_logs`.
+ * Ubah ke `false` (atau set `VITE_ENABLE_SHEET_FALLBACK=false`) setelah masa liburan
+ * selesai dan LIMIT di worker `alhikam-d1-proxy` sudah stabil penuh.
+ */
+export const ENABLE_SHEET_FALLBACK = true;
+
+export function isSheetFallbackEnabled(): boolean {
+  if (!ENABLE_SHEET_FALLBACK) return false;
+  try {
+    if (typeof import.meta !== 'undefined' && import.meta.env) {
+      const raw = String(import.meta.env.VITE_ENABLE_SHEET_FALLBACK ?? '')
+        .trim()
+        .toLowerCase();
+      if (raw === 'false' || raw === '0' || raw === 'off') {
+        return false;
+      }
+    }
+  } catch {
+    // Abaikan jika import.meta tidak tersedia
+  }
+  try {
+    if (typeof process !== 'undefined' && process.env) {
+      const raw = String(process.env.ENABLE_SHEET_FALLBACK ?? '')
+        .trim()
+        .toLowerCase();
+      if (raw === 'false' || raw === '0' || raw === 'off') {
+        return false;
+      }
+    }
+  } catch {
+    // Abaikan
+  }
+  return true;
+}
+
 const SHEETS_REQUEST_TIMEOUT_MS = 6_000;
+const HOLIDAY_SHEET_CACHE_PREFIX = 'alhikam_holiday_sheet_cache_v1:';
+const HOLIDAY_SHEET_CACHE_TTL_MS = 30_000; // Cooldown normal 30 detik agar hemat kuota Apps Script
+const HOLIDAY_SHEET_FORCE_COOLDOWN_MS = 5_000; // Anti-spam minimum 5 detik meski tombol Segarkan diklik berulang
+const HOLIDAY_SHEET_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_STRING_LENGTH = 1_000;
 const MAX_META_JSON_LENGTH = 8_000;
 const MAX_SENT_LOG_IDS = 1_000;
@@ -448,6 +488,7 @@ export async function readSheetLogs(
   options?: {
     timeoutMs?: number;
     limit?: number;
+    tanggal?: string;
   }
 ): Promise<SheetLogRow[]> {
   const config = getSheetsConfig();
@@ -455,11 +496,19 @@ export async function readSheetLogs(
     return [];
   }
 
+  const cleanTanggal =
+    typeof options?.tanggal === 'string' && HOLIDAY_SHEET_DATE_RE.test(options.tanggal.trim())
+      ? options.tanggal.trim()
+      : '';
+
   let requestUrl: string;
   try {
     const urlObj = new URL(config.url);
     urlObj.searchParams.set('action', 'read');
     urlObj.searchParams.set('collection', collection);
+    if (cleanTanggal) {
+      urlObj.searchParams.set('tanggal', cleanTanggal);
+    }
     if (config.token) {
       urlObj.searchParams.set('token', config.token);
     }
@@ -490,6 +539,9 @@ export async function readSheetLogs(
       signal: controller ? controller.signal : undefined,
     });
     if (!res.ok) {
+      console.warn(
+        `[SHEETS GET] ?action=read&collection=${collection} | status=${res.status} | rows=0 | err=${res.statusText || 'HTTP error'}`
+      );
       return [];
     }
     const json = (await res.json().catch(() => null)) as unknown;
@@ -500,6 +552,12 @@ export async function readSheetLogs(
       'ok' in json &&
       (json as { ok?: unknown }).ok === false
     ) {
+      const errMsg = String((json as { error?: unknown }).error ?? 'ok=false')
+        .replace(/\s+/g, ' ')
+        .slice(0, 120);
+      console.warn(
+        `[SHEETS GET] ?action=read&collection=${collection} | status=${res.status} | rows=0 | err=${errMsg}`
+      );
       return [];
     }
 
@@ -522,8 +580,17 @@ export async function readSheetLogs(
         out.push(normalized);
       }
     }
+    console.info(
+      `[SHEETS GET] ?action=read&collection=${collection} | status=${res.status} | rows=${out.length} | raw=${rawList.length}`
+    );
     return out;
-  } catch {
+  } catch (err) {
+    const shortErr = (err instanceof Error ? err.message : 'fetch error')
+      .replace(/\s+/g, ' ')
+      .slice(0, 120);
+    console.warn(
+      `[SHEETS GET] ?action=read&collection=${collection} | status=ERR | rows=0 | err=${shortErr}`
+    );
     return [];
   } finally {
     if (timeoutId !== null) {
@@ -550,6 +617,25 @@ export async function fetchAuditLogsFromSheets(
  * Aman (timeout pendek, gagal diam-diam -> []), tidak memblokir UI, dan melakukan
  * deduplikasi per `key` dengan mempertahankan entri bertimestamp (`ts`) terbaru.
  */
+function isHolidaySheetRowSudah(row: SheetLogRow): boolean {
+  const meta = row.meta;
+  if (!meta) return false;
+  const raw = meta.nextStatus ?? meta.status;
+  if (raw === true || raw === 1) return true;
+  if (typeof raw === 'string') {
+    const lower = raw.trim().toLowerCase();
+    return (
+      lower === 'sudah' ||
+      lower === 'sudah dilaksanakan' ||
+      lower === 'selesai' ||
+      lower === 'done' ||
+      lower === '1' ||
+      lower === 'true'
+    );
+  }
+  return false;
+}
+
 export async function fetchHolidayLogsFromSheets(options?: {
   timeoutMs?: number;
   limit?: number;
@@ -563,6 +649,16 @@ export async function fetchHolidayLogsFromSheets(options?: {
       dedupedByKey.set(dedupeKey, normalized);
       continue;
     }
+    // Aturan mutlak: status "sudah" di Google Sheets tidak boleh ditimpa oleh entri belum/kosong
+    const existingSudah = isHolidaySheetRowSudah(existing);
+    const nextSudah = isHolidaySheetRowSudah(normalized);
+    if (existingSudah && !nextSudah) {
+      continue;
+    }
+    if (nextSudah && !existingSudah) {
+      dedupedByKey.set(dedupeKey, normalized);
+      continue;
+    }
     const nextEpoch = parseSheetTsEpoch(normalized.ts);
     const prevEpoch = parseSheetTsEpoch(existing.ts);
     if (nextEpoch > prevEpoch || (nextEpoch === prevEpoch && normalized.ts >= existing.ts)) {
@@ -570,4 +666,307 @@ export async function fetchHolidayLogsFromSheets(options?: {
     }
   }
   return Array.from(dedupedByKey.values());
+}
+
+export interface NormalizedHolidaySheetRow {
+  id: string;
+  santri_id: string;
+  namaSantri: string;
+  tanggal: string;
+  item_key: string;
+  namaKegiatan: string;
+  status: 'sudah' | 'belum';
+  updated_at: string;
+  catatan: string | null;
+  alasan: string | null;
+  isUzurToggle: boolean;
+  uzurAktif?: boolean;
+  source: 'sheets_fallback';
+}
+
+export interface HolidaySheetFallbackResult {
+  ok: boolean;
+  enabled: boolean;
+  skipped: boolean;
+  fromCache: boolean;
+  rows: NormalizedHolidaySheetRow[];
+  error?: string;
+}
+
+interface HolidaySheetCacheEntry {
+  ts: number;
+  rows: NormalizedHolidaySheetRow[];
+}
+
+const holidaySheetMemoryCache = new Map<string, HolidaySheetCacheEntry>();
+const holidaySheetInFlight = new Map<string, Promise<HolidaySheetFallbackResult>>();
+
+function stringifyIdKeepZeros(raw: unknown): string {
+  if (typeof raw === 'string') return raw.trim();
+  if (typeof raw === 'number' && Number.isFinite(raw)) return String(raw);
+  return '';
+}
+
+function splitCompositeHolidayKey(key: string): { santri?: string; tanggal?: string; item?: string } {
+  const clean = (key || '').trim();
+  if (!clean) return {};
+  const parts = clean.includes('|') ? clean.split('|') : clean.includes('::') ? clean.split('::') : [];
+  if (parts.length >= 3) {
+    return {
+      santri: parts[0]?.trim() || undefined,
+      tanggal: parts[1]?.trim() || undefined,
+      item: parts.slice(2).join('|').trim() || undefined,
+    };
+  }
+  return {};
+}
+
+function extractIsoDateWib(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const prefixMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (prefixMatch && HOLIDAY_SHEET_DATE_RE.test(prefixMatch[1])) {
+    return prefixMatch[1];
+  }
+  const parsed = Date.parse(trimmed);
+  if (!Number.isFinite(parsed)) return '';
+  const wib = new Date(parsed + 7 * 60 * 60 * 1000);
+  const y = wib.getUTCFullYear();
+  const m = String(wib.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(wib.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function extractHolidaySheetDate(row: SheetLogRow): string {
+  const metaTanggal = extractIsoDateWib(row.meta?.tanggal ?? row.meta?.date ?? row.meta?.tgl);
+  if (metaTanggal) return metaTanggal;
+  const keyParts = splitCompositeHolidayKey(row.key);
+  const keyTanggal = extractIsoDateWib(keyParts.tanggal);
+  if (keyTanggal) return keyTanggal;
+  return extractIsoDateWib(row.ts);
+}
+
+export function parseHolidaySheetLogRow(row: SheetLogRow): NormalizedHolidaySheetRow | null {
+  if (!row || typeof row !== 'object') return null;
+  const meta = row.meta ?? {};
+  const keyParts = splitCompositeHolidayKey(row.key);
+
+  const santri_id = stringifyIdKeepZeros(
+    meta.santriId ?? meta.santri_id ?? meta.nis ?? keyParts.santri
+  );
+  const tanggal = extractHolidaySheetDate(row);
+  const item_key = stringifyIdKeepZeros(
+    meta.kegiatanId ?? meta.kegiatan_id ?? meta.item_key ?? meta.itemKey ?? keyParts.item
+  );
+  if (!santri_id || !HOLIDAY_SHEET_DATE_RE.test(tanggal) || !item_key) {
+    return null;
+  }
+
+  const isUzurToggle =
+    item_key === '__uzur_hari__' ||
+    String(row.action ?? '').toUpperCase() === 'CHECKLIST_LIBURAN_UZUR';
+  let uzurAktif: boolean | undefined;
+  if (isUzurToggle) {
+    const nextVal = String(meta.nextValue ?? meta.nextStatus ?? meta.status ?? '')
+      .trim()
+      .toLowerCase();
+    if (nextVal === 'aktif' || nextVal === 'true' || nextVal === '1') uzurAktif = true;
+    else if (nextVal === 'nonaktif' || nextVal === 'false' || nextVal === '0') uzurAktif = false;
+  }
+
+  const status: 'sudah' | 'belum' = !isUzurToggle && isHolidaySheetRowSudah(row) ? 'sudah' : 'belum';
+  const updated_at = row.ts || new Date().toISOString();
+  const namaSantri = typeof meta.namaSantri === 'string' ? meta.namaSantri.trim() : '';
+  const namaKegiatan = typeof meta.namaKegiatan === 'string' ? meta.namaKegiatan.trim() : '';
+  const catatan = typeof meta.catatan === 'string' && meta.catatan.trim() ? meta.catatan.trim() : null;
+  const alasan = typeof meta.alasan === 'string' && meta.alasan.trim() ? meta.alasan.trim() : null;
+
+  return {
+    id: row.id || `${santri_id}::${tanggal}::${item_key}`,
+    santri_id,
+    namaSantri,
+    tanggal,
+    item_key,
+    namaKegiatan,
+    status,
+    updated_at,
+    catatan,
+    alasan,
+    isUzurToggle,
+    ...(uzurAktif !== undefined ? { uzurAktif } : {}),
+    source: 'sheets_fallback',
+  };
+}
+
+function readHolidaySheetLocalCache(tanggal: string): HolidaySheetCacheEntry | null {
+  const mem = holidaySheetMemoryCache.get(tanggal);
+  if (mem) return mem;
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(`${HOLIDAY_SHEET_CACHE_PREFIX}${tanggal}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<HolidaySheetCacheEntry>;
+    if (!parsed || typeof parsed.ts !== 'number' || !Array.isArray(parsed.rows)) {
+      return null;
+    }
+    const entry: HolidaySheetCacheEntry = { ts: parsed.ts, rows: parsed.rows };
+    holidaySheetMemoryCache.set(tanggal, entry);
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
+function writeHolidaySheetLocalCache(tanggal: string, rows: NormalizedHolidaySheetRow[]): void {
+  const entry: HolidaySheetCacheEntry = { ts: Date.now(), rows };
+  holidaySheetMemoryCache.set(tanggal, entry);
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(`${HOLIDAY_SHEET_CACHE_PREFIX}${tanggal}`, JSON.stringify(entry));
+  } catch {
+    // Abaikan jika penyimpanan lokal penuh
+  }
+}
+
+function dedupeNormalizedHolidaySheetRows(
+  rows: NormalizedHolidaySheetRow[]
+): NormalizedHolidaySheetRow[] {
+  const map = new Map<string, NormalizedHolidaySheetRow>();
+  for (const row of rows) {
+    const key = `${row.santri_id}::${row.tanggal}::${row.item_key}`;
+    const prev = map.get(key);
+    if (!prev) {
+      map.set(key, row);
+      continue;
+    }
+    if (!row.isUzurToggle) {
+      // Aturan mutlak: status "sudah" tidak boleh diturunkan menjadi "belum"
+      if (prev.status === 'sudah' && row.status !== 'sudah') continue;
+      if (row.status === 'sudah' && prev.status !== 'sudah') {
+        map.set(key, row);
+        continue;
+      }
+    }
+    const prevEpoch = parseSheetTsEpoch(prev.updated_at);
+    const nextEpoch = parseSheetTsEpoch(row.updated_at);
+    if (nextEpoch >= prevEpoch) {
+      map.set(key, row);
+    }
+  }
+  return Array.from(map.values());
+}
+
+/**
+ * Fallback/rekonsiliasi transisi: membaca `holiday_logs` dari Google Sheets Apps Script
+ * HANYA untuk 1 tanggal aktif (`YYYY-MM-DD`) dengan cache + cooldown + deduplikasi in-flight
+ * agar tidak membanjiri kuota Apps Script.
+ */
+export async function fetchHolidayLogsByDateFromSheets(
+  tanggal: string,
+  options?: {
+    force?: boolean;
+    timeoutMs?: number;
+    limit?: number;
+  }
+): Promise<HolidaySheetFallbackResult> {
+  const cleanTanggal = (tanggal || '').trim().slice(0, 10);
+  if (!isSheetFallbackEnabled()) {
+    return { ok: true, enabled: false, skipped: true, fromCache: false, rows: [] };
+  }
+  if (!isSheetsLoggingEnabled()) {
+    return {
+      ok: false,
+      enabled: true,
+      skipped: true,
+      fromCache: false,
+      rows: [],
+      error: 'VITE_SHEETS_WEBAPP_URL belum terkonfigurasi.',
+    };
+  }
+  if (!HOLIDAY_SHEET_DATE_RE.test(cleanTanggal)) {
+    return {
+      ok: false,
+      enabled: true,
+      skipped: true,
+      fromCache: false,
+      rows: [],
+      error: 'Format tanggal tidak valid.',
+    };
+  }
+
+  const cached = readHolidaySheetLocalCache(cleanTanggal);
+  const now = Date.now();
+  const minInterval = options?.force ? HOLIDAY_SHEET_FORCE_COOLDOWN_MS : HOLIDAY_SHEET_CACHE_TTL_MS;
+  if (cached && now - cached.ts < minInterval) {
+    console.info(
+      `[SHEETS FALLBACK] ?action=read&collection=holiday_logs&tanggal=${cleanTanggal} | status=CACHE | rows=${cached.rows.length} | ageMs=${now - cached.ts}`
+    );
+    return {
+      ok: true,
+      enabled: true,
+      skipped: false,
+      fromCache: true,
+      rows: cached.rows,
+    };
+  }
+
+  const existingInFlight = holidaySheetInFlight.get(cleanTanggal);
+  if (existingInFlight) {
+    return existingInFlight;
+  }
+
+  const promise = (async (): Promise<HolidaySheetFallbackResult> => {
+    try {
+      const rawRows = await readSheetLogs('holiday_logs', {
+        tanggal: cleanTanggal,
+        limit: options?.limit ?? 1_500,
+        timeoutMs: options?.timeoutMs ?? SHEETS_READ_TIMEOUT_MS,
+      });
+      const parsedForDate: NormalizedHolidaySheetRow[] = [];
+      for (const raw of rawRows) {
+        if (extractHolidaySheetDate(raw) !== cleanTanggal) {
+          continue;
+        }
+        const normalized = parseHolidaySheetLogRow(raw);
+        if (normalized) {
+          parsedForDate.push(normalized);
+        }
+      }
+      const deduped = dedupeNormalizedHolidaySheetRows(parsedForDate);
+      if (rawRows.length > 0 || !cached || cached.rows.length === 0) {
+        writeHolidaySheetLocalCache(cleanTanggal, deduped);
+      }
+      console.info(
+        `[SHEETS FALLBACK] ?action=read&collection=holiday_logs&tanggal=${cleanTanggal} | status=OK | rows=${deduped.length} | raw=${rawRows.length} | force=${options?.force ? 1 : 0}`
+      );
+      return {
+        ok: true,
+        enabled: true,
+        skipped: false,
+        fromCache: false,
+        rows: deduped,
+      };
+    } catch (err) {
+      const shortErr = (err instanceof Error ? err.message : 'fetch error')
+        .replace(/\s+/g, ' ')
+        .slice(0, 120);
+      console.warn(
+        `[SHEETS FALLBACK] ?action=read&collection=holiday_logs&tanggal=${cleanTanggal} | status=ERR | rows=${cached?.rows.length ?? 0} | err=${shortErr}`
+      );
+      return {
+        ok: false,
+        enabled: true,
+        skipped: false,
+        fromCache: Boolean(cached),
+        rows: cached?.rows ?? [],
+        error: shortErr,
+      };
+    } finally {
+      holidaySheetInFlight.delete(cleanTanggal);
+    }
+  })();
+
+  holidaySheetInFlight.set(cleanTanggal, promise);
+  return promise;
 }

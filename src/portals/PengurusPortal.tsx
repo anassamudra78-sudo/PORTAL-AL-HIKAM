@@ -688,9 +688,13 @@ export function PengurusPortal({
 
   const liburanReloadSeqRef = useRef(0);
   const reloadLiburan = useCallback(
-    async (tgl?: string) => {
+    async (tgl?: string, options?: { sheetReconcile?: boolean }) => {
       const seq = ++liburanReloadSeqRef.current;
-      const params = new URLSearchParams({ refresh: '1' });
+      const sheetReconcile = options?.sheetReconcile !== false;
+      const params = new URLSearchParams({
+        refresh: '1',
+        sheet: sheetReconcile ? '1' : '0',
+      });
       if (tgl) params.set('tanggal', tgl);
       const endpoint = `/api/liburan/monitoring?${params.toString()}`;
       try {
@@ -799,6 +803,7 @@ export function PengurusPortal({
         apiRequest<MonitoringLiburanResponse>(
           `/api/liburan/monitoring?${new URLSearchParams({
             refresh: '1',
+            sheet: '0',
             ...(selectedLiburanDateRef.current
               ? { tanggal: selectedLiburanDateRef.current }
               : {}),
@@ -1108,7 +1113,9 @@ export function PengurusPortal({
         }
         liburanDebounceTimer = window.setTimeout(() => {
           liburanDebounceTimer = null;
-          void reloadLiburan(selectedLiburanDateRef.current || undefined).catch(() => {});
+          void reloadLiburan(selectedLiburanDateRef.current || undefined, {
+            sheetReconcile: false,
+          }).catch(() => {});
         }, 300);
         return;
       }

@@ -12,7 +12,13 @@
  * ../../components/liburan/liburanTimeValidation, ../../shared/relations, ../../shared/types.
  */
 
-import { appendLogToSheets } from '../sheetsAdapter';
+import {
+  appendLogToSheets,
+  fetchHolidayLogsByDateFromSheets,
+  isSheetFallbackEnabled,
+  isSheetsLoggingEnabled,
+  type NormalizedHolidaySheetRow,
+} from '../sheetsAdapter';
 import {
   getByTanggalAndSantri,
   isD1Available,
@@ -2654,6 +2660,9 @@ export async function handleSantriRoutes<T>(
   if (method === 'GET' && route === '/liburan/monitoring') {
     const rawTanggalEarly = cleanStr(query.get('tanggal'), 10);
     const forceRefresh = query.get('refresh') === '1';
+    const sheetParam = query.get('sheet');
+    const explicitSheetReconcile =
+      sheetParam === '1' || (sheetParam !== '0' && forceRefresh);
     const scopedIdsEarly = getScopedSantriIds(user);
     const d1SantriFilter =
       scopedIdsEarly && scopedIdsEarly.length === 1 ? scopedIdsEarly[0] : undefined;
@@ -2667,8 +2676,15 @@ export async function handleSantriRoutes<T>(
           ok: boolean;
           available: boolean;
           rows: D1LaporanLiburanRow[];
+          possiblyTruncated?: boolean;
           error?: string;
-        }>({ ok: false, available: false, rows: [], error: 'D1 proxy belum terkonfigurasi.' });
+        }>({
+          ok: false,
+          available: false,
+          rows: [],
+          possiblyTruncated: true,
+          error: 'D1 proxy belum terkonfigurasi.',
+        });
 
     const d1CollectionsPromise = isD1ProxyConfigured()
       ? refreshCollectionsFromSupabase(
@@ -2682,7 +2698,17 @@ export async function handleSantriRoutes<T>(
           rowCount: 0,
         });
 
-    const [d1Res, readRes] = await Promise.all([d1LaporanPromise, d1CollectionsPromise]);
+    const canUseSheetFallback = isSheetFallbackEnabled() && isSheetsLoggingEnabled();
+    const earlySheetPromise =
+      canUseSheetFallback && explicitSheetReconcile
+        ? fetchHolidayLogsByDateFromSheets(d1TanggalFilter, { force: true })
+        : null;
+
+    const [d1Res, readRes, earlySheetRes] = await Promise.all([
+      d1LaporanPromise,
+      d1CollectionsPromise,
+      earlySheetPromise ?? Promise.resolve(null),
+    ]);
 
     if (isD1ProxyConfigured() && !readRes.ok) {
       console.warn(
@@ -2793,6 +2819,14 @@ export async function handleSantriRoutes<T>(
         const normTanggal = String(d1Row.tanggal ?? '').trim().slice(0, 10);
         const key = `${normSantriId}::${normTanggal}::${normKegiatanId}`;
         const prev = mergedMap.get(key);
+        // Aturan mutlak: status 'sudah' tidak boleh diturunkan menjadi 'belum' oleh sumber lain
+        if (
+          normKegiatanId !== UZUR_SENTINEL_KEGIATAN_ID &&
+          prev?.status === 'sudah' &&
+          d1Row.status !== 'sudah'
+        ) {
+          continue;
+        }
         const prevMs = prev?.waktuPengisian ? parseTimestampEpochSafe(prev.waktuPengisian) : 0;
         const d1Ms = parseTimestampEpochSafe(d1Row.updated_at);
         const d1IsNewer = !prev || (d1Ms > 0 && d1Ms >= prevMs);
@@ -2810,6 +2844,104 @@ export async function handleSantriRoutes<T>(
             waktuPengisian:
               d1Row.status === 'sudah' ? prev?.waktuPengisian || d1Row.updated_at : null,
             catatan: prev?.catatan ?? null,
+          });
+        }
+      }
+      store.laporanKegiatanRumah = Array.from(mergedMap.values());
+    };
+
+    const mergeSheetRowsIntoStore = (
+      rows: NormalizedHolidaySheetRow[],
+      onlyDate: string
+    ) => {
+      if (rows.length === 0) return;
+      const santriNameById = new Map(store.santri.map((s) => [s.id, s.nama]));
+      const kegiatanNameLookup = new Map(store.kegiatanRumahMaster.map((k) => [k.id, k.nama]));
+      const mergedMap = new Map<string, LaporanKegiatanRow>();
+      for (const row of store.laporanKegiatanRumah) {
+        const normSantriId = resolveCanonicalSantriId(row.santriId);
+        const normKegiatanId = resolveCanonicalKegiatanId(row.kegiatanId);
+        const normTanggal = String(row.tanggal ?? '').trim().slice(0, 10);
+        const normalizedRow: LaporanKegiatanRow = {
+          ...row,
+          santriId: normSantriId,
+          kegiatanId: normKegiatanId,
+          tanggal: normTanggal,
+        };
+        const key = `${normSantriId}::${normTanggal}::${normKegiatanId}`;
+        const existing = mergedMap.get(key);
+        mergedMap.set(key, existing ? pickPreferredLaporanRow(existing, normalizedRow) : normalizedRow);
+      }
+
+      for (const sRow of rows) {
+        const normTanggal = String(sRow.tanggal ?? '').trim().slice(0, 10);
+        if (onlyDate && normTanggal !== onlyDate) continue;
+        const normSantriId = resolveCanonicalSantriId(sRow.santri_id);
+        const resolvedByKey = resolveCanonicalKegiatanId(sRow.item_key);
+        const normKegiatanId =
+          sRow.isUzurToggle
+            ? UZUR_SENTINEL_KEGIATAN_ID
+            : kegiatanNameLookup.has(resolvedByKey) || !sRow.namaKegiatan
+            ? resolvedByKey
+            : resolveCanonicalKegiatanId(sRow.namaKegiatan);
+        const key = `${normSantriId}::${normTanggal}::${normKegiatanId}`;
+        const prev = mergedMap.get(key);
+
+        if (sRow.isUzurToggle) {
+          const prevMs = prev?.waktuPengisian ? parseTimestampEpochSafe(prev.waktuPengisian) : 0;
+          const sheetMs = parseTimestampEpochSafe(sRow.updated_at);
+          if (!prev || (sheetMs > 0 && sheetMs >= prevMs)) {
+            mergedMap.set(key, {
+              id: prev?.id || sRow.id,
+              periodeLiburanId: prev?.periodeLiburanId || store.modeLiburan?.id || '',
+              santriId: normSantriId,
+              namaSantri: prev?.namaSantri || sRow.namaSantri || santriNameById.get(normSantriId) || '',
+              tanggal: normTanggal,
+              kegiatanId: UZUR_SENTINEL_KEGIATAN_ID,
+              namaKegiatan: 'Status Berhalangan (Uzur)',
+              status: 'belum',
+              waktuPengisian: sRow.uzurAktif ? sRow.updated_at : null,
+              catatan:
+                typeof sRow.uzurAktif === 'boolean'
+                  ? formatUzurDayCatatan(sRow.uzurAktif, sRow.catatan)
+                  : prev?.catatan ?? null,
+            });
+          }
+          continue;
+        }
+
+        // Aturan mutlak: status 'sudah' dari D1 ATAU Sheet selalu MENANG
+        if (prev?.status === 'sudah' && sRow.status !== 'sudah') {
+          continue;
+        }
+        const prevMs = prev?.waktuPengisian ? parseTimestampEpochSafe(prev.waktuPengisian) : 0;
+        const sheetMs = parseTimestampEpochSafe(sRow.updated_at);
+        const shouldReplace =
+          !prev ||
+          (sRow.status === 'sudah' && prev.status !== 'sudah') ||
+          (sRow.status === prev.status && sheetMs > 0 && sheetMs >= prevMs);
+
+        if (shouldReplace) {
+          const nextCatatan =
+            sRow.status === 'belum' && sRow.alasan
+              ? formatTidakDilaksanakanCatatan(sRow.alasan, sRow.catatan)
+              : prev?.catatan ?? sRow.catatan ?? null;
+          mergedMap.set(key, {
+            id: prev?.id || sRow.id,
+            periodeLiburanId: prev?.periodeLiburanId || store.modeLiburan?.id || '',
+            santriId: normSantriId,
+            namaSantri: prev?.namaSantri || sRow.namaSantri || santriNameById.get(normSantriId) || '',
+            tanggal: normTanggal,
+            kegiatanId: normKegiatanId,
+            namaKegiatan:
+              prev?.namaKegiatan ||
+              kegiatanNameLookup.get(normKegiatanId) ||
+              sRow.namaKegiatan ||
+              normKegiatanId,
+            status: sRow.status,
+            waktuPengisian:
+              sRow.status === 'sudah' ? prev?.waktuPengisian || sRow.updated_at : null,
+            catatan: nextCatatan,
           });
         }
       }
@@ -2841,13 +2973,38 @@ export async function handleSantriRoutes<T>(
       ? rawTanggal
       : defaultTanggal;
 
+    let activeD1Res = d1Res;
     if (isD1Available() && tanggalTerpilih !== d1TanggalFilter) {
       const extraD1Res = await getByTanggalAndSantri(tanggalTerpilih, d1SantriFilter);
+      activeD1Res = extraD1Res;
       if (extraD1Res.ok && extraD1Res.rows.length > 0) {
         mergeD1RowsIntoStore(extraD1Res.rows);
-        store.laporanKegiatanRumah = mergePendingLaporanQueueIntoRows(store.laporanKegiatanRumah);
       }
     }
+
+    // Union Merge fallback Google Sheets (holiday_logs) khusus tanggal aktif
+    let activeSheetRes = tanggalTerpilih === d1TanggalFilter ? earlySheetRes : null;
+    const needsSheetFallback =
+      canUseSheetFallback &&
+      (!activeD1Res.ok ||
+        activeD1Res.rows.length === 0 ||
+        Boolean(activeD1Res.possiblyTruncated) ||
+        explicitSheetReconcile);
+    if (needsSheetFallback && !activeSheetRes) {
+      activeSheetRes = await fetchHolidayLogsByDateFromSheets(tanggalTerpilih, {
+        force: explicitSheetReconcile,
+      });
+    }
+    if (activeSheetRes && activeSheetRes.rows.length > 0) {
+      const filteredSheetRows = d1SantriFilter
+        ? activeSheetRes.rows.filter(
+            (r) => resolveCanonicalSantriId(r.santri_id) === resolveCanonicalSantriId(d1SantriFilter)
+          )
+        : activeSheetRes.rows;
+      mergeSheetRowsIntoStore(filteredSheetRows, tanggalTerpilih);
+    }
+
+    store.laporanKegiatanRumah = mergePendingLaporanQueueIntoRows(store.laporanKegiatanRumah);
 
     const pesertaIds = config.pesertaSantriIds ?? [];
     const canonicalPesertaSet = new Set(pesertaIds.map((pid) => resolveCanonicalSantriId(pid)));
@@ -2982,7 +3139,8 @@ export async function handleSantriRoutes<T>(
       };
     });
 
-    const totalSantriLiburan = pesertaIds.length;
+    // Satu sumber tampilan: ringkasan selalu dihitung dari santriReports hasil union merge
+    const totalSantriLiburan = santriReports.length;
     const santriSudahMengisi = santriReports.filter((r) => r.sudahMengisiTanggalIni).length;
     const santriBelumMengisi = Math.max(0, santriReports.length - santriSudahMengisi);
     const totalCheckedItems = santriReports.reduce((acc, r) => acc + r.sudahSelesai, 0);
@@ -3010,12 +3168,23 @@ export async function handleSantriRoutes<T>(
 
     const d1DiagStatus = !isD1Available()
       ? 'skip'
-      : d1Res.ok
+      : activeD1Res.ok
       ? 'ok'
       : 'fail';
-    const d1DiagErr = d1Res.error ? ` | err=${d1Res.error.replace(/\s+/g, ' ').slice(0, 80)}` : '';
+    const d1DiagErr = activeD1Res.error
+      ? ` | err=${activeD1Res.error.replace(/\s+/g, ' ').slice(0, 80)}`
+      : '';
+    const sheetDiag = !canUseSheetFallback
+      ? 'off'
+      : !activeSheetRes
+      ? 'skip'
+      : activeSheetRes.fromCache
+      ? `cache:${activeSheetRes.rows.length}`
+      : activeSheetRes.ok
+      ? `ok:${activeSheetRes.rows.length}`
+      : `fail:${activeSheetRes.rows.length}`;
     console.info(
-      `[LIBURAN GET] /api/liburan/monitoring?tanggal=${tanggalTerpilih} | status=200 | d1=${d1DiagStatus} | d1Rows=${d1Res.rows.length} | matchedSudah=${santriSudahMengisi}/${santriReports.length} | santri=${store.santri.length} | peserta=${pesertaIds.length} | master=${totalMaster} | scope=${d1SantriFilter || 'all'} | refresh=${forceRefresh ? 1 : 0}${d1DiagErr}`
+      `[LIBURAN GET] /api/liburan/monitoring?tanggal=${tanggalTerpilih} | status=200 | d1=${d1DiagStatus} | d1Rows=${activeD1Res.rows.length} | d1Trunc=${activeD1Res.possiblyTruncated ? 1 : 0} | sheet=${sheetDiag} | matchedSudah=${santriSudahMengisi}/${santriReports.length} | santri=${store.santri.length} | peserta=${pesertaIds.length} | master=${totalMaster} | scope=${d1SantriFilter || 'all'} | refresh=${forceRefresh ? 1 : 0}${d1DiagErr}`
     );
 
     return payload as T;

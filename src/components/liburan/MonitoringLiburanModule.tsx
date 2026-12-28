@@ -62,8 +62,36 @@ export function MonitoringLiburanModule({
   onReload: (tgl?: string) => Promise<void>;
 }) {
   const safeSantriAll = useMemo(() => (Array.isArray(santriAll) ? santriAll : []), [santriAll]);
-  const safeData: MonitoringLiburanResponse = useMemo(
-    () => ({
+  const safeData: MonitoringLiburanResponse = useMemo(() => {
+    const reports = Array.isArray(data?.santriReports) ? data.santriReports : [];
+    const totalChecked = reports.reduce(
+      (acc, r) => acc + (typeof r?.sudahSelesai === 'number' ? r.sudahSelesai : 0),
+      0
+    );
+    const totalScheduled = reports.reduce(
+      (acc, r) => acc + (typeof r?.totalKegiatan === 'number' ? r.totalKegiatan : 0),
+      0
+    );
+    const sudahMengisiCount = reports.filter(
+      (r) => r?.sudahMengisiTanggalIni || (typeof r?.sudahSelesai === 'number' && r.sudahSelesai > 0)
+    ).length;
+    const belumMengisiCount = Math.max(0, reports.length - sudahMengisiCount);
+    const derivedRingkasan =
+      reports.length > 0
+        ? {
+            totalSantriLiburan: reports.length,
+            santriSudahMengisi: sudahMengisiCount,
+            santriBelumMengisi: belumMengisiCount,
+            persentasePelaksanaan: computeLiburanPercentage(totalChecked, totalScheduled),
+          }
+        : {
+            totalSantriLiburan: data?.ringkasan?.totalSantriLiburan ?? 0,
+            santriSudahMengisi: data?.ringkasan?.santriSudahMengisi ?? 0,
+            santriBelumMengisi: data?.ringkasan?.santriBelumMengisi ?? 0,
+            persentasePelaksanaan: data?.ringkasan?.persentasePelaksanaan ?? 0,
+          };
+
+    return {
       config: {
         id: data?.config?.id ?? 'liburan-default',
         aktif: data?.config?.aktif ?? false,
@@ -90,16 +118,10 @@ export function MonitoringLiburanModule({
       hariIni: data?.hariIni ?? selectedDate ?? '',
       serverNowIso: data?.serverNowIso,
       serverTimeVerified: data?.serverTimeVerified,
-      ringkasan: {
-        totalSantriLiburan: data?.ringkasan?.totalSantriLiburan ?? 0,
-        santriSudahMengisi: data?.ringkasan?.santriSudahMengisi ?? 0,
-        santriBelumMengisi: data?.ringkasan?.santriBelumMengisi ?? 0,
-        persentasePelaksanaan: data?.ringkasan?.persentasePelaksanaan ?? 0,
-      },
-      santriReports: Array.isArray(data?.santriReports) ? data.santriReports : [],
-    }),
-    [data, selectedDate]
-  );
+      ringkasan: derivedRingkasan,
+      santriReports: reports,
+    };
+  }, [data, selectedDate]);
 
   const serverWibNow = useMemo(() => {
     const parsedEpoch = parseServerWibIsoToEpochMs(safeData.serverNowIso);
