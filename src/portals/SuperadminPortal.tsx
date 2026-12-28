@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ShieldCheck,
   Layers,
@@ -41,7 +41,14 @@ import {
   type UserRole,
 } from '../shared/types';
 import { apiRequest, syncAllCollections } from '../lib/api';
-import { usePortalSwrCache } from '../lib/portalSwrCache';
+import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
+import {
+  PORTAL_REALTIME_COOLDOWN_MS,
+  readPortalLocalCache,
+  usePortalSwrCache,
+  useSkeletonCap,
+  writePortalLocalCache,
+} from '../lib/portalSwrCache';
 import { useTheme } from '../lib/theme';
 import { Modal } from '../components/ui/Primitives';
 import {
@@ -129,8 +136,22 @@ export function SuperadminPortal({
   const isDark = theme === 'dark';
   const swrCache = usePortalSwrCache();
   const cacheKey = `superadmin:${user.id}`;
-  const initialCache = swrCache.getSnapshot<SuperadminCacheSnapshot>(cacheKey);
+  const [cacheBoot] = useState(() => {
+    const swrEntry = swrCache.getSnapshot<SuperadminCacheSnapshot>(cacheKey);
+    const resolved =
+      swrEntry ?? readPortalLocalCache<SuperadminCacheSnapshot>(cacheKey);
+    const freshDoneAt =
+      swrEntry &&
+      !swrEntry.stale &&
+      Date.now() - swrEntry.timestamp < PORTAL_REALTIME_COOLDOWN_MS
+        ? swrEntry.timestamp
+        : 0;
+    return { resolved, freshDoneAt };
+  });
+  const initialCache = cacheBoot.resolved;
   const hasLoadedRef = useRef(Boolean(initialCache));
+  const isLoadingAuditRef = useRef(false);
+  const lastAuditDoneAtRef = useRef(cacheBoot.freshDoneAt);
 
   const safeSantriList = Array.isArray(santriList) ? santriList : [];
 
@@ -173,6 +194,7 @@ export function SuperadminPortal({
       }
   );
   const [loading, setLoading] = useState(!initialCache);
+  useSkeletonCap(loading, setLoading);
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -194,7 +216,16 @@ export function SuperadminPortal({
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const loadAuditOverview = async () => {
+  const loadAuditOverview = useCallback(async (force = false) => {
+    if (isLoadingAuditRef.current) return;
+    if (
+      !force &&
+      lastAuditDoneAtRef.current > 0 &&
+      Date.now() - lastAuditDoneAtRef.current < PORTAL_REALTIME_COOLDOWN_MS
+    ) {
+      return;
+    }
+    isLoadingAuditRef.current = true;
     if (!hasLoadedRef.current) {
       setLoading(true);
     }
@@ -234,21 +265,25 @@ export function SuperadminPortal({
       setTickerConfig(nextTickerConfig);
       setStats(nextStats);
       hasLoadedRef.current = true;
-      swrCache.setSnapshot<SuperadminCacheSnapshot>(cacheKey, {
+      const nextSnapshot: SuperadminCacheSnapshot = {
         accounts: nextAccounts,
         sdmList: nextSdm,
         tickerConfig: nextTickerConfig,
         stats: nextStats,
-      });
+      };
+      swrCache.setSnapshot<SuperadminCacheSnapshot>(cacheKey, nextSnapshot);
+      writePortalLocalCache(cacheKey, nextSnapshot);
     } catch (err) {
       setFeedback({
         type: 'err',
         text: err instanceof Error ? err.message : 'Gagal memuat ringkasan audit sistem.',
       });
     } finally {
+      isLoadingAuditRef.current = false;
+      lastAuditDoneAtRef.current = Date.now();
       setLoading(false);
     }
-  };
+  }, [cacheKey, swrCache]);
 
   const handleRefreshAllData = async () => {
     if (refreshing) return;
@@ -258,7 +293,7 @@ export function SuperadminPortal({
       const syncRes = await syncAllCollections(true);
       await Promise.all([
         onRefreshSantri(),
-        loadAuditOverview(),
+        loadAuditOverview(true),
         apiRequest('/api/liburan/monitoring?refresh=1').catch(() => null),
       ]);
       if (!syncRes.ok) {
@@ -283,9 +318,27 @@ export function SuperadminPortal({
   };
 
   useEffect(() => {
-    void loadAuditOverview();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [safeSantriList.length]);
+    void loadAuditOverview(false);
+  }, [loadAuditOverview]);
+
+  useEffect(() => {
+    const onRealtimeSync = (event: Event) => {
+      const key = (event as CustomEvent<{ key?: string }>).detail?.key;
+      if (key === 'deviceTokens') return;
+      if (isLoadingAuditRef.current) return;
+      if (
+        lastAuditDoneAtRef.current > 0 &&
+        Date.now() - lastAuditDoneAtRef.current < PORTAL_REALTIME_COOLDOWN_MS
+      ) {
+        return;
+      }
+      void loadAuditOverview(false);
+    };
+    window.addEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+    return () => {
+      window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+    };
+  }, [loadAuditOverview]);
 
   const openCreateSdmModal = () => {
     setEditingSdm(null);
@@ -403,7 +456,7 @@ export function SuperadminPortal({
         });
       }
       setSdmModalOpen(false);
-      await loadAuditOverview();
+      await loadAuditOverview(true);
     } catch (err) {
       setFeedback({
         type: 'err',
@@ -426,7 +479,7 @@ export function SuperadminPortal({
     try {
       await apiRequest(`/api/admin/sdm/${item.id}`, { method: 'DELETE' });
       setFeedback({ type: 'ok', text: `Data SDM ${item.nama} berhasil dihapus.` });
-      await loadAuditOverview();
+      await loadAuditOverview(true);
     } catch (err) {
       setFeedback({
         type: 'err',
@@ -443,7 +496,7 @@ export function SuperadminPortal({
     try {
       await apiRequest(`/api/admin/accounts/${acc.id}`, { method: 'DELETE' });
       setFeedback({ type: 'ok', text: `Akun ${acc.nama} berhasil dihapus.` });
-      await loadAuditOverview();
+      await loadAuditOverview(true);
     } catch (err) {
       setFeedback({
         type: 'err',
@@ -477,7 +530,7 @@ export function SuperadminPortal({
         : `Wewenang Admin Pembantu dari ${acc.nama} berhasil dicabut.`;
       setFeedback({ type: 'ok', text: msg });
       setToast({ type: 'ok', text: msg });
-      await loadAuditOverview();
+      await loadAuditOverview(true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal memperbarui status Admin Pembantu.';
       setFeedback({ type: 'err', text: msg });

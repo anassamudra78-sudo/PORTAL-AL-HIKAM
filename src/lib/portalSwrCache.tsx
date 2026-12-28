@@ -30,6 +30,54 @@ export function notifyPortalDataMutated(): void {
 }
 
 export const PENGURUS_CACHE_STORAGE_PREFIX = 'alhikam_pengurus_cache_v1:';
+export const PORTAL_LOCAL_CACHE_PREFIX = 'alhikam_portal_cache_v1:';
+export const PORTAL_SKELETON_MAX_MS = 1_500;
+export const PORTAL_REALTIME_COOLDOWN_MS = 15_000;
+
+export function readPortalLocalCache<T>(cacheKey: string): PortalCacheEntry<T> | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(`${PORTAL_LOCAL_CACHE_PREFIX}${cacheKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { data?: T; timestamp?: number };
+    if (!parsed || parsed.data === null || parsed.data === undefined || typeof parsed.data !== 'object') {
+      return null;
+    }
+    return {
+      data: parsed.data,
+      timestamp: typeof parsed.timestamp === 'number' ? parsed.timestamp : 0,
+      stale: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writePortalLocalCache<T>(cacheKey: string, data: T): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(
+      `${PORTAL_LOCAL_CACHE_PREFIX}${cacheKey}`,
+      JSON.stringify({ data, timestamp: Date.now() })
+    );
+  } catch {
+    // Abaikan jika kuota localStorage penuh atau penyimpanan dibatasi
+  }
+}
+
+export function useSkeletonCap(
+  loading: boolean,
+  setLoading: (value: boolean) => void,
+  maxMs: number = PORTAL_SKELETON_MAX_MS
+): void {
+  React.useEffect(() => {
+    if (!loading) return;
+    const capTimer = window.setTimeout(() => {
+      setLoading(false);
+    }, maxMs);
+    return () => window.clearTimeout(capTimer);
+  }, [loading, setLoading, maxMs]);
+}
 
 export function clearPortalSwrCache(): void {
   if (typeof window !== 'undefined' && window.localStorage) {
@@ -37,7 +85,11 @@ export function clearPortalSwrCache(): void {
       const toRemove: string[] = [];
       for (let i = 0; i < window.localStorage.length; i += 1) {
         const key = window.localStorage.key(i);
-        if (key && key.startsWith(PENGURUS_CACHE_STORAGE_PREFIX)) {
+        if (
+          key &&
+          (key.startsWith(PENGURUS_CACHE_STORAGE_PREFIX) ||
+            key.startsWith(PORTAL_LOCAL_CACHE_PREFIX))
+        ) {
           toRemove.push(key);
         }
       }

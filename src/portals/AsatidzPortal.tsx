@@ -40,7 +40,13 @@ import { formatDateId } from '../lib/format';
 import { useNotificationInbox } from '../lib/notificationsRead';
 import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
 import { hasMapelKelasScope, mapelBelongsToKelas } from '../shared/relations';
-import { usePortalSwrCache } from '../lib/portalSwrCache';
+import {
+  PORTAL_REALTIME_COOLDOWN_MS,
+  readPortalLocalCache,
+  usePortalSwrCache,
+  useSkeletonCap,
+  writePortalLocalCache,
+} from '../lib/portalSwrCache';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
 import { AkunModule, type StaffActivityStat } from '../components/account/AkunModule';
@@ -146,11 +152,18 @@ export function AsatidzPortal({
     useAdaptiveLayout(true);
   const swrCache = usePortalSwrCache();
   const cacheKey = `asatidz:${user.id}`;
-  const initialCache = swrCache.getSnapshot<AsatidzCacheSnapshot>(cacheKey);
+  const { swrEntry, initialCache } = useMemo(() => {
+    const entry = swrCache.getSnapshot<AsatidzCacheSnapshot>(cacheKey);
+    return {
+      swrEntry: entry,
+      initialCache: entry ?? readPortalLocalCache<AsatidzCacheSnapshot>(cacheKey),
+    };
+  }, [cacheKey, swrCache]);
   const hasLoadedRef = useRef(Boolean(initialCache));
 
   const [section, setSection] = useState('kelas');
   const [loading, setLoading] = useState(!initialCache);
+  useSkeletonCap(loading, setLoading);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [avatarImgFailed, setAvatarImgFailed] = useState(false);
@@ -282,7 +295,11 @@ export function AsatidzPortal({
   }, []);
 
   const isLoadingDataRef = useRef(false);
-  const lastLoadDataDoneAtRef = useRef(0);
+  const lastLoadDataDoneAtRef = useRef(
+    swrEntry && !swrEntry.stale && Date.now() - swrEntry.timestamp < PORTAL_REALTIME_COOLDOWN_MS
+      ? swrEntry.timestamp
+      : 0
+  );
   const selectedLiburanDateRef = useRef(selectedLiburanDate);
   useEffect(() => {
     selectedLiburanDateRef.current = selectedLiburanDate;
@@ -361,7 +378,7 @@ export function AsatidzPortal({
       setRaporConfig(nextRaporConfig);
       hasLoadedRef.current = true;
 
-      swrCache.setSnapshot<AsatidzCacheSnapshot>(cacheKey, {
+      const nextSnapshot: AsatidzCacheSnapshot = {
         kelas: nextKelas,
         jenjangList: nextJenjang,
         mataPelajaranList: nextMapel,
@@ -380,7 +397,9 @@ export function AsatidzPortal({
         tickerConfig: nextTickerConfig,
         raporList: nextRaporList,
         raporConfig: nextRaporConfig,
-      });
+      };
+      swrCache.setSnapshot<AsatidzCacheSnapshot>(cacheKey, nextSnapshot);
+      writePortalLocalCache(cacheKey, nextSnapshot);
     } catch (err) {
       setNotice(
         err instanceof Error ? err.message : 'Gagal memuat sebagian data portal asatidz.'
@@ -393,6 +412,13 @@ export function AsatidzPortal({
   }, [cacheKey, swrCache]);
 
   useEffect(() => {
+    if (
+      hasLoadedRef.current &&
+      lastLoadDataDoneAtRef.current > 0 &&
+      Date.now() - lastLoadDataDoneAtRef.current < PORTAL_REALTIME_COOLDOWN_MS
+    ) {
+      return;
+    }
     void loadData();
   }, [loadData]);
 
@@ -410,7 +436,10 @@ export function AsatidzPortal({
         return;
       }
       if (isLoadingDataRef.current) return;
-      if (lastLoadDataDoneAtRef.current > 0 && Date.now() - lastLoadDataDoneAtRef.current < 15_000) {
+      if (
+        lastLoadDataDoneAtRef.current > 0 &&
+        Date.now() - lastLoadDataDoneAtRef.current < PORTAL_REALTIME_COOLDOWN_MS
+      ) {
         return;
       }
       void loadData();

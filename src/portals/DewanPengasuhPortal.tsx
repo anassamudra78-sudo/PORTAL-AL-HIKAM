@@ -57,7 +57,13 @@ import { apiRequest } from '../lib/api';
 import { formatDateId, formatRupiah } from '../lib/format';
 import { useNotificationInbox } from '../lib/notificationsRead';
 import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
-import { usePortalSwrCache } from '../lib/portalSwrCache';
+import {
+  PORTAL_REALTIME_COOLDOWN_MS,
+  readPortalLocalCache,
+  usePortalSwrCache,
+  useSkeletonCap,
+  writePortalLocalCache,
+} from '../lib/portalSwrCache';
 import { PortalShell, type NavItem } from '../components/layout/PortalShell';
 import { useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
 import { AkunModule, type StaffActivityStat } from '../components/account/AkunModule';
@@ -256,9 +262,16 @@ export function DewanPengasuhPortal({
   );
   const [kasSantriPeriode, setKasSantriPeriode] = useState<string>(() => getJakartaPeriodeNow());
   const cacheKey = `dewan_pengasuh:${user.id}:${kasSantriPeriode}`;
-  const initialCache = swrCache.getSnapshot<DewanPengasuhCacheSnapshot>(cacheKey);
+  const { swrEntry, initialCache } = useMemo(() => {
+    const entry = swrCache.getSnapshot<DewanPengasuhCacheSnapshot>(cacheKey);
+    return {
+      swrEntry: entry,
+      initialCache: entry ?? readPortalLocalCache<DewanPengasuhCacheSnapshot>(cacheKey),
+    };
+  }, [cacheKey, swrCache]);
 
   const [loading, setLoading] = useState(!initialCache);
+  useSkeletonCap(loading, setLoading);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [avatarImgFailed, setAvatarImgFailed] = useState(false);
@@ -398,7 +411,11 @@ export function DewanPengasuhPortal({
 
   const hasLoadedRef = useRef(Boolean(initialCache));
   const isLoadingDataRef = useRef(false);
-  const lastLoadDataDoneAtRef = useRef(0);
+  const lastLoadDataDoneAtRef = useRef(
+    swrEntry && !swrEntry.stale && Date.now() - swrEntry.timestamp < PORTAL_REALTIME_COOLDOWN_MS
+      ? swrEntry.timestamp
+      : 0
+  );
   const selectedLiburanDateRef = useRef(selectedLiburanDate);
   useEffect(() => {
     selectedLiburanDateRef.current = selectedLiburanDate;
@@ -519,7 +536,7 @@ export function DewanPengasuhPortal({
       setRaporConfig(nextRaporConfig);
       hasLoadedRef.current = true;
 
-      swrCache.setSnapshot<DewanPengasuhCacheSnapshot>(cacheKey, {
+      const nextSnapshot: DewanPengasuhCacheSnapshot = {
         metrics: ov.metrics,
         kasUtamaVisible: canSeeKasUtama,
         santri: nextSantri,
@@ -548,7 +565,9 @@ export function DewanPengasuhPortal({
         tickerConfig: nextTickerConfig,
         raporList: nextRaporList,
         raporConfig: nextRaporConfig,
-      });
+      };
+      swrCache.setSnapshot<DewanPengasuhCacheSnapshot>(cacheKey, nextSnapshot);
+      writePortalLocalCache(cacheKey, nextSnapshot);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat data Dewan Pengasuh.');
     } finally {
@@ -559,6 +578,13 @@ export function DewanPengasuhPortal({
   }, [kasSantriPeriode, user.id, user.kodeIdentitas, cacheKey, swrCache]);
 
   useEffect(() => {
+    if (
+      hasLoadedRef.current &&
+      lastLoadDataDoneAtRef.current > 0 &&
+      Date.now() - lastLoadDataDoneAtRef.current < PORTAL_REALTIME_COOLDOWN_MS
+    ) {
+      return;
+    }
     void loadData();
   }, [loadData]);
 
@@ -576,7 +602,10 @@ export function DewanPengasuhPortal({
         return;
       }
       if (isLoadingDataRef.current) return;
-      if (lastLoadDataDoneAtRef.current > 0 && Date.now() - lastLoadDataDoneAtRef.current < 15_000) {
+      if (
+        lastLoadDataDoneAtRef.current > 0 &&
+        Date.now() - lastLoadDataDoneAtRef.current < PORTAL_REALTIME_COOLDOWN_MS
+      ) {
         return;
       }
       void loadData();
@@ -588,9 +617,11 @@ export function DewanPengasuhPortal({
     };
   }, [loadData, reloadLiburan]);
 
+  const userKomplekKey = `${user.id}:${user.role}:${user.authenticatedRole ?? ''}:${user.komplek ?? ''}:${user.unit ?? ''}:${user.jabatan ?? ''}`;
   useEffect(() => {
     setSelectedKomplek(resolveUserKomplek(user));
-  }, [user]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userKomplekKey]);
 
   useEffect(() => {
     setAvatarImgFailed(false);

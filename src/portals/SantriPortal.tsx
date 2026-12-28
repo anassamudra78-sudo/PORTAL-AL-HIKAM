@@ -40,7 +40,14 @@ import {
 import { ApiError, apiRequest, updateMySantriBiodata, updateMySantriPhoto } from '../lib/api';
 import { uploadSantriPhoto } from '../lib/storage';
 import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
-import { PortalSuspenseFallback, usePortalSwrCache } from '../lib/portalSwrCache';
+import {
+  PORTAL_REALTIME_COOLDOWN_MS,
+  PortalSuspenseFallback,
+  readPortalLocalCache,
+  usePortalSwrCache,
+  useSkeletonCap,
+  writePortalLocalCache,
+} from '../lib/portalSwrCache';
 import {
   FriendlyNoticeBanner,
   FriendlyNoticeModal,
@@ -195,17 +202,29 @@ export function SantriPortal({
   const { threeCardGridClass } = useAdaptiveLayout(true);
   const swrCache = usePortalSwrCache();
   const cacheKey = `santri:${user.id}:${user.santriId ?? ''}`;
-  const initialCacheRef = useRef(swrCache.getSnapshot<SantriCacheSnapshot>(cacheKey));
-  const initialCache = initialCacheRef.current;
+  const [cacheBoot] = useState(() => {
+    const swrEntry = swrCache.getSnapshot<SantriCacheSnapshot>(cacheKey);
+    const resolved =
+      swrEntry ?? readPortalLocalCache<SantriCacheSnapshot>(cacheKey);
+    const freshDoneAt =
+      swrEntry &&
+      !swrEntry.stale &&
+      Date.now() - swrEntry.timestamp < PORTAL_REALTIME_COOLDOWN_MS
+        ? swrEntry.timestamp
+        : 0;
+    return { resolved, freshDoneAt };
+  });
+  const initialCache = cacheBoot.resolved;
   const hasLoadedRef = useRef(Boolean(initialCache));
   const hasInitialCacheRef = useRef(Boolean(initialCache));
   const isLoadingDataRef = useRef(false);
-  const lastLoadDataDoneAtRef = useRef(0);
+  const lastLoadDataDoneAtRef = useRef(cacheBoot.freshDoneAt);
   const lastLiburanRefreshAtRef = useRef(0);
   const isLoadingLiburanRef = useRef(false);
 
   const [section, setSection] = useState('beranda');
   const [loading, setLoading] = useState(!initialCache);
+  useSkeletonCap(loading, setLoading);
   const [jadwalTab, setJadwalTab] = useState<'harian' | 'pelajaran'>('harian');
   const [bagianFilter, setBagianFilter] = useState<'Semua' | 'Pagi' | 'Siang' | 'Sore' | 'Malam'>('Semua');
   const [riwayatTab, setRiwayatTab] = useState<
@@ -507,13 +526,17 @@ export function SantriPortal({
 
   const patchSwrLiburanSnapshot = useCallback(
     (nextLiburan: MonitoringLiburanResponse, nextSelectedDate: string) => {
-      const existing = swrCache.getSnapshot<SantriCacheSnapshot>(cacheKey);
+      const existing =
+        swrCache.getSnapshot<SantriCacheSnapshot>(cacheKey) ??
+        readPortalLocalCache<SantriCacheSnapshot>(cacheKey);
       if (!existing) return;
-      swrCache.setSnapshot<SantriCacheSnapshot>(cacheKey, {
+      const nextSnapshot: SantriCacheSnapshot = {
         ...existing.data,
         liburanData: nextLiburan,
         selectedDate: nextSelectedDate,
-      });
+      };
+      swrCache.setSnapshot<SantriCacheSnapshot>(cacheKey, nextSnapshot);
+      writePortalLocalCache(cacheKey, nextSnapshot);
     },
     [cacheKey, swrCache]
   );
@@ -643,7 +666,7 @@ export function SantriPortal({
       setKelasList(nextKelasList);
       setJenjangList(nextJenjangList);
       hasLoadedRef.current = true;
-      swrCache.setSnapshot<SantriCacheSnapshot>(cacheKey, {
+      const nextSnapshot: SantriCacheSnapshot = {
         santriList: nextSantriList,
         jadwal: nextJadwal,
         jadwalPelajaran: nextJadwalPelajaran,
@@ -659,7 +682,9 @@ export function SantriPortal({
         kelasList: nextKelasList,
         jenjangList: nextJenjangList,
         selectedDate: nextSelectedDate,
-      });
+      };
+      swrCache.setSnapshot<SantriCacheSnapshot>(cacheKey, nextSnapshot);
+      writePortalLocalCache(cacheKey, nextSnapshot);
     } catch (err) {
       const friendlyMsg =
         'Sebagian data kegiatan belum berhasil dimuat saat ini. Periksa sambungan internet lalu coba lagi.';
@@ -692,6 +717,13 @@ export function SantriPortal({
   };
 
   useEffect(() => {
+    if (
+      hasLoadedRef.current &&
+      lastLoadDataDoneAtRef.current > 0 &&
+      Date.now() - lastLoadDataDoneAtRef.current < PORTAL_REALTIME_COOLDOWN_MS
+    ) {
+      return;
+    }
     void loadData();
   }, [loadData]);
 
@@ -712,7 +744,10 @@ export function SantriPortal({
         pendingRealtimeRefreshRef.current = true;
         return;
       }
-      if (Date.now() - lastLoadDataDoneAtRef.current < 15_000) {
+      if (
+        lastLoadDataDoneAtRef.current > 0 &&
+        Date.now() - lastLoadDataDoneAtRef.current < PORTAL_REALTIME_COOLDOWN_MS
+      ) {
         return;
       }
       if (debounceTimer !== null) {

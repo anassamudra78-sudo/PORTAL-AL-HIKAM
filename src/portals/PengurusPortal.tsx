@@ -686,20 +686,40 @@ export function PengurusPortal({
 
   const [saving, setSaving] = useState(false);
 
-  const reloadLiburan = useCallback(async (tgl?: string) => {
-    const params = new URLSearchParams({ refresh: '1' });
-    if (tgl) params.set('tanggal', tgl);
-    const lib = await apiRequest<MonitoringLiburanResponse>(
-      `/api/liburan/monitoring?${params.toString()}`
-    );
-    setLiburanData(lib);
-    setSelectedLiburanDate(lib.tanggalTerpilih);
-    void apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang')
-      .then((pem) => setPemantauanPulang(pem))
-      .catch(() => {
-        // Jangan gagalkan reload monitoring Liburan jika pemantauan pulang sedang lambat
-      });
-  }, []);
+  const liburanReloadSeqRef = useRef(0);
+  const reloadLiburan = useCallback(
+    async (tgl?: string) => {
+      const seq = ++liburanReloadSeqRef.current;
+      const params = new URLSearchParams({ refresh: '1' });
+      if (tgl) params.set('tanggal', tgl);
+      const lib = await apiRequest<MonitoringLiburanResponse>(
+        `/api/liburan/monitoring?${params.toString()}`
+      );
+      if (seq !== liburanReloadSeqRef.current) return;
+      setLiburanData(lib);
+      setSelectedLiburanDate(lib.tanggalTerpilih);
+      const prevEntry =
+        swrCache.getSnapshot<PengurusCacheSnapshot>(cacheKey) ??
+        readPengurusLocalCache(cacheKey);
+      if (prevEntry) {
+        const nextSnap: PengurusCacheSnapshot = {
+          ...prevEntry.data,
+          liburanData: lib,
+          selectedLiburanDate: lib.tanggalTerpilih,
+        };
+        swrCache.setSnapshot<PengurusCacheSnapshot>(cacheKey, nextSnap);
+        writePengurusLocalCache(cacheKey, nextSnap);
+      }
+      void apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang')
+        .then((pem) => {
+          if (seq === liburanReloadSeqRef.current) setPemantauanPulang(pem);
+        })
+        .catch(() => {
+          // Jangan gagalkan reload monitoring Liburan jika pemantauan pulang sedang lambat
+        });
+    },
+    [cacheKey, swrCache]
+  );
 
   const loadKasSantri = useCallback(async (periode: string) => {
     const res = await apiRequest<KasSantriApiResponse>(
@@ -715,6 +735,13 @@ export function PengurusPortal({
   useEffect(() => {
     selectedLiburanDateRef.current = selectedLiburanDate;
   }, [selectedLiburanDate]);
+
+  useEffect(() => {
+    if (section !== 'mode_liburan') return;
+    void reloadLiburan(selectedLiburanDateRef.current || undefined).catch(() => {
+      // Pertahankan snapshot lokal jika D1 sementara lambat
+    });
+  }, [section, reloadLiburan]);
 
   useEffect(() => {
     if (!loading) return;
@@ -750,7 +777,14 @@ export function PengurusPortal({
         ),
         apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman?portalRole=pengurus'),
         apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang'),
-        apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring'),
+        apiRequest<MonitoringLiburanResponse>(
+          `/api/liburan/monitoring?${new URLSearchParams({
+            refresh: '1',
+            ...(selectedLiburanDateRef.current
+              ? { tanggal: selectedLiburanDateRef.current }
+              : {}),
+          }).toString()}`
+        ),
         apiRequest<{ data: AdminAccountView[] }>('/api/admin/accounts'),
         apiRequest<{ data: AuditLogRecord[] }>('/api/admin/audit-logs'),
         apiRequest<{ metrics: { persentaseHadir: number; rataNilai: number } }>('/api/overview'),

@@ -6,6 +6,7 @@ import {
   Edit3,
   Eye,
   Plus,
+  RefreshCw,
   Search,
   Settings2,
   Trash2,
@@ -133,7 +134,26 @@ export function MonitoringLiburanModule({
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [refreshingReport, setRefreshingReport] = useState(false);
   const reportSectionRef = useRef<HTMLDivElement | null>(null);
+
+  const handleRefreshReport = async () => {
+    if (refreshingReport) return;
+    const activeDate = selectedDate || safeData.tanggalTerpilih;
+    setRefreshingReport(true);
+    setErrorMsg(null);
+    try {
+      await onReload(activeDate || undefined);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyegarkan rekap laporan liburan dari Cloudflare D1.'
+      );
+    } finally {
+      setRefreshingReport(false);
+    }
+  };
 
   const resetKoreksiState = () => {
     setKoreksiMode(false);
@@ -679,6 +699,17 @@ export function MonitoringLiburanModule({
                 className="pl-8 pr-2.5 py-2 text-xs font-mono rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A]"
               />
             </div>
+
+            <button
+              type="button"
+              onClick={() => void handleRefreshReport()}
+              disabled={refreshingReport}
+              aria-label="Segarkan rekap laporan liburan dari Cloudflare D1"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-[#CBD7D1] dark:border-[#214237] bg-white dark:bg-[#0D201A] text-[#0C3B2E] dark:text-emerald-200 hover:bg-[#F3FAF6] dark:hover:bg-[#132B23] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshingReport ? 'animate-spin' : ''}`} />
+              <span>{refreshingReport ? 'Menyegarkan...' : 'Segarkan'}</span>
+            </button>
 
             <div className="inline-flex p-1 bg-[#EDF3F0] dark:bg-[#10261F] rounded-lg">
               {[

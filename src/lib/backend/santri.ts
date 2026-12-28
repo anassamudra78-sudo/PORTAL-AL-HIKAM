@@ -2686,31 +2686,121 @@ export async function handleSantriRoutes<T>(
       );
     }
 
+    const buildSantriIdResolver = () => {
+      const byExactId = new Map<string, string>();
+      const byLowerId = new Map<string, string>();
+      const byExactNis = new Map<string, string>();
+      const byStrippedNis = new Map<string, string | null>();
+
+      for (const s of store.santri) {
+        const sid = String(s.id ?? '').trim();
+        if (!sid) continue;
+        byExactId.set(sid, sid);
+        byLowerId.set(sid.toLowerCase(), sid);
+
+        const nisRaw = typeof s.nis === 'string' ? s.nis.trim() : String(s.nis ?? '').trim();
+        if (nisRaw) {
+          byExactNis.set(nisRaw, sid);
+          const stripped = nisRaw.replace(/^0+(?=\d)/, '');
+          if (stripped) {
+            if (!byStrippedNis.has(stripped)) {
+              byStrippedNis.set(stripped, sid);
+            } else if (byStrippedNis.get(stripped) !== sid) {
+              byStrippedNis.set(stripped, null); // ambigu, jangan paksakan
+            }
+          }
+        }
+      }
+
+      return (rawId: unknown): string => {
+        const clean = String(rawId ?? '').trim();
+        if (!clean) return '';
+        const exact = byExactId.get(clean);
+        if (exact) return exact;
+        const lower = byLowerId.get(clean.toLowerCase());
+        if (lower) return lower;
+        if (!clean.toLowerCase().startsWith('snt-')) {
+          const withPrefix = byLowerId.get(`snt-${clean.toLowerCase()}`);
+          if (withPrefix) return withPrefix;
+        }
+        const byNis = byExactNis.get(clean);
+        if (byNis) return byNis;
+        const stripped = clean.replace(/^0+(?=\d)/, '');
+        if (stripped) {
+          const uniqueStripped = byStrippedNis.get(stripped);
+          if (uniqueStripped) return uniqueStripped;
+        }
+        return clean;
+      };
+    };
+
+    const buildKegiatanIdResolver = () => {
+      const byExactId = new Map<string, string>();
+      const byLowerId = new Map<string, string>();
+      const byLowerNama = new Map<string, string>();
+      for (const k of store.kegiatanRumahMaster) {
+        const kid = String(k.id ?? '').trim();
+        if (!kid) continue;
+        byExactId.set(kid, kid);
+        byLowerId.set(kid.toLowerCase(), kid);
+        const namaLower = String(k.nama ?? '').trim().toLowerCase();
+        if (namaLower && !byLowerNama.has(namaLower)) {
+          byLowerNama.set(namaLower, kid);
+        }
+      }
+      return (rawKey: unknown): string => {
+        const clean = String(rawKey ?? '').trim();
+        if (!clean) return '';
+        return (
+          byExactId.get(clean) ??
+          byLowerId.get(clean.toLowerCase()) ??
+          byLowerNama.get(clean.toLowerCase()) ??
+          clean
+        );
+      };
+    };
+
+    const resolveCanonicalSantriId = buildSantriIdResolver();
+    const resolveCanonicalKegiatanId = buildKegiatanIdResolver();
+
     const mergeD1RowsIntoStore = (rows: D1LaporanLiburanRow[]) => {
       if (rows.length === 0) return;
       const santriNameById = new Map(store.santri.map((s) => [s.id, s.nama]));
       const kegiatanNameLookup = new Map(store.kegiatanRumahMaster.map((k) => [k.id, k.nama]));
       const mergedMap = new Map<string, LaporanKegiatanRow>();
       for (const row of store.laporanKegiatanRumah) {
-        mergedMap.set(`${row.santriId}::${row.tanggal}::${row.kegiatanId}`, row);
+        const normSantriId = resolveCanonicalSantriId(row.santriId);
+        const normKegiatanId = resolveCanonicalKegiatanId(row.kegiatanId);
+        const normTanggal = String(row.tanggal ?? '').trim().slice(0, 10);
+        const normalizedRow: LaporanKegiatanRow = {
+          ...row,
+          santriId: normSantriId,
+          kegiatanId: normKegiatanId,
+          tanggal: normTanggal,
+        };
+        const key = `${normSantriId}::${normTanggal}::${normKegiatanId}`;
+        const existing = mergedMap.get(key);
+        mergedMap.set(key, existing ? pickPreferredLaporanRow(existing, normalizedRow) : normalizedRow);
       }
       for (const d1Row of rows) {
-        const key = `${d1Row.santri_id}::${d1Row.tanggal}::${d1Row.item_key}`;
+        const normSantriId = resolveCanonicalSantriId(d1Row.santri_id);
+        const normKegiatanId = resolveCanonicalKegiatanId(d1Row.item_key);
+        const normTanggal = String(d1Row.tanggal ?? '').trim().slice(0, 10);
+        const key = `${normSantriId}::${normTanggal}::${normKegiatanId}`;
         const prev = mergedMap.get(key);
-        const prevMs = prev?.waktuPengisian ? Date.parse(prev.waktuPengisian) : 0;
-        const d1Ms = Date.parse(d1Row.updated_at);
-        const d1IsNewer =
-          !prev || (Number.isFinite(d1Ms) && (!Number.isFinite(prevMs) || d1Ms >= prevMs));
+        const prevMs = prev?.waktuPengisian ? parseTimestampEpochSafe(prev.waktuPengisian) : 0;
+        const d1Ms = parseTimestampEpochSafe(d1Row.updated_at);
+        const d1IsNewer = !prev || (d1Ms > 0 && d1Ms >= prevMs);
         if (d1IsNewer || (d1Row.status === 'sudah' && prev?.status !== 'sudah')) {
           mergedMap.set(key, {
             id: prev?.id || d1Row.id,
             periodeLiburanId: prev?.periodeLiburanId || store.modeLiburan?.id || '',
-            santriId: d1Row.santri_id,
-            namaSantri: prev?.namaSantri || santriNameById.get(d1Row.santri_id) || '',
-            tanggal: d1Row.tanggal,
-            kegiatanId: d1Row.item_key,
+            santriId: normSantriId,
+            namaSantri: prev?.namaSantri || santriNameById.get(normSantriId) || '',
+            tanggal: normTanggal,
+            kegiatanId: normKegiatanId,
             namaKegiatan:
-              prev?.namaKegiatan || kegiatanNameLookup.get(d1Row.item_key) || d1Row.item_key,
+              prev?.namaKegiatan || kegiatanNameLookup.get(normKegiatanId) || normKegiatanId,
             status: d1Row.status,
             waktuPengisian:
               d1Row.status === 'sudah' ? prev?.waktuPengisian || d1Row.updated_at : null,
@@ -2755,13 +2845,17 @@ export async function handleSantriRoutes<T>(
     }
 
     const pesertaIds = config.pesertaSantriIds ?? [];
+    const canonicalPesertaSet = new Set(pesertaIds.map((pid) => resolveCanonicalSantriId(pid)));
     const scopedIds = getScopedSantriIds(user);
+    const canonicalScopedSet = scopedIds
+      ? new Set(scopedIds.map((sid) => resolveCanonicalSantriId(sid)))
+      : null;
 
     const targetSantriList = store.santri.filter((s) => {
-      if (scopedIds) {
-        return scopedIds.includes(s.id);
+      if (canonicalScopedSet) {
+        return canonicalScopedSet.has(s.id);
       }
-      return pesertaIds.includes(s.id);
+      return canonicalPesertaSet.has(s.id);
     });
 
     const masterSorted = [...store.kegiatanRumahMaster].sort((a, b) => a.urutan - b.urutan);
@@ -2770,8 +2864,15 @@ export async function handleSantriRoutes<T>(
       masterSorted.map((item) => [item.id, item.nama])
     );
 
+    const normalizedAllLogs = store.laporanKegiatanRumah.map((l) => ({
+      ...l,
+      santriId: resolveCanonicalSantriId(l.santriId),
+      kegiatanId: resolveCanonicalKegiatanId(l.kegiatanId),
+      tanggal: String(l.tanggal ?? '').trim().slice(0, 10),
+    }));
+
     const santriReports: SantriKegiatanMonitorRow[] = targetSantriList.map((snt) => {
-      const logsForDate = store.laporanKegiatanRumah.filter(
+      const logsForDate = normalizedAllLogs.filter(
         (l) => l.santriId === snt.id && l.tanggal === tanggalTerpilih
       );
       const logMap = buildLiburanLogMap(
@@ -2823,7 +2924,7 @@ export async function handleSantriRoutes<T>(
       const waktuPengisianTerakhir =
         filledTimes.length > 0 ? filledTimes[filledTimes.length - 1] : null;
 
-      const allSantriLogs = store.laporanKegiatanRumah.filter(
+      const allSantriLogs = normalizedAllLogs.filter(
         (l) => l.santriId === snt.id && l.kegiatanId !== UZUR_SENTINEL_KEGIATAN_ID
       );
       const datesSet = new Set<string>(allSantriLogs.map((l) => l.tanggal));

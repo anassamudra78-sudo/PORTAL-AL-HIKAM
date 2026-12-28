@@ -144,22 +144,66 @@ async function fetchD1WithTimeout(url: string, init: RequestInit): Promise<Respo
   }
 }
 
+function normalizeD1Date(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : '';
+}
+
+function normalizeD1Status(raw: unknown): 'sudah' | 'belum' {
+  if (typeof raw === 'string') {
+    const lower = raw.trim().toLowerCase();
+    if (lower === 'sudah' || lower === 'selesai' || lower === 'done' || lower === '1' || lower === 'true') {
+      return 'sudah';
+    }
+  }
+  if (raw === 1 || raw === true) return 'sudah';
+  return 'belum';
+}
+
+function stringifyPreservingLeadingZeros(raw: unknown): string {
+  if (typeof raw === 'string') return raw.trim();
+  if (typeof raw === 'number' && Number.isFinite(raw)) return String(raw);
+  return '';
+}
+
+function extractRawD1Rows(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) return payload;
+  if (!payload || typeof payload !== 'object') return [];
+  const obj = payload as Record<string, unknown>;
+  for (const field of ['rows', 'results', 'data', 'items', 'records']) {
+    const candidate = obj[field];
+    if (Array.isArray(candidate)) return candidate;
+    if (candidate && typeof candidate === 'object') {
+      const nested = extractRawD1Rows(candidate);
+      if (nested.length > 0) return nested;
+    }
+  }
+  return [];
+}
+
 function normalizeD1Row(raw: unknown): D1LaporanLiburanRow | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
-  const id = typeof r.id === 'string' ? r.id.trim() : '';
-  const santri_id = typeof r.santri_id === 'string' ? r.santri_id.trim() : '';
-  const tanggal = typeof r.tanggal === 'string' ? r.tanggal.trim() : '';
-  const item_key = typeof r.item_key === 'string' ? r.item_key.trim() : '';
-  const status: 'sudah' | 'belum' = r.status === 'sudah' ? 'sudah' : 'belum';
+  const santri_id = stringifyPreservingLeadingZeros(r.santri_id ?? r.santriId ?? r.nis);
+  const tanggal = normalizeD1Date(r.tanggal ?? r.date ?? r.tgl);
+  const item_key = stringifyPreservingLeadingZeros(
+    r.item_key ?? r.itemKey ?? r.kegiatan_id ?? r.kegiatanId
+  );
+  const status = normalizeD1Status(r.status);
+  const rawUpdatedAt = r.updated_at ?? r.updatedAt ?? r.waktu_pengisian ?? r.waktuPengisian ?? r.ts;
   const updated_at =
-    typeof r.updated_at === 'string' && r.updated_at.trim()
-      ? r.updated_at.trim()
+    typeof rawUpdatedAt === 'string' && rawUpdatedAt.trim()
+      ? rawUpdatedAt.trim()
       : new Date().toISOString();
-  const source = typeof r.source === 'string' && r.source.trim() ? r.source.trim() : 'portal';
-  if (!id || !santri_id || !DATE_RE.test(tanggal) || !item_key) {
+  const rawSource = r.source ?? r.sumber;
+  const source = typeof rawSource === 'string' && rawSource.trim() ? rawSource.trim() : 'portal';
+  if (!santri_id || !DATE_RE.test(tanggal) || !item_key) {
     return null;
   }
+  const rawId = stringifyPreservingLeadingZeros(r.id);
+  const id = rawId || `${santri_id}::${tanggal}::${item_key}`;
   return { id, santri_id, tanggal, item_key, status, updated_at, source };
 }
 
@@ -175,7 +219,7 @@ export async function getByTanggalAndSantri(
   tanggal: string,
   santriId?: string
 ): Promise<D1ReadResult<D1LaporanLiburanRow>> {
-  const cleanTanggal = (tanggal || '').trim();
+  const cleanTanggal = normalizeD1Date(tanggal);
   const cleanSantriId = (santriId || '').trim();
 
   if (!DATE_RE.test(cleanTanggal)) {
@@ -234,17 +278,8 @@ export async function getByTanggalAndSantri(
         error: `D1 HTTP ${res.status}: ${errText || res.statusText}`,
       };
     }
-    const payload = (await res.json().catch(() => null)) as
-      | { rows?: unknown; data?: unknown }
-      | unknown[]
-      | null;
-    const rawList = Array.isArray(payload)
-      ? payload
-      : Array.isArray((payload as { rows?: unknown })?.rows)
-      ? ((payload as { rows: unknown[] }).rows)
-      : Array.isArray((payload as { data?: unknown })?.data)
-      ? ((payload as { data: unknown[] }).data)
-      : [];
+    const payload = await res.json().catch(() => null);
+    const rawList = extractRawD1Rows(payload);
     const rows = rawList
       .map(normalizeD1Row)
       .filter((r): r is D1LaporanLiburanRow => r !== null);

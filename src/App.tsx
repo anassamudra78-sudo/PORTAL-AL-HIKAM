@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Component, Suspense, useCallback, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
+import { Component, Suspense, useCallback, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { extractUserLinkedSantriIds, getUserRoles, type SantriRecord, type UserAccount, type UserRole } from './shared/types';
 import {
   ApiError,
@@ -17,9 +17,12 @@ import {
   updatePersistedSessionPortal,
 } from './lib/api';
 import {
+  PORTAL_REALTIME_COOLDOWN_MS,
   PortalSuspenseFallback,
   PortalSwrCacheProvider,
   clearPortalSwrCache,
+  readPortalLocalCache,
+  writePortalLocalCache,
 } from './lib/portalSwrCache';
 import { isChunkLoadError, lazyWithRetry } from './lib/lazyWithRetry';
 import {
@@ -323,21 +326,44 @@ function AppContent() {
     }
     return 'superadmin';
   });
-  const [santriList, setSantriList] = useState<SantriRecord[]>([]);
-  const [selectedSantriId, setSelectedSantriId] = useState<string>('');
+  const [santriList, setSantriList] = useState<SantriRecord[]>(() => {
+    const cached = readPortalLocalCache<SantriRecord[]>('superadmin_toolbar:santri');
+    return Array.isArray(cached?.data) ? cached.data : [];
+  });
+  const [selectedSantriId, setSelectedSantriId] = useState<string>(() => {
+    const cached = readPortalLocalCache<SantriRecord[]>('superadmin_toolbar:santri');
+    return Array.isArray(cached?.data) && cached.data[0]?.id ? cached.data[0].id : '';
+  });
+  const selectedSantriIdRef = useRef(selectedSantriId);
+  selectedSantriIdRef.current = selectedSantriId;
+  const isLoadingSuperadminSantriRef = useRef(false);
+  const lastSuperadminSantriAtRef = useRef(0);
 
-  const loadSantriForSuperadmin = async () => {
+  const loadSantriForSuperadmin = useCallback(async (force = false) => {
+    if (isLoadingSuperadminSantriRef.current) return;
+    if (
+      !force &&
+      lastSuperadminSantriAtRef.current > 0 &&
+      Date.now() - lastSuperadminSantriAtRef.current < PORTAL_REALTIME_COOLDOWN_MS
+    ) {
+      return;
+    }
+    isLoadingSuperadminSantriRef.current = true;
     try {
       const res = await apiRequest<{ data: SantriRecord[] }>('/api/santri');
       const nextList = Array.isArray(res?.data) ? res.data : [];
       setSantriList(nextList);
-      if (nextList.length > 0 && !nextList.some((s) => s.id === selectedSantriId)) {
+      writePortalLocalCache('superadmin_toolbar:santri', nextList);
+      if (nextList.length > 0 && !nextList.some((s) => s.id === selectedSantriIdRef.current)) {
         setSelectedSantriId(nextList[0].id);
       }
     } catch {
-      // abaikan jika data santri masih kosong
+      // abaikan jika data santri masih kosong atau koneksi D1 sementara lambat
+    } finally {
+      isLoadingSuperadminSantriRef.current = false;
+      lastSuperadminSantriAtRef.current = Date.now();
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -409,10 +435,9 @@ function AppContent() {
 
   useEffect(() => {
     if (user?.role === 'superadmin') {
-      void loadSantriForSuperadmin();
+      void loadSantriForSuperadmin(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, activeRealm]);
+  }, [user?.id, user?.role, loadSantriForSuperadmin]);
 
   useEffect(() => {
     if (!user) return;
@@ -659,7 +684,7 @@ function AppContent() {
             onSelectSantriId={setSelectedSantriId}
             onEnterRealm={(realm) => handleSelectSuperadminRealm(realm)}
             onLogout={handleLogout}
-            onRefreshSantri={loadSantriForSuperadmin}
+            onRefreshSantri={() => loadSantriForSuperadmin(true)}
           />
         );
       case 'dewan_pengasuh':

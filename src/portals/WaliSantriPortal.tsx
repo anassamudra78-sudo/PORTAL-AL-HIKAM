@@ -42,7 +42,13 @@ import { apiAddWaliChild, apiRequest, lookupSantriByNisForWali } from '../lib/ap
 import { formatDateId, formatDateTimeId, formatRupiah } from '../lib/format';
 import { getJakartaNowParts } from '../lib/jadwalUtils';
 import { REALTIME_SYNC_EVENT } from '../lib/portalBackend';
-import { usePortalSwrCache } from '../lib/portalSwrCache';
+import {
+  PORTAL_REALTIME_COOLDOWN_MS,
+  readPortalLocalCache,
+  usePortalSwrCache,
+  useSkeletonCap,
+  writePortalLocalCache,
+} from '../lib/portalSwrCache';
 import {
   formatAnnouncementTargetLabel,
   useNotificationInbox,
@@ -159,11 +165,24 @@ export function WaliSantriPortal({
   const swrCache = usePortalSwrCache();
   const linkedIdsKey = extractUserLinkedSantriIds(user).join(',');
   const cacheKey = `wali_santri:${user.id}:${linkedIdsKey}`;
-  const initialCache = swrCache.getSnapshot<WaliSantriCacheSnapshot>(cacheKey);
+  const [cacheBoot] = useState(() => {
+    const swrEntry = swrCache.getSnapshot<WaliSantriCacheSnapshot>(cacheKey);
+    const resolved =
+      swrEntry ?? readPortalLocalCache<WaliSantriCacheSnapshot>(cacheKey);
+    const freshDoneAt =
+      swrEntry &&
+      !swrEntry.stale &&
+      Date.now() - swrEntry.timestamp < PORTAL_REALTIME_COOLDOWN_MS
+        ? swrEntry.timestamp
+        : 0;
+    return { resolved, freshDoneAt };
+  });
+  const initialCache = cacheBoot.resolved;
   const hasLoadedRef = useRef(Boolean(initialCache));
 
   const [section, setSection] = useState('perkembangan');
   const [loading, setLoading] = useState(!initialCache);
+  useSkeletonCap(loading, setLoading);
   const [selectedChildId, setSelectedChildId] = useState<string>('');
   const [payNotice, setPayNotice] = useState<string | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
@@ -308,7 +327,7 @@ export function WaliSantriPortal({
   }, [addChildOpen, addChildNis]);
 
   const isLoadingDataRef = useRef(false);
-  const lastLoadDataDoneAtRef = useRef(0);
+  const lastLoadDataDoneAtRef = useRef(cacheBoot.freshDoneAt);
 
   const loadData = useCallback(async () => {
     if (isLoadingDataRef.current) return;
@@ -376,7 +395,7 @@ export function WaliSantriPortal({
       setTickerConfig(nextTickerConfig);
       hasLoadedRef.current = true;
 
-      swrCache.setSnapshot<WaliSantriCacheSnapshot>(cacheKey, {
+      const nextSnapshot: WaliSantriCacheSnapshot = {
         anakList: nextAnakList,
         absensi: nextAbsensi,
         hafalan: nextHafalan,
@@ -392,7 +411,9 @@ export function WaliSantriPortal({
         pemantauanPulang: pem ?? null,
         liburanData: lib ?? null,
         tickerConfig: nextTickerConfig,
-      });
+      };
+      swrCache.setSnapshot<WaliSantriCacheSnapshot>(cacheKey, nextSnapshot);
+      writePortalLocalCache(cacheKey, nextSnapshot);
     } catch (err) {
       setPayNotice(
         err instanceof Error ? err.message : 'Gagal memuat sebagian data portal wali santri.'
@@ -405,11 +426,18 @@ export function WaliSantriPortal({
   }, [cacheKey, swrCache]);
 
   useEffect(() => {
+    if (
+      hasLoadedRef.current &&
+      lastLoadDataDoneAtRef.current > 0 &&
+      Date.now() - lastLoadDataDoneAtRef.current < PORTAL_REALTIME_COOLDOWN_MS
+    ) {
+      return;
+    }
     void loadData();
   }, [loadData]);
 
   useEffect(() => {
-    const FOCUS_REFRESH_COOLDOWN_MS = 15_000;
+    const FOCUS_REFRESH_COOLDOWN_MS = PORTAL_REALTIME_COOLDOWN_MS;
     let lastFocusRefreshAt = 0;
     let focusDebounceTimer: number | null = null;
     const onRealtimeSync = (event: Event) => {
@@ -419,7 +447,7 @@ export function WaliSantriPortal({
       if (
         key !== 'laporanKegiatanRumah' &&
         lastLoadDataDoneAtRef.current > 0 &&
-        Date.now() - lastLoadDataDoneAtRef.current < 15_000
+        Date.now() - lastLoadDataDoneAtRef.current < PORTAL_REALTIME_COOLDOWN_MS
       ) {
         return;
       }
