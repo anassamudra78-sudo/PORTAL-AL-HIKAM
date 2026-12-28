@@ -942,7 +942,15 @@ function normalizeCollectionRowsPayload(payload: unknown): D1CollectionRow[] {
  * GET /api/collections (semua koleksi atau terfilter ?keys=a,b,c)
  */
 export async function fetchD1Collections(keys?: string[]): Promise<D1CollectionsReadResult> {
+  const uniqueKeys = Array.isArray(keys)
+    ? Array.from(new Set(keys.map((k) => k.trim()).filter(Boolean)))
+    : [];
+  const qs = uniqueKeys.length > 0 ? `?keys=${encodeURIComponent(uniqueKeys.join(','))}` : '';
+  const diagEndpoint = `/api/collections${qs}`;
   if (!isD1ProxyConfigured()) {
+    console.warn(
+      `[D1 GET] ${diagEndpoint} | status=SKIP | rows=0 | proxyKey=no | err=VITE_PROXY_KEY belum dikonfigurasi`
+    );
     return {
       ok: false,
       rows: [],
@@ -950,37 +958,41 @@ export async function fetchD1Collections(keys?: string[]): Promise<D1Collections
     };
   }
 
-  const uniqueKeys = Array.isArray(keys)
-    ? Array.from(new Set(keys.map((k) => k.trim()).filter(Boolean)))
-    : [];
-  const qs = uniqueKeys.length > 0 ? `?keys=${encodeURIComponent(uniqueKeys.join(','))}` : '';
-  const url = `${getD1ProxyBaseUrl()}/api/collections${qs}`;
+  const url = `${getD1ProxyBaseUrl()}${diagEndpoint}`;
+  const reqHeaders = buildHeaders(false);
+  const hasProxyKey = Boolean(reqHeaders['x-proxy-key']);
 
   try {
     const res = await fetchWithTimeout(url, {
       method: 'GET',
-      headers: buildHeaders(false),
+      headers: reqHeaders,
     });
     if (!isSuccessHttpStatus(res.status)) {
       const errText = await res.text().catch(() => res.statusText);
-      console.error(
-        `[D1 Collections] GET gagal (${res.status}) ${url}:`,
-        errText || res.statusText
+      const shortErr = (errText || res.statusText || 'HTTP error').replace(/\s+/g, ' ').slice(0, 120);
+      console.warn(
+        `[D1 GET] ${diagEndpoint} | status=${res.status} | rows=0 | proxyKey=${hasProxyKey ? 'yes' : 'no'} | err=${shortErr}`
       );
       return {
         ok: false,
         rows: [],
         status: res.status,
-        error: `D1 proxy HTTP ${res.status}: ${errText || res.statusText}`,
+        error: `D1 proxy HTTP ${res.status}: ${shortErr}`,
       };
     }
     const json = (await res.json().catch(() => null)) as unknown;
     const rows = normalizeCollectionRowsPayload(json);
+    console.info(
+      `[D1 GET] ${diagEndpoint} | status=${res.status} | rows=${rows.length} | proxyKey=${hasProxyKey ? 'yes' : 'no'}`
+    );
     return { ok: true, rows, status: res.status };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Koneksi D1 collections gagal.';
-    console.error(`[D1 Collections] GET error ${url}:`, msg);
-    return { ok: false, rows: [], error: msg };
+    const shortErr = msg.replace(/\s+/g, ' ').slice(0, 120);
+    console.warn(
+      `[D1 GET] ${diagEndpoint} | status=ERR | rows=0 | proxyKey=${hasProxyKey ? 'yes' : 'no'} | err=${shortErr}`
+    );
+    return { ok: false, rows: [], error: shortErr };
   }
 }
 
@@ -992,7 +1004,11 @@ export async function fetchD1CollectionByKey(key: string): Promise<D1CollectionS
   if (!cleanKey) {
     return { ok: false, exists: false, row: null, error: 'Key koleksi kosong.' };
   }
+  const diagEndpoint = `/api/collections/${encodeURIComponent(cleanKey)}`;
   if (!isD1ProxyConfigured()) {
+    console.warn(
+      `[D1 GET] ${diagEndpoint} | status=SKIP | rows=0 | proxyKey=no | err=VITE_PROXY_KEY belum dikonfigurasi`
+    );
     return {
       ok: false,
       exists: false,
@@ -1001,39 +1017,51 @@ export async function fetchD1CollectionByKey(key: string): Promise<D1CollectionS
     };
   }
 
-  const url = `${getD1ProxyBaseUrl()}/api/collections/${encodeURIComponent(cleanKey)}`;
+  const url = `${getD1ProxyBaseUrl()}${diagEndpoint}`;
+  const reqHeaders = buildHeaders(false);
+  const hasProxyKey = Boolean(reqHeaders['x-proxy-key']);
   try {
     const res = await fetchWithTimeout(url, {
       method: 'GET',
-      headers: buildHeaders(false),
+      headers: reqHeaders,
     });
     if (res.status === 404) {
+      console.info(
+        `[D1 GET] ${diagEndpoint} | status=404 | rows=0 | proxyKey=${hasProxyKey ? 'yes' : 'no'}`
+      );
       return { ok: true, exists: false, row: null, status: 404 };
     }
     if (!isSuccessHttpStatus(res.status)) {
       const errText = await res.text().catch(() => res.statusText);
-      console.error(
-        `[D1 Collections] GET :key gagal (${res.status}) ${url}:`,
-        errText || res.statusText
+      const shortErr = (errText || res.statusText || 'HTTP error').replace(/\s+/g, ' ').slice(0, 120);
+      console.warn(
+        `[D1 GET] ${diagEndpoint} | status=${res.status} | rows=0 | proxyKey=${hasProxyKey ? 'yes' : 'no'} | err=${shortErr}`
       );
       return {
         ok: false,
         exists: false,
         row: null,
         status: res.status,
-        error: `D1 proxy HTTP ${res.status}: ${errText || res.statusText}`,
+        error: `D1 proxy HTTP ${res.status}: ${shortErr}`,
       };
     }
     const json = (await res.json().catch(() => null)) as unknown;
     if (json === null || json === undefined) {
+      console.info(
+        `[D1 GET] ${diagEndpoint} | status=${res.status} | rows=0 | proxyKey=${hasProxyKey ? 'yes' : 'no'}`
+      );
       return { ok: true, exists: false, row: null, status: res.status };
     }
     if (typeof json === 'object' && !Array.isArray(json)) {
       const obj = json as { key?: unknown; data?: unknown; updated_at?: unknown };
       if ('data' in obj) {
+        const exists = obj.data !== null && obj.data !== undefined;
+        console.info(
+          `[D1 GET] ${diagEndpoint} | status=${res.status} | rows=${exists ? 1 : 0} | proxyKey=${hasProxyKey ? 'yes' : 'no'}`
+        );
         return {
           ok: true,
-          exists: obj.data !== null && obj.data !== undefined,
+          exists,
           row: {
             key: typeof obj.key === 'string' && obj.key.trim() ? obj.key.trim() : cleanKey,
             data: parseMaybeJson(obj.data),
@@ -1043,6 +1071,9 @@ export async function fetchD1CollectionByKey(key: string): Promise<D1CollectionS
         };
       }
     }
+    console.info(
+      `[D1 GET] ${diagEndpoint} | status=${res.status} | rows=1 | proxyKey=${hasProxyKey ? 'yes' : 'no'}`
+    );
     return {
       ok: true,
       exists: true,
@@ -1051,8 +1082,11 @@ export async function fetchD1CollectionByKey(key: string): Promise<D1CollectionS
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Koneksi D1 collection gagal.';
-    console.error(`[D1 Collections] GET :key error ${url}:`, msg);
-    return { ok: false, exists: false, row: null, error: msg };
+    const shortErr = msg.replace(/\s+/g, ' ').slice(0, 120);
+    console.warn(
+      `[D1 GET] ${diagEndpoint} | status=ERR | rows=0 | proxyKey=${hasProxyKey ? 'yes' : 'no'} | err=${shortErr}`
+    );
+    return { ok: false, exists: false, row: null, error: shortErr };
   }
 }
 

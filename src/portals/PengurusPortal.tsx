@@ -692,31 +692,50 @@ export function PengurusPortal({
       const seq = ++liburanReloadSeqRef.current;
       const params = new URLSearchParams({ refresh: '1' });
       if (tgl) params.set('tanggal', tgl);
-      const lib = await apiRequest<MonitoringLiburanResponse>(
-        `/api/liburan/monitoring?${params.toString()}`
-      );
-      if (seq !== liburanReloadSeqRef.current) return;
-      setLiburanData(lib);
-      setSelectedLiburanDate(lib.tanggalTerpilih);
-      const prevEntry =
-        swrCache.getSnapshot<PengurusCacheSnapshot>(cacheKey) ??
-        readPengurusLocalCache(cacheKey);
-      if (prevEntry) {
-        const nextSnap: PengurusCacheSnapshot = {
-          ...prevEntry.data,
-          liburanData: lib,
-          selectedLiburanDate: lib.tanggalTerpilih,
-        };
-        swrCache.setSnapshot<PengurusCacheSnapshot>(cacheKey, nextSnap);
-        writePengurusLocalCache(cacheKey, nextSnap);
+      const endpoint = `/api/liburan/monitoring?${params.toString()}`;
+      try {
+        const lib = await apiRequest<MonitoringLiburanResponse>(endpoint);
+        if (seq !== liburanReloadSeqRef.current) return;
+        const incomingReports = Array.isArray(lib?.santriReports) ? lib.santriReports : [];
+        const incomingMaster = Array.isArray(lib?.kegiatanMaster) ? lib.kegiatanMaster : [];
+        const prevEntry =
+          swrCache.getSnapshot<PengurusCacheSnapshot>(cacheKey) ??
+          readPengurusLocalCache(cacheKey);
+        const prevReportsCount = Array.isArray(prevEntry?.data?.liburanData?.santriReports)
+          ? prevEntry.data.liburanData.santriReports.length
+          : 0;
+        if (incomingReports.length === 0 && incomingMaster.length === 0 && prevReportsCount > 0) {
+          console.warn(
+            `[PENGURUS GET] ${endpoint} | status=200 | rows=0 | guard=kept_prev(${prevReportsCount}) | err=empty_payload`
+          );
+          return;
+        }
+        console.info(
+          `[PENGURUS GET] ${endpoint} | status=200 | santriReports=${incomingReports.length} | sudahMengisi=${lib.ringkasan?.santriSudahMengisi ?? 0} | master=${incomingMaster.length} | err=none`
+        );
+        setLiburanData(lib);
+        setSelectedLiburanDate(lib.tanggalTerpilih);
+        if (prevEntry) {
+          const nextSnap: PengurusCacheSnapshot = {
+            ...prevEntry.data,
+            liburanData: lib,
+            selectedLiburanDate: lib.tanggalTerpilih,
+          };
+          swrCache.setSnapshot<PengurusCacheSnapshot>(cacheKey, nextSnap);
+          writePengurusLocalCache(cacheKey, nextSnap);
+        }
+        void apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang')
+          .then((pem) => {
+            if (seq === liburanReloadSeqRef.current) setPemantauanPulang(pem);
+          })
+          .catch(() => {
+            // Jangan gagalkan reload monitoring Liburan jika pemantauan pulang sedang lambat
+          });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal memuat monitoring liburan.';
+        console.warn(`[PENGURUS GET] ${endpoint} | status=ERR | rows=0 | err=${msg}`);
+        throw err;
       }
-      void apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang')
-        .then((pem) => {
-          if (seq === liburanReloadSeqRef.current) setPemantauanPulang(pem);
-        })
-        .catch(() => {
-          // Jangan gagalkan reload monitoring Liburan jika pemantauan pulang sedang lambat
-        });
     },
     [cacheKey, swrCache]
   );

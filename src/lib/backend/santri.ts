@@ -2663,7 +2663,12 @@ export async function handleSantriRoutes<T>(
 
     const d1LaporanPromise = isD1Available()
       ? getByTanggalAndSantri(d1TanggalFilter, d1SantriFilter)
-      : Promise.resolve({ ok: false, available: false, rows: [] as D1LaporanLiburanRow[] });
+      : Promise.resolve<{
+          ok: boolean;
+          available: boolean;
+          rows: D1LaporanLiburanRow[];
+          error?: string;
+        }>({ ok: false, available: false, rows: [], error: 'D1 proxy belum terkonfigurasi.' });
 
     const d1CollectionsPromise = isD1ProxyConfigured()
       ? refreshCollectionsFromSupabase(
@@ -3002,6 +3007,16 @@ export async function handleSantriRoutes<T>(
       },
       santriReports,
     };
+
+    const d1DiagStatus = !isD1Available()
+      ? 'skip'
+      : d1Res.ok
+      ? 'ok'
+      : 'fail';
+    const d1DiagErr = d1Res.error ? ` | err=${d1Res.error.replace(/\s+/g, ' ').slice(0, 80)}` : '';
+    console.info(
+      `[LIBURAN GET] /api/liburan/monitoring?tanggal=${tanggalTerpilih} | status=200 | d1=${d1DiagStatus} | d1Rows=${d1Res.rows.length} | matchedSudah=${santriSudahMengisi}/${santriReports.length} | santri=${store.santri.length} | peserta=${pesertaIds.length} | master=${totalMaster} | scope=${d1SantriFilter || 'all'} | refresh=${forceRefresh ? 1 : 0}${d1DiagErr}`
+    );
 
     return payload as T;
   }

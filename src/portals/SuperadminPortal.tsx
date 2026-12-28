@@ -208,6 +208,9 @@ export function SuperadminPortal({
   const [newPassword, setNewPassword] = useState('');
   const [savingPass, setSavingPass] = useState(false);
 
+  const latestStateRef = useRef({ accounts, sdmList, tickerConfig, stats });
+  latestStateRef.current = { accounts, sdmList, tickerConfig, stats };
+
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => {
@@ -230,7 +233,18 @@ export function SuperadminPortal({
       setLoading(true);
     }
     try {
-      const [santriRes, accRes, sdmRes, izinRes, keuRes, hflRes, absRes, logRes, tckRes] = await Promise.all([
+      const labels = [
+        'santri',
+        'accounts',
+        'sdm',
+        'perizinan',
+        'keuangan',
+        'hafalan',
+        'absensi',
+        'auditLogs',
+        'tickerConfig',
+      ] as const;
+      const results = await Promise.allSettled([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
         apiRequest<{ data: AdminAccountView[] }>('/api/admin/accounts'),
         apiRequest<{ data: StaffRecord[] }>('/api/admin/sdm'),
@@ -239,44 +253,103 @@ export function SuperadminPortal({
         apiRequest<{ data: unknown[] }>('/api/hafalan'),
         apiRequest<{ data: unknown[] }>('/api/absensi'),
         apiRequest<{ data: unknown[] }>('/api/admin/audit-logs'),
-        apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({
-          data: null as TickerConfig | null,
-        })),
+        apiRequest<{ data: TickerConfig }>('/api/ticker-config'),
       ]);
-      const nextSantri = Array.isArray(santriRes?.data) ? santriRes.data : [];
-      const nextAccounts = Array.isArray(accRes?.data) ? accRes.data : [];
-      const nextSdm = Array.isArray(sdmRes?.data) ? sdmRes.data : [];
-      const nextIzin = Array.isArray(izinRes?.data) ? izinRes.data : [];
-      const nextTagihan = Array.isArray(keuRes?.tagihan) ? keuRes.tagihan : [];
-      const nextHafalan = Array.isArray(hflRes?.data) ? hflRes.data : [];
-      const nextAbsensi = Array.isArray(absRes?.data) ? absRes.data : [];
-      const nextLogs = Array.isArray(logRes?.data) ? logRes.data : [];
+      const getVal = <T,>(idx: number): T | null =>
+        results[idx].status === 'fulfilled'
+          ? (results[idx] as PromiseFulfilledResult<T>).value
+          : null;
+      const failedLabels = labels.filter((_, idx) => results[idx].status === 'rejected');
+      const okCount = labels.length - failedLabels.length;
+
+      const santriRes = getVal<{ data: SantriRecord[] }>(0);
+      const accRes = getVal<{ data: AdminAccountView[] }>(1);
+      const sdmRes = getVal<{ data: StaffRecord[] }>(2);
+      const izinRes = getVal<{ data: unknown[] }>(3);
+      const keuRes = getVal<{ tagihan: unknown[]; kas: unknown[] }>(4);
+      const hflRes = getVal<{ data: unknown[] }>(5);
+      const absRes = getVal<{ data: unknown[] }>(6);
+      const logRes = getVal<{ data: unknown[] }>(7);
+      const tckRes = getVal<{ data: TickerConfig }>(8);
+
+      const prevSnap =
+        swrCache.getSnapshot<SuperadminCacheSnapshot>(cacheKey)?.data ??
+        readPortalLocalCache<SuperadminCacheSnapshot>(cacheKey)?.data ??
+        null;
+
+      const curState = latestStateRef.current;
+      const nextAccounts =
+        accRes && Array.isArray(accRes.data)
+          ? accRes.data
+          : prevSnap?.accounts ?? curState.accounts;
+      const nextSdm =
+        sdmRes && Array.isArray(sdmRes.data)
+          ? sdmRes.data
+          : prevSnap?.sdmList ?? curState.sdmList;
+      const nextTickerConfig = tckRes
+        ? tckRes.data ?? prevSnap?.tickerConfig ?? curState.tickerConfig
+        : prevSnap?.tickerConfig ?? curState.tickerConfig;
+      const prevStats = prevSnap?.stats ?? curState.stats;
       const nextStats = {
-        santri: nextSantri.length,
-        perizinan: nextIzin.length,
-        tagihan: nextTagihan.length,
-        hafalan: nextHafalan.length,
-        absensi: nextAbsensi.length,
-        auditLogs: nextLogs.length,
+        santri:
+          santriRes && Array.isArray(santriRes.data)
+            ? santriRes.data.length
+            : prevStats.santri,
+        perizinan:
+          izinRes && Array.isArray(izinRes.data)
+            ? izinRes.data.length
+            : prevStats.perizinan,
+        tagihan:
+          keuRes && Array.isArray(keuRes.tagihan)
+            ? keuRes.tagihan.length
+            : prevStats.tagihan,
+        hafalan:
+          hflRes && Array.isArray(hflRes.data)
+            ? hflRes.data.length
+            : prevStats.hafalan,
+        absensi:
+          absRes && Array.isArray(absRes.data)
+            ? absRes.data.length
+            : prevStats.absensi,
+        auditLogs:
+          logRes && Array.isArray(logRes.data)
+            ? logRes.data.length
+            : prevStats.auditLogs,
       };
-      const nextTickerConfig = tckRes?.data ?? null;
-      setAccounts(nextAccounts);
-      setSdmList(nextSdm);
-      setTickerConfig(nextTickerConfig);
-      setStats(nextStats);
-      hasLoadedRef.current = true;
-      const nextSnapshot: SuperadminCacheSnapshot = {
-        accounts: nextAccounts,
-        sdmList: nextSdm,
-        tickerConfig: nextTickerConfig,
-        stats: nextStats,
-      };
-      swrCache.setSnapshot<SuperadminCacheSnapshot>(cacheKey, nextSnapshot);
-      writePortalLocalCache(cacheKey, nextSnapshot);
+
+      const logLine = `[SUPERADMIN GET] /api/admin/overview | ok=${okCount}/${labels.length} | santri=${nextStats.santri} | accounts=${nextAccounts.length} | sdm=${nextSdm.length} | auditLogs=${nextStats.auditLogs} | err=${failedLabels.length ? failedLabels.join(',') : 'none'}`;
+      if (failedLabels.length > 0) {
+        console.warn(logLine);
+      } else {
+        console.info(logLine);
+      }
+
+      if (okCount > 0) {
+        if (accRes) setAccounts(nextAccounts);
+        if (sdmRes) setSdmList(nextSdm);
+        if (tckRes) setTickerConfig(nextTickerConfig);
+        setStats(nextStats);
+        hasLoadedRef.current = true;
+        const nextSnapshot: SuperadminCacheSnapshot = {
+          accounts: nextAccounts,
+          sdmList: nextSdm,
+          tickerConfig: nextTickerConfig,
+          stats: nextStats,
+        };
+        swrCache.setSnapshot<SuperadminCacheSnapshot>(cacheKey, nextSnapshot);
+        writePortalLocalCache(cacheKey, nextSnapshot);
+      } else {
+        setFeedback({
+          type: 'err',
+          text: 'Gagal memuat ringkasan audit sistem. Menampilkan cache lokal terakhir.',
+        });
+      }
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal memuat ringkasan audit sistem.';
+      console.warn(`[SUPERADMIN GET] /api/admin/overview | status=ERR | rows=0 | err=${msg}`);
       setFeedback({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Gagal memuat ringkasan audit sistem.',
+        text: msg,
       });
     } finally {
       isLoadingAuditRef.current = false;

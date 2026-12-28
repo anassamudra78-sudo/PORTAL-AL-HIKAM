@@ -248,34 +248,41 @@ export async function getByTanggalAndSantri(
   }
 
   const workerUrl = resolveD1WorkerUrl();
-  if (!workerUrl) {
-    return { ok: false, available: false, rows: [] };
-  }
-
-  const url = `${workerUrl}/api/laporan-liburan?${(() => {
+  const qs = (() => {
     const params = new URLSearchParams({ tanggal: cleanTanggal });
     if (cleanSantriId) {
       params.set('santri_id', cleanSantriId);
     }
     return params.toString();
-  })()}`;
+  })();
+  const diagEndpoint = `/api/laporan-liburan?${qs}`;
+  if (!workerUrl) {
+    console.warn(
+      `[D1 GET] ${diagEndpoint} | status=SKIP | rows=0 | proxyKey=${Boolean(getD1ProxyKey()) ? 'yes' : 'no'} | err=D1_WORKER_URL/VITE_PROXY_KEY belum terkonfigurasi`
+    );
+    return { ok: false, available: false, rows: [], error: 'D1 proxy belum terkonfigurasi.' };
+  }
+
+  const url = `${workerUrl}${diagEndpoint}`;
+  const reqHeaders = buildD1ProxyHeaders(false);
+  const hasProxyKey = Boolean(reqHeaders['x-proxy-key']);
 
   try {
     const res = await fetchD1WithTimeout(url, {
       method: 'GET',
-      headers: buildD1ProxyHeaders(false),
+      headers: reqHeaders,
     });
     if (!isSuccessHttpStatus(res.status)) {
       const errText = await res.text().catch(() => res.statusText);
-      console.error(
-        `[D1 laporan_liburan] GET gagal (${res.status}) ${url}:`,
-        errText || res.statusText
+      const shortErr = (errText || res.statusText || 'HTTP error').replace(/\s+/g, ' ').slice(0, 120);
+      console.warn(
+        `[D1 GET] ${diagEndpoint} | status=${res.status} | rows=0 | proxyKey=${hasProxyKey ? 'yes' : 'no'} | err=${shortErr}`
       );
       return {
         ok: false,
         available: true,
         rows: [],
-        error: `D1 HTTP ${res.status}: ${errText || res.statusText}`,
+        error: `D1 HTTP ${res.status}: ${shortErr}`,
       };
     }
     const payload = await res.json().catch(() => null);
@@ -283,15 +290,23 @@ export async function getByTanggalAndSantri(
     const rows = rawList
       .map(normalizeD1Row)
       .filter((r): r is D1LaporanLiburanRow => r !== null);
+    const limitHint =
+      rawList.length === 50 || rawList.length === 100 ? ' | hint=possible_limit' : '';
+    console.info(
+      `[D1 GET] ${diagEndpoint} | status=${res.status} | rows=${rows.length} | raw=${rawList.length} | proxyKey=${hasProxyKey ? 'yes' : 'no'}${limitHint}`
+    );
     return { ok: true, available: true, rows };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Koneksi D1 gagal.';
-    console.error(`[D1 laporan_liburan] GET error ${url}:`, msg);
+    const shortErr = msg.replace(/\s+/g, ' ').slice(0, 120);
+    console.warn(
+      `[D1 GET] ${diagEndpoint} | status=ERR | rows=0 | proxyKey=${hasProxyKey ? 'yes' : 'no'} | err=${shortErr}`
+    );
     return {
       ok: false,
       available: true,
       rows: [],
-      error: msg,
+      error: shortErr,
     };
   }
 }
