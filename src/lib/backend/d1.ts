@@ -1,0 +1,293 @@
+/**
+ * Adapter ringan Cloudflare D1 (kompatibel SQLite / Turso) khusus tabel `laporan_liburan`.
+ * Mengacu pada skema `db/d1/schema.sql`:
+ *   laporan_liburan (id, santri_id, tanggal, item_key, status, updated_at, source)
+ *   UNIQUE (santri_id, tanggal, item_key)
+ *
+ * Fail-safe: jika binding D1 atau URL proxy belum tersedia, seluruh fungsi langsung
+ * mengembalikan status non-aktif tanpa melempar error dan tanpa memblokir UI.
+ */
+
+export interface D1PreparedStatementLike {
+  bind(...values: unknown[]): D1PreparedStatementLike;
+  all<T = Record<string, unknown>>(): Promise<{ results?: T[]; success?: boolean }>;
+  run(): Promise<{ success?: boolean; meta?: { changes?: number } }>;
+}
+
+export interface D1DatabaseLike {
+  prepare(query: string): D1PreparedStatementLike;
+}
+
+export interface D1LaporanLiburanRow {
+  id: string;
+  santri_id: string;
+  tanggal: string; // YYYY-MM-DD
+  item_key: string;
+  status: 'sudah' | 'belum';
+  updated_at: string;
+  source: string;
+}
+
+export interface D1ReadResult<T> {
+  ok: boolean;
+  available: boolean;
+  rows: T[];
+  error?: string;
+}
+
+export interface D1WriteResult {
+  ok: boolean;
+  available: boolean;
+  error?: string;
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const D1_TIMEOUT_MS = 3_500;
+
+const SQL_SELECT_BY_TANGGAL =
+  'SELECT id, santri_id, tanggal, item_key, status, updated_at, source FROM laporan_liburan WHERE tanggal = ?';
+const SQL_SELECT_BY_TANGGAL_AND_SANTRI =
+  'SELECT id, santri_id, tanggal, item_key, status, updated_at, source FROM laporan_liburan WHERE tanggal = ? AND santri_id = ?';
+const SQL_UPSERT_LAPORAN_ITEM =
+  'INSERT INTO laporan_liburan (id, santri_id, tanggal, item_key, status, updated_at, source) ' +
+  'VALUES (?, ?, ?, ?, ?, ?, ?) ' +
+  'ON CONFLICT(santri_id, tanggal, item_key) DO UPDATE SET ' +
+  'status = excluded.status, updated_at = excluded.updated_at, source = excluded.source';
+
+let injectedD1Binding: D1DatabaseLike | null = null;
+
+/**
+ * Mendaftarkan binding native Cloudflare D1 (mis. `env.DB` di Workers / Pages Functions).
+ */
+export function setD1DatabaseBinding(db: D1DatabaseLike | null): void {
+  injectedD1Binding = db;
+}
+
+function resolveNativeD1Binding(): D1DatabaseLike | null {
+  if (injectedD1Binding && typeof injectedD1Binding.prepare === 'function') {
+    return injectedD1Binding;
+  }
+  const g = globalThis as { __ALHIKAM_D1__?: unknown; DB?: unknown };
+  for (const candidate of [g.__ALHIKAM_D1__, g.DB]) {
+    if (
+      candidate &&
+      typeof candidate === 'object' &&
+      typeof (candidate as D1DatabaseLike).prepare === 'function'
+    ) {
+      return candidate as D1DatabaseLike;
+    }
+  }
+  return null;
+}
+
+function resolveD1WorkerUrl(): string {
+  const fromVite =
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? (import.meta.env.VITE_D1_WORKER_URL as string | undefined)
+      : undefined;
+  const fromProcess =
+    typeof process !== 'undefined' && process.env ? process.env.D1_WORKER_URL : undefined;
+  const raw = (fromProcess || fromVite || '').trim().replace(/\/+$/, '');
+  if (!raw || raw === 'undefined' || raw === 'null') return '';
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return raw;
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+function buildD1ProxyHeaders(hasJsonBody = false): Record<string, string> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (hasJsonBody) {
+    headers['Content-Type'] = 'application/json';
+  }
+  // Token privat hanya dibaca di sisi server (process.env), tidak pernah dari bundle browser.
+  if (typeof window === 'undefined' && typeof process !== 'undefined' && process.env?.D1_WORKER_TOKEN) {
+    headers.Authorization = `Bearer ${process.env.D1_WORKER_TOKEN.trim()}`;
+  }
+  return headers;
+}
+
+async function fetchD1WithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), D1_TIMEOUT_MS) : null;
+  try {
+    return await fetch(url, {
+      ...init,
+      cache: 'no-store',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function normalizeD1Row(raw: unknown): D1LaporanLiburanRow | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = typeof r.id === 'string' ? r.id.trim() : '';
+  const santri_id = typeof r.santri_id === 'string' ? r.santri_id.trim() : '';
+  const tanggal = typeof r.tanggal === 'string' ? r.tanggal.trim() : '';
+  const item_key = typeof r.item_key === 'string' ? r.item_key.trim() : '';
+  const status: 'sudah' | 'belum' = r.status === 'sudah' ? 'sudah' : 'belum';
+  const updated_at =
+    typeof r.updated_at === 'string' && r.updated_at.trim()
+      ? r.updated_at.trim()
+      : new Date().toISOString();
+  const source = typeof r.source === 'string' && r.source.trim() ? r.source.trim() : 'portal';
+  if (!id || !santri_id || !DATE_RE.test(tanggal) || !item_key) {
+    return null;
+  }
+  return { id, santri_id, tanggal, item_key, status, updated_at, source };
+}
+
+export function isD1Available(): boolean {
+  return Boolean(resolveNativeD1Binding() || resolveD1WorkerUrl());
+}
+
+/**
+ * Membaca baris `laporan_liburan` terfilter menurut `tanggal` (YYYY-MM-DD) dan opsional `santriId`.
+ * Fail-safe: tidak pernah melempar error.
+ */
+export async function getByTanggalAndSantri(
+  tanggal: string,
+  santriId?: string
+): Promise<D1ReadResult<D1LaporanLiburanRow>> {
+  const cleanTanggal = (tanggal || '').trim();
+  const cleanSantriId = (santriId || '').trim();
+
+  if (!DATE_RE.test(cleanTanggal)) {
+    return { ok: false, available: isD1Available(), rows: [], error: 'Format tanggal tidak valid.' };
+  }
+
+  const nativeDb = resolveNativeD1Binding();
+  if (nativeDb) {
+    try {
+      const stmt = cleanSantriId
+        ? nativeDb.prepare(SQL_SELECT_BY_TANGGAL_AND_SANTRI).bind(cleanTanggal, cleanSantriId)
+        : nativeDb.prepare(SQL_SELECT_BY_TANGGAL).bind(cleanTanggal);
+      const res = await stmt.all<Record<string, unknown>>();
+      const rows = Array.isArray(res?.results)
+        ? res.results.map(normalizeD1Row).filter((r): r is D1LaporanLiburanRow => r !== null)
+        : [];
+      return { ok: true, available: true, rows };
+    } catch (err) {
+      return {
+        ok: false,
+        available: true,
+        rows: [],
+        error: err instanceof Error ? err.message : 'Gagal membaca laporan_liburan dari D1.',
+      };
+    }
+  }
+
+  const workerUrl = resolveD1WorkerUrl();
+  if (!workerUrl) {
+    return { ok: false, available: false, rows: [] };
+  }
+
+  try {
+    const params = new URLSearchParams({ tanggal: cleanTanggal });
+    if (cleanSantriId) {
+      params.set('santri_id', cleanSantriId);
+    }
+    const res = await fetchD1WithTimeout(`${workerUrl}/laporan-liburan?${params.toString()}`, {
+      method: 'GET',
+      headers: buildD1ProxyHeaders(false),
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        available: true,
+        rows: [],
+        error: `D1 HTTP ${res.status}`,
+      };
+    }
+    const payload = (await res.json().catch(() => null)) as
+      | { rows?: unknown; data?: unknown }
+      | unknown[]
+      | null;
+    const rawList = Array.isArray(payload)
+      ? payload
+      : Array.isArray((payload as { rows?: unknown })?.rows)
+      ? ((payload as { rows: unknown[] }).rows)
+      : Array.isArray((payload as { data?: unknown })?.data)
+      ? ((payload as { data: unknown[] }).data)
+      : [];
+    const rows = rawList
+      .map(normalizeD1Row)
+      .filter((r): r is D1LaporanLiburanRow => r !== null);
+    return { ok: true, available: true, rows };
+  } catch (err) {
+    return {
+      ok: false,
+      available: true,
+      rows: [],
+      error: err instanceof Error ? err.message : 'Koneksi D1 gagal.',
+    };
+  }
+}
+
+/**
+ * Menyimpan atau memperbarui 1 item pada tabel `laporan_liburan` secara idempoten
+ * berdasarkan constraint UNIQUE(santri_id, tanggal, item_key).
+ * Fail-safe: tidak pernah melempar error.
+ */
+export async function upsertLaporanItem(row: D1LaporanLiburanRow): Promise<D1WriteResult> {
+  const normalized = normalizeD1Row(row);
+  if (!normalized) {
+    return { ok: false, available: isD1Available(), error: 'Payload laporan_liburan D1 tidak valid.' };
+  }
+
+  const nativeDb = resolveNativeD1Binding();
+  if (nativeDb) {
+    try {
+      await nativeDb
+        .prepare(SQL_UPSERT_LAPORAN_ITEM)
+        .bind(
+          normalized.id,
+          normalized.santri_id,
+          normalized.tanggal,
+          normalized.item_key,
+          normalized.status,
+          normalized.updated_at,
+          normalized.source
+        )
+        .run();
+      return { ok: true, available: true };
+    } catch (err) {
+      return {
+        ok: false,
+        available: true,
+        error: err instanceof Error ? err.message : 'Gagal upsert laporan_liburan ke D1.',
+      };
+    }
+  }
+
+  const workerUrl = resolveD1WorkerUrl();
+  if (!workerUrl) {
+    return { ok: false, available: false };
+  }
+
+  try {
+    const res = await fetchD1WithTimeout(`${workerUrl}/laporan-liburan`, {
+      method: 'POST',
+      headers: buildD1ProxyHeaders(true),
+      body: JSON.stringify(normalized),
+    });
+    if (!res.ok) {
+      return { ok: false, available: true, error: `D1 HTTP ${res.status}` };
+    }
+    return { ok: true, available: true };
+  } catch (err) {
+    return {
+      ok: false,
+      available: true,
+      error: err instanceof Error ? err.message : 'Gagal mengirim upsert ke D1.',
+    };
+  }
+}

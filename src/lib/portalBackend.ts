@@ -17,6 +17,7 @@ import {
   refreshAllFromSupabaseIfStale,
   requireAuth,
 } from './backend/core';
+import { isD1ProxyConfigured } from '../services/d1Client';
 import {
   handleAuthProtectedRoutes,
   handleAuthPublicRoutes,
@@ -61,8 +62,13 @@ export async function dispatchPortalRequest<T>(
   const route = urlObj.pathname.replace(/^\/api/, '') || '/';
   const query = urlObj.searchParams;
 
+  const d1HandlesRoute =
+    isD1ProxyConfigured() &&
+    (route === '/santri' || route === '/perizinan' || route === '/pemantauan-pulang');
+
   if (
     method === 'GET' &&
+    !d1HandlesRoute &&
     route !== '/auth/config' &&
     route !== '/auth/me' &&
     route !== '/auth/staff-onboarding/options' &&

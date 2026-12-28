@@ -12,6 +12,14 @@
  */
 
 import { appendLogToSheets } from '../sheetsAdapter';
+import {
+  createPulanganD1,
+  fetchAllPulanganD1Pages,
+  flushD1PendingQueue,
+  isD1ProxyConfigured,
+  listPulanganD1,
+  updatePulanganD1,
+} from '../../services/d1Client';
 import { getJakartaNowIso, type PortalStoreState } from '../defaultSeedData';
 import { normalizeRefId } from '../../shared/relations';
 import {
@@ -38,6 +46,7 @@ import {
   refreshAllFromSupabaseIfStale,
   requireRole,
   syncStoreFromLocalStorage,
+  writeStateToLocalStorage,
 } from './core';
 
 export const HANDLER_NOT_MATCHED = ROUTE_NOT_HANDLED;
@@ -99,15 +108,67 @@ export async function handlePerizinanRoutes<T>(
   // -------------------------------------------------------------------------
 
   if (method === 'GET' && route === '/perizinan') {
-    if (isSupabaseConfigured()) {
+    const rawStatus = cleanStr(query.get('status'), 40);
+    const rawLimit = query.get('limit');
+    const rawOffset = query.get('offset');
+    const hasPaginationOrFilter = Boolean(rawStatus || rawLimit || rawOffset);
+
+    if (isD1ProxyConfigured()) {
+      void flushD1PendingQueue();
+      const d1Res = hasPaginationOrFilter
+        ? await listPulanganD1<PerizinanRecord>({
+            status: rawStatus || undefined,
+            limit: rawLimit ? Number(rawLimit) : 50,
+            offset: rawOffset ? Number(rawOffset) : 0,
+            forceRefresh: query.get('refresh') === '1',
+          })
+        : await fetchAllPulanganD1Pages<PerizinanRecord>({
+            forceRefresh: query.get('refresh') === '1',
+          });
+      if (d1Res.ok && d1Res.data.length > 0) {
+        if (!hasPaginationOrFilter && !d1Res.hasMore) {
+          store.perizinan = d1Res.data;
+          writeStateToLocalStorage(store);
+        } else if (hasPaginationOrFilter) {
+          const scopedIds = getScopedSantriIds(user);
+          const filtered = scopedIds
+            ? d1Res.data.filter((p) => scopedIds.includes(p.santriId))
+            : d1Res.data;
+          return {
+            data: filtered,
+            limit: d1Res.limit,
+            offset: d1Res.offset,
+            total: d1Res.total,
+            hasMore: d1Res.hasMore,
+            fromCache: d1Res.fromCache,
+          } as T;
+        }
+      }
+    } else if (isSupabaseConfigured()) {
       await refreshAllFromSupabaseIfStale(store, query.get('refresh') === '1', false);
     } else {
       syncStoreFromLocalStorage();
     }
     const scopedIds = getScopedSantriIds(user);
-    const list = scopedIds
+    let list = scopedIds
       ? store.perizinan.filter((p) => scopedIds.includes(p.santriId))
       : store.perizinan;
+    if (hasPaginationOrFilter) {
+      if (rawStatus) {
+        list = list.filter((p) => p.status === rawStatus);
+      }
+      const total = list.length;
+      const limit = Math.min(100, Math.max(1, Math.floor(Number(rawLimit) || 50)));
+      const offset = Math.max(0, Math.floor(Number(rawOffset) || 0));
+      const sliced = list.slice(offset, offset + limit);
+      return {
+        data: sliced,
+        limit,
+        offset,
+        total,
+        hasMore: offset + sliced.length < total,
+      } as T;
+    }
     return { data: list } as T;
   }
 
@@ -261,12 +322,17 @@ export async function handlePerizinanRoutes<T>(
         status: 'berhasil',
       });
     }
-    await persistOrLocalFallbackOn402(
-      store,
-      izinDirty,
-      izinSnapshot,
-      'Menyimpan pengajuan izin'
-    );
+    if (isD1ProxyConfigured()) {
+      writeStateToLocalStorage(store);
+      void createPulanganD1(record as unknown as Record<string, unknown>);
+    } else {
+      await persistOrLocalFallbackOn402(
+        store,
+        izinDirty,
+        izinSnapshot,
+        'Menyimpan pengajuan izin'
+      );
+    }
     appendLogToSheets('permissions_logs', {
       id: genId('prm'),
       ts: record.tanggalPengajuan || getJakartaNowIso(),
@@ -371,12 +437,17 @@ export async function handlePerizinanRoutes<T>(
       detail: `Status permohonan izin diubah menjadi ${decision} oleh ${user.nama} (Jabatan: ${user.jabatan || '-'} · ID ${user.kodeIdentitas}).`,
       status: 'berhasil',
     });
-    await persistOrLocalFallbackOn402(
-      store,
-      ['perizinan', 'auditLogs'],
-      snapshotDecision,
-      'Menyimpan keputusan izin'
-    );
+    if (isD1ProxyConfigured()) {
+      writeStateToLocalStorage(store);
+      void updatePulanganD1(izin as unknown as Record<string, unknown>);
+    } else {
+      await persistOrLocalFallbackOn402(
+        store,
+        ['perizinan', 'auditLogs'],
+        snapshotDecision,
+        'Menyimpan keputusan izin'
+      );
+    }
     appendLogToSheets('permissions_logs', {
       id: genId('prm'),
       ts: getJakartaNowIso(),
@@ -579,12 +650,17 @@ export async function handlePerizinanRoutes<T>(
       status: metode === 'manual' ? 'peringatan' : 'berhasil',
     });
 
-    await persistOrLocalFallbackOn402(
-      store,
-      ['perizinan', 'auditLogs'],
-      snapshotGateOut,
-      'Menyimpan izin keluar gerbang'
-    );
+    if (isD1ProxyConfigured()) {
+      writeStateToLocalStorage(store);
+      void createPulanganD1(record as unknown as Record<string, unknown>);
+    } else {
+      await persistOrLocalFallbackOn402(
+        store,
+        ['perizinan', 'auditLogs'],
+        snapshotGateOut,
+        'Menyimpan izin keluar gerbang'
+      );
+    }
     appendLogToSheets('permissions_logs', {
       id: genId('prm'),
       ts: getJakartaNowIso(),
@@ -716,12 +792,17 @@ export async function handlePerizinanRoutes<T>(
       status: metode === 'manual' ? 'peringatan' : 'berhasil',
     });
 
-    await persistOrLocalFallbackOn402(
-      store,
-      ['perizinan', 'auditLogs'],
-      snapshotCheckout,
-      'Menyimpan verifikasi keluar'
-    );
+    if (isD1ProxyConfigured()) {
+      writeStateToLocalStorage(store);
+      void updatePulanganD1(izin as unknown as Record<string, unknown>);
+    } else {
+      await persistOrLocalFallbackOn402(
+        store,
+        ['perizinan', 'auditLogs'],
+        snapshotCheckout,
+        'Menyimpan verifikasi keluar'
+      );
+    }
     appendLogToSheets('permissions_logs', {
       id: genId('prm'),
       ts: getJakartaNowIso(),
@@ -882,12 +963,17 @@ export async function handlePerizinanRoutes<T>(
       status: lateMinutes > 0 || metode === 'manual' ? 'peringatan' : 'berhasil',
     });
 
-    await persistOrLocalFallbackOn402(
-      store,
-      dirtyKeys,
-      snapshotCheckin,
-      'Menyimpan verifikasi kembali'
-    );
+    if (isD1ProxyConfigured()) {
+      writeStateToLocalStorage(store);
+      void updatePulanganD1(izin as unknown as Record<string, unknown>);
+    } else {
+      await persistOrLocalFallbackOn402(
+        store,
+        dirtyKeys,
+        snapshotCheckin,
+        'Menyimpan verifikasi kembali'
+      );
+    }
     appendLogToSheets('permissions_logs', {
       id: genId('prm'),
       ts: getJakartaNowIso(),

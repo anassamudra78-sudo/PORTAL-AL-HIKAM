@@ -14,6 +14,20 @@
 
 import { appendLogToSheets } from '../sheetsAdapter';
 import {
+  getByTanggalAndSantri,
+  isD1Available,
+  upsertLaporanItem,
+  type D1LaporanLiburanRow,
+} from './d1';
+import {
+  createSantriD1,
+  fetchAllPulanganD1Pages,
+  fetchAllSantriD1Pages,
+  flushD1PendingQueue,
+  isD1ProxyConfigured,
+  listSantriD1,
+} from '../../services/d1Client';
+import {
   computeLiburanPercentage,
   evaluateLiburanItemTimeWindow,
   formatTidakDilaksanakanCatatan,
@@ -49,6 +63,7 @@ import {
   type PemantauanSantriPulangRow,
   type PengumumanRecord,
   type PengumumanTargetRole,
+  type PerizinanRecord,
   type SantriKegiatanMonitorRow,
   type SantriRecord,
   type TickerConfig,
@@ -922,10 +937,69 @@ export async function handleSantriRoutes<T>(
   };
 
   if (method === 'GET' && route === '/santri') {
+    const rawLimit = query.get('limit');
+    const rawOffset = query.get('offset');
+    const rawQ = cleanStr(query.get('q'), 120);
+    const hasPaginationOrSearch = Boolean(rawLimit || rawOffset || rawQ);
+
+    if (isD1ProxyConfigured()) {
+      void flushD1PendingQueue();
+      const d1Res = hasPaginationOrSearch
+        ? await listSantriD1<SantriRecord>({
+            limit: rawLimit ? Number(rawLimit) : 50,
+            offset: rawOffset ? Number(rawOffset) : 0,
+            q: rawQ,
+            forceRefresh: query.get('refresh') === '1',
+          })
+        : await fetchAllSantriD1Pages<SantriRecord>({
+            forceRefresh: query.get('refresh') === '1',
+          });
+      if (d1Res.ok && d1Res.data.length > 0) {
+        if (!hasPaginationOrSearch && !d1Res.hasMore) {
+          store.santri = d1Res.data;
+          writeStateToLocalStorage(store);
+        } else if (hasPaginationOrSearch) {
+          const scopedIds = getScopedSantriIds(user);
+          const filtered = scopedIds
+            ? d1Res.data.filter((s) => scopedIds.includes(s.id))
+            : d1Res.data;
+          return {
+            data: filtered,
+            limit: d1Res.limit,
+            offset: d1Res.offset,
+            total: d1Res.total,
+            hasMore: d1Res.hasMore,
+            fromCache: d1Res.fromCache,
+          } as T;
+        }
+      }
+    }
+
     const scopedIds = getScopedSantriIds(user);
-    const list = scopedIds
+    let list = scopedIds
       ? store.santri.filter((s) => scopedIds.includes(s.id))
       : store.santri;
+    if (hasPaginationOrSearch) {
+      if (rawQ) {
+        const lowerQ = rawQ.toLowerCase();
+        list = list.filter(
+          (s) =>
+            (s.nama || '').toLowerCase().includes(lowerQ) ||
+            (s.nis || '').toLowerCase().includes(lowerQ)
+        );
+      }
+      const total = list.length;
+      const limit = Math.min(100, Math.max(1, Math.floor(Number(rawLimit) || 50)));
+      const offset = Math.max(0, Math.floor(Number(rawOffset) || 0));
+      const sliced = list.slice(offset, offset + limit);
+      return {
+        data: sliced,
+        limit,
+        offset,
+        total,
+        hasMore: offset + sliced.length < total,
+      } as T;
+    }
     return { data: list } as T;
   }
 
@@ -951,7 +1025,7 @@ export async function handleSantriRoutes<T>(
       );
     }
 
-    if (isSupabaseConfigured()) {
+    if (!isD1ProxyConfigured() && isSupabaseConfigured()) {
       await refreshCollectionsFromSupabase(
         store,
         ['santri', 'users', 'daerahAsrama', 'kamarAsrama', 'kelas'],
@@ -1122,6 +1196,17 @@ export async function handleSantriRoutes<T>(
       detail: `Santri baru didaftarkan (${asrama} · Kamar ${kamar} · ${kelasObj.namaKelas}) dengan kode aktivasi ${activationCode}.`,
       status: 'berhasil',
     });
+
+    if (isD1ProxyConfigured()) {
+      writeStateToLocalStorage(store);
+      const d1Write = await createSantriD1<SantriRecord>(
+        newSantri as unknown as Record<string, unknown>
+      );
+      if (!d1Write.ok && !d1Write.queued && d1Write.quotaExceeded) {
+        console.warn('[D1 Santri] Gagal menyimpan ke antrean lokal karena penyimpanan penuh.');
+      }
+      return { data: newSantri, activationCode } as T;
+    }
 
     await persistOrThrow(
       store,
@@ -2614,6 +2699,16 @@ export async function handleSantriRoutes<T>(
 
   if (method === 'GET' && route === '/pemantauan-pulang') {
     requireRole(user, ['dewan_pengasuh', 'pengurus', 'asatidz', 'wali_santri']);
+    if (isD1ProxyConfigured()) {
+      void flushD1PendingQueue();
+      const d1Pulangan = await fetchAllPulanganD1Pages<PerizinanRecord>({
+        forceRefresh: query.get('refresh') === '1',
+      });
+      if (d1Pulangan.ok && d1Pulangan.data.length > 0 && !d1Pulangan.hasMore) {
+        store.perizinan = d1Pulangan.data;
+        writeStateToLocalStorage(store);
+      }
+    }
     const nowMs = new Date(`${getJakartaNowIso()}+07:00`).getTime();
     const { config: modeConfig, autoDisabled } = getEvaluatedModeLiburan(store);
     if (autoDisabled) {
@@ -2703,12 +2798,28 @@ export async function handleSantriRoutes<T>(
   }
 
   if (method === 'GET' && route === '/liburan/monitoring') {
+    const rawTanggalEarly = cleanStr(query.get('tanggal'), 10);
+    const scopedIdsEarly = getScopedSantriIds(user);
+    const d1SantriFilter =
+      scopedIdsEarly && scopedIdsEarly.length === 1 ? scopedIdsEarly[0] : undefined;
+    const d1TanggalFilter = /^\d{4}-\d{2}-\d{2}$/.test(rawTanggalEarly)
+      ? rawTanggalEarly
+      : getJakartaTimePartsFromEpoch(Date.now()).date;
+
+    let d1LoadedRows: D1LaporanLiburanRow[] = [];
+    if (isD1Available()) {
+      const d1Res = await getByTanggalAndSantri(d1TanggalFilter, d1SantriFilter);
+      if (d1Res.ok && d1Res.rows.length > 0) {
+        d1LoadedRows = d1Res.rows;
+      }
+    }
+
     if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
-      const readRes = await refreshCollectionsFromSupabase(
-        store,
-        ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan', 'users', 'santri'],
-        false
-      );
+      const keysToRefresh =
+        d1LoadedRows.length > 0
+          ? ['kegiatanRumahMaster', 'modeLiburan', 'users', 'santri']
+          : ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan', 'users', 'santri'];
+      const readRes = await refreshCollectionsFromSupabase(store, keysToRefresh, false);
       if (!readRes.ok) {
         console.warn(
           '[Liburan] Gagal memuat data laporan terbaru dari Supabase, menggunakan snapshot lokal:',
@@ -2716,6 +2827,41 @@ export async function handleSantriRoutes<T>(
         );
       }
     }
+
+    if (d1LoadedRows.length > 0) {
+      const santriNameById = new Map(store.santri.map((s) => [s.id, s.nama]));
+      const kegiatanNameLookup = new Map(store.kegiatanRumahMaster.map((k) => [k.id, k.nama]));
+      const mergedMap = new Map<string, LaporanKegiatanRow>();
+      for (const row of store.laporanKegiatanRumah) {
+        mergedMap.set(`${row.santriId}::${row.tanggal}::${row.kegiatanId}`, row);
+      }
+      for (const d1Row of d1LoadedRows) {
+        const key = `${d1Row.santri_id}::${d1Row.tanggal}::${d1Row.item_key}`;
+        const prev = mergedMap.get(key);
+        const prevMs = prev?.waktuPengisian ? Date.parse(prev.waktuPengisian) : 0;
+        const d1Ms = Date.parse(d1Row.updated_at);
+        const d1IsNewer =
+          !prev || (Number.isFinite(d1Ms) && (!Number.isFinite(prevMs) || d1Ms >= prevMs));
+        if (d1IsNewer) {
+          mergedMap.set(key, {
+            id: prev?.id || d1Row.id,
+            periodeLiburanId: prev?.periodeLiburanId || store.modeLiburan?.id || '',
+            santriId: d1Row.santri_id,
+            namaSantri: prev?.namaSantri || santriNameById.get(d1Row.santri_id) || '',
+            tanggal: d1Row.tanggal,
+            kegiatanId: d1Row.item_key,
+            namaKegiatan:
+              prev?.namaKegiatan || kegiatanNameLookup.get(d1Row.item_key) || d1Row.item_key,
+            status: d1Row.status,
+            waktuPengisian:
+              d1Row.status === 'sudah' ? prev?.waktuPengisian || d1Row.updated_at : null,
+            catatan: prev?.catatan ?? null,
+          });
+        }
+      }
+      store.laporanKegiatanRumah = Array.from(mergedMap.values());
+    }
+
     // Pastikan antrean offline perangkat ini selalu tergabung sebelum buildLiburanLogMap
     store.laporanKegiatanRumah = mergePendingLaporanQueueIntoRows(store.laporanKegiatanRumah);
     const verifiedServerNow = await fetchVerifiedServerWibTime();
@@ -3300,6 +3446,18 @@ export async function handleSantriRoutes<T>(
         preferLocalFallback: preSaveRefreshFailed,
       });
 
+      if (isD1Available()) {
+        void upsertLaporanItem({
+          id: savedUzur.id,
+          santri_id: savedUzur.santriId,
+          tanggal: savedUzur.tanggal,
+          item_key: savedUzur.kegiatanId,
+          status: savedUzur.status,
+          updated_at: savedUzur.waktuPengisian || nowIso,
+          source: isAuthorizedCorrection ? 'koreksi_admin' : 'portal',
+        });
+      }
+
       const holidayUzurAction = isAuthorizedCorrection
         ? isSuperadmin && body.superadminOverride === true
           ? 'OVERRIDE_CHECKLIST_LIBURAN'
@@ -3473,6 +3631,18 @@ export async function handleSantriRoutes<T>(
       isUzurToggle: false,
       preferLocalFallback: preSaveRefreshFailed,
     });
+
+    if (isD1Available()) {
+      void upsertLaporanItem({
+        id: savedItem.id,
+        santri_id: savedItem.santriId,
+        tanggal: savedItem.tanggal,
+        item_key: savedItem.kegiatanId,
+        status: savedItem.status,
+        updated_at: savedItem.waktuPengisian || nowIso,
+        source: isAuthorizedCorrection ? 'koreksi_admin' : 'portal',
+      });
+    }
 
     const holidayItemAction = isAuthorizedCorrection
       ? isSuperadmin && body.superadminOverride === true
