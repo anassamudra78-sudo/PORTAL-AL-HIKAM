@@ -23,9 +23,11 @@ import {
   createSantriD1,
   fetchAllPulanganD1Pages,
   fetchAllSantriD1Pages,
+  fetchD1CollectionByKey,
   flushD1PendingQueue,
   isD1ProxyConfigured,
   listSantriD1,
+  saveD1Collection,
 } from '../../services/d1Client';
 import {
   computeLiburanPercentage,
@@ -481,7 +483,7 @@ export async function persistLaporanKegiatanRumahCas(
     preferLocalFallback?: boolean;
   }
 ): Promise<LaporanKegiatanRow> {
-  if (!isSupabaseConfigured()) {
+  if (!isD1ProxyConfigured()) {
     const { mergedRows, canonical } = mergeLaporanDeltaIntoArray(
       state.laporanKegiatanRumah,
       delta,
@@ -492,216 +494,48 @@ export async function persistLaporanKegiatanRumahCas(
     return canonical;
   }
 
-  if (isSupabasePaymentBlocked() || options.preferLocalFallback) {
+  if (options.preferLocalFallback) {
     return saveOfflineLaporanFallback(state, delta, options);
   }
 
   const naturalKey = getLaporanNaturalKey(delta);
   const epochAtStart = getStoreSessionEpoch();
   inFlightWriteKeys.add('laporanKegiatanRumah');
-  const maxAttempts = 5;
-  let lastError = 'Gagal menyinkronkan laporan kegiatan ke server.';
 
   try {
-    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      if (isSupabasePaymentBlocked()) {
-        return saveOfflineLaporanFallback(state, delta, options);
-      }
-
-      const fetchRes = await fetchSupabaseCollectionRowsByKeys(['laporanKegiatanRumah']);
-      if (!fetchRes.ok) {
-        lastError = fetchRes.error || lastError;
-        if (fetchRes.status === 402 || isPaymentRequiredError(fetchRes.status, lastError)) {
-          tripSupabasePaymentBlock(lastError);
-        }
-        // Langsung fallback lokal dalam 1 percobaan bila 402/timeout/CORS/network error
-        console.warn(
-          `[Liburan] Baca laporan pra-tulis Supabase gagal (${lastError}). Menggunakan fallback lokal.`
-        );
-        return saveOfflineLaporanFallback(state, delta, options);
-      }
-
-      const row = fetchRes.rows.find((r) => r.key === 'laporanKegiatanRumah');
-      const serverData = row ? parseRowDataValue(row.data) : [];
-      const rowUpdatedAt =
-        row && typeof row.updated_at === 'string' && row.updated_at.trim()
-          ? row.updated_at.trim()
-          : null;
-
-      const { mergedRows, canonical } = mergeLaporanDeltaIntoArray(serverData, delta, options);
-      const nextUpdatedAt = new Date().toISOString();
-
-      try {
-        if (row && rowUpdatedAt) {
-          const patchUrl = `${SUPABASE_REST_URL}?key=eq.laporanKegiatanRumah&updated_at=eq.${encodeURIComponent(
-            rowUpdatedAt
-          )}`;
-          const patchRes = await fetchWithLaporanWriteTimeout(patchUrl, {
-            method: 'PATCH',
-            cache: 'no-store',
-            headers: buildSupabaseRestHeaders({
-              'Content-Type': 'application/json',
-              Prefer: 'return=representation',
-            }),
-            body: JSON.stringify({
-              data: mergedRows,
-              updated_at: nextUpdatedAt,
-            }),
-          });
-
-          if (patchRes.ok) {
-            const updatedRows = (await patchRes.json().catch(() => [])) as unknown;
-            if (Array.isArray(updatedRows) && updatedRows.length > 0) {
-              if (epochAtStart === getStoreSessionEpoch()) {
-                bumpLaporanConfirmedCommitSeq();
-                state.laporanKegiatanRumah = mergedRows;
-                lastKeySyncAt.set('laporanKegiatanRumah', Date.now());
-                writeStateToLocalStorage(state);
-              }
-              removePendingLaporanByKey(naturalKey);
-              return canonical;
-            }
-            // 0 baris ter-update = konflik versi/updated_at -> ambil ulang & gabungkan lagi
-            lastError = 'Terjadi simpan bersamaan, mencoba penggabungan ulang...';
-          } else {
-            lastError = await parseSupabaseRestError(patchRes);
-            if (patchRes.status === 402 || isPaymentRequiredError(patchRes.status, lastError)) {
-              tripSupabasePaymentBlock(lastError);
-              return saveOfflineLaporanFallback(state, delta, options);
-            }
-            const retryable =
-              patchRes.status === 408 ||
-              patchRes.status === 409 ||
-              patchRes.status === 429 ||
-              patchRes.status >= 500;
-            if (!retryable) {
-              console.warn(
-                '[Liburan] Simpan laporan ke Supabase gagal, menggunakan antrean lokal:',
-                lastError
-              );
-              return saveOfflineLaporanFallback(state, delta, options);
-            }
-          }
-        } else if (row && !rowUpdatedAt) {
-          // Row sudah ada tapi tanpa updated_at -> CAS updated_at=is.null tanpa blind overwrite
-          const patchNullRes = await fetchWithLaporanWriteTimeout(
-            `${SUPABASE_REST_URL}?key=eq.laporanKegiatanRumah&updated_at=is.null`,
-            {
-              method: 'PATCH',
-              cache: 'no-store',
-              headers: buildSupabaseRestHeaders({
-                'Content-Type': 'application/json',
-                Prefer: 'return=representation',
-              }),
-              body: JSON.stringify({
-                data: mergedRows,
-                updated_at: nextUpdatedAt,
-              }),
-            }
-          );
-          if (patchNullRes.ok) {
-            const updatedRows = (await patchNullRes.json().catch(() => [])) as unknown;
-            if (Array.isArray(updatedRows) && updatedRows.length > 0) {
-              if (epochAtStart === getStoreSessionEpoch()) {
-                bumpLaporanConfirmedCommitSeq();
-                state.laporanKegiatanRumah = mergedRows;
-                lastKeySyncAt.set('laporanKegiatanRumah', Date.now());
-                writeStateToLocalStorage(state);
-              }
-              removePendingLaporanByKey(naturalKey);
-              return canonical;
-            }
-            lastError = 'Konflik versi data laporan (updated_at berubah), mencoba ulang...';
-          } else {
-            lastError = await parseSupabaseRestError(patchNullRes);
-            if (
-              patchNullRes.status === 402 ||
-              isPaymentRequiredError(patchNullRes.status, lastError)
-            ) {
-              tripSupabasePaymentBlock(lastError);
-              return saveOfflineLaporanFallback(state, delta, options);
-            }
-            const retryable =
-              patchNullRes.status === 408 ||
-              patchNullRes.status === 409 ||
-              patchNullRes.status === 429 ||
-              patchNullRes.status >= 500;
-            if (!retryable) {
-              console.warn(
-                '[Liburan] Simpan laporan ke Supabase gagal, menggunakan antrean lokal:',
-                lastError
-              );
-              return saveOfflineLaporanFallback(state, delta, options);
-            }
-          }
-        } else {
-          // Row belum ada -> insert aman dengan on_conflict=key & ignore-duplicates
-          const insertRes = await fetchWithLaporanWriteTimeout(`${SUPABASE_REST_URL}?on_conflict=key`, {
-            method: 'POST',
-            cache: 'no-store',
-            headers: buildSupabaseRestHeaders({
-              'Content-Type': 'application/json',
-              Prefer: 'resolution=ignore-duplicates,return=representation',
-            }),
-            body: JSON.stringify({
-              key: 'laporanKegiatanRumah',
-              data: mergedRows,
-              updated_at: nextUpdatedAt,
-            }),
-          });
-          if (insertRes.ok) {
-            const inserted = (await insertRes.json().catch(() => [])) as unknown;
-            if (Array.isArray(inserted) && inserted.length > 0) {
-              if (epochAtStart === getStoreSessionEpoch()) {
-                bumpLaporanConfirmedCommitSeq();
-                state.laporanKegiatanRumah = mergedRows;
-                lastKeySyncAt.set('laporanKegiatanRumah', Date.now());
-                writeStateToLocalStorage(state);
-              }
-              removePendingLaporanByKey(naturalKey);
-              return canonical;
-            }
-            lastError = 'Konflik inisialisasi data laporan, mencoba ulang...';
-          } else {
-            lastError = await parseSupabaseRestError(insertRes);
-            if (insertRes.status === 402 || isPaymentRequiredError(insertRes.status, lastError)) {
-              tripSupabasePaymentBlock(lastError);
-              return saveOfflineLaporanFallback(state, delta, options);
-            }
-            const retryable =
-              insertRes.status === 408 ||
-              insertRes.status === 409 ||
-              insertRes.status === 429 ||
-              insertRes.status >= 500;
-            if (!retryable) {
-              console.warn(
-                '[Liburan] Simpan laporan ke Supabase gagal, menggunakan antrean lokal:',
-                lastError
-              );
-              return saveOfflineLaporanFallback(state, delta, options);
-            }
-          }
-        }
-      } catch (err) {
-        if (err instanceof BackendHttpError) throw err;
-        lastError = formatSupabaseError(err);
-        if (isPaymentRequiredError(undefined, err)) {
-          tripSupabasePaymentBlock(lastError);
-        }
-        // Timeout / abort / CORS / network error -> langsung fallback lokal dalam 1 percobaan
-        console.warn(
-          `[Liburan] Simpan laporan ke Supabase terputus (${lastError}). Disimpan ke snapshot lokal & antrean.`
-        );
-        return saveOfflineLaporanFallback(state, delta, options);
-      }
-
-      if (attempt < maxAttempts - 1) {
-        await delayMs(90 + Math.floor(Math.random() * 160) + attempt * 140);
-      }
+    const fetchRes = await fetchD1CollectionByKey('laporanKegiatanRumah');
+    if (!fetchRes.ok) {
+      console.warn(
+        `[Liburan D1] Baca laporan pra-tulis gagal (${fetchRes.error || fetchRes.status}). Menggunakan fallback lokal.`
+      );
+      return saveOfflineLaporanFallback(state, delta, options);
     }
 
+    const serverData =
+      fetchRes.exists && fetchRes.row ? parseRowDataValue(fetchRes.row.data) : [];
+    const { mergedRows, canonical } = mergeLaporanDeltaIntoArray(serverData, delta, options);
+
+    const saveRes = await saveD1Collection('laporanKegiatanRumah', mergedRows);
+    if (!saveRes.ok) {
+      console.warn(
+        `[Liburan D1] Simpan laporan ke /api/collections/laporanKegiatanRumah gagal (${saveRes.error || saveRes.status}). Menggunakan antrean lokal.`
+      );
+      return saveOfflineLaporanFallback(state, delta, options);
+    }
+
+    if (epochAtStart === getStoreSessionEpoch()) {
+      bumpLaporanConfirmedCommitSeq();
+      state.laporanKegiatanRumah = mergedRows;
+      lastKeySyncAt.set('laporanKegiatanRumah', Date.now());
+      writeStateToLocalStorage(state);
+    }
+    removePendingLaporanByKey(naturalKey);
+    return canonical;
+  } catch (err) {
+    if (err instanceof BackendHttpError) throw err;
     console.warn(
-      `[Liburan] Sinkronisasi laporan ke Supabase gagal (${lastError}). Disimpan ke snapshot lokal & antrean.`
+      '[Liburan D1] Simpan laporan terputus. Disimpan ke snapshot lokal & antrean:',
+      err instanceof Error ? err.message : String(err)
     );
     return saveOfflineLaporanFallback(state, delta, options);
   } finally {
@@ -784,7 +618,7 @@ export async function handleSantriRoutes<T>(
   // -------------------------------------------------------------------------
 
   if (method === 'GET' && route === '/overview') {
-    await refreshAllFromSupabaseIfStale(store, query.get('refresh') === '1', false);
+    void refreshAllFromSupabaseIfStale(store, query.get('refresh') === '1', false);
     const scopedIds = getScopedSantriIds(user);
 
     const visibleSantri = scopedIds
@@ -2817,7 +2651,7 @@ export async function handleSantriRoutes<T>(
       }
     }
 
-    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
+    if (isD1ProxyConfigured()) {
       const keysToRefresh =
         d1LoadedRows.length > 0
           ? ['kegiatanRumahMaster', 'modeLiburan', 'users', 'santri']
@@ -2825,7 +2659,7 @@ export async function handleSantriRoutes<T>(
       const readRes = await refreshCollectionsFromSupabase(store, keysToRefresh, false);
       if (!readRes.ok) {
         console.warn(
-          '[Liburan] Gagal memuat data laporan terbaru dari Supabase, menggunakan snapshot lokal:',
+          '[Liburan D1] Gagal memuat data laporan terbaru dari D1, menggunakan snapshot lokal:',
           readRes.error || readRes.status
         );
       }
@@ -3313,9 +3147,9 @@ export async function handleSantriRoutes<T>(
       }
     }
 
-    // Tarik hanya koleksi relevan (bukan seluruh koleksi besar) sebelum validasi & merge CAS.
+    // Tarik hanya koleksi relevan dari D1 sebelum validasi & simpan.
     let preSaveRefreshFailed = false;
-    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
+    if (isD1ProxyConfigured()) {
       const readRes = await refreshCollectionsFromSupabase(
         store,
         ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan', 'users', 'santri'],
@@ -3323,14 +3157,8 @@ export async function handleSantriRoutes<T>(
       );
       if (!readRes.ok) {
         preSaveRefreshFailed = true;
-        if (
-          readRes.status === 402 ||
-          isPaymentRequiredError(readRes.status, readRes.error)
-        ) {
-          tripSupabasePaymentBlock(readRes.error);
-        }
         console.warn(
-          '[Liburan] Refresh pra-simpan Supabase gagal, langsung menggunakan fallback lokal:',
+          '[Liburan D1] Refresh pra-simpan D1 gagal, langsung menggunakan fallback lokal:',
           readRes.error || readRes.status
         );
       }

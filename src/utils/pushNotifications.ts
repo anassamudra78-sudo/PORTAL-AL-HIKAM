@@ -6,17 +6,12 @@ import {
   subscribeFcmForegroundMessages,
 } from '../lib/firebase';
 import {
-  SUPABASE_ANON_KEY,
-  SUPABASE_URL,
-  getSupabaseClient,
-  isPaymentRequiredError,
-  isSupabasePaymentBlocked,
-  tripSupabasePaymentBlock,
-} from '../lib/supabaseClient';
+  deleteD1FcmToken,
+  fetchD1FcmTokens,
+  isD1ProxyConfigured,
+  upsertD1FcmToken,
+} from '../services/d1Client';
 
-const SUPABASE_REST_URL = `${SUPABASE_URL}/rest/v1/portal_collections`;
-const SUPABASE_FCM_TOKENS_REST_URL = `${SUPABASE_URL}/rest/v1/fcm_tokens`;
-const DEVICE_TOKENS_KEY = 'deviceTokens';
 const FCM_TOKEN_CACHE_STORAGE_KEY = 'alhikam_fcm_device_token';
 export const FCM_TOKEN_UPDATED_EVENT = 'alhikam:fcm-token-updated';
 export const FCM_FOREGROUND_MESSAGE_EVENT = 'alhikam:fcm-foreground-message';
@@ -194,363 +189,34 @@ function formatErrorMessage(err: unknown): string {
   return String(err);
 }
 
-function buildRestHeaders(extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = {
-    apikey: SUPABASE_ANON_KEY,
-    Accept: 'application/json',
-    ...extra,
-  };
-  if (SUPABASE_ANON_KEY.startsWith('eyJ')) {
-    headers.Authorization = `Bearer ${SUPABASE_ANON_KEY}`;
-  }
-  return headers;
-}
-
 async function fetchExistingDeviceTokens(options?: {
   throwOnError?: boolean;
 }): Promise<Array<DeviceTokenRecord | string>> {
-  if (isSupabasePaymentBlocked()) return [];
-  const throwOnError = Boolean(options?.throwOnError);
-  try {
-    const supabase = getSupabaseClient();
-    if (supabase) {
-      const { data: row, error, status } = await supabase
-        .from('portal_collections')
-        .select('key, data')
-        .eq('key', DEVICE_TOKENS_KEY)
-        .maybeSingle();
-
-      if (error) {
-        if (isPaymentRequiredError(status, error)) {
-          tripSupabasePaymentBlock(formatErrorMessage(error));
-          return [];
-        }
-        console.error('[FCM CLIENT REGISTER ERROR]: Gagal membaca deviceTokens:', error);
-        if (throwOnError) {
-          throw new Error(`Supabase select deviceTokens gagal: ${formatErrorMessage(error)}`);
-        }
-        return [];
-      }
-      const rawData = row?.data;
-      const parsed =
-        typeof rawData === 'string'
-          ? (JSON.parse(rawData) as unknown)
-          : rawData;
-      return Array.isArray(parsed) ? (parsed as Array<DeviceTokenRecord | string>) : [];
-    }
-
-    const res = await fetch(
-      `${SUPABASE_REST_URL}?select=key,data&key=eq.${encodeURIComponent(DEVICE_TOKENS_KEY)}`,
-      {
-        headers: buildRestHeaders(),
-      }
-    );
-    if (!res.ok) {
-      const errText = await res.text().catch(() => res.statusText);
-      if (res.status === 402 || isPaymentRequiredError(res.status, errText)) {
-        tripSupabasePaymentBlock(errText || res.statusText);
-        return [];
-      }
-      if (throwOnError) {
-        throw new Error(`Supabase GET deviceTokens (${res.status}): ${errText || res.statusText}`);
-      }
-      return [];
-    }
-    const rows = (await res.json()) as Array<{ key?: unknown; data?: unknown }>;
-    if (!Array.isArray(rows) || rows.length === 0) return [];
-    const rawData = rows[0]?.data;
-    const parsed =
-      typeof rawData === 'string'
-        ? (JSON.parse(rawData) as unknown)
-        : rawData;
-    return Array.isArray(parsed) ? (parsed as Array<DeviceTokenRecord | string>) : [];
-  } catch (err) {
-    if (isPaymentRequiredError(undefined, err)) {
-      tripSupabasePaymentBlock(formatErrorMessage(err));
-      return [];
-    }
-    console.error('[FCM CLIENT REGISTER ERROR]: Gagal membaca deviceTokens:', err);
-    if (throwOnError) {
-      throw err instanceof Error ? err : new Error(formatErrorMessage(err));
-    }
-    return [];
-  }
-}
-
-async function upsertDeviceTokensCollection(
-  updatedTokens: Array<DeviceTokenRecord | string>
-): Promise<boolean> {
-  if (isSupabasePaymentBlocked()) return false;
-  const updatedAt = new Date().toISOString();
-  const supabase = getSupabaseClient();
-  if (supabase) {
-    const { error, status } = await supabase.from('portal_collections').upsert(
-      {
-        key: DEVICE_TOKENS_KEY,
-        data: updatedTokens,
-        updated_at: updatedAt,
-      },
-      { onConflict: 'key' }
-    );
-    if (error) {
-      if (isPaymentRequiredError(status, error)) {
-        tripSupabasePaymentBlock(formatErrorMessage(error));
-        return false;
-      }
-      console.error(
-        '[FCM CLIENT REGISTER ERROR]: Gagal upsert deviceTokens ke portal_collections:',
-        error
-      );
-      throw new Error(`Supabase upsert deviceTokens gagal: ${formatErrorMessage(error)}`);
-    }
-    return true;
-  }
-
-  const res = await fetch(`${SUPABASE_REST_URL}?on_conflict=key`, {
-    method: 'POST',
-    headers: buildRestHeaders({
-      'Content-Type': 'application/json',
-      Prefer: 'resolution=merge-duplicates,return=representation',
-    }),
-    body: JSON.stringify({
-      key: DEVICE_TOKENS_KEY,
-      data: updatedTokens,
-      updated_at: updatedAt,
-    }),
-  });
+  if (!isD1ProxyConfigured()) return [];
+  const res = await fetchD1FcmTokens();
   if (!res.ok) {
-    const errText = await res.text().catch(() => res.statusText);
-    if (res.status === 402 || isPaymentRequiredError(res.status, errText)) {
-      tripSupabasePaymentBlock(errText || res.statusText);
-      return false;
+    console.error('[FCM D1]: Gagal membaca /api/fcm-tokens:', res.error || res.status);
+    if (options?.throwOnError) {
+      throw new Error(res.error || 'Gagal membaca daftar token FCM dari D1.');
     }
-    console.error(
-      '[FCM CLIENT REGISTER ERROR]: Respons REST upsert portal_collections gagal:',
-      res.status,
-      errText
-    );
-    throw new Error(
-      `Supabase REST upsert deviceTokens (${res.status}): ${errText || res.statusText}`
-    );
-  }
-  return true;
-}
-
-interface BackupFcmTokenRow {
-  user_id?: unknown;
-  role?: unknown;
-  token?: unknown;
-}
-
-const FCM_TOKENS_AUTH_BLOCK_STORAGE_KEY = 'alhikam_fcm_tokens_auth_blocked_until';
-const FCM_TOKENS_AUTH_BLOCK_TTL_MS = 30 * 60 * 1000; // 30 menit
-let fcmTokensAuthBlockedUntil = 0;
-let fcmTokensAuthWarned = false;
-let lastSyncedBackupFcmSignature = '';
-
-function getFcmTokensBlockKey(): string {
-  const keyTail = (SUPABASE_ANON_KEY || '').trim().slice(-8) || 'anon';
-  return `${FCM_TOKENS_AUTH_BLOCK_STORAGE_KEY}:${keyTail}`;
-}
-
-function hasValidFcmBackupAuthConfig(): boolean {
-  const url = (SUPABASE_URL || '').trim();
-  const key = (SUPABASE_ANON_KEY || '').trim();
-  if (!url || !key) return false;
-  if (key === 'undefined' || key === 'null' || key.toLowerCase().includes('placeholder')) {
-    return false;
-  }
-  return true;
-}
-
-function isFcmTokensBackupBlocked(): boolean {
-  if (isSupabasePaymentBlocked()) return true;
-  if (!hasValidFcmBackupAuthConfig()) return true;
-  const now = Date.now();
-  if (fcmTokensAuthBlockedUntil > now) return true;
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = window.sessionStorage.getItem(getFcmTokensBlockKey());
-      if (stored) {
-        const until = Number(stored);
-        if (Number.isFinite(until) && until > now) {
-          fcmTokensAuthBlockedUntil = until;
-          return true;
-        }
-        window.sessionStorage.removeItem(getFcmTokensBlockKey());
-      }
-    } catch {
-      // Abaikan error sessionStorage
-    }
-  }
-  return false;
-}
-
-function isFcmAuthDeniedError(status: number | undefined, error: unknown): boolean {
-  if (status === 401 || status === 402 || status === 403) return true;
-  if (isPaymentRequiredError(status, error)) return true;
-  if (error && typeof error === 'object') {
-    const e = error as { code?: unknown; message?: unknown };
-    const code = typeof e.code === 'string' ? e.code.trim().toUpperCase() : '';
-    if (code === '42501' || code === 'PGRST301') return true;
-    const msg = typeof e.message === 'string' ? e.message.toLowerCase() : '';
-    if (
-      msg.includes('permission denied') ||
-      msg.includes('unauthorized') ||
-      msg.includes('row-level security') ||
-      msg.includes('jwt') ||
-      msg.includes('401') ||
-      msg.includes('402')
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function tripFcmTokensAuthBlock(status: number | undefined, error: unknown): void {
-  const isPaymentError = status === 402 || isPaymentRequiredError(status, error);
-  if (isPaymentError) {
-    tripSupabasePaymentBlock(formatErrorMessage(error));
-  }
-  const until = Date.now() + FCM_TOKENS_AUTH_BLOCK_TTL_MS;
-  fcmTokensAuthBlockedUntil = until;
-  if (typeof window !== 'undefined') {
-    try {
-      window.sessionStorage.setItem(getFcmTokensBlockKey(), String(until));
-    } catch {
-      // Abaikan error sessionStorage
-    }
-  }
-  if (!fcmTokensAuthWarned) {
-    fcmTokensAuthWarned = true;
-    const detail = formatErrorMessage(error);
-    console.warn(
-      `[FCM] Akses tabel backup fcm_tokens ditolak (${status ?? '401/402/403'}: ${detail}). Retry dihentikan sementara.`
-    );
-  }
-}
-
-async function fetchBackupFcmTokens(): Promise<BackupFcmTokenRow[]> {
-  if (isFcmTokensBackupBlocked()) return [];
-  try {
-    const supabase = getSupabaseClient();
-    if (supabase) {
-      const { data, error, status } = await supabase
-        .from('fcm_tokens')
-        .select('user_id, role, token')
-        .limit(500);
-      if (error) {
-        if (isFcmAuthDeniedError(status, error)) {
-          tripFcmTokensAuthBlock(status, error);
-          return [];
-        }
-        console.warn('[FCM] Fallback select fcm_tokens dilewati:', error.message);
-        return [];
-      }
-      return Array.isArray(data) ? (data as BackupFcmTokenRow[]) : [];
-    }
-
-    const res = await fetch(
-      `${SUPABASE_FCM_TOKENS_REST_URL}?select=user_id,role,token&limit=500`,
-      { headers: buildRestHeaders() }
-    );
-    if (!res.ok) {
-      if (res.status === 401 || res.status === 402 || res.status === 403) {
-        tripFcmTokensAuthBlock(
-          res.status,
-          res.statusText || (res.status === 402 ? 'Payment Required' : 'Unauthorized')
-        );
-      }
-      return [];
-    }
-    const rows = (await res.json()) as BackupFcmTokenRow[];
-    return Array.isArray(rows) ? rows : [];
-  } catch (err) {
-    if (isPaymentRequiredError(undefined, err)) {
-      tripFcmTokensAuthBlock(402, err);
-      return [];
-    }
-    console.warn('[FCM] Fallback select fcm_tokens gagal:', err);
     return [];
   }
-}
-
-async function deleteBackupFcmToken(token: string): Promise<void> {
-  const cleanToken = token.trim();
-  if (!cleanToken) return;
-  lastSyncedBackupFcmSignature = '';
-  if (isFcmTokensBackupBlocked()) return;
-  try {
-    const supabase = getSupabaseClient();
-    if (supabase) {
-      const { error, status } = await supabase.from('fcm_tokens').delete().eq('token', cleanToken);
-      if (error) {
-        if (isFcmAuthDeniedError(status, error)) {
-          tripFcmTokensAuthBlock(status, error);
-          return;
-        }
-        console.warn('[FCM] Backup delete fcm_tokens dilewati:', error.message);
-      }
-      return;
-    }
-
-    const res = await fetch(
-      `${SUPABASE_FCM_TOKENS_REST_URL}?token=eq.${encodeURIComponent(cleanToken)}`,
-      {
-        method: 'DELETE',
-        headers: buildRestHeaders(),
-      }
-    );
-    if (!res.ok) {
-      if (res.status === 401 || res.status === 402 || res.status === 403) {
-        tripFcmTokensAuthBlock(
-          res.status,
-          res.statusText || (res.status === 402 ? 'Payment Required' : 'Unauthorized')
-        );
-        return;
-      }
-      console.warn('[FCM] Backup REST delete fcm_tokens gagal:', res.status);
-    }
-  } catch (err) {
-    if (isPaymentRequiredError(undefined, err)) {
-      tripFcmTokensAuthBlock(402, err);
-      return;
-    }
-    console.warn('[FCM] Backup delete fcm_tokens gagal:', err);
-  }
-}
-
-async function upsertBackupFcmTokensTable(record: DeviceTokenRecord): Promise<void> {
-  if (!isRealFcmToken(record.token) || !record.userId?.trim()) return;
-  if (isFcmTokensBackupBlocked()) return;
-  const signature = `${record.userId}::${record.role}::${record.token}`;
-  if (lastSyncedBackupFcmSignature === signature) return;
-
-  try {
-    const supabase = getSupabaseClient();
-    if (!supabase) return;
-    const { error, status } = await supabase.from('fcm_tokens').upsert(
-      {
-        user_id: record.userId,
-        role: record.role,
-        token: record.token,
-        updated_at: record.updatedAt,
-      },
-      { onConflict: 'token' }
-    );
-    if (error) {
-      if (isFcmAuthDeniedError(status, error)) {
-        tripFcmTokensAuthBlock(status, error);
-        return;
-      }
-      console.warn('[FCM] Backup upsert fcm_tokens dilewati:', error.message);
-      return;
-    }
-    lastSyncedBackupFcmSignature = signature;
-  } catch (err) {
-    console.warn('[FCM] Backup upsert fcm_tokens gagal:', err);
-  }
+  return res.tokens.map((t) => ({
+    token: t.token,
+    fcm_token: t.fcm_token || t.token,
+    userId: t.userId || t.user_id || '',
+    userName: t.userName ?? t.nama ?? t.name,
+    nama: t.nama ?? t.userName ?? t.name,
+    name: t.name ?? t.userName ?? t.nama,
+    role: t.role || '',
+    ...(Array.isArray(t.roles) ? { roles: t.roles } : {}),
+    ...(Array.isArray(t.linkedSantriIds) ? { linkedSantriIds: t.linkedSantriIds } : {}),
+    platform:
+      t.platform === 'android-apk' || t.platform === 'web-ios' || t.platform === 'web-fcm'
+        ? t.platform
+        : 'web-fcm',
+    updatedAt: t.updatedAt || t.updated_at || new Date().toISOString(),
+  }));
 }
 
 async function saveDeviceTokenToSupabase(record: DeviceTokenRecord): Promise<boolean> {
@@ -586,17 +252,16 @@ async function saveDeviceTokenToSupabase(record: DeviceTokenRecord): Promise<boo
     updatedAt: nowIso,
   };
 
-  const existing = await fetchExistingDeviceTokens({ throwOnError: true });
-  const filtered = existing.filter((item) => {
-    const existingToken = extractRecordToken(item);
-    if (!isRealFcmToken(existingToken)) return false;
-    if (existingToken === normalizedRecord.token) return false;
-    return true;
-  });
-  const updatedTokens = [normalizedRecord, ...filtered].slice(0, 500);
-  await upsertDeviceTokensCollection(updatedTokens);
   cacheDeviceTokenLocally(normalizedRecord);
-  await upsertBackupFcmTokensTable(normalizedRecord);
+  if (!isD1ProxyConfigured()) {
+    return true;
+  }
+
+  const res = await upsertD1FcmToken(normalizedRecord);
+  if (!res.ok) {
+    console.error('[FCM D1]: Gagal menyimpan token ke /api/fcm-tokens:', res.error || res.status);
+    throw new Error(res.error || 'Gagal menyimpan token FCM ke D1.');
+  }
   return true;
 }
 
@@ -681,39 +346,6 @@ export async function fetchMatchedDeviceTokensForRoles(
       if (!isRealFcmToken(tok)) continue;
       if (matchesEntry(item)) {
         matchedTokens.push(tok);
-      }
-    }
-
-    if (matchedTokens.length === 0) {
-      const backupRows = await fetchBackupFcmTokens();
-      if (hasPrivateTarget) {
-        for (const row of backupRows) {
-          const tok = extractRecordToken(row);
-          if (!isRealFcmToken(tok)) continue;
-          const rowUserId = typeof row.user_id === 'string' ? row.user_id.trim() : '';
-          if (rowUserId && targetUserSet.has(rowUserId)) {
-            matchedTokens.push(tok);
-          }
-        }
-        if (matchedTokens.length === 0 && normalizedTargets.length > 0) {
-          for (const row of backupRows) {
-            const tok = extractRecordToken(row);
-            if (!isRealFcmToken(tok)) continue;
-            const rowRole = typeof row.role === 'string' ? row.role.trim().toLowerCase() : '';
-            if (rowRole && normalizedTargets.includes(rowRole)) {
-              matchedTokens.push(tok);
-            }
-          }
-        }
-      } else {
-        for (const row of backupRows) {
-          const tok = extractRecordToken(row);
-          if (!isRealFcmToken(tok)) continue;
-          const rowRole = typeof row.role === 'string' ? row.role.trim().toLowerCase() : '';
-          if (normalizedTargets.length === 0 || (rowRole && normalizedTargets.includes(rowRole))) {
-            matchedTokens.push(tok);
-          }
-        }
       }
     }
 
@@ -1042,17 +674,8 @@ export async function removeDeviceFcmTokenOnLogout(): Promise<void> {
     const token = (cached?.token || cached?.fcm_token || '').trim();
     window.localStorage.removeItem(FCM_TOKEN_CACHE_STORAGE_KEY);
     window.dispatchEvent(new CustomEvent(FCM_TOKEN_UPDATED_EVENT, { detail: null }));
-    if (!token) return;
-
-    const existing = await fetchExistingDeviceTokens();
-    const remaining = existing.filter((item) => {
-      const existingToken = extractRecordToken(item);
-      return Boolean(existingToken && existingToken !== token);
-    });
-    if (remaining.length !== existing.length) {
-      await upsertDeviceTokensCollection(remaining);
-    }
-    await deleteBackupFcmToken(token);
+    if (!token || !isD1ProxyConfigured()) return;
+    await deleteD1FcmToken(token);
   } catch (err) {
     console.warn('Gagal menghapus token FCM saat logout:', err);
   }

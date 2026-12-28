@@ -100,7 +100,8 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
     return () => window.clearInterval(timer);
   }, []);
 
-  const jakartaNow = useMemo(() => getJakartaNowParts(now), [now]);
+  const nowMinuteKey = Math.floor(now.getTime() / 60_000);
+  const jakartaNow = useMemo(() => getJakartaNowParts(now), [nowMinuteKey]);
   const prayerSchedule = usePrayerSchedule(now);
   const isModeLiburanAktif = liburanData?.config.statusEfektif === 'aktif';
 
@@ -199,7 +200,10 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
 
     // 5. Pengumuman & Edaran (Khusus yang ditayangkan manual via sakelar showInTicker === true & sesuai portal)
     const optedInAnnouncements = safePengumumanList.filter(
-      (p) => p && p.showInTicker === true && isAnnouncementVisibleInPortal(p, portalRole, now.getTime())
+      (p) =>
+        p &&
+        p.showInTicker === true &&
+        isAnnouncementVisibleInPortal(p, portalRole, nowMinuteKey * 60_000)
     );
     for (const pgm of optedInAnnouncements) {
       const cleanBody = (pgm.isi || '').replace(/\s+/g, ' ').trim();
@@ -242,7 +246,7 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
     liburanData,
     safePengumumanList,
     tickerConfig,
-    now,
+    nowMinuteKey,
   ]);
 
   // Ukur lebar set pertama agar animasi CSS translate3d(-50%) seamless di layar HP maupun tablet

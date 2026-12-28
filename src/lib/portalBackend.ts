@@ -76,7 +76,9 @@ export async function dispatchPortalRequest<T>(
     route !== '/admin/audit-logs' &&
     route !== '/ticker-config'
   ) {
-    await refreshAllFromSupabaseIfStale(store, query.get('refresh') === '1', false);
+    // Stale-while-revalidate: langsung proses dari localStorage tanpa menunggu jaringan,
+    // sinkronisasi Cloudflare D1 dijalankan non-blocking di latar belakang (timeout 5 detik).
+    void refreshAllFromSupabaseIfStale(store, query.get('refresh') === '1', false);
   }
 
   const baseCtx = { store, method, route, query, body };

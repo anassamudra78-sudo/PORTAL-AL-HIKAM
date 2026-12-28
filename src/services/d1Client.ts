@@ -847,3 +847,483 @@ export async function flushD1PendingQueue(): Promise<{ flushed: number; remainin
 
   return flushInFlightPromise;
 }
+
+// =========================================================================
+// PUBLIC API — COLLECTIONS (/api/collections)
+// =========================================================================
+
+export interface D1CollectionRow {
+  key: string;
+  data: unknown;
+  updated_at?: string;
+}
+
+export interface D1CollectionsReadResult {
+  ok: boolean;
+  rows: D1CollectionRow[];
+  status?: number;
+  error?: string;
+}
+
+export interface D1CollectionSingleResult {
+  ok: boolean;
+  exists: boolean;
+  row: D1CollectionRow | null;
+  status?: number;
+  error?: string;
+}
+
+export interface D1CollectionWriteResult {
+  ok: boolean;
+  status?: number;
+  error?: string;
+}
+
+function parseMaybeJson(raw: unknown): unknown {
+  if (typeof raw !== 'string') return raw;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return raw;
+  }
+}
+
+function normalizeCollectionRowsPayload(payload: unknown): D1CollectionRow[] {
+  if (!payload) return [];
+  if (Array.isArray(payload)) {
+    return payload
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item) => ({
+        key: typeof item.key === 'string' ? item.key.trim() : '',
+        data: parseMaybeJson(item.data),
+        ...(typeof item.updated_at === 'string' ? { updated_at: item.updated_at } : {}),
+      }))
+      .filter((r) => Boolean(r.key));
+  }
+  if (typeof payload === 'object') {
+    const obj = payload as Record<string, unknown>;
+    for (const field of ['rows', 'data', 'items', 'results']) {
+      if (Array.isArray(obj[field])) {
+        return normalizeCollectionRowsPayload(obj[field]);
+      }
+    }
+    if (obj.collections && typeof obj.collections === 'object' && !Array.isArray(obj.collections)) {
+      return Object.entries(obj.collections as Record<string, unknown>).map(([k, v]) => ({
+        key: k,
+        data: parseMaybeJson(v),
+      }));
+    }
+    // Plain map { [collectionKey]: data } (ignore metadata-only keys)
+    const metaKeys = new Set(['ok', 'success', 'status', 'error', 'message', 'count', 'total']);
+    const entries = Object.entries(obj).filter(([k]) => !metaKeys.has(k));
+    if (entries.length > 0 && entries.every(([k]) => typeof k === 'string' && k.length > 0)) {
+      return entries.map(([k, v]) => {
+        if (v && typeof v === 'object' && !Array.isArray(v) && 'data' in (v as Record<string, unknown>)) {
+          const inner = v as { data?: unknown; updated_at?: unknown };
+          return {
+            key: k,
+            data: parseMaybeJson(inner.data),
+            ...(typeof inner.updated_at === 'string' ? { updated_at: inner.updated_at } : {}),
+          };
+        }
+        return { key: k, data: parseMaybeJson(v) };
+      });
+    }
+  }
+  return [];
+}
+
+/**
+ * GET /api/collections (semua koleksi atau terfilter ?keys=a,b,c)
+ */
+export async function fetchD1Collections(keys?: string[]): Promise<D1CollectionsReadResult> {
+  if (!isD1ProxyConfigured()) {
+    return {
+      ok: false,
+      rows: [],
+      error: 'VITE_PROXY_KEY belum dikonfigurasi.',
+    };
+  }
+
+  const uniqueKeys = Array.isArray(keys)
+    ? Array.from(new Set(keys.map((k) => k.trim()).filter(Boolean)))
+    : [];
+  const qs = uniqueKeys.length > 0 ? `?keys=${encodeURIComponent(uniqueKeys.join(','))}` : '';
+  const url = `${getD1ProxyBaseUrl()}/api/collections${qs}`;
+
+  try {
+    const res = await fetchWithTimeout(url, {
+      method: 'GET',
+      headers: buildHeaders(false),
+    });
+    if (!isSuccessHttpStatus(res.status)) {
+      const errText = await res.text().catch(() => res.statusText);
+      console.error(
+        `[D1 Collections] GET gagal (${res.status}) ${url}:`,
+        errText || res.statusText
+      );
+      return {
+        ok: false,
+        rows: [],
+        status: res.status,
+        error: `D1 proxy HTTP ${res.status}: ${errText || res.statusText}`,
+      };
+    }
+    const json = (await res.json().catch(() => null)) as unknown;
+    const rows = normalizeCollectionRowsPayload(json);
+    return { ok: true, rows, status: res.status };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Koneksi D1 collections gagal.';
+    console.error(`[D1 Collections] GET error ${url}:`, msg);
+    return { ok: false, rows: [], error: msg };
+  }
+}
+
+/**
+ * GET /api/collections/:key
+ */
+export async function fetchD1CollectionByKey(key: string): Promise<D1CollectionSingleResult> {
+  const cleanKey = (key || '').trim();
+  if (!cleanKey) {
+    return { ok: false, exists: false, row: null, error: 'Key koleksi kosong.' };
+  }
+  if (!isD1ProxyConfigured()) {
+    return {
+      ok: false,
+      exists: false,
+      row: null,
+      error: 'VITE_PROXY_KEY belum dikonfigurasi.',
+    };
+  }
+
+  const url = `${getD1ProxyBaseUrl()}/api/collections/${encodeURIComponent(cleanKey)}`;
+  try {
+    const res = await fetchWithTimeout(url, {
+      method: 'GET',
+      headers: buildHeaders(false),
+    });
+    if (res.status === 404) {
+      return { ok: true, exists: false, row: null, status: 404 };
+    }
+    if (!isSuccessHttpStatus(res.status)) {
+      const errText = await res.text().catch(() => res.statusText);
+      console.error(
+        `[D1 Collections] GET :key gagal (${res.status}) ${url}:`,
+        errText || res.statusText
+      );
+      return {
+        ok: false,
+        exists: false,
+        row: null,
+        status: res.status,
+        error: `D1 proxy HTTP ${res.status}: ${errText || res.statusText}`,
+      };
+    }
+    const json = (await res.json().catch(() => null)) as unknown;
+    if (json === null || json === undefined) {
+      return { ok: true, exists: false, row: null, status: res.status };
+    }
+    if (typeof json === 'object' && !Array.isArray(json)) {
+      const obj = json as { key?: unknown; data?: unknown; updated_at?: unknown };
+      if ('data' in obj) {
+        return {
+          ok: true,
+          exists: obj.data !== null && obj.data !== undefined,
+          row: {
+            key: typeof obj.key === 'string' && obj.key.trim() ? obj.key.trim() : cleanKey,
+            data: parseMaybeJson(obj.data),
+            ...(typeof obj.updated_at === 'string' ? { updated_at: obj.updated_at } : {}),
+          },
+          status: res.status,
+        };
+      }
+    }
+    return {
+      ok: true,
+      exists: true,
+      row: { key: cleanKey, data: parseMaybeJson(json) },
+      status: res.status,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Koneksi D1 collection gagal.';
+    console.error(`[D1 Collections] GET :key error ${url}:`, msg);
+    return { ok: false, exists: false, row: null, error: msg };
+  }
+}
+
+/**
+ * PUT /api/collections/:key (body: { data }), fallback ke POST bila Worker mengembalikan 405.
+ */
+export async function saveD1Collection(
+  key: string,
+  data: unknown
+): Promise<D1CollectionWriteResult> {
+  const cleanKey = (key || '').trim();
+  if (!cleanKey) {
+    return { ok: false, error: 'Key koleksi kosong.' };
+  }
+  if (!isD1ProxyConfigured()) {
+    return { ok: false, error: 'VITE_PROXY_KEY belum dikonfigurasi.' };
+  }
+
+  const url = `${getD1ProxyBaseUrl()}/api/collections/${encodeURIComponent(cleanKey)}`;
+  const body = JSON.stringify({ data });
+
+  for (const method of ['PUT', 'POST'] as const) {
+    try {
+      const res = await fetchWithTimeout(url, {
+        method,
+        headers: buildHeaders(true),
+        body,
+      });
+      if (isSuccessHttpStatus(res.status)) {
+        return { ok: true, status: res.status };
+      }
+      if (method === 'PUT' && res.status === 405) {
+        continue;
+      }
+      const errText = await res.text().catch(() => res.statusText);
+      console.error(
+        `[D1 Collections] ${method} gagal (${res.status}) ${url}:`,
+        errText || res.statusText
+      );
+      return {
+        ok: false,
+        status: res.status,
+        error: `D1 proxy HTTP ${res.status}: ${errText || res.statusText}`,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menyimpan ke D1 collections.';
+      console.error(`[D1 Collections] ${method} error ${url}:`, msg);
+      return { ok: false, error: msg };
+    }
+  }
+  return { ok: false, error: `D1 proxy menolak PUT/POST untuk koleksi ${cleanKey}.` };
+}
+
+// =========================================================================
+// PUBLIC API — FCM TOKENS (/api/fcm-tokens)
+// =========================================================================
+
+export interface D1FcmTokenRecord {
+  token: string;
+  fcm_token?: string;
+  userId?: string;
+  user_id?: string;
+  userName?: string;
+  nama?: string;
+  name?: string;
+  role?: string;
+  roles?: string[];
+  linkedSantriIds?: string[];
+  platform?: string;
+  updatedAt?: string;
+  updated_at?: string;
+}
+
+export async function fetchD1FcmTokens(): Promise<{
+  ok: boolean;
+  tokens: D1FcmTokenRecord[];
+  status?: number;
+  error?: string;
+}> {
+  if (!isD1ProxyConfigured()) {
+    return { ok: false, tokens: [], error: 'VITE_PROXY_KEY belum dikonfigurasi.' };
+  }
+  const url = `${getD1ProxyBaseUrl()}/api/fcm-tokens`;
+  try {
+    const res = await fetchWithTimeout(url, {
+      method: 'GET',
+      headers: buildHeaders(false),
+    });
+    if (!isSuccessHttpStatus(res.status)) {
+      const errText = await res.text().catch(() => res.statusText);
+      console.error(
+        `[D1 FCM] GET gagal (${res.status}) ${url}:`,
+        errText || res.statusText
+      );
+      return {
+        ok: false,
+        tokens: [],
+        status: res.status,
+        error: `D1 proxy HTTP ${res.status}: ${errText || res.statusText}`,
+      };
+    }
+    const json = (await res.json().catch(() => null)) as unknown;
+    const rawList = Array.isArray(json)
+      ? json
+      : json && typeof json === 'object'
+      ? Array.isArray((json as { tokens?: unknown }).tokens)
+        ? (json as { tokens: unknown[] }).tokens
+        : Array.isArray((json as { data?: unknown }).data)
+        ? (json as { data: unknown[] }).data
+        : Array.isArray((json as { rows?: unknown }).rows)
+        ? (json as { rows: unknown[] }).rows
+        : []
+      : [];
+    const tokens = rawList
+      .map((item): D1FcmTokenRecord | null => {
+        if (typeof item === 'string' && item.trim()) {
+          return { token: item.trim(), fcm_token: item.trim() };
+        }
+        if (!item || typeof item !== 'object') return null;
+        const r = item as Record<string, unknown>;
+        const tok =
+          typeof r.token === 'string' && r.token.trim()
+            ? r.token.trim()
+            : typeof r.fcm_token === 'string' && r.fcm_token.trim()
+            ? r.fcm_token.trim()
+            : '';
+        if (!tok) return null;
+        const userId =
+          typeof r.userId === 'string' && r.userId.trim()
+            ? r.userId.trim()
+            : typeof r.user_id === 'string' && r.user_id.trim()
+            ? r.user_id.trim()
+            : undefined;
+        const updatedAt =
+          typeof r.updatedAt === 'string' && r.updatedAt.trim()
+            ? r.updatedAt.trim()
+            : typeof r.updated_at === 'string' && r.updated_at.trim()
+            ? r.updated_at.trim()
+            : undefined;
+        const linked = Array.isArray(r.linkedSantriIds)
+          ? r.linkedSantriIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+          : Array.isArray(r.linked_santri_ids)
+          ? r.linked_santri_ids.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+          : typeof r.linked_santri_ids === 'string' && r.linked_santri_ids.trim()
+          ? (() => {
+              try {
+                const parsed = JSON.parse(r.linked_santri_ids) as unknown;
+                return Array.isArray(parsed)
+                  ? parsed.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+                  : [];
+              } catch {
+                return r.linked_santri_ids.split(',').map((s) => s.trim()).filter(Boolean);
+              }
+            })()
+          : undefined;
+        const roles = Array.isArray(r.roles)
+          ? r.roles.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+          : typeof r.roles === 'string' && r.roles.trim()
+          ? (() => {
+              try {
+                const parsed = JSON.parse(r.roles) as unknown;
+                return Array.isArray(parsed)
+                  ? parsed.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+                  : [];
+              } catch {
+                return r.roles.split(',').map((s) => s.trim()).filter(Boolean);
+              }
+            })()
+          : undefined;
+        return {
+          ...(r as unknown as D1FcmTokenRecord),
+          token: tok,
+          fcm_token: tok,
+          ...(userId ? { userId, user_id: userId } : {}),
+          ...(updatedAt ? { updatedAt, updated_at: updatedAt } : {}),
+          ...(linked ? { linkedSantriIds: linked } : {}),
+          ...(roles ? { roles } : {}),
+        };
+      })
+      .filter((t): t is D1FcmTokenRecord => t !== null);
+    return { ok: true, tokens, status: res.status };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Koneksi D1 fcm-tokens gagal.';
+    console.error(`[D1 FCM] GET error ${url}:`, msg);
+    return { ok: false, tokens: [], error: msg };
+  }
+}
+
+export async function upsertD1FcmToken(
+  record: D1FcmTokenRecord
+): Promise<{ ok: boolean; status?: number; error?: string }> {
+  const cleanToken = (record.token || record.fcm_token || '').trim();
+  if (!cleanToken) {
+    return { ok: false, error: 'Token FCM kosong.' };
+  }
+  if (!isD1ProxyConfigured()) {
+    return { ok: false, error: 'VITE_PROXY_KEY belum dikonfigurasi.' };
+  }
+  const url = `${getD1ProxyBaseUrl()}/api/fcm-tokens`;
+  const userId = (record.userId || record.user_id || '').trim();
+  const updatedAt = (record.updatedAt || record.updated_at || new Date().toISOString()).trim();
+  const payload = {
+    token: cleanToken,
+    fcm_token: cleanToken,
+    userId,
+    user_id: userId,
+    userName: record.userName ?? record.nama ?? record.name ?? '',
+    nama: record.nama ?? record.userName ?? record.name ?? '',
+    name: record.name ?? record.userName ?? record.nama ?? '',
+    role: record.role ?? '',
+    roles: Array.isArray(record.roles) ? record.roles : record.role ? [record.role] : [],
+    linkedSantriIds: Array.isArray(record.linkedSantriIds) ? record.linkedSantriIds : [],
+    platform: record.platform ?? 'web-fcm',
+    updatedAt,
+    updated_at: updatedAt,
+  };
+  try {
+    const res = await fetchWithTimeout(url, {
+      method: 'POST',
+      headers: buildHeaders(true),
+      body: JSON.stringify(payload),
+    });
+    if (!isSuccessHttpStatus(res.status)) {
+      const errText = await res.text().catch(() => res.statusText);
+      console.error(
+        `[D1 FCM] POST gagal (${res.status}) ${url}:`,
+        errText || res.statusText
+      );
+      return {
+        ok: false,
+        status: res.status,
+        error: `D1 proxy HTTP ${res.status}: ${errText || res.statusText}`,
+      };
+    }
+    return { ok: true, status: res.status };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Gagal menyimpan token FCM ke D1.';
+    console.error(`[D1 FCM] POST error ${url}:`, msg);
+    return { ok: false, error: msg };
+  }
+}
+
+export async function deleteD1FcmToken(
+  token: string
+): Promise<{ ok: boolean; status?: number; error?: string }> {
+  const cleanToken = (token || '').trim();
+  if (!cleanToken) {
+    return { ok: false, error: 'Token FCM kosong.' };
+  }
+  if (!isD1ProxyConfigured()) {
+    return { ok: false, error: 'VITE_PROXY_KEY belum dikonfigurasi.' };
+  }
+  const url = `${getD1ProxyBaseUrl()}/api/fcm-tokens?token=${encodeURIComponent(cleanToken)}`;
+  try {
+    const res = await fetchWithTimeout(url, {
+      method: 'DELETE',
+      headers: buildHeaders(true),
+      body: JSON.stringify({ token: cleanToken }),
+    });
+    if (!isSuccessHttpStatus(res.status)) {
+      const errText = await res.text().catch(() => res.statusText);
+      console.error(
+        `[D1 FCM] DELETE gagal (${res.status}) ${url}:`,
+        errText || res.statusText
+      );
+      return {
+        ok: false,
+        status: res.status,
+        error: `D1 proxy HTTP ${res.status}: ${errText || res.statusText}`,
+      };
+    }
+    return { ok: true, status: res.status };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Gagal menghapus token FCM di D1.';
+    console.error(`[D1 FCM] DELETE error ${url}:`, msg);
+    return { ok: false, error: msg };
+  }
+}
+

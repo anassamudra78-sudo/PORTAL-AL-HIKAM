@@ -52,6 +52,26 @@ export default defineConfig(() => {
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
+      dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
+    },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'lucide-react',
+        '@capacitor/core',
+        '@capacitor/push-notifications',
+        '@supabase/supabase-js',
+        'firebase/app',
+        'firebase/messaging',
+        'jsqr',
+        'qrcode',
+        'read-excel-file/browser',
+        'write-excel-file/browser',
+      ],
     },
     server: {
       host: '0.0.0.0',

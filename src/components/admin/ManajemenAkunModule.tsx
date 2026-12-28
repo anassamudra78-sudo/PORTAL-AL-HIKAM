@@ -24,13 +24,7 @@ import {
 } from '../../shared/types';
 import { apiRequest } from '../../lib/api';
 import { formatDateTimeId, getRoleDisplayLabel } from '../../lib/format';
-import {
-  getSupabaseClient,
-  isPaymentRequiredError,
-  isSupabaseConfigured,
-  isSupabasePaymentBlocked,
-  tripSupabasePaymentBlock,
-} from '../../lib/supabaseClient';
+import { fetchD1FcmTokens, isD1ProxyConfigured } from '../../services/d1Client';
 import {
   DataPanel,
   EmptyState,
@@ -137,39 +131,19 @@ export function ManajemenAkunModule({
   const [deviceTokenMap, setDeviceTokenMap] = useState<Map<string, string>>(() => new Map());
 
   useEffect(() => {
-    if (!isSupabaseConfigured() || isSupabasePaymentBlocked() || accounts.length === 0) return;
+    if (!isD1ProxyConfigured() || accounts.length === 0) return;
     let cancelled = false;
 
     const loadDeviceTokenOwners = async () => {
-      if (isSupabasePaymentBlocked()) return;
       try {
-        const supabase = getSupabaseClient();
-        if (!supabase) return;
-        const { data: row, error, status } = await supabase
-          .from('portal_collections')
-          .select('data')
-          .eq('key', 'deviceTokens')
-          .maybeSingle();
-        if (error) {
-          if (isPaymentRequiredError(status, error)) {
-            tripSupabasePaymentBlock(error.message);
-          }
-          return;
-        }
-        if (cancelled || !row) return;
-
-        const rawData = row.data;
-        const parsed =
-          typeof rawData === 'string' ? (JSON.parse(rawData) as unknown) : rawData;
-        if (!Array.isArray(parsed)) return;
+        const res = await fetchD1FcmTokens();
+        if (cancelled || !res.ok || !Array.isArray(res.tokens)) return;
 
         const nextMap = new Map<string, string>();
-        for (const item of parsed) {
-          if (!item || typeof item !== 'object') continue;
-          const rec = item as { userId?: unknown; updatedAt?: unknown };
-          const userId = typeof rec.userId === 'string' ? rec.userId.trim() : '';
+        for (const rec of res.tokens) {
+          const userId = (rec.userId || rec.user_id || '').trim();
           if (!userId) continue;
-          const updatedAt = typeof rec.updatedAt === 'string' ? rec.updatedAt.trim() : '';
+          const updatedAt = (rec.updatedAt || rec.updated_at || '').trim();
           const prev = nextMap.get(userId);
           if (prev === undefined || (updatedAt && (!prev || updatedAt > prev))) {
             nextMap.set(userId, updatedAt);
@@ -179,11 +153,8 @@ export function ManajemenAkunModule({
         if (!cancelled) {
           setDeviceTokenMap(nextMap);
         }
-      } catch (err) {
-        if (isPaymentRequiredError(undefined, err)) {
-          tripSupabasePaymentBlock(err instanceof Error ? err.message : undefined);
-        }
-        // Fallback tampilan hanya-baca; abaikan jika bacaan deviceTokens tidak tersedia.
+      } catch {
+        // Fallback tampilan hanya-baca; abaikan jika bacaan /api/fcm-tokens tidak tersedia.
       }
     };
 

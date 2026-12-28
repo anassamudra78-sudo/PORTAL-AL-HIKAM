@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import {
   Bell,
   BookOpenCheck,
@@ -113,6 +113,72 @@ interface SantriCacheSnapshot {
   selectedDate: string;
 }
 
+class SantriSectionErrorBoundary extends Component<
+  { resetKey: string; onGoHome: () => void; children: ReactNode },
+  { hasError: boolean; errorMessage: string }
+> {
+  state = { hasError: false, errorMessage: '' };
+
+  static getDerivedStateFromError(error: unknown) {
+    return {
+      hasError: true,
+      errorMessage: error instanceof Error ? error.message : 'Terjadi gangguan tampilan sementara.',
+    };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('[SantriPortal] Section error caught:', error, info);
+  }
+
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, errorMessage: '' });
+    }
+  }
+
+  render() {
+    if (!this.state.hasError) return this.props.children;
+    const isHookMismatch = /invalid hook call|reading 'usestate'|reading 'useeffect'/i.test(
+      this.state.errorMessage
+    );
+    return (
+      <div className="rounded-2xl border border-[#DCE5E0] dark:border-[#234A3C] bg-white dark:bg-[#0D201A] p-6 text-center space-y-3 shadow-sm">
+        <h3 className="font-display text-base font-bold text-[#0B3D2E] dark:text-[#F5E6B3]">
+          Tampilan Sedang Disegarkan
+        </h3>
+        <p className="text-xs text-[#4A5E56] dark:text-slate-300 leading-relaxed max-w-md mx-auto">
+          Halaman ini mengalami gangguan sementara. Silakan kembali ke Beranda atau muat ulang halaman.
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+          <button
+            type="button"
+            onClick={() => {
+              if (isHookMismatch && typeof window !== 'undefined') {
+                window.location.reload();
+                return;
+              }
+              this.setState({ hasError: false, errorMessage: '' });
+              this.props.onGoHome();
+            }}
+            className="px-4 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer hover:brightness-110"
+          >
+            {isHookMismatch ? 'Muat Ulang Halaman' : 'Kembali ke Beranda'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== 'undefined') window.location.reload();
+            }}
+            className="px-4 py-2 rounded-xl border border-[#CBD7D1] dark:border-[#214237] text-[#0B3D2E] dark:text-emerald-200 text-xs font-semibold cursor-pointer"
+          >
+            Muat Ulang
+          </button>
+        </div>
+      </div>
+    );
+  }
+}
+
 export function SantriPortal({
   user,
   onLogout,
@@ -129,8 +195,14 @@ export function SantriPortal({
   const { threeCardGridClass } = useAdaptiveLayout(true);
   const swrCache = usePortalSwrCache();
   const cacheKey = `santri:${user.id}:${user.santriId ?? ''}`;
-  const initialCache = swrCache.getSnapshot<SantriCacheSnapshot>(cacheKey);
+  const initialCacheRef = useRef(swrCache.getSnapshot<SantriCacheSnapshot>(cacheKey));
+  const initialCache = initialCacheRef.current;
   const hasLoadedRef = useRef(Boolean(initialCache));
+  const hasInitialCacheRef = useRef(Boolean(initialCache));
+  const isLoadingDataRef = useRef(false);
+  const lastLoadDataDoneAtRef = useRef(0);
+  const lastLiburanRefreshAtRef = useRef(0);
+  const isLoadingLiburanRef = useRef(false);
 
   const [section, setSection] = useState('beranda');
   const [loading, setLoading] = useState(!initialCache);
@@ -441,19 +513,32 @@ export function SantriPortal({
   const loadLiburan = useCallback(
     async (tgl?: string) => {
       const seq = ++liburanReqSeqRef.current;
-      const q = tgl ? `?tanggal=${encodeURIComponent(tgl)}` : '';
-      const rawRes = await apiRequest<MonitoringLiburanResponse>(`/api/liburan/monitoring${q}`);
-      if (seq !== liburanReqSeqRef.current) return;
-      const mergedRes = mergeConfirmedIntoLiburanData(rawRes);
-      setLiburanData(mergedRes);
-      setSelectedDate(mergedRes.tanggalTerpilih);
-      patchSwrLiburanSnapshot(mergedRes, mergedRes.tanggalTerpilih);
+      isLoadingLiburanRef.current = true;
+      try {
+        const q = tgl ? `?tanggal=${encodeURIComponent(tgl)}` : '';
+        const rawRes = await apiRequest<MonitoringLiburanResponse>(`/api/liburan/monitoring${q}`);
+        if (seq !== liburanReqSeqRef.current) return;
+        const mergedRes = mergeConfirmedIntoLiburanData(rawRes);
+        setLiburanData(mergedRes);
+        setSelectedDate(mergedRes.tanggalTerpilih);
+        patchSwrLiburanSnapshot(mergedRes, mergedRes.tanggalTerpilih);
+      } finally {
+        if (seq === liburanReqSeqRef.current) {
+          isLoadingLiburanRef.current = false;
+        }
+      }
     },
     [mergeConfirmedIntoLiburanData, patchSwrLiburanSnapshot]
   );
 
   const refreshLiburanSafe = useCallback(
-    (tgl?: string) => {
+    (tgl?: string, force = false) => {
+      const now = Date.now();
+      if (!force && !tgl) {
+        if (isLoadingLiburanRef.current) return;
+        if (now - lastLiburanRefreshAtRef.current < 2_000) return;
+      }
+      lastLiburanRefreshAtRef.current = now;
       void loadLiburan(tgl).catch((err) => {
         setLiburanError(
           err instanceof Error
@@ -466,6 +551,8 @@ export function SantriPortal({
   );
 
   const loadData = useCallback(async () => {
+    if (isLoadingDataRef.current) return;
+    isLoadingDataRef.current = true;
     if (!hasLoadedRef.current) {
       setLoading(true);
     }
@@ -566,7 +653,7 @@ export function SantriPortal({
       const friendlyMsg =
         'Sebagian data kegiatan belum berhasil dimuat saat ini. Periksa sambungan internet lalu coba lagi.';
       setLiburanError(friendlyMsg);
-      if (!hasLoadedRef.current && !initialCache) {
+      if (!hasLoadedRef.current && !hasInitialCacheRef.current) {
         setCriticalNotice({
           variant: 'offline_load',
           title: 'Data Portal Belum Termuat',
@@ -580,9 +667,11 @@ export function SantriPortal({
         });
       }
     } finally {
+      isLoadingDataRef.current = false;
+      lastLoadDataDoneAtRef.current = Date.now();
       setLoading(false);
     }
-  }, [cacheKey, initialCache, mergeConfirmedIntoLiburanData, swrCache]);
+  }, [cacheKey, mergeConfirmedIntoLiburanData, swrCache]);
 
   const handleSaveMyBiodata = async (_id: string, payload: Record<string, unknown>) => {
     const res = await updateMySantriBiodata(payload);
@@ -608,8 +697,11 @@ export function SantriPortal({
     const onRealtimeSync = (event: Event) => {
       const key = (event as CustomEvent<{ key?: string }>).detail?.key;
       if (key === 'deviceTokens') return;
-      if (liburanMutatingRef.current) {
+      if (liburanMutatingRef.current || isLoadingDataRef.current) {
         pendingRealtimeRefreshRef.current = true;
+        return;
+      }
+      if (Date.now() - lastLoadDataDoneAtRef.current < 3_000) {
         return;
       }
       if (debounceTimer !== null) {
@@ -617,12 +709,12 @@ export function SantriPortal({
       }
       debounceTimer = window.setTimeout(() => {
         debounceTimer = null;
-        if (liburanMutatingRef.current) {
+        if (liburanMutatingRef.current || isLoadingDataRef.current) {
           pendingRealtimeRefreshRef.current = true;
           return;
         }
         void loadData();
-      }, 500);
+      }, 800);
     };
     window.addEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
     return () => {
@@ -1109,6 +1201,13 @@ export function SantriPortal({
       {loading ? (
         <LoadingSkeleton rows={6} />
       ) : (
+        <SantriSectionErrorBoundary
+          resetKey={section}
+          onGoHome={() => {
+            setLiburanError(null);
+            setSection('beranda');
+          }}
+        >
         <div className="space-y-5">
           {section !== 'beranda' && (
             <BackToBerandaButton
@@ -1760,6 +1859,23 @@ export function SantriPortal({
           )}
 
           {/* 3. KEGIATAN SELAMA LIBURAN / LAPORAN KEGIATAN RUMAH */}
+          {section === 'kegiatan_rumah' && (!liburanData || !config) && (
+            <div className="space-y-4">
+              <PageHeader
+                title="Kegiatan Selama Liburan"
+                subtitle="Sedang menyiapkan daftar kegiatan liburan hari ini."
+              />
+              <FriendlyNoticeBanner
+                variant="sync_pending"
+                title="Data Kegiatan Sedang Dimuat"
+                message={
+                  liburanError ||
+                  'Mohon tunggu sebentar atau tekan Coba Lagi bila koneksi sempat terputus.'
+                }
+                onRetry={() => refreshLiburanSafe(undefined, true)}
+              />
+            </div>
+          )}
           {section === 'kegiatan_rumah' && liburanData && config && (
             <div className="space-y-6">
               <PageHeader
@@ -2637,6 +2753,7 @@ export function SantriPortal({
             />
           )}
         </div>
+        </SantriSectionErrorBoundary>
       )}
 
       {/* Modal Daftar / Perbarui Wajah Mandiri Santri */}

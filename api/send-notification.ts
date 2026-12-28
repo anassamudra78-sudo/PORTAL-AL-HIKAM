@@ -25,17 +25,9 @@ interface DeviceTokenEntry {
 
 const appUrl = 'https://portal-al-hikam.vercel.app';
 const DEFAULT_PORTAL_URL = `${appUrl}/`;
-const DEFAULT_SUPABASE_URL = 'https://wlklwierujftnbqseviv.supabase.co';
-const DEFAULT_SUPABASE_API_KEY = 'sb_publishable_lCgWxulpD0JLVR10YUIlCA_qwuH0SgV';
-const DEVICE_TOKENS_KEY = 'deviceTokens';
-const FCM_TOKENS_TABLE_PATH = '/rest/v1/fcm_tokens';
+const DEFAULT_D1_PROXY_URL = 'https://alhikam-d1-proxy.anassamudra78.workers.dev';
+const D1_FETCH_TIMEOUT_MS = 5_000;
 const ANDROID_NOTIFICATION_CHANNEL_ID = 'alhikam_default';
-
-interface BackupFcmTokenRow {
-  user_id?: unknown;
-  role?: unknown;
-  token?: unknown;
-}
 
 interface TokenResponseDetail {
   index: number;
@@ -72,11 +64,11 @@ function sanitizeHeaderValue(value: string): string {
   return value.replace(/[^\x21-\x7E ]/g, '').trim();
 }
 
-function resolveSafeSupabaseUrl(): string {
+function resolveSafeD1ProxyUrl(): string {
   const candidates = [
-    process.env.VITE_SUPABASE_URL,
-    process.env.SUPABASE_URL,
-    DEFAULT_SUPABASE_URL,
+    process.env.D1_PROXY_URL,
+    process.env.VITE_D1_PROXY_URL,
+    DEFAULT_D1_PROXY_URL,
   ];
   for (const candidate of candidates) {
     const trimmed = cleanEnvValue(candidate).replace(/\/+$/, '');
@@ -84,13 +76,27 @@ function resolveSafeSupabaseUrl(): string {
     try {
       const parsed = new URL(trimmed);
       if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-        return parsed.origin;
+        return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
       }
     } catch {
-      console.warn('[FCM] URL Supabase pada environment tidak valid dan dilewati.');
+      console.warn('[FCM] URL D1 proxy pada environment tidak valid dan dilewati.');
     }
   }
-  return DEFAULT_SUPABASE_URL;
+  return DEFAULT_D1_PROXY_URL;
+}
+
+async function fetchD1WithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), D1_FETCH_TIMEOUT_MS) : null;
+  try {
+    return await fetch(url, {
+      ...init,
+      cache: 'no-store',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 function sanitizePortalUrl(value: unknown): string {
@@ -188,24 +194,16 @@ function extractTokensFromBody(rawTokens: unknown): string[] {
   return Array.from(new Set(collected));
 }
 
-function buildSupabaseHeaders(apiKey: string, extraHeaders?: Record<string, string>): Record<string, string> {
-  const safeKey = sanitizeHeaderValue(apiKey);
+function buildD1Headers(proxyKey: string, hasJsonBody = false): Record<string, string> {
+  const safeKey = sanitizeHeaderValue(proxyKey);
   const headers: Record<string, string> = {
     Accept: 'application/json',
   };
   if (safeKey) {
-    headers.apikey = safeKey;
-    if (safeKey.startsWith('eyJ')) {
-      headers.Authorization = `Bearer ${safeKey}`;
-    }
+    headers['x-proxy-key'] = safeKey;
   }
-  if (extraHeaders) {
-    for (const [k, v] of Object.entries(extraHeaders)) {
-      const safeVal = sanitizeHeaderValue(v);
-      if (safeVal) {
-        headers[k] = safeVal;
-      }
-    }
+  if (hasJsonBody) {
+    headers['Content-Type'] = 'application/json';
   }
   return headers;
 }
@@ -307,23 +305,19 @@ export default async function handler(
       return;
     }
 
-    const supabaseUrl = resolveSafeSupabaseUrl();
-    const supabaseKey = sanitizeHeaderValue(
-      cleanEnvValue(process.env.SUPABASE_SERVICE_ROLE_KEY) ||
-        cleanEnvValue(process.env.SUPABASE_ANON_KEY) ||
-        cleanEnvValue(process.env.VITE_SUPABASE_ANON_KEY) ||
-        DEFAULT_SUPABASE_API_KEY
+    const d1ProxyUrl = resolveSafeD1ProxyUrl();
+    const d1ProxyKey = sanitizeHeaderValue(
+      cleanEnvValue(process.env.D1_PROXY_KEY) ||
+        cleanEnvValue(process.env.PROXY_KEY) ||
+        cleanEnvValue(process.env.VITE_PROXY_KEY)
     );
 
     let entries: Array<DeviceTokenEntry | string> = [];
     let dbTokens: string[] = [];
-    let backupTokens: string[] = [];
     let dbReadFailed = false;
     let privateTargetNoMatch = false;
     let privateTargetFallbackToRoles = false;
-    let backupTableUsed = false;
-    const collectionsUrl = `${supabaseUrl}/rest/v1/portal_collections`;
-    const backupTableUrl = `${supabaseUrl}${FCM_TOKENS_TABLE_PATH}`;
+    const fcmTokensUrl = `${d1ProxyUrl}/api/fcm-tokens`;
 
     const matchEntriesByRoles = (list: Array<DeviceTokenEntry | string>) =>
       list.filter((entry) => {
@@ -343,40 +337,65 @@ export default async function handler(
         );
       });
 
-    if (supabaseUrl && supabaseKey) {
+    if (d1ProxyUrl && d1ProxyKey) {
       let fetchRes: Response | null = null;
       try {
-        fetchRes = await fetch(
-          `${collectionsUrl}?select=key,data&key=eq.${encodeURIComponent(DEVICE_TOKENS_KEY)}`,
-          {
-            method: 'GET',
-            headers: buildSupabaseHeaders(supabaseKey),
-          }
-        );
+        fetchRes = await fetchD1WithTimeout(fcmTokensUrl, {
+          method: 'GET',
+          headers: buildD1Headers(d1ProxyKey, false),
+        });
       } catch (fetchErr) {
         dbReadFailed = true;
-        console.warn('[FCM] Gagal mengakses Supabase portal_collections:', fetchErr);
+        console.warn('[FCM] Gagal mengakses D1 /api/fcm-tokens:', fetchErr);
       }
 
-      if (fetchRes && !fetchRes.ok) {
+      if (fetchRes && fetchRes.status !== 200 && fetchRes.status !== 201) {
         dbReadFailed = true;
         const errText = await fetchRes.text().catch(() => fetchRes.statusText);
-        console.warn('[FCM] Membaca deviceTokens dari portal_collections gagal:', fetchRes.status, errText);
-      } else if (fetchRes && fetchRes.ok) {
-        const rows = (await fetchRes.json()) as Array<{ key?: unknown; data?: unknown }>;
-        const rawData = Array.isArray(rows) && rows.length > 0 ? rows[0]?.data : null;
-        let parsedEntries: unknown = rawData;
-        if (typeof rawData === 'string') {
-          try {
-            parsedEntries = JSON.parse(rawData) as unknown;
-          } catch {
-            parsedEntries = [];
-          }
-        }
-
-        entries = Array.isArray(parsedEntries)
-          ? (parsedEntries as Array<DeviceTokenEntry | string>)
+        console.error('[FCM] Membaca token dari D1 /api/fcm-tokens gagal:', fetchRes.status, errText);
+      } else if (fetchRes) {
+        const json = (await fetchRes.json().catch(() => null)) as unknown;
+        const rawList = Array.isArray(json)
+          ? json
+          : json && typeof json === 'object'
+          ? Array.isArray((json as { tokens?: unknown }).tokens)
+            ? (json as { tokens: unknown[] }).tokens
+            : Array.isArray((json as { data?: unknown }).data)
+            ? (json as { data: unknown[] }).data
+            : Array.isArray((json as { rows?: unknown }).rows)
+            ? (json as { rows: unknown[] }).rows
+            : []
           : [];
+
+        entries = rawList.map((raw) => {
+          if (typeof raw === 'string') return raw;
+          if (!raw || typeof raw !== 'object') return {};
+          const r = raw as Record<string, unknown>;
+          let linkedSantriIds = r.linkedSantriIds;
+          if (!Array.isArray(linkedSantriIds) && typeof r.linked_santri_ids === 'string') {
+            try {
+              linkedSantriIds = JSON.parse(r.linked_santri_ids) as unknown;
+            } catch {
+              linkedSantriIds = r.linked_santri_ids.split(',').map((s) => s.trim()).filter(Boolean);
+            }
+          } else if (!Array.isArray(linkedSantriIds) && Array.isArray(r.linked_santri_ids)) {
+            linkedSantriIds = r.linked_santri_ids;
+          }
+          let roles = r.roles;
+          if (!Array.isArray(roles) && typeof r.roles === 'string') {
+            try {
+              roles = JSON.parse(r.roles) as unknown;
+            } catch {
+              roles = r.roles.split(',').map((s) => s.trim()).filter(Boolean);
+            }
+          }
+          return {
+            ...r,
+            userId: r.userId ?? r.user_id,
+            linkedSantriIds,
+            roles,
+          } as DeviceTokenEntry;
+        });
 
         let matchedEntries: Array<DeviceTokenEntry | string> = [];
         if (hasPrivateTarget) {
@@ -397,7 +416,7 @@ export default async function handler(
 
           if (matchedEntries.length === 0) {
             privateTargetNoMatch = true;
-            console.warn('[FCM] Pencocokan target privat pada portal_collections menghasilkan 0 token:', {
+            console.warn('[FCM] Pencocokan target privat pada D1 /api/fcm-tokens menghasilkan 0 token:', {
               targetUserIds,
               targetSantriIds,
               targetRoles,
@@ -408,10 +427,6 @@ export default async function handler(
               if (roleFallbackEntries.length > 0) {
                 matchedEntries = roleFallbackEntries;
                 privateTargetFallbackToRoles = true;
-                console.log('[FCM] Menggunakan fallback terkontrol ke targetRoles:', {
-                  targetRoles,
-                  matchedCount: matchedEntries.length,
-                });
               }
             }
           }
@@ -423,77 +438,9 @@ export default async function handler(
 
         dbTokens = Array.from(new Set(matchedEntries.map(extractEntryToken).filter(Boolean)));
       }
-
-      if (dbTokens.length === 0) {
-        try {
-          const backupRes = await fetch(
-            `${backupTableUrl}?select=user_id,role,token&limit=500`,
-            {
-              method: 'GET',
-              headers: buildSupabaseHeaders(supabaseKey),
-            }
-          );
-          if (backupRes.ok) {
-            const backupRows = (await backupRes.json()) as BackupFcmTokenRow[];
-            if (Array.isArray(backupRows) && backupRows.length > 0) {
-              let matchedBackup = backupRows;
-              if (hasPrivateTarget && targetUserIds.length > 0) {
-                matchedBackup = backupRows.filter((row) => {
-                  const uid = typeof row.user_id === 'string' ? row.user_id.trim() : '';
-                  return Boolean(uid) && targetUserIds.includes(uid);
-                });
-                if (matchedBackup.length === 0 && targetRoles.length > 0) {
-                  matchedBackup = backupRows.filter((row) => {
-                    const role = typeof row.role === 'string' ? row.role.trim().toLowerCase() : '';
-                    return Boolean(role) && targetRoles.includes(role);
-                  });
-                  if (matchedBackup.length > 0) {
-                    privateTargetFallbackToRoles = true;
-                  }
-                }
-              } else if (hasPrivateTarget && targetRoles.length > 0) {
-                matchedBackup = backupRows.filter((row) => {
-                  const role = typeof row.role === 'string' ? row.role.trim().toLowerCase() : '';
-                  return Boolean(role) && targetRoles.includes(role);
-                });
-                if (matchedBackup.length > 0) {
-                  privateTargetFallbackToRoles = true;
-                }
-              } else if (hasPrivateTarget) {
-                matchedBackup = [];
-              } else if (targetRoles.length > 0) {
-                matchedBackup = backupRows.filter((row) => {
-                  const role = typeof row.role === 'string' ? row.role.trim().toLowerCase() : '';
-                  return Boolean(role) && targetRoles.includes(role);
-                });
-              }
-
-              backupTokens = Array.from(
-                new Set(
-                  matchedBackup
-                    .map((row) => extractEntryToken({ token: row.token }))
-                    .filter(Boolean)
-                )
-              );
-              if (backupTokens.length > 0) {
-                backupTableUsed = true;
-                console.log('[FCM] Menggunakan fallback pembacaan dari tabel fcm_tokens:', {
-                  tokenCount: backupTokens.length,
-                  privateTargetFallbackToRoles,
-                });
-              }
-            }
-          } else {
-            const errText = await backupRes.text().catch(() => backupRes.statusText);
-            console.warn('[FCM] Fallback tabel fcm_tokens tidak tersedia/gagal:', backupRes.status, errText);
-          }
-        } catch (backupErr) {
-          console.warn('[FCM] Gagal membaca fallback tabel fcm_tokens:', backupErr);
-        }
-      }
     }
 
-    const dbReadOk = Boolean(supabaseUrl && supabaseKey && !dbReadFailed);
+    const dbReadOk = Boolean(d1ProxyUrl && d1ProxyKey && !dbReadFailed);
     const allowBodyFallback =
       fallbackBodyTokens.length > 0 &&
       (!hasPrivateTarget || !dbReadOk || entries.length === 0 || targetRoles.length > 0);
@@ -503,9 +450,6 @@ export default async function handler(
 
     if (dbTokens.length > 0) {
       tokens = dbTokens;
-      tokenSource = 'db';
-    } else if (backupTokens.length > 0) {
-      tokens = backupTokens;
       tokenSource = 'fcm_tokens';
     } else if (allowBodyFallback) {
       tokens = fallbackBodyTokens;
@@ -518,8 +462,8 @@ export default async function handler(
     const emptyReason =
       tokens.length > 0
         ? null
-        : dbReadFailed && !backupTableUsed
-        ? 'supabase_read_failed'
+        : dbReadFailed
+        ? 'd1_read_failed'
         : hasPrivateTarget && privateTargetNoMatch
         ? 'private_target_no_match'
         : targetRoles.length > 0
@@ -542,8 +486,8 @@ export default async function handler(
           ? 'Tidak ada token FCM yang cocok untuk target privat (dan fallback targetRoles kosong/tidak tersedia).'
           : emptyReason === 'role_target_no_match'
           ? 'Tidak ada token FCM terdaftar yang cocok dengan targetRoles.'
-          : emptyReason === 'supabase_read_failed'
-          ? 'Gagal membaca daftar token FCM dari database dan tidak ada token cadangan yang valid.'
+          : emptyReason === 'd1_read_failed'
+          ? 'Gagal membaca daftar token FCM dari D1 dan tidak ada token cadangan yang valid.'
           : 'Tidak ada token FCM terdaftar yang siap menerima notifikasi.';
 
       res.status(422).json({
@@ -679,80 +623,34 @@ export default async function handler(
     let cleanedDeviceTokensCount = 0;
     let cleanedBackupTokensCount = 0;
 
-    if (uniqueStaleTokens.length > 0 && supabaseUrl && supabaseKey) {
-      const staleSet = new Set(uniqueStaleTokens);
-
-      if (entries.length > 0) {
-        const cleanedEntries = entries.filter((entry) => {
-          const rawToken = extractRawEntryToken(entry);
-          return Boolean(rawToken) && !staleSet.has(rawToken);
-        });
-        const removedCandidateCount = entries.length - cleanedEntries.length;
-
-        if (removedCandidateCount > 0) {
-          const cleanupRes = await fetch(`${collectionsUrl}?on_conflict=key`, {
-            method: 'POST',
-            headers: buildSupabaseHeaders(supabaseKey, {
-              'Content-Type': 'application/json',
-              Prefer: 'resolution=merge-duplicates',
-            }),
-            body: JSON.stringify({
-              key: DEVICE_TOKENS_KEY,
-              data: cleanedEntries,
-              updated_at: new Date().toISOString(),
-            }),
-          }).catch((cleanupErr) => {
-            console.warn('[FCM] Gagal membersihkan token kedaluwarsa di Supabase:', cleanupErr);
-            return null;
-          });
-
-          if (cleanupRes && cleanupRes.ok) {
-            cleanedDeviceTokensCount = removedCandidateCount;
-            console.log('[FCM] Pembersihan token mati di deviceTokens berhasil:', {
-              removedCount: cleanedDeviceTokensCount,
-              beforeCount: entries.length,
-              afterCount: cleanedEntries.length,
-            });
-          } else {
-            const errText = cleanupRes
-              ? await cleanupRes.text().catch(() => cleanupRes.statusText)
-              : 'network_error';
-            console.warn('[FCM] Respons cleanup deviceTokens tidak OK:', {
-              status: cleanupRes?.status ?? null,
-              error: errText,
-            });
-          }
-        }
-      }
-
-      const backupCleanupResults = await Promise.allSettled(
+    if (uniqueStaleTokens.length > 0 && d1ProxyUrl && d1ProxyKey) {
+      const cleanupResults = await Promise.allSettled(
         uniqueStaleTokens.map(async (staleToken) => {
-          const delRes = await fetch(
-            `${backupTableUrl}?token=eq.${encodeURIComponent(staleToken)}`,
+          const delRes = await fetchD1WithTimeout(
+            `${fcmTokensUrl}?token=${encodeURIComponent(staleToken)}`,
             {
               method: 'DELETE',
-              headers: buildSupabaseHeaders(supabaseKey, {
-                Prefer: 'return=representation',
-              }),
+              headers: buildD1Headers(d1ProxyKey, true),
+              body: JSON.stringify({ token: staleToken }),
             }
           );
-          if (!delRes.ok) {
+          if (delRes.status !== 200 && delRes.status !== 201) {
             return 0;
           }
-          const deletedRows = (await delRes.json().catch(() => [])) as unknown;
-          return Array.isArray(deletedRows) ? deletedRows.length : 0;
+          return 1;
         })
       );
 
-      for (const result of backupCleanupResults) {
+      for (const result of cleanupResults) {
         if (result.status === 'fulfilled') {
+          cleanedDeviceTokensCount += result.value;
           cleanedBackupTokensCount += result.value;
         }
       }
 
-      if (cleanedBackupTokensCount > 0) {
-        console.log('[FCM] Pembersihan token mati di tabel fcm_tokens berhasil:', {
-          removedCount: cleanedBackupTokensCount,
+      if (cleanedDeviceTokensCount > 0) {
+        console.log('[FCM] Pembersihan token mati di D1 /api/fcm-tokens berhasil:', {
+          removedCount: cleanedDeviceTokensCount,
         });
       }
     }

@@ -127,7 +127,12 @@ class AppErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState>
             <button
               type="button"
               onClick={() => {
-                if (isChunkLoadError(this.state.errorMessage) && typeof window !== 'undefined') {
+                const needsReload =
+                  isChunkLoadError(this.state.errorMessage) ||
+                  /invalid hook call|reading 'usestate'|reading 'useeffect'/i.test(
+                    this.state.errorMessage
+                  );
+                if (needsReload && typeof window !== 'undefined') {
                   window.location.reload();
                   return;
                 }
@@ -135,7 +140,12 @@ class AppErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState>
               }}
               className="px-4 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer hover:brightness-110"
             >
-              {isChunkLoadError(this.state.errorMessage) ? 'Muat Ulang Halaman' : 'Coba Render Ulang'}
+              {isChunkLoadError(this.state.errorMessage) ||
+              /invalid hook call|reading 'usestate'|reading 'useeffect'/i.test(
+                this.state.errorMessage
+              )
+                ? 'Muat Ulang Halaman'
+                : 'Coba Render Ulang'}
             </button>
             <button
               type="button"

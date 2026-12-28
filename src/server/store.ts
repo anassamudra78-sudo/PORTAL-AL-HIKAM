@@ -129,9 +129,9 @@ function createDeepProxy<T>(target: T, onMutate: () => void): T {
 }
 
 /**
- * Modular Database Repository Abstraction with Supabase JSONB Persistence.
- * Automatically syncs all 22 collections to public.portal_collections on Supabase
- * whenever SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are configured.
+ * Modular Database Repository Abstraction with Cloudflare D1 Proxy Persistence.
+ * Automatically syncs portal collections to /api/collections on alhikam-d1-proxy
+ * while keeping auditLogs and operational logs exclusively in Google Sheets.
  */
 export class PesantrenStore {
   public users: StoredUserRecord[];
@@ -165,7 +165,6 @@ export class PesantrenStore {
   public auditLogs: AuditLogRecord[];
   private claimedPasscodeHash: string | null = null;
 
-  private supabaseUrl: string;
   private pendingLaporanCorrectionKeys = new Set<string>();
 
   public markLaporanCorrectionOverride(naturalKey: string): void {
@@ -173,19 +172,25 @@ export class PesantrenStore {
       this.pendingLaporanCorrectionKeys.add(naturalKey);
     }
   }
-  private supabaseKey: string;
+  private d1ProxyUrl: string;
+  private d1ProxyKey: string;
+  private static readonly D1_TIMEOUT_MS = 5_000;
   private dirtyKeys = new Set<string>();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private isHydrating = false;
-  private static readonly SUPABASE_PAYMENT_BLOCK_TTL_MS = 6 * 60 * 60 * 1000; // 6 jam
-  private supabasePaymentBlockedUntil = 0;
-  private supabasePaymentBlockWarned = false;
 
   constructor() {
-    this.supabaseUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-    this.supabaseKey = (
-      process.env.SUPABASE_SERVICE_ROLE_KEY ||
-      process.env.SUPABASE_SECRET_KEY ||
+    this.d1ProxyUrl = (
+      process.env.D1_PROXY_URL ||
+      process.env.VITE_D1_PROXY_URL ||
+      'https://alhikam-d1-proxy.anassamudra78.workers.dev'
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    this.d1ProxyKey = (
+      process.env.D1_PROXY_KEY ||
+      process.env.PROXY_KEY ||
+      process.env.VITE_PROXY_KEY ||
       ''
     ).trim();
 
@@ -295,47 +300,82 @@ export class PesantrenStore {
   }
 
   private isSupabaseEnabled(): boolean {
-    return Boolean(this.supabaseUrl && this.supabaseKey);
+    return Boolean(this.d1ProxyUrl && this.d1ProxyKey);
   }
 
-  private isSupabasePaymentBlocked(): boolean {
-    return Date.now() < this.supabasePaymentBlockedUntil;
-  }
-
-  private isPaymentRequiredResponse(status: number, bodyText = ''): boolean {
-    if (status === 402) return true;
-    const lower = bodyText.toLowerCase();
-    return (
-      lower.includes('402') ||
-      lower.includes('payment required') ||
-      lower.includes('exceed_egress_quota')
-    );
-  }
-
-  private tripSupabasePaymentBlock(reason = ''): void {
-    this.supabasePaymentBlockedUntil = Date.now() + PesantrenStore.SUPABASE_PAYMENT_BLOCK_TTL_MS;
-    if (this.saveTimer) {
-      clearTimeout(this.saveTimer);
-      this.saveTimer = null;
-    }
-    if (!this.supabasePaymentBlockWarned) {
-      this.supabasePaymentBlockWarned = true;
-      console.warn(
-        `[Supabase] Server circuit breaker HTTP 402 aktif selama 6 jam. ${reason || 'Payment Required'}`
-      );
-    }
-  }
-
-  private getSupabaseHeaders(extra?: Record<string, string>): Record<string, string> {
+  private getD1Headers(hasJsonBody = false): Record<string, string> {
     const headers: Record<string, string> = {
-      apikey: this.supabaseKey,
-      'Content-Type': 'application/json',
-      ...extra,
+      Accept: 'application/json',
     };
-    if (this.supabaseKey.startsWith('eyJ')) {
-      headers['Authorization'] = `Bearer ${this.supabaseKey}`;
+    if (this.d1ProxyKey) {
+      headers['x-proxy-key'] = this.d1ProxyKey;
+    }
+    if (hasJsonBody) {
+      headers['Content-Type'] = 'application/json';
     }
     return headers;
+  }
+
+  private async fetchD1WithTimeout(url: string, init: RequestInit): Promise<Response> {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller
+      ? setTimeout(() => controller.abort(), PesantrenStore.D1_TIMEOUT_MS)
+      : null;
+    try {
+      return await fetch(url, {
+        ...init,
+        cache: 'no-store',
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  private parseMaybeJson(raw: unknown): unknown {
+    if (typeof raw !== 'string') return raw;
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      return raw;
+    }
+  }
+
+  private normalizeD1CollectionRows(payload: unknown): Array<{ key: string; data: unknown }> {
+    if (!payload) return [];
+    if (Array.isArray(payload)) {
+      return payload
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+        .map((item) => ({
+          key: typeof item.key === 'string' ? item.key.trim() : '',
+          data: this.parseMaybeJson(item.data),
+        }))
+        .filter((r) => Boolean(r.key));
+    }
+    if (typeof payload === 'object') {
+      const obj = payload as Record<string, unknown>;
+      for (const field of ['rows', 'data', 'items', 'results']) {
+        if (Array.isArray(obj[field])) {
+          return this.normalizeD1CollectionRows(obj[field]);
+        }
+      }
+      if (obj.collections && typeof obj.collections === 'object' && !Array.isArray(obj.collections)) {
+        return Object.entries(obj.collections as Record<string, unknown>).map(([k, v]) => ({
+          key: k,
+          data: this.parseMaybeJson(v),
+        }));
+      }
+      const metaKeys = new Set(['ok', 'success', 'status', 'error', 'message', 'count', 'total']);
+      return Object.entries(obj)
+        .filter(([k]) => !metaKeys.has(k))
+        .map(([k, v]) => {
+          if (v && typeof v === 'object' && !Array.isArray(v) && 'data' in (v as Record<string, unknown>)) {
+            return { key: k, data: this.parseMaybeJson((v as { data?: unknown }).data) };
+          }
+          return { key: k, data: this.parseMaybeJson(v) };
+        });
+    }
+    return [];
   }
 
   private setupReactiveCollections(): void {
@@ -358,9 +398,6 @@ export class PesantrenStore {
       return;
     }
     this.dirtyKeys.add(key);
-    if (this.isSupabasePaymentBlocked()) {
-      return;
-    }
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
     }
@@ -372,36 +409,28 @@ export class PesantrenStore {
   public async init(): Promise<void> {
     if (!this.isSupabaseEnabled()) {
       console.warn(
-        '[Supabase] SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY belum diatur — berjalan dalam mode memori lokal.'
+        '[D1 Proxy] D1_PROXY_KEY / VITE_PROXY_KEY belum diatur — berjalan dalam mode memori lokal.'
       );
       return;
     }
-    if (this.isSupabasePaymentBlocked()) {
-      return;
-    }
 
+    const url = `${this.d1ProxyUrl}/api/collections`;
     try {
-      const res = await fetch(
-        `${this.supabaseUrl}/rest/v1/portal_collections?select=key,data`,
-        {
-          method: 'GET',
-          headers: this.getSupabaseHeaders(),
-        }
-      );
+      const res = await this.fetchD1WithTimeout(url, {
+        method: 'GET',
+        headers: this.getD1Headers(false),
+      });
 
-      if (!res.ok) {
-        const errText = await res.text();
-        if (this.isPaymentRequiredResponse(res.status, errText)) {
-          this.tripSupabasePaymentBlock(errText);
-          return;
-        }
-        console.error(`[Supabase] Gagal membaca data awal (${res.status}):`, errText);
+      if (res.status !== 200 && res.status !== 201) {
+        const errText = await res.text().catch(() => res.statusText);
+        console.error(`[D1 Proxy] Gagal membaca data awal (${res.status}) ${url}:`, errText);
         return;
       }
 
-      const rows = (await res.json()) as Array<{ key: string; data: unknown }>;
-      if (!Array.isArray(rows) || rows.length === 0) {
-        console.log('[Supabase] Database kosong — memulai tanpa auto-seed (hanya akun SA-001 aktif di memori).');
+      const json = (await res.json().catch(() => null)) as unknown;
+      const rows = this.normalizeD1CollectionRows(json);
+      if (rows.length === 0) {
+        console.log('[D1 Proxy] Koleksi kosong — memulai tanpa auto-seed (hanya akun SA-001 aktif di memori).');
         return;
       }
 
@@ -453,9 +482,9 @@ export class PesantrenStore {
           this.markDirty('system_meta');
         }
       }
-      console.log(`[Supabase] Berhasil memuat ${rows.length} koleksi data dari portal-alhikam.`);
+      console.log(`[D1 Proxy] Berhasil memuat ${rows.length} koleksi data dari alhikam-d1-proxy.`);
     } catch (err) {
-      console.error('[Supabase] Terjadi kesalahan koneksi saat init:', err);
+      console.error('[D1 Proxy] Terjadi kesalahan koneksi saat init:', err);
     }
   }
 
@@ -512,7 +541,7 @@ export class PesantrenStore {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    if (!this.isSupabaseEnabled() || this.dirtyKeys.size === 0 || this.isSupabasePaymentBlocked()) {
+    if (!this.isSupabaseEnabled() || this.dirtyKeys.size === 0) {
       return;
     }
 
@@ -525,56 +554,18 @@ export class PesantrenStore {
     const laporanIncluded = keysToFlush.includes('laporanKegiatanRumah');
     const otherKeys = keysToFlush.filter((k) => k !== 'laporanKegiatanRumah');
 
-    if (otherKeys.length > 0) {
-      const nowIso = new Date().toISOString();
-      const payload = otherKeys.map((key) => ({
-        key,
-        data:
-          key === 'system_meta'
-            ? { claimedPasscodeHash: this.claimedPasscodeHash }
-            : (this as unknown as Record<string, unknown>)[key],
-        updated_at: nowIso,
-      }));
-
-      try {
-        const res = await fetch(
-          `${this.supabaseUrl}/rest/v1/portal_collections?on_conflict=key`,
-          {
-            method: 'POST',
-            headers: this.getSupabaseHeaders({
-              Prefer: 'resolution=merge-duplicates,return=minimal',
-            }),
-            body: JSON.stringify(payload),
-          }
-        );
-
-        if (!res.ok) {
-          const errText = await res.text();
-          for (const k of otherKeys) {
-            this.dirtyKeys.add(k);
-          }
-          if (this.isPaymentRequiredResponse(res.status, errText)) {
-            this.tripSupabasePaymentBlock(errText);
-            if (laporanIncluded) {
-              this.dirtyKeys.add('laporanKegiatanRumah');
-            }
-            return;
-          }
-          console.error(`[Supabase] Gagal menyimpan perubahan (${res.status}):`, errText);
-        }
-      } catch (err) {
-        console.error('[Supabase] Gagal menghubungi server saat simpan:', err);
-        for (const k of otherKeys) {
-          this.dirtyKeys.add(k);
-        }
+    for (const key of otherKeys) {
+      const data =
+        key === 'system_meta'
+          ? { claimedPasscodeHash: this.claimedPasscodeHash }
+          : (this as unknown as Record<string, unknown>)[key];
+      const ok = await this.saveCollectionToD1(key, data);
+      if (!ok) {
+        this.dirtyKeys.add(key);
       }
     }
 
     if (laporanIncluded) {
-      if (this.isSupabasePaymentBlocked()) {
-        this.dirtyKeys.add('laporanKegiatanRumah');
-        return;
-      }
       const ok = await this.flushLaporanKegiatanRumahCas();
       if (!ok) {
         this.dirtyKeys.add('laporanKegiatanRumah');
@@ -582,10 +573,34 @@ export class PesantrenStore {
     }
   }
 
-  private async flushLaporanKegiatanRumahCas(): Promise<boolean> {
-    if (this.isSupabasePaymentBlocked()) {
-      return false;
+  private async saveCollectionToD1(key: string, data: unknown): Promise<boolean> {
+    const url = `${this.d1ProxyUrl}/api/collections/${encodeURIComponent(key)}`;
+    const body = JSON.stringify({ data });
+    for (const method of ['PUT', 'POST'] as const) {
+      try {
+        const res = await this.fetchD1WithTimeout(url, {
+          method,
+          headers: this.getD1Headers(true),
+          body,
+        });
+        if (res.status === 200 || res.status === 201) {
+          return true;
+        }
+        if (method === 'PUT' && res.status === 405) {
+          continue;
+        }
+        const errText = await res.text().catch(() => res.statusText);
+        console.error(`[D1 Proxy] ${method} gagal (${res.status}) ${url}:`, errText);
+        return false;
+      } catch (err) {
+        console.error(`[D1 Proxy] ${method} error ${url}:`, err);
+        return false;
+      }
     }
+    return false;
+  }
+
+  private async flushLaporanKegiatanRumahCas(): Promise<boolean> {
     const localSnapshot = Array.isArray(this.laporanKegiatanRumah)
       ? this.laporanKegiatanRumah.map((r) => ({ ...r }))
       : [];
@@ -637,110 +652,40 @@ export class PesantrenStore {
     };
 
     const overrideSnapshot = Array.from(this.pendingLaporanCorrectionKeys);
+    const url = `${this.d1ProxyUrl}/api/collections/laporanKegiatanRumah`;
 
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      if (this.isSupabasePaymentBlocked()) {
+    try {
+      const getRes = await this.fetchD1WithTimeout(url, {
+        method: 'GET',
+        headers: this.getD1Headers(false),
+      });
+      let serverData: LaporanKegiatanRumahRecord[] = [];
+      if (getRes.status === 200 || getRes.status === 201) {
+        const json = (await getRes.json().catch(() => null)) as unknown;
+        if (json && typeof json === 'object' && !Array.isArray(json) && 'data' in (json as Record<string, unknown>)) {
+          const parsed = this.parseMaybeJson((json as { data?: unknown }).data);
+          serverData = Array.isArray(parsed) ? (parsed as LaporanKegiatanRumahRecord[]) : [];
+        } else if (Array.isArray(json)) {
+          serverData = json as LaporanKegiatanRumahRecord[];
+        }
+      } else if (getRes.status !== 404) {
+        const errText = await getRes.text().catch(() => getRes.statusText);
+        console.error(`[D1 Proxy] GET laporanKegiatanRumah gagal (${getRes.status}):`, errText);
         return false;
       }
-      try {
-        const getRes = await fetch(
-          `${this.supabaseUrl}/rest/v1/portal_collections?select=key,data,updated_at&key=eq.laporanKegiatanRumah`,
-          { method: 'GET', headers: this.getSupabaseHeaders() }
-        );
-        if (!getRes.ok) {
-          const errText = await getRes.text().catch(() => '');
-          if (this.isPaymentRequiredResponse(getRes.status, errText)) {
-            this.tripSupabasePaymentBlock(errText);
-            return false;
-          }
-          if (attempt < 3) continue;
-          return false;
-        }
-        const rows = (await getRes.json()) as Array<{
-          key?: unknown;
-          data?: unknown;
-          updated_at?: unknown;
-        }>;
-        const existingRow = Array.isArray(rows) ? rows[0] : undefined;
-        const serverData = Array.isArray(existingRow?.data)
-          ? (existingRow.data as LaporanKegiatanRumahRecord[])
-          : [];
-        const updatedAt =
-          typeof existingRow?.updated_at === 'string' && existingRow.updated_at.trim()
-            ? existingRow.updated_at.trim()
-            : null;
-        const merged = mergeRows(serverData, localSnapshot);
-        const nextIso = new Date().toISOString();
 
-        if (existingRow && updatedAt) {
-          const patchRes = await fetch(
-            `${this.supabaseUrl}/rest/v1/portal_collections?key=eq.laporanKegiatanRumah&updated_at=eq.${encodeURIComponent(
-              updatedAt
-            )}`,
-            {
-              method: 'PATCH',
-              headers: this.getSupabaseHeaders({
-                Prefer: 'return=representation',
-              }),
-              body: JSON.stringify({ data: merged, updated_at: nextIso }),
-            }
-          );
-          if (patchRes.ok) {
-            const returned = (await patchRes.json().catch(() => [])) as unknown;
-            if (Array.isArray(returned) && returned.length > 0) {
-              for (const k of overrideSnapshot) {
-                this.pendingLaporanCorrectionKeys.delete(k);
-              }
-              return true;
-            }
-          } else {
-            const errText = await patchRes.text().catch(() => '');
-            if (this.isPaymentRequiredResponse(patchRes.status, errText)) {
-              this.tripSupabasePaymentBlock(errText);
-              return false;
-            }
-            if (patchRes.status < 500 && patchRes.status !== 409 && patchRes.status !== 429) {
-              return false;
-            }
-          }
-        } else {
-          const postRes = await fetch(
-            `${this.supabaseUrl}/rest/v1/portal_collections?on_conflict=key`,
-            {
-              method: 'POST',
-              headers: this.getSupabaseHeaders({
-                Prefer: 'resolution=ignore-duplicates,return=representation',
-              }),
-              body: JSON.stringify({
-                key: 'laporanKegiatanRumah',
-                data: merged,
-                updated_at: nextIso,
-              }),
-            }
-          );
-          if (postRes.ok) {
-            const returned = (await postRes.json().catch(() => [])) as unknown;
-            if (Array.isArray(returned) && returned.length > 0) {
-              for (const k of overrideSnapshot) {
-                this.pendingLaporanCorrectionKeys.delete(k);
-              }
-              return true;
-            }
-          } else {
-            const errText = await postRes.text().catch(() => '');
-            if (this.isPaymentRequiredResponse(postRes.status, errText)) {
-              this.tripSupabasePaymentBlock(errText);
-            }
-            return false;
-          }
+      const merged = mergeRows(serverData, localSnapshot);
+      const saved = await this.saveCollectionToD1('laporanKegiatanRumah', merged);
+      if (saved) {
+        for (const k of overrideSnapshot) {
+          this.pendingLaporanCorrectionKeys.delete(k);
         }
-      } catch (err) {
-        console.error('[Supabase] CAS flush laporanKegiatanRumah gagal:', err);
-        if (attempt >= 3) return false;
       }
-      await new Promise((r) => setTimeout(r, 80 + attempt * 120));
+      return saved;
+    } catch (err) {
+      console.error('[D1 Proxy] Flush laporanKegiatanRumah gagal:', err);
+      return false;
     }
-    return false;
   }
 
   public getJakartaTodayDate(): string {

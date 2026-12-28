@@ -92,12 +92,15 @@ import {
   type UserRole,
 } from '../../shared/types';
 import {
+  fetchD1CollectionByKey,
+  isD1ProxyConfigured,
+  saveD1Collection,
+} from '../../services/d1Client';
+import {
   BackendHttpError,
   ROUTE_NOT_HANDLED,
-  SUPABASE_REST_URL,
   addAuditLog,
   buildAuditEntry,
-  buildSupabaseRestHeaders,
   captureCollectionSnapshot,
   cleanStr,
   cloneCollectionValue,
@@ -345,179 +348,57 @@ export async function persistUsersPatchCas(
     return updatedList;
   };
 
-  if (!isSupabaseConfigured()) {
-    return applyPatchesLocally();
-  }
-
-  if (isSupabasePaymentBlocked()) {
-    console.warn(
-      `[Auth] ${actionLabel} disimpan ke snapshot lokal karena Supabase HTTP 402.`
-    );
+  if (!isD1ProxyConfigured()) {
     return applyPatchesLocally();
   }
 
   const epochAtStart = getStoreSessionEpoch();
   inFlightWriteKeys.add('users');
-  let lastError = 'Gagal menyinkronkan perubahan akun ke server.';
-
   try {
-    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      const fetchRes = await fetchSupabaseCollectionRowsByKeys(['users']);
-      if (!fetchRes.ok) {
-        lastError = fetchRes.error || lastError;
-        const isPaymentBlocked =
-          isSupabasePaymentBlocked() ||
-          fetchRes.status === 402 ||
-          isPaymentRequiredError(fetchRes.status, fetchRes.error);
-        if (isPaymentBlocked) {
-          tripSupabasePaymentBlock(fetchRes.error);
-          console.warn(
-            `[Auth] ${actionLabel} disimpan ke snapshot lokal karena Supabase HTTP 402.`
-          );
-          return applyPatchesLocally();
-        }
-        if (attempt < maxAttempts - 1) {
-          await delayMs(120 + Math.floor(Math.random() * 140) + attempt * 120);
-          continue;
-        }
-        break;
-      }
+    const fetchRes = await fetchD1CollectionByKey('users');
+    const serverData =
+      fetchRes.ok && fetchRes.exists && fetchRes.row
+        ? parseRowDataValue(fetchRes.row.data)
+        : state.users;
+    const serverUsers = Array.isArray(serverData)
+      ? (serverData as StoredUserRecord[])
+      : state.users;
 
-      const row = fetchRes.rows.find((r) => r.key === 'users');
-      const serverData = row ? parseRowDataValue(row.data) : [];
-      const serverUsers = Array.isArray(serverData) ? (serverData as StoredUserRecord[]) : [];
-      const rowUpdatedAt =
-        row && typeof row.updated_at === 'string' && row.updated_at.trim()
-          ? row.updated_at.trim()
-          : null;
-
-      const mergedUsers = serverUsers.map((u) => cloneCollectionValue(u));
-      const updatedTargets: StoredUserRecord[] = [];
-      for (const patch of patches) {
-        const idx = mergedUsers.findIndex((u) => u && u.id === patch.id);
-        if (idx < 0) {
+    const mergedUsers = serverUsers.map((u) => cloneCollectionValue(u));
+    const updatedTargets: StoredUserRecord[] = [];
+    for (const patch of patches) {
+      let idx = mergedUsers.findIndex((u) => u && u.id === patch.id);
+      if (idx < 0) {
+        const localUser = state.users.find((u) => u && u.id === patch.id);
+        if (!localUser) {
           throw new BackendHttpError('Akun pengguna tidak ditemukan di server.', 404);
         }
-        const mergedRecord: StoredUserRecord = {
-          ...mergedUsers[idx],
-          ...cloneCollectionValue(patch),
-        };
-        mergedUsers[idx] = mergedRecord;
-        updatedTargets.push(mergedRecord);
+        mergedUsers.push(cloneCollectionValue(localUser));
+        idx = mergedUsers.length - 1;
       }
-
-      const nextUpdatedAt = new Date().toISOString();
-      try {
-        if (row) {
-          const casFilter = rowUpdatedAt
-            ? `updated_at=eq.${encodeURIComponent(rowUpdatedAt)}`
-            : 'updated_at=is.null';
-          const patchRes = await fetch(`${SUPABASE_REST_URL}?key=eq.users&${casFilter}`, {
-            method: 'PATCH',
-            cache: 'no-store',
-            headers: buildSupabaseRestHeaders({
-              'Content-Type': 'application/json',
-              Prefer: 'return=representation',
-            }),
-            body: JSON.stringify({ data: mergedUsers, updated_at: nextUpdatedAt }),
-          });
-          if (patchRes.ok) {
-            const updatedRows = (await patchRes.json().catch(() => [])) as unknown;
-            if (Array.isArray(updatedRows) && updatedRows.length > 0) {
-              if (epochAtStart === getStoreSessionEpoch()) {
-                state.users = mergedUsers;
-                lastKeySyncAt.set('users', Date.now());
-                writeStateToLocalStorage(state);
-              }
-              return updatedTargets;
-            }
-            lastError = 'Terjadi pembaruan akun bersamaan, mencoba penggabungan ulang...';
-          } else {
-            lastError = await parseSupabaseRestError(patchRes);
-            const isPaymentBlocked =
-              isSupabasePaymentBlocked() ||
-              patchRes.status === 402 ||
-              isPaymentRequiredError(patchRes.status, lastError);
-            if (isPaymentBlocked) {
-              tripSupabasePaymentBlock(lastError);
-              console.warn(
-                `[Auth] ${actionLabel} disimpan ke snapshot lokal karena Supabase HTTP 402.`
-              );
-              return applyPatchesLocally();
-            }
-            const retryable =
-              patchRes.status === 408 ||
-              patchRes.status === 409 ||
-              patchRes.status === 429 ||
-              patchRes.status >= 500;
-            if (!retryable) {
-              throw new BackendHttpError(
-                `${actionLabel} gagal disinkronkan ke Supabase: ${lastError}`,
-                502
-              );
-            }
-          }
-        } else {
-          const postRes = await fetch(SUPABASE_REST_URL, {
-            method: 'POST',
-            cache: 'no-store',
-            headers: buildSupabaseRestHeaders({
-              'Content-Type': 'application/json',
-              Prefer: 'resolution=ignore-duplicates,return=representation',
-            }),
-            body: JSON.stringify({ key: 'users', data: mergedUsers, updated_at: nextUpdatedAt }),
-          });
-          if (postRes.ok) {
-            const inserted = (await postRes.json().catch(() => [])) as unknown;
-            if (Array.isArray(inserted) && inserted.length > 0) {
-              if (epochAtStart === getStoreSessionEpoch()) {
-                state.users = mergedUsers;
-                lastKeySyncAt.set('users', Date.now());
-                writeStateToLocalStorage(state);
-              }
-              return updatedTargets;
-            }
-            lastError = 'Konflik inisialisasi koleksi akun, mencoba ulang...';
-          } else {
-            lastError = await parseSupabaseRestError(postRes);
-            const isPaymentBlocked =
-              isSupabasePaymentBlocked() ||
-              postRes.status === 402 ||
-              isPaymentRequiredError(postRes.status, lastError);
-            if (isPaymentBlocked) {
-              tripSupabasePaymentBlock(lastError);
-              console.warn(
-                `[Auth] ${actionLabel} disimpan ke snapshot lokal karena Supabase HTTP 402.`
-              );
-              return applyPatchesLocally();
-            }
-            const retryable =
-              postRes.status === 408 ||
-              postRes.status === 409 ||
-              postRes.status === 429 ||
-              postRes.status >= 500;
-            if (!retryable) {
-              throw new BackendHttpError(
-                `${actionLabel} gagal disinkronkan ke Supabase: ${lastError}`,
-                502
-              );
-            }
-          }
-        }
-      } catch (err) {
-        if (err instanceof BackendHttpError) throw err;
-        lastError = formatSupabaseError(err);
-      }
-
-      if (attempt < maxAttempts - 1) {
-        await delayMs(90 + Math.floor(Math.random() * 160) + attempt * 140);
-      }
+      const mergedRecord: StoredUserRecord = {
+        ...mergedUsers[idx],
+        ...cloneCollectionValue(patch),
+      };
+      mergedUsers[idx] = mergedRecord;
+      updatedTargets.push(mergedRecord);
     }
 
-    throw new BackendHttpError(
-      `${actionLabel} gagal setelah ${maxAttempts} percobaan penggabungan aman: ${lastError}`,
-      409
-    );
+    const saveRes = await saveD1Collection('users', mergedUsers);
+    if (!saveRes.ok) {
+      console.warn(
+        `[Auth D1] ${actionLabel} disimpan ke snapshot lokal:`,
+        saveRes.error || saveRes.status
+      );
+      return applyPatchesLocally();
+    }
+
+    if (epochAtStart === getStoreSessionEpoch()) {
+      state.users = mergedUsers;
+      lastKeySyncAt.set('users', Date.now());
+      writeStateToLocalStorage(state);
+    }
+    return updatedTargets;
   } finally {
     inFlightWriteKeys.delete('users');
   }
@@ -541,21 +422,13 @@ export async function commitAuthUserMutation(
   }
 
   try {
-    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
+    if (isD1ProxyConfigured()) {
       const readRes = await refreshCollectionsFromSupabase(state, keys, false);
       if (!readRes.ok) {
-        const isPaymentBlocked =
-          isSupabasePaymentBlocked() ||
-          readRes.status === 402 ||
-          isPaymentRequiredError(readRes.status, readRes.error);
-        if (isPaymentBlocked) {
-          tripSupabasePaymentBlock(readRes.error);
-        } else {
-          throw new BackendHttpError(
-            `Gagal menyinkronkan data dari Supabase: ${readRes.error || 'Koneksi terputus.'}`,
-            502
-          );
-        }
+        console.warn(
+          `[Auth D1] Refresh pra-simpan (${keys.join(',')}) gagal, memakai snapshot lokal:`,
+          readRes.error || readRes.status
+        );
       }
     }
 
@@ -617,23 +490,12 @@ export async function commitAuthUserMutation(
     }
 
     const syncRes = await persistChanges(state, keys);
-    if (isSupabaseConfigured() && !syncRes.ok) {
-      const isPaymentBlocked =
-        isSupabasePaymentBlocked() ||
-        syncRes.status === 402 ||
-        isPaymentRequiredError(syncRes.status, syncRes.error);
-      if (isPaymentBlocked) {
-        tripSupabasePaymentBlock(syncRes.error);
-        writeStateToLocalStorage(state);
-        console.warn(
-          `[Auth] ${options.actionLabel} disimpan ke snapshot lokal karena Supabase HTTP 402.`
-        );
-      } else {
-        throw new BackendHttpError(
-          `${options.actionLabel} gagal disinkronkan ke Supabase: ${syncRes.error || 'Upsert ditolak.'}`,
-          502
-        );
-      }
+    if (isD1ProxyConfigured() && !syncRes.ok) {
+      writeStateToLocalStorage(state);
+      console.warn(
+        `[Auth D1] ${options.actionLabel} gagal disinkronkan ke D1, tersimpan lokal:`,
+        syncRes.error || syncRes.status
+      );
     }
 
     if (options.newAuditEntries && options.newAuditEntries.length > 0) {
@@ -968,26 +830,15 @@ export async function handleAuthPublicRoutes<T>(
   const { store, method, route, query, body } = ctx;
 
   if (method === 'GET' && route === '/auth/config') {
-    let activeStore = store;
-    const initialReadError = getSupabaseReadError();
-    const initialReadStatus = getSupabaseReadStatus();
-    const isPaymentBlocked =
-      isSupabasePaymentBlocked() ||
-      initialReadStatus === 402 ||
-      isPaymentRequiredError(initialReadStatus, initialReadError);
-    if (initialReadError !== null && isSupabaseConfigured() && !isPaymentBlocked) {
-      resetStoreInitState();
-      activeStore = await getStore();
-    }
     const readError = getSupabaseReadError();
     const dbVerified = readError === null;
-    const configured = dbVerified ? isPasscodeConfigured(activeStore) : true;
+    const configured = dbVerified ? isPasscodeConfigured(store) : true;
     return {
       passcodeConfigured: configured,
       superadminConfigured: configured,
       dbVerified,
       dbError: readError,
-      supabaseConfigured: isSupabaseConfigured(),
+      supabaseConfigured: isD1ProxyConfigured(),
       simulationMode: false,
     } as T;
   }
@@ -1093,22 +944,12 @@ export async function handleAuthPublicRoutes<T>(
 
     let didRefreshUsers = false;
     const tryRefreshUsersOnce = async (): Promise<boolean> => {
-      if (didRefreshUsers || !isSupabaseConfigured() || isSupabasePaymentBlocked()) {
+      if (didRefreshUsers || !isD1ProxyConfigured()) {
         return false;
       }
       didRefreshUsers = true;
-      const readRes = await refreshCollectionsFromSupabase(store, ['users'], true);
-      if (!readRes.ok) {
-        if (
-          isSupabasePaymentBlocked() ||
-          readRes.status === 402 ||
-          isPaymentRequiredError(readRes.status, readRes.error)
-        ) {
-          tripSupabasePaymentBlock(readRes.error);
-        }
-        return false;
-      }
-      return true;
+      const readRes = await refreshCollectionsFromSupabase(store, ['users'], false, true);
+      return readRes.ok;
     };
 
     let found = findStaffCandidate();
@@ -1461,9 +1302,9 @@ export async function handleAuthPublicRoutes<T>(
       );
     }
 
-    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
+    if (isD1ProxyConfigured()) {
       const readRes = await refreshCollectionsFromSupabase(store, ['users', 'santri'], false);
-      if (!readRes.ok && !isSupabasePaymentBlocked() && readRes.status !== 402) {
+      if (!readRes.ok) {
         throw new BackendHttpError(
           `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
           502
@@ -1730,9 +1571,9 @@ export async function handleAuthPublicRoutes<T>(
       );
     }
 
-    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
+    if (isD1ProxyConfigured()) {
       const readRes = await refreshCollectionsFromSupabase(store, ['users', 'santri'], false);
-      if (!readRes.ok && !isSupabasePaymentBlocked() && readRes.status !== 402) {
+      if (!readRes.ok) {
         throw new BackendHttpError(
           `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
           502
@@ -1960,9 +1801,9 @@ export async function handleAuthPublicRoutes<T>(
       );
     }
 
-    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
+    if (isD1ProxyConfigured()) {
       const readRes = await refreshCollectionsFromSupabase(store, ['staff', 'users'], false);
-      if (!readRes.ok && !isSupabasePaymentBlocked() && readRes.status !== 402) {
+      if (!readRes.ok) {
         throw new BackendHttpError(
           `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
           502
@@ -2218,9 +2059,9 @@ export async function handleAuthPublicRoutes<T>(
       );
     }
 
-    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
+    if (isD1ProxyConfigured()) {
       const readRes = await refreshCollectionsFromSupabase(store, ['users', 'santri'], false);
-      if (!readRes.ok && !isSupabasePaymentBlocked() && readRes.status !== 402) {
+      if (!readRes.ok) {
         throw new BackendHttpError(
           `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
           502
@@ -2467,9 +2308,9 @@ export async function handleAuthPublicRoutes<T>(
       );
     }
 
-    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
+    if (isD1ProxyConfigured()) {
       const readRes = await refreshCollectionsFromSupabase(store, ['users', 'santri'], false);
-      if (!readRes.ok && !isSupabasePaymentBlocked() && readRes.status !== 402) {
+      if (!readRes.ok) {
         throw new BackendHttpError(
           `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
           502
@@ -3762,9 +3603,9 @@ export async function handleAuthProtectedRoutes<T>(
     if (!nis) {
       throw new BackendHttpError('NIS santri wajib diisi.', 400);
     }
-    if (isSupabaseConfigured() && !isSupabasePaymentBlocked()) {
+    if (isD1ProxyConfigured()) {
       const readRes = await refreshCollectionsFromSupabase(store, ['santri', 'users'], false);
-      if (!readRes.ok && !isSupabasePaymentBlocked() && readRes.status !== 402) {
+      if (!readRes.ok) {
         throw new BackendHttpError(
           `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
           502

@@ -1,13 +1,8 @@
 import type { PengumumanRecord, PerizinanRecord } from '../shared/types';
-import {
-  SUPABASE_PAYMENT_BLOCK_EVENT,
-  getSupabaseClient,
-  isSupabasePaymentBlocked,
-} from './supabaseClient';
+import { isD1ProxyConfigured } from '../services/d1Client';
 import {
   PORTAL_LOCAL_STORAGE_KEY,
   REALTIME_SYNC_EVENT,
-  applyRealtimeCollectionRow,
   getRealtimeCollectionSnapshot,
   syncPortalCollectionsFromSupabase,
   syncStoreFromLocalStorage,
@@ -19,15 +14,10 @@ export interface PortalRealtimeCallbacks {
   onPerizinanUpdates?: (items: PerizinanRecord[]) => void;
 }
 
-function parseRealtimeData(raw: unknown): unknown {
-  if (typeof raw !== 'string') return raw;
-  try {
-    return JSON.parse(raw) as unknown;
-  } catch {
-    return raw;
-  }
-}
-
+/**
+ * Langganan Supabase Realtime dinonaktifkan (seluruh koleksi telah dimigrasikan ke Cloudflare D1).
+ * Hanya menjaga sinkronisasi lokal antar-tab (event `storage`) dan pemicu background SWR ringan ke D1.
+ */
 export function startPortalRealtimeSubscription(
   callbacks: PortalRealtimeCallbacks = {}
 ): () => void {
@@ -37,7 +27,6 @@ export function startPortalRealtimeSubscription(
 
   let disposed = false;
   let snapshotReady = false;
-  let realtimeSubscribed = false;
   const knownPengumumanIds = new Set<string>();
   const knownPerizinanStatus = new Map<string, string>();
 
@@ -107,120 +96,15 @@ export function startPortalRealtimeSubscription(
     }
   };
 
-  const handleCollectionPayload = (key: string, rawData: unknown, emitNotifications: boolean) => {
-    if (disposed || !key) return;
-    const parsed = parseRealtimeData(rawData);
-    applyRealtimeCollectionRow(key, parsed);
-    notifyPortalDataMutated();
-
-    if (key === 'pengumuman' && Array.isArray(parsed)) {
-      evaluatePengumumanDiff(parsed as PengumumanRecord[], emitNotifications);
-    } else if (key === 'perizinan' && Array.isArray(parsed)) {
-      evaluatePerizinanDiff(parsed as PerizinanRecord[], emitNotifications);
-    }
-
-    window.dispatchEvent(new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key } }));
-  };
-
   void getRealtimeCollectionSnapshot()
     .then((snap) => {
       if (disposed) return;
       seedSnapshot(snap.pengumuman, snap.perizinan);
     })
     .catch(() => {
-      // Abaikan jika snapshot awal gagal, akan di-seed pada sync berikutnya
+      // Abaikan kegagalan snapshot awal
     });
 
-  const supabase = getSupabaseClient();
-  const channelName = `portal-alhikam-realtime-${Math.random().toString(36).slice(2, 8)}`;
-  let activeChannel =
-    supabase && !isSupabasePaymentBlocked()
-      ? supabase
-          .channel(channelName)
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'portal_collections' },
-            (payload) => {
-              if (disposed || isSupabasePaymentBlocked()) return;
-              const row = (payload.new || payload.old) as
-                | { key?: unknown; data?: unknown }
-                | undefined;
-              const key = typeof row?.key === 'string' ? row.key : '';
-              if (!key || !payload.new) return;
-              handleCollectionPayload(key, row?.data, true);
-            }
-          )
-          .subscribe((status) => {
-            if (disposed) return;
-            realtimeSubscribed = status === 'SUBSCRIBED';
-          })
-      : null;
-
-  const RESYNC_MIN_COOLDOWN_MS = 180_000; // 3 menit
-  const FALLBACK_POLL_INTERVAL_MS = 300_000; // 5 menit
-  let resyncInFlight = false;
-  let lastResyncAttemptAt = 0;
-  let fallbackPollId: number | null = null;
-
-  const stopRealtimeForPaymentBlock = () => {
-    realtimeSubscribed = false;
-    if (fallbackPollId !== null) {
-      window.clearInterval(fallbackPollId);
-      fallbackPollId = null;
-    }
-    if (supabase && activeChannel) {
-      const ch = activeChannel;
-      activeChannel = null;
-      void supabase.removeChannel(ch).catch(() => {});
-    }
-  };
-
-  const runResync = async (reason: 'visibility' | 'online' | 'poll') => {
-    if (disposed || resyncInFlight) return;
-    if (isSupabasePaymentBlocked()) {
-      stopRealtimeForPaymentBlock();
-      return;
-    }
-    if (document.visibilityState !== 'visible') return;
-    if (reason === 'visibility' && realtimeSubscribed) return;
-
-    const now = Date.now();
-    if (now - lastResyncAttemptAt < RESYNC_MIN_COOLDOWN_MS) return;
-
-    resyncInFlight = true;
-    lastResyncAttemptAt = now;
-    try {
-      const res = await syncPortalCollectionsFromSupabase(false);
-      if (isSupabasePaymentBlocked()) {
-        stopRealtimeForPaymentBlock();
-        return;
-      }
-      if (disposed || !res.ok || res.rowCount <= 0) return;
-      const snap = await getRealtimeCollectionSnapshot();
-      if (disposed) return;
-      if (!snapshotReady) {
-        seedSnapshot(snap.pengumuman, snap.perizinan);
-      } else {
-        evaluatePengumumanDiff(snap.pengumuman, true);
-        evaluatePerizinanDiff(snap.perizinan, true);
-      }
-      notifyPortalDataMutated();
-      window.dispatchEvent(
-        new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key: 'all' } })
-      );
-    } finally {
-      resyncInFlight = false;
-    }
-  };
-
-  const onVisibilityOrFocus = () => {
-    if (document.visibilityState === 'visible') {
-      void runResync('visibility');
-    }
-  };
-  const onOnline = () => {
-    void runResync('online');
-  };
   const onStorageSync = (event: StorageEvent) => {
     if (disposed || event.key !== PORTAL_LOCAL_STORAGE_KEY) return;
     if (!syncStoreFromLocalStorage(event.newValue)) return;
@@ -242,33 +126,26 @@ export function startPortalRealtimeSubscription(
         notifyPortalDataMutated();
       });
   };
-  const onPaymentBlocked = () => {
-    stopRealtimeForPaymentBlock();
+
+  const BACKGROUND_D1_SYNC_COOLDOWN_MS = 120_000; // 2 menit
+  let lastBgSyncAt = Date.now();
+  const triggerBackgroundD1Sync = () => {
+    if (disposed || !isD1ProxyConfigured()) return;
+    if (document.visibilityState !== 'visible') return;
+    const now = Date.now();
+    if (now - lastBgSyncAt < BACKGROUND_D1_SYNC_COOLDOWN_MS) return;
+    lastBgSyncAt = now;
+    void syncPortalCollectionsFromSupabase(false);
   };
 
-  document.addEventListener('visibilitychange', onVisibilityOrFocus);
-  window.addEventListener('online', onOnline);
   window.addEventListener('storage', onStorageSync);
-  window.addEventListener(SUPABASE_PAYMENT_BLOCK_EVENT, onPaymentBlocked);
-
-  if (!isSupabasePaymentBlocked()) {
-    fallbackPollId = window.setInterval(() => {
-      if (isSupabasePaymentBlocked()) {
-        stopRealtimeForPaymentBlock();
-        return;
-      }
-      if (!realtimeSubscribed && document.visibilityState === 'visible') {
-        void runResync('poll');
-      }
-    }, FALLBACK_POLL_INTERVAL_MS);
-  }
+  window.addEventListener('online', triggerBackgroundD1Sync);
+  document.addEventListener('visibilitychange', triggerBackgroundD1Sync);
 
   return () => {
     disposed = true;
-    document.removeEventListener('visibilitychange', onVisibilityOrFocus);
-    window.removeEventListener('online', onOnline);
     window.removeEventListener('storage', onStorageSync);
-    window.removeEventListener(SUPABASE_PAYMENT_BLOCK_EVENT, onPaymentBlocked);
-    stopRealtimeForPaymentBlock();
+    window.removeEventListener('online', triggerBackgroundD1Sync);
+    document.removeEventListener('visibilitychange', triggerBackgroundD1Sync);
   };
 }

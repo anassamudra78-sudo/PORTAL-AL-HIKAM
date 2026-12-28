@@ -145,7 +145,7 @@ export async function handlePerizinanRoutes<T>(
         }
       }
     } else if (isSupabaseConfigured()) {
-      await refreshAllFromSupabaseIfStale(store, query.get('refresh') === '1', false);
+      void refreshAllFromSupabaseIfStale(store, query.get('refresh') === '1', false);
     } else {
       syncStoreFromLocalStorage();
     }
