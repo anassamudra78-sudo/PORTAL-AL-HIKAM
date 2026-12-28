@@ -9,6 +9,7 @@ import {
   type StoredUserRecord,
 } from '../defaultSeedData';
 import {
+  D1_PHOTO_SAVE_TIMEOUT_MS,
   fetchD1Collections,
   isD1ProxyConfigured,
   saveD1Collection,
@@ -24,6 +25,7 @@ import {
 } from '../supabaseClient';
 
 export {
+  D1_PHOTO_SAVE_TIMEOUT_MS as PHOTO_SAVE_D1_TIMEOUT_MS,
   SUPABASE_PAYMENT_BLOCK_EVENT,
   SUPABASE_PAYMENT_BLOCK_MESSAGE,
   isD1ProxyConfigured,
@@ -62,18 +64,35 @@ export const SUPABASE_REST_URL = `${SUPABASE_URL}/rest/v1/portal_collections`;
 export const SUPABASE_API_KEY = SUPABASE_ANON_KEY;
 
 export const REALTIME_SYNC_EVENT = 'alhikam:realtime-sync';
+export const REALTIME_SYNC_COOLDOWN_MS = 15_000;
 
 export const LOCAL_STORAGE_STORE_KEY = 'alhikam_portal_store_v1';
 export const PORTAL_LOCAL_STORAGE_KEY = LOCAL_STORAGE_STORE_KEY;
 export const LOCAL_STORAGE_STORE_OWNER_KEY = 'alhikam_portal_store_owner_v1';
 
-export const SUPABASE_READ_TIMEOUT_MS = 5_000; // 5 detik timeout D1 proxy
-export const SUPABASE_SWR_TTL_MS = 120_000; // 2 menit SWR TTL
-export const SUPABASE_BACKGROUND_REVALIDATE_MIN_AGE_MS = 30_000; // 30 detik background revalidate
-export const SUPABASE_FULL_SYNC_FAILURE_COOLDOWN_MS = 30_000; // 30 detik jeda gagal
-export const SUPABASE_KEY_SYNC_TTL_MS = 60_000; // 1 menit per-key cache
+export const SUPABASE_READ_TIMEOUT_MS = 4_000; // 4 detik timeout D1 proxy
+export const SUPABASE_SWR_TTL_MS = 60_000; // 1 menit SWR TTL
+export const SUPABASE_BACKGROUND_REVALIDATE_MIN_AGE_MS = 15_000; // 15 detik background revalidate
+export const SUPABASE_FULL_SYNC_FAILURE_COOLDOWN_MS = 15_000; // 15 detik jeda gagal
+export const SUPABASE_KEY_SYNC_TTL_MS = 15_000; // 15 detik per-key cache
 export const SUPABASE_FORCE_SYNC_FAILURE_COOLDOWN_MS = 5_000;
 export const SUPABASE_FORCE_SYNC_SUCCESS_COOLDOWN_MS = 5_000;
+
+const lastRealtimeDispatchAtByKey = new Map<string, number>();
+
+export function dispatchRealtimeSyncEvent(
+  key: string,
+  options?: { force?: boolean }
+): void {
+  if (typeof window === 'undefined') return;
+  const now = Date.now();
+  const prev = lastRealtimeDispatchAtByKey.get(key) ?? 0;
+  if (!options?.force && prev > 0 && now - prev < REALTIME_SYNC_COOLDOWN_MS) {
+    return;
+  }
+  lastRealtimeDispatchAtByKey.set(key, now);
+  window.dispatchEvent(new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key } }));
+}
 
 export const TOKEN_TTL_MS = 1000 * 60 * 60 * 8; // 8 hours
 export const IDLE_TIMEOUT_MS = 1000 * 60 * 60 * 2; // 2 hours idle timeout
@@ -851,7 +870,8 @@ export async function persistAuditLogEntryCas(
 
 export async function syncKeysToSupabase(
   state: PortalStoreState,
-  keys: Iterable<string>
+  keys: Iterable<string>,
+  options?: { timeoutMs?: number }
 ): Promise<{ ok: boolean; error?: string; status?: number }> {
   const uniqueKeys = Array.from(new Set(keys)).filter(
     (key) => !SUPABASE_DISABLED_LOG_KEYS.has(key)
@@ -870,7 +890,7 @@ export async function syncKeysToSupabase(
           key === 'system_meta'
             ? { claimedPasscodeHash: state.claimedPasscodeHash }
             : (state as unknown as Record<string, unknown>)[key];
-        const res = await saveD1Collection(key, data);
+        const res = await saveD1Collection(key, data, options);
         if (res.ok) {
           lastKeySyncAt.set(key, Date.now());
         }
@@ -1321,9 +1341,9 @@ export async function fetchAllCollectionsFromSupabase(
       const dispatchNow = Date.now();
       if (
         typeof window !== 'undefined' &&
-        (lastFullSyncAt === 0 || dispatchNow - lastFullSyncAt >= 15_000)
+        (lastFullSyncAt === 0 || dispatchNow - lastFullSyncAt >= REALTIME_SYNC_COOLDOWN_MS)
       ) {
-        window.dispatchEvent(new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key: 'all' } }));
+        dispatchRealtimeSyncEvent('all');
       }
     }
     lastFullSyncAt = Date.now();
@@ -1431,7 +1451,26 @@ export async function syncPortalCollectionsFromSupabase(
   force = true
 ): Promise<{ ok: boolean; rowCount: number; error?: string }> {
   const state = await getStore();
-  return refreshAllFromSupabaseIfStale(state, force, false);
+  if (!force) {
+    return refreshAllFromSupabaseIfStale(state, false, false);
+  }
+  if (!isD1ProxyConfigured()) {
+    return { ok: false, rowCount: 0, error: 'VITE_PROXY_KEY belum dikonfigurasi.' };
+  }
+  if (activeFullSyncResultPromise) {
+    return activeFullSyncResultPromise;
+  }
+  const syncPromise = fetchAllCollectionsFromSupabase(state, false)
+    .catch(() => ({ ok: false, rowCount: 0, error: 'Gagal menyegarkan data dari Cloudflare D1.' }))
+    .finally(() => {
+      if (activeFullSyncResultPromise === syncPromise) {
+        activeFullSyncResultPromise = null;
+      }
+      activeFullSyncPromise = null;
+    });
+  activeFullSyncResultPromise = syncPromise;
+  activeFullSyncPromise = syncPromise;
+  return syncPromise;
 }
 
 export async function getRealtimeCollectionSnapshot(): Promise<{
@@ -1529,7 +1568,8 @@ export function restoreCollectionSnapshot(
 
 export async function persistChanges(
   state: PortalStoreState,
-  keys: Iterable<string>
+  keys: Iterable<string>,
+  options?: { timeoutMs?: number }
 ): Promise<{ ok: boolean; error?: string; status?: number }> {
   const dirty = new Set(keys);
   pruneCollectionsForStorageQuota(state, dirty);
@@ -1538,7 +1578,7 @@ export async function persistChanges(
   if (syncableKeys.length === 0) {
     return { ok: true };
   }
-  const res = await syncKeysToSupabase(state, syncableKeys);
+  const res = await syncKeysToSupabase(state, syncableKeys, options);
   if (res.ok) {
     lastFullSyncAt = Date.now();
   }
@@ -1549,13 +1589,17 @@ export async function persistOrThrow(
   state: PortalStoreState,
   keys: Iterable<string>,
   snapshot: Record<string, unknown>,
-  actionLabel = 'Menyimpan perubahan'
+  actionLabel = 'Menyimpan perubahan',
+  options?: { timeoutMs?: number }
 ): Promise<void> {
-  const syncRes = await persistChanges(state, keys);
+  const syncRes = await persistChanges(state, keys, options);
   if (isD1ProxyConfigured() && !syncRes.ok) {
     restoreCollectionSnapshot(state, snapshot);
+    const errMsg = isAbortOrTimeoutError(syncRes.error)
+      ? 'Koneksi ke server Cloudflare D1 sedang lambat atau waktu tunggu habis. Silakan coba lagi.'
+      : syncRes.error || 'Simpan ditolak.';
     throw new BackendHttpError(
-      `${actionLabel} gagal disinkronkan ke D1: ${syncRes.error || 'Simpan ditolak.'}`,
+      `${actionLabel} gagal disinkronkan ke Cloudflare D1: ${errMsg}`,
       502
     );
   }

@@ -256,22 +256,26 @@ export function SuperadminPortal({
     setFeedback(null);
     try {
       const syncRes = await syncAllCollections(true);
-      await Promise.all([onRefreshSantri(), loadAuditOverview()]);
+      await Promise.all([
+        onRefreshSantri(),
+        loadAuditOverview(),
+        apiRequest('/api/liburan/monitoring?refresh=1').catch(() => null),
+      ]);
       if (!syncRes.ok) {
         setToast({
           type: 'err',
-          text: syncRes.error || 'Gagal menyegarkan data dari Supabase.',
+          text: syncRes.error || 'Gagal menyegarkan data dari Cloudflare D1.',
         });
       } else {
         setToast({
           type: 'ok',
-          text: `Data berhasil disegarkan dari Supabase (${syncRes.rowCount} koleksi).`,
+          text: `Data berhasil disegarkan dari Cloudflare D1 (${syncRes.rowCount} koleksi).`,
         });
       }
     } catch (err) {
       setToast({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Gagal menyegarkan data dari Supabase.',
+        text: err instanceof Error ? err.message : 'Gagal menyegarkan data dari Cloudflare D1.',
       });
     } finally {
       setRefreshing(false);
@@ -522,7 +526,7 @@ export function SuperadminPortal({
                 </span>
               </div>
               <p className="text-xs text-emerald-200">
-                {user.nama} · Akses Penuh Lintas 5 Portal & Audit Database Supabase
+                {user.nama} · Akses Penuh Lintas 5 Portal & Audit Database Cloudflare D1
               </p>
             </div>
           </div>
@@ -582,7 +586,7 @@ export function SuperadminPortal({
           <div className="flex items-center gap-2 mb-4">
             <Database className="w-5 h-5 text-[#0B3D2E] dark:text-[#E8C55A]" />
             <h2 className="font-bold text-slate-900 dark:text-emerald-100">
-              Status Koleksi Data Aktif (Tersinkron ke Supabase)
+              Status Koleksi Data Aktif (Tersinkron ke Cloudflare D1)
             </h2>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">

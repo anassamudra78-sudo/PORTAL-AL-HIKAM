@@ -13,7 +13,7 @@ interface InteractivePhotoCropperModalProps {
 const STAGE_SIZE = 264;
 const CIRCLE_DIAMETER = 224;
 const OUTPUT_SIZE = 200;
-const OUTPUT_QUALITY = 0.8;
+const OUTPUT_QUALITY = 0.72;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 3;
 

@@ -129,6 +129,9 @@ import {
   parseSupabaseRestError,
   persistAuditLogEntryCas,
   persistChanges,
+  PHOTO_SAVE_D1_TIMEOUT_MS,
+  isAbortOrTimeoutError,
+  isRetryableNetworkFailure,
   persistOrThrow,
   randomHex,
   refreshCollectionsFromSupabase,
@@ -2970,12 +2973,27 @@ export async function handleAuthProtectedRoutes<T>(
       status: 'berhasil',
     });
 
-    await persistOrThrow(
-      store,
-      touchedSantri ? ['users', 'santri', 'auditLogs'] : ['users', 'auditLogs'],
-      snapshot,
-      'Menyimpan foto profil'
-    );
+    const photoDirtyKeys = touchedSantri
+      ? ['users', 'santri', 'auditLogs']
+      : ['users', 'auditLogs'];
+    const syncRes = await persistChanges(store, photoDirtyKeys, {
+      timeoutMs: PHOTO_SAVE_D1_TIMEOUT_MS,
+    });
+    if (isD1ProxyConfigured() && !syncRes.ok) {
+      if (isRetryableNetworkFailure(syncRes.error) || isAbortOrTimeoutError(syncRes.error)) {
+        return {
+          user: toPublicUser(userRecord, store),
+          queued: true,
+          message:
+            'Foto profil sudah tersimpan sementara di perangkat ini dan akan tersinkronisasi ke Cloudflare D1 saat koneksi kembali stabil.',
+        } as T;
+      }
+      restoreCollectionSnapshot(store, snapshot);
+      throw new BackendHttpError(
+        `Menyimpan foto profil gagal: ${syncRes.error || 'Permintaan ditolak server.'}`,
+        502
+      );
+    }
     return { user: toPublicUser(userRecord, store) } as T;
   }
 

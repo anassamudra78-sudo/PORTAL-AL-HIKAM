@@ -29,7 +29,25 @@ export function notifyPortalDataMutated(): void {
   });
 }
 
+export const PENGURUS_CACHE_STORAGE_PREFIX = 'alhikam_pengurus_cache_v1:';
+
 export function clearPortalSwrCache(): void {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      const toRemove: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i);
+        if (key && key.startsWith(PENGURUS_CACHE_STORAGE_PREFIX)) {
+          toRemove.push(key);
+        }
+      }
+      for (const key of toRemove) {
+        window.localStorage.removeItem(key);
+      }
+    } catch {
+      // Abaikan jika penyimpanan lokal dibatasi
+    }
+  }
   clearListeners.forEach((fn) => {
     try {
       fn();

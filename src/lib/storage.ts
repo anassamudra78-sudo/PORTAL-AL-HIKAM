@@ -191,11 +191,71 @@ export async function cropImageToSquareJpeg(
   });
 }
 
+const MAX_AVATAR_BYTES = 40 * 1024;
+
+async function ensureCompactAvatar(
+  cropped: { blob: Blob; dataUrl: string }
+): Promise<{ blob: Blob; dataUrl: string }> {
+  if (cropped.blob.size <= MAX_AVATAR_BYTES) {
+    return cropped;
+  }
+  const attempts: Array<{ size: number; quality: number }> = [
+    { size: 200, quality: 0.65 },
+    { size: 180, quality: 0.58 },
+    { size: 160, quality: 0.52 },
+  ];
+  let current = cropped;
+  for (const attempt of attempts) {
+    try {
+      const next = await new Promise<{ blob: Blob; dataUrl: string }>((resolve, reject) => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Gagal memproses ulang gambar.'));
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = attempt.size;
+          canvas.height = attempt.size;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Canvas tidak didukung browser ini.'));
+            return;
+          }
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, attempt.size, attempt.size);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, attempt.size, attempt.size);
+          const dataUrl = canvas.toDataURL('image/jpeg', attempt.quality);
+          canvas.toBlob(
+            (blob) => {
+              if (!blob) {
+                reject(new Error('Gagal mengompresi foto profil.'));
+                return;
+              }
+              resolve({ blob, dataUrl });
+            },
+            'image/jpeg',
+            attempt.quality
+          );
+        };
+        img.src = current.dataUrl;
+      });
+      current = next;
+      if (current.blob.size <= MAX_AVATAR_BYTES) {
+        return current;
+      }
+    } catch {
+      break;
+    }
+  }
+  return current;
+}
+
 export async function uploadCroppedProfileAvatar(
   cropped: { blob: Blob; dataUrl: string },
   identifierHint?: string
 ): Promise<{ url: string; storageMode: 'supabase' | 'inline-compressed'; sizeKb: number }> {
-  const { blob, dataUrl } = cropped;
+  const compacted = await ensureCompactAvatar(cropped);
+  const { blob, dataUrl } = compacted;
   const sizeKb = Math.max(1, Math.round(blob.size / 1024));
 
   const supabase = getSupabaseClient();
@@ -231,6 +291,6 @@ export async function uploadProfileAvatar(
   file: File,
   identifierHint?: string
 ): Promise<{ url: string; storageMode: 'supabase' | 'inline-compressed'; sizeKb: number }> {
-  const cropped = await compressSquareProfilePhoto(file, 200, 0.8);
+  const cropped = await compressSquareProfilePhoto(file, 200, 0.72);
   return uploadCroppedProfileAvatar(cropped, identifierHint);
 }

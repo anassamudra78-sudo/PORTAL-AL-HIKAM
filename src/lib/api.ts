@@ -245,7 +245,11 @@ export async function completeSantriOnboarding(
 }
 
 export async function updateMySantriPhoto(fotoUrl: string) {
-  return apiRequest<{ data: import('../shared/types').SantriRecord }>('/api/santri/me/photo', {
+  return apiRequest<{
+    data: import('../shared/types').SantriRecord;
+    queued?: boolean;
+    message?: string;
+  }>('/api/santri/me/photo', {
     method: 'PATCH',
     body: { fotoUrl },
   });
@@ -263,10 +267,13 @@ export async function updateMySantriBiodata(payload: Record<string, unknown>) {
 }
 
 export async function updateMyAccountPhoto(fotoUrl: string) {
-  return apiRequest<{ user: UserAccount }>('/api/account/profile/photo', {
-    method: 'PATCH',
-    body: { fotoUrl },
-  });
+  return apiRequest<{ user: UserAccount; queued?: boolean; message?: string }>(
+    '/api/account/profile/photo',
+    {
+      method: 'PATCH',
+      body: { fotoUrl },
+    }
+  );
 }
 
 export async function updateMyKitabDiampu(kitabDiampuIds: string[]) {

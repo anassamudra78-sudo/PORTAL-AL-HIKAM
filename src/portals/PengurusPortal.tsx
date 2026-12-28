@@ -370,6 +370,39 @@ interface PengurusCacheSnapshot {
   };
 }
 
+const PENGURUS_LOCAL_CACHE_PREFIX = 'alhikam_pengurus_cache_v1:';
+const PENGURUS_SKELETON_MAX_MS = 1_500;
+const PENGURUS_REALTIME_COOLDOWN_MS = 15_000;
+
+function readPengurusLocalCache(cacheKey: string): { data: PengurusCacheSnapshot; timestamp: number; stale: boolean } | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(`${PENGURUS_LOCAL_CACHE_PREFIX}${cacheKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { data?: PengurusCacheSnapshot; timestamp?: number };
+    if (!parsed || !parsed.data || typeof parsed.data !== 'object') return null;
+    return {
+      data: parsed.data,
+      timestamp: typeof parsed.timestamp === 'number' ? parsed.timestamp : 0,
+      stale: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writePengurusLocalCache(cacheKey: string, data: PengurusCacheSnapshot): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(
+      `${PENGURUS_LOCAL_CACHE_PREFIX}${cacheKey}`,
+      JSON.stringify({ data, timestamp: Date.now() })
+    );
+  } catch {
+    // Abaikan jika kuota localStorage penuh
+  }
+}
+
 export function PengurusPortal({
   user,
   onLogout,
@@ -391,7 +424,9 @@ export function PengurusPortal({
   );
   const [kasSantriPeriode, setKasSantriPeriode] = useState<string>(() => getJakartaPeriodeNow());
   const cacheKey = `pengurus:${user.id}:${kasSantriPeriode}`;
-  const initialCache = swrCache.getSnapshot<PengurusCacheSnapshot>(cacheKey);
+  const initialCache =
+    swrCache.getSnapshot<PengurusCacheSnapshot>(cacheKey) ??
+    readPengurusLocalCache(cacheKey);
 
   const [loading, setLoading] = useState(!initialCache);
   const [notice, setNotice] = useState<string | null>(null);
@@ -652,8 +687,11 @@ export function PengurusPortal({
   const [saving, setSaving] = useState(false);
 
   const reloadLiburan = useCallback(async (tgl?: string) => {
-    const query = tgl ? `?tanggal=${encodeURIComponent(tgl)}` : '';
-    const lib = await apiRequest<MonitoringLiburanResponse>(`/api/liburan/monitoring${query}`);
+    const params = new URLSearchParams({ refresh: '1' });
+    if (tgl) params.set('tanggal', tgl);
+    const lib = await apiRequest<MonitoringLiburanResponse>(
+      `/api/liburan/monitoring?${params.toString()}`
+    );
     setLiburanData(lib);
     setSelectedLiburanDate(lib.tanggalTerpilih);
     void apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang')
@@ -671,8 +709,24 @@ export function PengurusPortal({
   }, []);
 
   const hasLoadedRef = useRef(Boolean(initialCache));
+  const isLoadingDataRef = useRef(false);
+  const lastLoadDataDoneAtRef = useRef(0);
+  const selectedLiburanDateRef = useRef(selectedLiburanDate);
+  useEffect(() => {
+    selectedLiburanDateRef.current = selectedLiburanDate;
+  }, [selectedLiburanDate]);
+
+  useEffect(() => {
+    if (!loading) return;
+    const capTimer = window.setTimeout(() => {
+      setLoading(false);
+    }, PENGURUS_SKELETON_MAX_MS);
+    return () => window.clearTimeout(capTimer);
+  }, [loading]);
 
   const loadData = useCallback(async () => {
+    if (isLoadingDataRef.current) return;
+    isLoadingDataRef.current = true;
     if (!hasLoadedRef.current) {
       setLoading(true);
     }
@@ -934,7 +988,7 @@ export function PengurusPortal({
 
       if (fulfilledCount > 0) {
         hasLoadedRef.current = true;
-        swrCache.setSnapshot<PengurusCacheSnapshot>(cacheKey, {
+        const nextSnapshot: PengurusCacheSnapshot = {
           santri: nextSantri,
           staff: nextStaff,
           kelas: nextKelas,
@@ -963,7 +1017,9 @@ export function PengurusPortal({
           raporList: nextRaporList,
           raporConfig: nextRaporConfig,
           overviewStats: nextOverviewStats,
-        });
+        };
+        swrCache.setSnapshot<PengurusCacheSnapshot>(cacheKey, nextSnapshot);
+        writePengurusLocalCache(cacheKey, nextSnapshot);
       }
 
       if (failures.length > 0) {
@@ -977,6 +1033,8 @@ export function PengurusPortal({
         err instanceof Error ? err.message : 'Gagal memuat data portal pengurus.'
       );
     } finally {
+      isLoadingDataRef.current = false;
+      lastLoadDataDoneAtRef.current = Date.now();
       setLoading(false);
     }
   }, [kasSantriPeriode, cacheKey, swrCache]);
@@ -987,14 +1045,39 @@ export function PengurusPortal({
 
   useEffect(() => {
     let debounceTimer: number | null = null;
+    let liburanDebounceTimer: number | null = null;
     const onRealtimeSync = (event: Event) => {
       const key = (event as CustomEvent<{ key?: string }>).detail?.key;
       if (key === 'deviceTokens') return;
+      if (key === 'laporanKegiatanRumah') {
+        if (liburanDebounceTimer !== null) {
+          window.clearTimeout(liburanDebounceTimer);
+        }
+        liburanDebounceTimer = window.setTimeout(() => {
+          liburanDebounceTimer = null;
+          void reloadLiburan(selectedLiburanDateRef.current || undefined).catch(() => {});
+        }, 300);
+        return;
+      }
+      if (isLoadingDataRef.current) return;
+      if (
+        lastLoadDataDoneAtRef.current > 0 &&
+        Date.now() - lastLoadDataDoneAtRef.current < PENGURUS_REALTIME_COOLDOWN_MS
+      ) {
+        return;
+      }
       if (debounceTimer !== null) {
         window.clearTimeout(debounceTimer);
       }
       debounceTimer = window.setTimeout(() => {
         debounceTimer = null;
+        if (isLoadingDataRef.current) return;
+        if (
+          lastLoadDataDoneAtRef.current > 0 &&
+          Date.now() - lastLoadDataDoneAtRef.current < PENGURUS_REALTIME_COOLDOWN_MS
+        ) {
+          return;
+        }
         void loadData();
       }, 500);
     };
@@ -1004,8 +1087,11 @@ export function PengurusPortal({
       if (debounceTimer !== null) {
         window.clearTimeout(debounceTimer);
       }
+      if (liburanDebounceTimer !== null) {
+        window.clearTimeout(liburanDebounceTimer);
+      }
     };
-  }, [loadData]);
+  }, [loadData, reloadLiburan]);
 
   useEffect(() => {
     setSelectedKomplek(resolveUserKomplek(user));

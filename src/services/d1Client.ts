@@ -13,8 +13,9 @@
 export const DEFAULT_D1_PROXY_URL = 'https://alhikam-d1-proxy.anassamudra78.workers.dev';
 export const D1_PROXY_DEFAULT_LIMIT = 50;
 export const D1_PROXY_MAX_LIMIT = 100;
-export const D1_PROXY_TIMEOUT_MS = 5_000;
-export const D1_CACHE_TTL_MS = 120_000; // 2 menit TTL singkat
+export const D1_PROXY_TIMEOUT_MS = 4_000;
+export const D1_PHOTO_SAVE_TIMEOUT_MS = 20_000;
+export const D1_CACHE_TTL_MS = 60_000; // 1 menit TTL singkat
 
 const SANTRI_CACHE_PREFIX = 'alhikam_d1_cache_santri_v1:';
 const PULANGAN_CACHE_PREFIX = 'alhikam_d1_cache_pulangan_v1:';
@@ -297,9 +298,13 @@ export function getD1PendingQueueCount(): number {
   return readPendingQueue().length;
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = D1_PROXY_TIMEOUT_MS
+): Promise<Response> {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), D1_PROXY_TIMEOUT_MS) : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
     return await fetch(url, {
       ...init,
@@ -1056,7 +1061,8 @@ export async function fetchD1CollectionByKey(key: string): Promise<D1CollectionS
  */
 export async function saveD1Collection(
   key: string,
-  data: unknown
+  data: unknown,
+  options?: { timeoutMs?: number }
 ): Promise<D1CollectionWriteResult> {
   const cleanKey = (key || '').trim();
   if (!cleanKey) {
@@ -1066,16 +1072,24 @@ export async function saveD1Collection(
     return { ok: false, error: 'VITE_PROXY_KEY belum dikonfigurasi.' };
   }
 
+  const timeoutMs =
+    typeof options?.timeoutMs === 'number' && options.timeoutMs > 0
+      ? options.timeoutMs
+      : D1_PROXY_TIMEOUT_MS;
   const url = `${getD1ProxyBaseUrl()}/api/collections/${encodeURIComponent(cleanKey)}`;
   const body = JSON.stringify({ data });
 
   for (const method of ['PUT', 'POST'] as const) {
     try {
-      const res = await fetchWithTimeout(url, {
-        method,
-        headers: buildHeaders(true),
-        body,
-      });
+      const res = await fetchWithTimeout(
+        url,
+        {
+          method,
+          headers: buildHeaders(true),
+          body,
+        },
+        timeoutMs
+      );
       if (isSuccessHttpStatus(res.status)) {
         return { ok: true, status: res.status };
       }
@@ -1093,7 +1107,14 @@ export async function saveD1Collection(
         error: `D1 proxy HTTP ${res.status}: ${errText || res.statusText}`,
       };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal menyimpan ke D1 collections.';
+      const isAbort =
+        (err && typeof err === 'object' && 'name' in err && (err as { name?: unknown }).name === 'AbortError') ||
+        (err instanceof Error && /abort|timeout|timed out/i.test(err.message));
+      const msg = isAbort
+        ? 'Koneksi ke server sedang lambat atau waktu tunggu habis.'
+        : err instanceof Error && err.message
+        ? err.message
+        : 'Gagal menyimpan ke D1 collections.';
       console.error(`[D1 Collections] ${method} error ${url}:`, msg);
       return { ok: false, error: msg };
     }

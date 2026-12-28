@@ -73,6 +73,15 @@ interface ErrorBoundaryState {
   errorMessage: string;
 }
 
+const ERROR_BOUNDARY_RELOAD_KEY = 'alhikam_boundary_reload_at';
+const ERROR_BOUNDARY_RELOAD_COOLDOWN_MS = 15_000;
+
+function isReactHookMismatchError(errorMessage: string): boolean {
+  return /invalid hook call|reading '(?:useState|useEffect|useContext|useRef|useMemo|useCallback|useReducer|useLayoutEffect)'/i.test(
+    errorMessage
+  );
+}
+
 class AppErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   state: ErrorBoundaryState = {
     hasError: false,
@@ -91,6 +100,26 @@ class AppErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState>
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('Portal render error caught by AppErrorBoundary:', error, info);
+    const message = error instanceof Error && error.message ? error.message : '';
+    if (
+      typeof window !== 'undefined' &&
+      (isChunkLoadError(message) || isReactHookMismatchError(message))
+    ) {
+      let lastReloadAt = 0;
+      try {
+        lastReloadAt = Number(window.sessionStorage.getItem(ERROR_BOUNDARY_RELOAD_KEY) || '0');
+      } catch {
+        lastReloadAt = 0;
+      }
+      if (!lastReloadAt || Date.now() - lastReloadAt > ERROR_BOUNDARY_RELOAD_COOLDOWN_MS) {
+        try {
+          window.sessionStorage.setItem(ERROR_BOUNDARY_RELOAD_KEY, String(Date.now()));
+        } catch {
+          // Abaikan jika sessionStorage tidak tersedia
+        }
+        window.location.reload();
+      }
+    }
   }
 
   componentDidUpdate(prevProps: ErrorBoundaryProps): void {
@@ -103,6 +132,10 @@ class AppErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState>
     if (!this.state.hasError) {
       return this.props.children;
     }
+
+    const needsReload =
+      isChunkLoadError(this.state.errorMessage) ||
+      isReactHookMismatchError(this.state.errorMessage);
 
     return (
       <div className="min-h-[100dvh] w-full flex items-center justify-center p-4 bg-[#E7EFEA] dark:bg-[#071410] text-[#14241E] dark:text-slate-100">
@@ -127,11 +160,6 @@ class AppErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState>
             <button
               type="button"
               onClick={() => {
-                const needsReload =
-                  isChunkLoadError(this.state.errorMessage) ||
-                  /invalid hook call|reading 'usestate'|reading 'useeffect'/i.test(
-                    this.state.errorMessage
-                  );
                 if (needsReload && typeof window !== 'undefined') {
                   window.location.reload();
                   return;
@@ -140,12 +168,7 @@ class AppErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState>
               }}
               className="px-4 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer hover:brightness-110"
             >
-              {isChunkLoadError(this.state.errorMessage) ||
-              /invalid hook call|reading 'usestate'|reading 'useeffect'/i.test(
-                this.state.errorMessage
-              )
-                ? 'Muat Ulang Halaman'
-                : 'Coba Render Ulang'}
+              {needsReload ? 'Muat Ulang Halaman' : 'Coba Render Ulang'}
             </button>
             <button
               type="button"

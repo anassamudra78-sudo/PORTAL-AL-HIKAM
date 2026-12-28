@@ -117,6 +117,10 @@ import {
   type LocalQueueWriteResult,
   parseRowDataValue,
   parseSupabaseRestError,
+  PHOTO_SAVE_D1_TIMEOUT_MS,
+  dispatchRealtimeSyncEvent,
+  isAbortOrTimeoutError,
+  isRetryableNetworkFailure,
   persistAuditLogEntryCas,
   persistChanges,
   persistOrLocalFallbackOn402,
@@ -125,6 +129,7 @@ import {
   refreshAllFromSupabaseIfStale,
   refreshCollectionsFromSupabase,
   requireRole,
+  restoreCollectionSnapshot,
   revokeAllUserSessions,
   tripSupabasePaymentBlock,
   writePendingLaporanQueue,
@@ -1286,12 +1291,24 @@ export async function handleSantriRoutes<T>(
       status: 'berhasil',
     });
 
-    await persistOrThrow(
-      store,
-      ['santri', 'users', 'auditLogs'],
-      snapshotMePhoto,
-      'Menyimpan foto profil santri'
-    );
+    const syncRes = await persistChanges(store, ['santri', 'users', 'auditLogs'], {
+      timeoutMs: PHOTO_SAVE_D1_TIMEOUT_MS,
+    });
+    if (isD1ProxyConfigured() && !syncRes.ok) {
+      if (isRetryableNetworkFailure(syncRes.error) || isAbortOrTimeoutError(syncRes.error)) {
+        return {
+          data: target,
+          queued: true,
+          message:
+            'Foto profil sudah tersimpan sementara di perangkat ini dan akan tersinkronisasi ke Cloudflare D1 saat koneksi kembali stabil.',
+        } as T;
+      }
+      restoreCollectionSnapshot(store, snapshotMePhoto);
+      throw new BackendHttpError(
+        `Menyimpan foto profil santri gagal: ${syncRes.error || 'Permintaan ditolak server.'}`,
+        502
+      );
+    }
     return { data: target } as T;
   }
 
@@ -2636,6 +2653,7 @@ export async function handleSantriRoutes<T>(
 
   if (method === 'GET' && route === '/liburan/monitoring') {
     const rawTanggalEarly = cleanStr(query.get('tanggal'), 10);
+    const forceRefresh = query.get('refresh') === '1';
     const scopedIdsEarly = getScopedSantriIds(user);
     const d1SantriFilter =
       scopedIdsEarly && scopedIdsEarly.length === 1 ? scopedIdsEarly[0] : undefined;
@@ -2643,43 +2661,47 @@ export async function handleSantriRoutes<T>(
       ? rawTanggalEarly
       : getJakartaTimePartsFromEpoch(Date.now()).date;
 
-    let d1LoadedRows: D1LaporanLiburanRow[] = [];
-    if (isD1Available()) {
-      const d1Res = await getByTanggalAndSantri(d1TanggalFilter, d1SantriFilter);
-      if (d1Res.ok && d1Res.rows.length > 0) {
-        d1LoadedRows = d1Res.rows;
-      }
+    const d1LaporanPromise = isD1Available()
+      ? getByTanggalAndSantri(d1TanggalFilter, d1SantriFilter)
+      : Promise.resolve({ ok: false, available: false, rows: [] as D1LaporanLiburanRow[] });
+
+    const d1CollectionsPromise = isD1ProxyConfigured()
+      ? refreshCollectionsFromSupabase(
+          store,
+          ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan', 'users', 'santri'],
+          false,
+          forceRefresh
+        )
+      : Promise.resolve<{ ok: boolean; rowCount: number; error?: string; status?: number }>({
+          ok: true,
+          rowCount: 0,
+        });
+
+    const [d1Res, readRes] = await Promise.all([d1LaporanPromise, d1CollectionsPromise]);
+
+    if (isD1ProxyConfigured() && !readRes.ok) {
+      console.warn(
+        '[Liburan D1] Gagal memuat data laporan terbaru dari D1, menggunakan snapshot lokal:',
+        readRes.error || readRes.status
+      );
     }
 
-    if (isD1ProxyConfigured()) {
-      const keysToRefresh =
-        d1LoadedRows.length > 0
-          ? ['kegiatanRumahMaster', 'modeLiburan', 'users', 'santri']
-          : ['laporanKegiatanRumah', 'kegiatanRumahMaster', 'modeLiburan', 'users', 'santri'];
-      const readRes = await refreshCollectionsFromSupabase(store, keysToRefresh, false);
-      if (!readRes.ok) {
-        console.warn(
-          '[Liburan D1] Gagal memuat data laporan terbaru dari D1, menggunakan snapshot lokal:',
-          readRes.error || readRes.status
-        );
-      }
-    }
-
-    if (d1LoadedRows.length > 0) {
+    const mergeD1RowsIntoStore = (rows: D1LaporanLiburanRow[]) => {
+      if (rows.length === 0) return;
       const santriNameById = new Map(store.santri.map((s) => [s.id, s.nama]));
       const kegiatanNameLookup = new Map(store.kegiatanRumahMaster.map((k) => [k.id, k.nama]));
       const mergedMap = new Map<string, LaporanKegiatanRow>();
       for (const row of store.laporanKegiatanRumah) {
         mergedMap.set(`${row.santriId}::${row.tanggal}::${row.kegiatanId}`, row);
       }
-      for (const d1Row of d1LoadedRows) {
+      for (const d1Row of rows) {
         const key = `${d1Row.santri_id}::${d1Row.tanggal}::${d1Row.item_key}`;
         const prev = mergedMap.get(key);
         const prevMs = prev?.waktuPengisian ? Date.parse(prev.waktuPengisian) : 0;
         const d1Ms = Date.parse(d1Row.updated_at);
         const d1IsNewer =
           !prev || (Number.isFinite(d1Ms) && (!Number.isFinite(prevMs) || d1Ms >= prevMs));
-        if (d1IsNewer) {
+        if (d1IsNewer || (d1Row.status === 'sudah' && prev?.status !== 'sudah')) {
           mergedMap.set(key, {
             id: prev?.id || d1Row.id,
             periodeLiburanId: prev?.periodeLiburanId || store.modeLiburan?.id || '',
@@ -2697,6 +2719,10 @@ export async function handleSantriRoutes<T>(
         }
       }
       store.laporanKegiatanRumah = Array.from(mergedMap.values());
+    };
+
+    if (d1Res.ok && d1Res.rows.length > 0) {
+      mergeD1RowsIntoStore(d1Res.rows);
     }
 
     // Pastikan antrean offline perangkat ini selalu tergabung sebelum buildLiburanLogMap
@@ -2719,6 +2745,14 @@ export async function handleSantriRoutes<T>(
     const tanggalTerpilih = /^\d{4}-\d{2}-\d{2}$/.test(rawTanggal)
       ? rawTanggal
       : defaultTanggal;
+
+    if (isD1Available() && tanggalTerpilih !== d1TanggalFilter) {
+      const extraD1Res = await getByTanggalAndSantri(tanggalTerpilih, d1SantriFilter);
+      if (extraD1Res.ok && extraD1Res.rows.length > 0) {
+        mergeD1RowsIntoStore(extraD1Res.rows);
+        store.laporanKegiatanRumah = mergePendingLaporanQueueIntoRows(store.laporanKegiatanRumah);
+      }
+    }
 
     const pesertaIds = config.pesertaSantriIds ?? [];
     const scopedIds = getScopedSantriIds(user);
@@ -3271,23 +3305,26 @@ export async function handleSantriRoutes<T>(
         catatan: nextCatatan,
       };
 
-      const savedUzur = await persistLaporanKegiatanRumahCas(store, uzurDelta, {
-        isAuthorizedCorrection,
-        isUzurToggle: true,
-        preferLocalFallback: preSaveRefreshFailed,
-      });
-
-      if (isD1Available()) {
-        void upsertLaporanItem({
-          id: savedUzur.id,
-          santri_id: savedUzur.santriId,
-          tanggal: savedUzur.tanggal,
-          item_key: savedUzur.kegiatanId,
-          status: savedUzur.status,
-          updated_at: savedUzur.waktuPengisian || nowIso,
-          source: isAuthorizedCorrection ? 'koreksi_admin' : 'portal',
-        });
-      }
+      const [savedUzur] = await Promise.all([
+        persistLaporanKegiatanRumahCas(store, uzurDelta, {
+          isAuthorizedCorrection,
+          isUzurToggle: true,
+          preferLocalFallback: preSaveRefreshFailed,
+        }),
+        isD1Available()
+          ? upsertLaporanItem({
+              id: uzurDelta.id,
+              santri_id: uzurDelta.santriId,
+              tanggal: uzurDelta.tanggal,
+              item_key: uzurDelta.kegiatanId,
+              status: uzurDelta.status,
+              updated_at: uzurDelta.waktuPengisian || nowIso,
+              source: isAuthorizedCorrection ? 'koreksi_admin' : 'portal',
+            })
+          : Promise.resolve({ ok: true, available: false }),
+      ]);
+      lastKeySyncAt.delete('laporanKegiatanRumah');
+      dispatchRealtimeSyncEvent('laporanKegiatanRumah', { force: true });
 
       const holidayUzurAction = isAuthorizedCorrection
         ? isSuperadmin && body.superadminOverride === true
@@ -3457,23 +3494,26 @@ export async function handleSantriRoutes<T>(
       catatan: finalCatatan,
     };
 
-    const savedItem = await persistLaporanKegiatanRumahCas(store, itemDelta, {
-      isAuthorizedCorrection,
-      isUzurToggle: false,
-      preferLocalFallback: preSaveRefreshFailed,
-    });
-
-    if (isD1Available()) {
-      void upsertLaporanItem({
-        id: savedItem.id,
-        santri_id: savedItem.santriId,
-        tanggal: savedItem.tanggal,
-        item_key: savedItem.kegiatanId,
-        status: savedItem.status,
-        updated_at: savedItem.waktuPengisian || nowIso,
-        source: isAuthorizedCorrection ? 'koreksi_admin' : 'portal',
-      });
-    }
+    const [savedItem] = await Promise.all([
+      persistLaporanKegiatanRumahCas(store, itemDelta, {
+        isAuthorizedCorrection,
+        isUzurToggle: false,
+        preferLocalFallback: preSaveRefreshFailed,
+      }),
+      isD1Available()
+        ? upsertLaporanItem({
+            id: itemDelta.id,
+            santri_id: itemDelta.santriId,
+            tanggal: itemDelta.tanggal,
+            item_key: itemDelta.kegiatanId,
+            status: itemDelta.status,
+            updated_at: itemDelta.waktuPengisian || nowIso,
+            source: isAuthorizedCorrection ? 'koreksi_admin' : 'portal',
+          })
+        : Promise.resolve({ ok: true, available: false }),
+    ]);
+    lastKeySyncAt.delete('laporanKegiatanRumah');
+    dispatchRealtimeSyncEvent('laporanKegiatanRumah', { force: true });
 
     const holidayItemAction = isAuthorizedCorrection
       ? isSuperadmin && body.superadminOverride === true

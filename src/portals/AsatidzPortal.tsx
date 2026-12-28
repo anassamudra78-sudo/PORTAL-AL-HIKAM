@@ -272,13 +272,25 @@ export function AsatidzPortal({
   const [lprRekomendasi, setLprRekomendasi] = useState('');
 
   const reloadLiburan = useCallback(async (tgl?: string) => {
-    const query = tgl ? `?tanggal=${encodeURIComponent(tgl)}` : '';
-    const lib = await apiRequest<MonitoringLiburanResponse>(`/api/liburan/monitoring${query}`);
+    const params = new URLSearchParams({ refresh: '1' });
+    if (tgl) params.set('tanggal', tgl);
+    const lib = await apiRequest<MonitoringLiburanResponse>(
+      `/api/liburan/monitoring?${params.toString()}`
+    );
     setLiburanData(lib);
     setSelectedLiburanDate(lib.tanggalTerpilih);
   }, []);
 
+  const isLoadingDataRef = useRef(false);
+  const lastLoadDataDoneAtRef = useRef(0);
+  const selectedLiburanDateRef = useRef(selectedLiburanDate);
+  useEffect(() => {
+    selectedLiburanDateRef.current = selectedLiburanDate;
+  }, [selectedLiburanDate]);
+
   const loadData = useCallback(async () => {
+    if (isLoadingDataRef.current) return;
+    isLoadingDataRef.current = true;
     if (!hasLoadedRef.current) {
       setLoading(true);
     }
@@ -374,6 +386,8 @@ export function AsatidzPortal({
         err instanceof Error ? err.message : 'Gagal memuat sebagian data portal asatidz.'
       );
     } finally {
+      isLoadingDataRef.current = false;
+      lastLoadDataDoneAtRef.current = Date.now();
       setLoading(false);
     }
   }, [cacheKey, swrCache]);
@@ -383,14 +397,30 @@ export function AsatidzPortal({
   }, [loadData]);
 
   useEffect(() => {
+    let liburanTimer: number | null = null;
     const onRealtimeSync = (event: Event) => {
       const key = (event as CustomEvent<{ key?: string }>).detail?.key;
       if (key === 'deviceTokens') return;
+      if (key === 'laporanKegiatanRumah') {
+        if (liburanTimer !== null) window.clearTimeout(liburanTimer);
+        liburanTimer = window.setTimeout(() => {
+          liburanTimer = null;
+          void reloadLiburan(selectedLiburanDateRef.current || undefined).catch(() => {});
+        }, 300);
+        return;
+      }
+      if (isLoadingDataRef.current) return;
+      if (lastLoadDataDoneAtRef.current > 0 && Date.now() - lastLoadDataDoneAtRef.current < 15_000) {
+        return;
+      }
       void loadData();
     };
     window.addEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
-    return () => window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
-  }, [loadData]);
+    return () => {
+      window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+      if (liburanTimer !== null) window.clearTimeout(liburanTimer);
+    };
+  }, [loadData, reloadLiburan]);
 
   const userKomplek = useMemo(() => resolveUserKomplek(user), [user]);
 

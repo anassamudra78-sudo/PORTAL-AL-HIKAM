@@ -259,6 +259,14 @@ export function AkunModule({
     setCropPendingFile(file);
   };
 
+  const formatFriendlyPhotoError = (err: unknown, fallback: string): string => {
+    const raw = err instanceof Error ? err.message : '';
+    if (!raw || /abort|timeout|timed out|failed to fetch|network|load failed/i.test(raw)) {
+      return 'Koneksi sedang lambat atau offline. Foto profil Anda belum sempat terkirim ke server — silakan coba lagi saat jaringan stabil.';
+    }
+    return raw || fallback;
+  };
+
   const handleConfirmCroppedPhoto = async (cropped: { blob: Blob; dataUrl: string }) => {
     setPhotoBusy(true);
     setPhotoFeedback(null);
@@ -276,12 +284,15 @@ export function AkunModule({
       setCropPendingFile(null);
       setPhotoFeedback({
         type: 'ok',
-        text: `Foto profil diperbarui (200×200 px · ${uploaded.sizeKb} KB).`,
+        text: res.queued
+          ? res.message ||
+            `Foto profil (${uploaded.sizeKb} KB) tersimpan di perangkat dan menunggu koneksi untuk sinkronisasi ke Cloudflare D1.`
+          : `Foto profil diperbarui (200×200 px · ${uploaded.sizeKb} KB).`,
       });
     } catch (err) {
       setPhotoFeedback({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Gagal memperbarui foto profil.',
+        text: formatFriendlyPhotoError(err, 'Gagal memperbarui foto profil.'),
       });
     } finally {
       setPhotoBusy(false);
@@ -301,12 +312,15 @@ export function AkunModule({
       }
       setPhotoFeedback({
         type: 'ok',
-        text: 'Foto profil dihapus. Avatar kembali menggunakan inisial nama.',
+        text: res.queued
+          ? res.message ||
+            'Foto profil dihapus di perangkat dan menunggu koneksi untuk sinkronisasi ke Cloudflare D1.'
+          : 'Foto profil dihapus. Avatar kembali menggunakan inisial nama.',
       });
     } catch (err) {
       setPhotoFeedback({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Gagal menghapus foto profil.',
+        text: formatFriendlyPhotoError(err, 'Gagal menghapus foto profil.'),
       });
     } finally {
       setPhotoBusy(false);

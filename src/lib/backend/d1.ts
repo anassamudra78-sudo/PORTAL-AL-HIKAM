@@ -48,7 +48,7 @@ export interface D1WriteResult {
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const D1_TIMEOUT_MS = 5_000;
+const D1_TIMEOUT_MS = 4_000;
 
 function isSuccessHttpStatus(status: number): boolean {
   return status === 200 || status === 201;

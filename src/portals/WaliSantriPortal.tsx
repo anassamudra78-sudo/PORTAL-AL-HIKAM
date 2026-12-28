@@ -307,7 +307,12 @@ export function WaliSantriPortal({
     };
   }, [addChildOpen, addChildNis]);
 
+  const isLoadingDataRef = useRef(false);
+  const lastLoadDataDoneAtRef = useRef(0);
+
   const loadData = useCallback(async () => {
+    if (isLoadingDataRef.current) return;
+    isLoadingDataRef.current = true;
     if (!hasLoadedRef.current) {
       setLoading(true);
     }
@@ -393,6 +398,8 @@ export function WaliSantriPortal({
         err instanceof Error ? err.message : 'Gagal memuat sebagian data portal wali santri.'
       );
     } finally {
+      isLoadingDataRef.current = false;
+      lastLoadDataDoneAtRef.current = Date.now();
       setLoading(false);
     }
   }, [cacheKey, swrCache]);
@@ -402,12 +409,20 @@ export function WaliSantriPortal({
   }, [loadData]);
 
   useEffect(() => {
-    const FOCUS_REFRESH_COOLDOWN_MS = 60_000;
+    const FOCUS_REFRESH_COOLDOWN_MS = 15_000;
     let lastFocusRefreshAt = 0;
     let focusDebounceTimer: number | null = null;
     const onRealtimeSync = (event: Event) => {
       const key = (event as CustomEvent<{ key?: string }>).detail?.key;
       if (key === 'deviceTokens') return;
+      if (isLoadingDataRef.current) return;
+      if (
+        key !== 'laporanKegiatanRumah' &&
+        lastLoadDataDoneAtRef.current > 0 &&
+        Date.now() - lastLoadDataDoneAtRef.current < 15_000
+      ) {
+        return;
+      }
       void loadData();
     };
     const onFocusOrVisible = () => {

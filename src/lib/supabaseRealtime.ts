@@ -127,7 +127,7 @@ export function startPortalRealtimeSubscription(
       });
   };
 
-  const BACKGROUND_D1_SYNC_COOLDOWN_MS = 120_000; // 2 menit
+  const BACKGROUND_D1_SYNC_COOLDOWN_MS = 15_000; // 15 detik cooldown anti-loop
   let lastBgSyncAt = Date.now();
   const triggerBackgroundD1Sync = () => {
     if (disposed || !isD1ProxyConfigured()) return;

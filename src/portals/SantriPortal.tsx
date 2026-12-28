@@ -402,12 +402,20 @@ export function SantriPortal({
       setPhotoImgFailed(false);
       setPhotoStatus({
         type: 'ok',
-        text: `Foto profil berhasil diperbarui (${uploaded.sizeKb} KB).`,
+        text: updated.queued
+          ? updated.message ||
+            `Foto profil (${uploaded.sizeKb} KB) tersimpan di perangkat dan menunggu koneksi untuk sinkronisasi ke Cloudflare D1.`
+          : `Foto profil berhasil diperbarui (${uploaded.sizeKb} KB).`,
       });
     } catch (err) {
+      const raw = err instanceof Error ? err.message : '';
+      const friendly =
+        !raw || /abort|timeout|timed out|failed to fetch|network|load failed/i.test(raw)
+          ? 'Koneksi sedang lambat atau offline. Foto profil belum sempat terkirim — silakan coba lagi saat jaringan stabil.'
+          : raw;
       setPhotoStatus({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Gagal memperbarui foto profil.',
+        text: friendly,
       });
     } finally {
       setPhotoUploading(false);
@@ -515,8 +523,11 @@ export function SantriPortal({
       const seq = ++liburanReqSeqRef.current;
       isLoadingLiburanRef.current = true;
       try {
-        const q = tgl ? `?tanggal=${encodeURIComponent(tgl)}` : '';
-        const rawRes = await apiRequest<MonitoringLiburanResponse>(`/api/liburan/monitoring${q}`);
+        const params = new URLSearchParams({ refresh: '1' });
+        if (tgl) params.set('tanggal', tgl);
+        const rawRes = await apiRequest<MonitoringLiburanResponse>(
+          `/api/liburan/monitoring?${params.toString()}`
+        );
         if (seq !== liburanReqSeqRef.current) return;
         const mergedRes = mergeConfirmedIntoLiburanData(rawRes);
         setLiburanData(mergedRes);
@@ -701,7 +712,7 @@ export function SantriPortal({
         pendingRealtimeRefreshRef.current = true;
         return;
       }
-      if (Date.now() - lastLoadDataDoneAtRef.current < 3_000) {
+      if (Date.now() - lastLoadDataDoneAtRef.current < 15_000) {
         return;
       }
       if (debounceTimer !== null) {

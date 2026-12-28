@@ -150,6 +150,11 @@ export function MonitoringLiburanModule({
   const openDetailModal = (row: SantriKegiatanMonitorRow) => {
     resetKoreksiState();
     setDetailSantriId(row.santriId);
+    if (safeData.tanggalTerpilih) {
+      void onReload(safeData.tanggalTerpilih).catch(() => {
+        // Pertahankan snapshot lokal saat koneksi lambat
+      });
+    }
   };
 
   const isAnyKoreksiBusy = koreksiSaving || uzurSaving;
