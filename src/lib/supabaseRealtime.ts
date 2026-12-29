@@ -128,7 +128,7 @@ export function startPortalRealtimeSubscription(
   };
 
   const BACKGROUND_D1_SYNC_COOLDOWN_MS = 15_000; // 15 detik cooldown anti-loop
-  let lastBgSyncAt = Date.now();
+  let lastBgSyncAt = 0;
   const triggerBackgroundD1Sync = () => {
     if (disposed || !isD1ProxyConfigured()) return;
     if (document.visibilityState !== 'visible') return;

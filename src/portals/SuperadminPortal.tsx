@@ -156,6 +156,7 @@ export function SuperadminPortal({
   const initialCache = cacheBoot.resolved;
   const hasLoadedRef = useRef(Boolean(initialCache));
   const isLoadingAuditRef = useRef(false);
+  const pendingRemoteRefreshRef = useRef(false);
   const lastAuditDoneAtRef = useRef(cacheBoot.freshDoneAt);
 
   const safeSantriList = Array.isArray(santriList) ? santriList : [];
@@ -360,6 +361,10 @@ export function SuperadminPortal({
       isLoadingAuditRef.current = false;
       lastAuditDoneAtRef.current = Date.now();
       setLoading(false);
+      if (pendingRemoteRefreshRef.current) {
+        pendingRemoteRefreshRef.current = false;
+        void loadAuditOverview(true);
+      }
     }
   }, [cacheKey, swrCache]);
 
@@ -407,8 +412,28 @@ export function SuperadminPortal({
 
   useEffect(() => {
     const onRealtimeSync = (event: Event) => {
-      const key = (event as CustomEvent<{ key?: string }>).detail?.key;
+      const detail = (event as CustomEvent<{ key?: string; freshFromRemote?: boolean }>).detail;
+      const key = detail?.key;
+      const freshFromRemote = Boolean(detail?.freshFromRemote);
       if (key === 'deviceTokens') return;
+      if (isLoadingAuditRef.current) {
+        if (freshFromRemote) pendingRemoteRefreshRef.current = true;
+        return;
+      }
+      if (freshFromRemote) {
+        void loadAuditOverview(true);
+        return;
+      }
+      if (
+        lastAuditDoneAtRef.current > 0 &&
+        Date.now() - lastAuditDoneAtRef.current < PORTAL_REALTIME_COOLDOWN_MS
+      ) {
+        return;
+      }
+      void loadAuditOverview(false);
+    };
+    const onForegroundResume = () => {
+      if (document.visibilityState !== 'visible') return;
       if (isLoadingAuditRef.current) return;
       if (
         lastAuditDoneAtRef.current > 0 &&
@@ -419,8 +444,14 @@ export function SuperadminPortal({
       void loadAuditOverview(false);
     };
     window.addEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+    window.addEventListener('focus', onForegroundResume);
+    window.addEventListener('online', onForegroundResume);
+    document.addEventListener('visibilitychange', onForegroundResume);
     return () => {
       window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+      window.removeEventListener('focus', onForegroundResume);
+      window.removeEventListener('online', onForegroundResume);
+      document.removeEventListener('visibilitychange', onForegroundResume);
     };
   }, [loadAuditOverview]);
 

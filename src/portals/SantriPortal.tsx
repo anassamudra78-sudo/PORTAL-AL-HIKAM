@@ -234,6 +234,7 @@ export function SantriPortal({
   const initialCache = cacheBoot.resolved;
   const hasLoadedRef = useRef(Boolean(initialCache));
   const isLoadingDataRef = useRef(false);
+  const pendingRemoteRefreshRef = useRef(false);
   const lastLoadDataDoneAtRef = useRef(cacheBoot.freshDoneAt);
   const lastLiburanRefreshAtRef = useRef(0);
   const isLoadingLiburanRef = useRef(false);
@@ -720,7 +721,7 @@ export function SantriPortal({
         apiRequest<{ tagihan: TagihanRecord[] }>('/api/keuangan').catch(() => ({
           tagihan: [] as TagihanRecord[],
         })),
-        apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring').catch((err) => {
+        apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring?refresh=1&sheet=0').catch((err) => {
           liburanLoadErr =
             err instanceof Error
               ? err.message
@@ -840,6 +841,10 @@ export function SantriPortal({
       isLoadingDataRef.current = false;
       lastLoadDataDoneAtRef.current = Date.now();
       setLoading(false);
+      if (pendingRemoteRefreshRef.current && !liburanMutatingRef.current) {
+        pendingRemoteRefreshRef.current = false;
+        void loadData();
+      }
     }
   }, [cacheKey, mergeConfirmedIntoLiburanData, swrCache]);
 
@@ -868,10 +873,20 @@ export function SantriPortal({
   useEffect(() => {
     let debounceTimer: number | null = null;
     const onRealtimeSync = (event: Event) => {
-      const key = (event as CustomEvent<{ key?: string }>).detail?.key;
+      const detail = (event as CustomEvent<{ key?: string; freshFromRemote?: boolean }>).detail;
+      const key = detail?.key;
+      const freshFromRemote = Boolean(detail?.freshFromRemote);
       if (key === 'deviceTokens') return;
       if (liburanMutatingRef.current || isLoadingDataRef.current) {
-        pendingRealtimeRefreshRef.current = true;
+        if (freshFromRemote) {
+          pendingRemoteRefreshRef.current = true;
+        } else {
+          pendingRealtimeRefreshRef.current = true;
+        }
+        return;
+      }
+      if (freshFromRemote) {
+        void loadData();
         return;
       }
       if (
@@ -892,9 +907,26 @@ export function SantriPortal({
         void loadData();
       }, 800);
     };
+    const onForegroundResume = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (liburanMutatingRef.current || isLoadingDataRef.current) return;
+      if (
+        lastLoadDataDoneAtRef.current > 0 &&
+        Date.now() - lastLoadDataDoneAtRef.current < PORTAL_REALTIME_COOLDOWN_MS
+      ) {
+        return;
+      }
+      void loadData();
+    };
     window.addEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+    window.addEventListener('focus', onForegroundResume);
+    window.addEventListener('online', onForegroundResume);
+    document.addEventListener('visibilitychange', onForegroundResume);
     return () => {
       window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+      window.removeEventListener('focus', onForegroundResume);
+      window.removeEventListener('online', onForegroundResume);
+      document.removeEventListener('visibilitychange', onForegroundResume);
       if (debounceTimer !== null) {
         window.clearTimeout(debounceTimer);
       }

@@ -327,6 +327,7 @@ export function WaliSantriPortal({
   }, [addChildOpen, addChildNis]);
 
   const isLoadingDataRef = useRef(false);
+  const pendingRemoteRefreshRef = useRef(false);
   const lastLoadDataDoneAtRef = useRef(cacheBoot.freshDoneAt);
 
   const loadData = useCallback(async () => {
@@ -356,7 +357,7 @@ export function WaliSantriPortal({
         })),
         apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian').catch(() => null),
         apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang').catch(() => null),
-        apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring').catch(() => null),
+        apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring?refresh=1&sheet=0').catch(() => null),
         apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({
           data: null as TickerConfig | null,
         })),
@@ -422,6 +423,10 @@ export function WaliSantriPortal({
       isLoadingDataRef.current = false;
       lastLoadDataDoneAtRef.current = Date.now();
       setLoading(false);
+      if (pendingRemoteRefreshRef.current) {
+        pendingRemoteRefreshRef.current = false;
+        void loadData();
+      }
     }
   }, [cacheKey, swrCache]);
 
@@ -441,9 +446,18 @@ export function WaliSantriPortal({
     let lastFocusRefreshAt = 0;
     let focusDebounceTimer: number | null = null;
     const onRealtimeSync = (event: Event) => {
-      const key = (event as CustomEvent<{ key?: string }>).detail?.key;
+      const detail = (event as CustomEvent<{ key?: string; freshFromRemote?: boolean }>).detail;
+      const key = detail?.key;
+      const freshFromRemote = Boolean(detail?.freshFromRemote);
       if (key === 'deviceTokens') return;
-      if (isLoadingDataRef.current) return;
+      if (isLoadingDataRef.current) {
+        if (freshFromRemote) pendingRemoteRefreshRef.current = true;
+        return;
+      }
+      if (freshFromRemote) {
+        void loadData();
+        return;
+      }
       if (
         key !== 'laporanKegiatanRumah' &&
         lastLoadDataDoneAtRef.current > 0 &&
@@ -472,10 +486,12 @@ export function WaliSantriPortal({
     };
     window.addEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
     window.addEventListener('focus', onFocusOrVisible);
+    window.addEventListener('online', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
     return () => {
       window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
       window.removeEventListener('focus', onFocusOrVisible);
+      window.removeEventListener('online', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
       if (focusDebounceTimer !== null) {
         window.clearTimeout(focusDebounceTimer);

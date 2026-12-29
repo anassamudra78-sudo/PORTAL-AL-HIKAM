@@ -53,6 +53,7 @@ import { AkunModule, type StaffActivityStat } from '../components/account/AkunMo
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
 import { TargetHafalanManager } from '../components/hafalan/TargetHafalanManager';
 import { MonitoringLiburanModule } from '../components/liburan/MonitoringLiburanModule';
+import { getJakartaTimePartsFromEpoch } from '../components/liburan/liburanTimeValidation';
 import { SantriComprehensiveReport } from '../components/reports/SantriComprehensiveReport';
 import { RaporSantriModule } from '../components/reports/RaporSantriModule';
 import { JadwalHariIniTickerCard } from '../components/shared/JadwalHariIniTickerCard';
@@ -209,9 +210,13 @@ export function AsatidzPortal({
   const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(
     () => initialCache?.data?.liburanData ?? null
   );
-  const [selectedLiburanDate, setSelectedLiburanDate] = useState(
-    () => initialCache?.data?.selectedLiburanDate ?? ''
-  );
+  const [selectedLiburanDate, setSelectedLiburanDate] = useState(() => {
+    const todayWib = getJakartaTimePartsFromEpoch(Date.now()).date;
+    const cachedDate = (initialCache?.data?.selectedLiburanDate ?? '').trim().slice(0, 10);
+    return cachedDate === todayWib ? todayWib : '';
+  });
+  const [isManualLiburanDate, setIsManualLiburanDate] = useState(false);
+  const hasManualLiburanDateRef = useRef(false);
   const [pengumuman, setPengumuman] = useState<PengumumanRecord[]>(() =>
     Array.isArray(initialCache?.data?.pengumuman) ? initialCache.data.pengumuman : []
   );
@@ -295,6 +300,7 @@ export function AsatidzPortal({
   }, []);
 
   const isLoadingDataRef = useRef(false);
+  const pendingRemoteRefreshRef = useRef(false);
   const lastLoadDataDoneAtRef = useRef(
     swrEntry && !swrEntry.stale && Date.now() - swrEntry.timestamp < PORTAL_REALTIME_COOLDOWN_MS
       ? swrEntry.timestamp
@@ -304,6 +310,15 @@ export function AsatidzPortal({
   useEffect(() => {
     selectedLiburanDateRef.current = selectedLiburanDate;
   }, [selectedLiburanDate]);
+
+  useEffect(() => {
+    if (section !== 'mode_liburan') return;
+    void reloadLiburan(
+      hasManualLiburanDateRef.current ? selectedLiburanDateRef.current || undefined : undefined
+    ).catch(() => {
+      // Pertahankan data lokal jika D1 sementara lambat
+    });
+  }, [section, reloadLiburan]);
 
   const loadData = useCallback(async () => {
     if (isLoadingDataRef.current) return;
@@ -327,7 +342,7 @@ export function AsatidzPortal({
         apiRequest<{ data: PerizinanRecord[] }>('/api/perizinan'),
         apiRequest<{ data: KedisiplinanRecord[] }>('/api/kedisiplinan'),
         apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang'),
-        apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring'),
+        apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring?refresh=1&sheet=0'),
         apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman?portalRole=asatidz').catch(() => ({
           data: [] as PengumumanRecord[],
         })),
@@ -408,6 +423,10 @@ export function AsatidzPortal({
       isLoadingDataRef.current = false;
       lastLoadDataDoneAtRef.current = Date.now();
       setLoading(false);
+      if (pendingRemoteRefreshRef.current) {
+        pendingRemoteRefreshRef.current = false;
+        void loadData();
+      }
     }
   }, [cacheKey, swrCache]);
 
@@ -425,16 +444,40 @@ export function AsatidzPortal({
   useEffect(() => {
     let liburanTimer: number | null = null;
     const onRealtimeSync = (event: Event) => {
-      const key = (event as CustomEvent<{ key?: string }>).detail?.key;
+      const detail = (event as CustomEvent<{ key?: string; freshFromRemote?: boolean }>).detail;
+      const key = detail?.key;
+      const freshFromRemote = Boolean(detail?.freshFromRemote);
       if (key === 'deviceTokens') return;
       if (key === 'laporanKegiatanRumah') {
         if (liburanTimer !== null) window.clearTimeout(liburanTimer);
         liburanTimer = window.setTimeout(() => {
           liburanTimer = null;
-          void reloadLiburan(selectedLiburanDateRef.current || undefined).catch(() => {});
+          void reloadLiburan(
+            hasManualLiburanDateRef.current
+              ? selectedLiburanDateRef.current || undefined
+              : undefined
+          ).catch(() => {});
         }, 300);
         return;
       }
+      if (isLoadingDataRef.current) {
+        if (freshFromRemote) pendingRemoteRefreshRef.current = true;
+        return;
+      }
+      if (freshFromRemote) {
+        void loadData();
+        return;
+      }
+      if (
+        lastLoadDataDoneAtRef.current > 0 &&
+        Date.now() - lastLoadDataDoneAtRef.current < PORTAL_REALTIME_COOLDOWN_MS
+      ) {
+        return;
+      }
+      void loadData();
+    };
+    const onForegroundResume = () => {
+      if (document.visibilityState !== 'visible') return;
       if (isLoadingDataRef.current) return;
       if (
         lastLoadDataDoneAtRef.current > 0 &&
@@ -445,8 +488,14 @@ export function AsatidzPortal({
       void loadData();
     };
     window.addEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+    window.addEventListener('focus', onForegroundResume);
+    window.addEventListener('online', onForegroundResume);
+    document.addEventListener('visibilitychange', onForegroundResume);
     return () => {
       window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+      window.removeEventListener('focus', onForegroundResume);
+      window.removeEventListener('online', onForegroundResume);
+      document.removeEventListener('visibilitychange', onForegroundResume);
       if (liburanTimer !== null) window.clearTimeout(liburanTimer);
     };
   }, [loadData, reloadLiburan]);
@@ -2698,9 +2747,14 @@ export function AsatidzPortal({
                 santriAll={scopedSantri}
                 canManage={false}
                 selectedDate={selectedLiburanDate || liburanData.tanggalTerpilih}
+                isManualDate={isManualLiburanDate}
                 onChangeDate={(tgl) => {
+                  const todayWib = getJakartaTimePartsFromEpoch(Date.now()).date;
+                  const isManual = Boolean(tgl && tgl !== todayWib);
+                  hasManualLiburanDateRef.current = isManual;
+                  setIsManualLiburanDate(isManual);
                   setSelectedLiburanDate(tgl);
-                  void reloadLiburan(tgl);
+                  void reloadLiburan(tgl || undefined);
                 }}
                 onReload={reloadLiburan}
               />

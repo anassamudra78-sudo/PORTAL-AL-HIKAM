@@ -108,6 +108,7 @@ import { AkunModule, type StaffActivityStat } from '../components/account/AkunMo
 import { PerizinanSecurityModule } from '../components/security/PerizinanSecurityModule';
 import { PemantauanSantriPulangModule } from '../components/pemantauan/PemantauanSantriPulangModule';
 import { TargetHafalanManager } from '../components/hafalan/TargetHafalanManager';
+import { getJakartaTimePartsFromEpoch } from '../components/liburan/liburanTimeValidation';
 import type { BulkImportSummary, MasterManagerTab } from '../components/master/KelasAsramaManager';
 
 const MonitoringLiburanModule = lazy(() =>
@@ -553,23 +554,23 @@ export function PengurusPortal({
     () => initialCache?.data?.pemantauanPulang ?? null
   );
   const [initialLiburanBoot] = useState(() => {
+    const todayWib = getJakartaTimePartsFromEpoch(Date.now()).date;
+    const todaySnap = readLiburanSnapshot(todayWib);
     const cachedLib = initialCache?.data?.liburanData ?? null;
-    const cachedDate = initialCache?.data?.selectedLiburanDate ?? cachedLib?.tanggalTerpilih ?? '';
-    const sharedSnap =
+    const cachedDate = (cachedLib?.tanggalTerpilih ?? '').trim().slice(0, 10);
+    if (todaySnap && cachedLib && cachedDate === todayWib) {
+      const merged = mergeLiburanMonitoringResponses(todaySnap.data, cachedLib).merged;
+      return { data: merged, date: todayWib };
+    }
+    if (todaySnap) {
+      return { data: todaySnap.data, date: todayWib };
+    }
+    if (cachedLib && cachedDate === todayWib) {
+      return { data: cachedLib, date: todayWib };
+    }
+    const fallbackSnap =
       readLiburanSnapshot(cachedDate || undefined) ?? readLiburanSnapshot();
-    if (sharedSnap && cachedLib) {
-      const sameDate =
-        sharedSnap.tanggal === (cachedLib.tanggalTerpilih ?? '').trim().slice(0, 10);
-      if (sameDate) {
-        const merged = mergeLiburanMonitoringResponses(sharedSnap.data, cachedLib).merged;
-        return { data: merged, date: merged.tanggalTerpilih };
-      }
-      return { data: sharedSnap.data, date: sharedSnap.tanggal };
-    }
-    if (sharedSnap) {
-      return { data: sharedSnap.data, date: sharedSnap.tanggal };
-    }
-    return { data: cachedLib, date: cachedDate };
+    return { data: fallbackSnap?.data ?? cachedLib, date: '' };
   });
   const [liburanData, setLiburanData] = useState<MonitoringLiburanResponse | null>(
     () => initialLiburanBoot.data
@@ -577,6 +578,8 @@ export function PengurusPortal({
   const [selectedLiburanDate, setSelectedLiburanDate] = useState(
     () => initialLiburanBoot.date
   );
+  const [isManualLiburanDate, setIsManualLiburanDate] = useState(false);
+  const hasManualLiburanDateRef = useRef(false);
   const latestLiburanDataRef = useRef<MonitoringLiburanResponse | null>(initialLiburanBoot.data);
   useEffect(() => {
     latestLiburanDataRef.current = liburanData;
@@ -787,6 +790,7 @@ export function PengurusPortal({
 
   const hasLoadedRef = useRef(Boolean(initialCache));
   const isLoadingDataRef = useRef(false);
+  const pendingRemoteRefreshRef = useRef(false);
   const lastLoadDataDoneAtRef = useRef(0);
   const selectedLiburanDateRef = useRef(selectedLiburanDate);
   useEffect(() => {
@@ -795,7 +799,9 @@ export function PengurusPortal({
 
   useEffect(() => {
     if (section !== 'mode_liburan') return;
-    void reloadLiburan(selectedLiburanDateRef.current || undefined).catch(() => {
+    void reloadLiburan(
+      hasManualLiburanDateRef.current ? selectedLiburanDateRef.current || undefined : undefined
+    ).catch(() => {
       // Pertahankan snapshot lokal jika D1 sementara lambat
     });
   }, [section, reloadLiburan]);
@@ -838,7 +844,7 @@ export function PengurusPortal({
           `/api/liburan/monitoring?${new URLSearchParams({
             refresh: '1',
             sheet: '0',
-            ...(selectedLiburanDateRef.current
+            ...(hasManualLiburanDateRef.current && selectedLiburanDateRef.current
               ? { tanggal: selectedLiburanDateRef.current }
               : {}),
           }).toString()}`
@@ -1135,6 +1141,10 @@ export function PengurusPortal({
       isLoadingDataRef.current = false;
       lastLoadDataDoneAtRef.current = Date.now();
       setLoading(false);
+      if (pendingRemoteRefreshRef.current) {
+        pendingRemoteRefreshRef.current = false;
+        void loadData();
+      }
     }
   }, [kasSantriPeriode, cacheKey, swrCache]);
 
@@ -1146,7 +1156,9 @@ export function PengurusPortal({
     let debounceTimer: number | null = null;
     let liburanDebounceTimer: number | null = null;
     const onRealtimeSync = (event: Event) => {
-      const key = (event as CustomEvent<{ key?: string }>).detail?.key;
+      const detail = (event as CustomEvent<{ key?: string; freshFromRemote?: boolean }>).detail;
+      const key = detail?.key;
+      const freshFromRemote = Boolean(detail?.freshFromRemote);
       if (key === 'deviceTokens') return;
       if (key === 'laporanKegiatanRumah') {
         if (liburanDebounceTimer !== null) {
@@ -1154,13 +1166,25 @@ export function PengurusPortal({
         }
         liburanDebounceTimer = window.setTimeout(() => {
           liburanDebounceTimer = null;
-          void reloadLiburan(selectedLiburanDateRef.current || undefined, {
-            sheetReconcile: false,
-          }).catch(() => {});
+          void reloadLiburan(
+            hasManualLiburanDateRef.current
+              ? selectedLiburanDateRef.current || undefined
+              : undefined,
+            {
+              sheetReconcile: false,
+            }
+          ).catch(() => {});
         }, 300);
         return;
       }
-      if (isLoadingDataRef.current) return;
+      if (isLoadingDataRef.current) {
+        if (freshFromRemote) pendingRemoteRefreshRef.current = true;
+        return;
+      }
+      if (freshFromRemote) {
+        void loadData();
+        return;
+      }
       if (
         lastLoadDataDoneAtRef.current > 0 &&
         Date.now() - lastLoadDataDoneAtRef.current < PENGURUS_REALTIME_COOLDOWN_MS
@@ -1182,9 +1206,26 @@ export function PengurusPortal({
         void loadData();
       }, 500);
     };
+    const onForegroundResume = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (isLoadingDataRef.current) return;
+      if (
+        lastLoadDataDoneAtRef.current > 0 &&
+        Date.now() - lastLoadDataDoneAtRef.current < PENGURUS_REALTIME_COOLDOWN_MS
+      ) {
+        return;
+      }
+      void loadData();
+    };
     window.addEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+    window.addEventListener('focus', onForegroundResume);
+    window.addEventListener('online', onForegroundResume);
+    document.addEventListener('visibilitychange', onForegroundResume);
     return () => {
       window.removeEventListener(REALTIME_SYNC_EVENT, onRealtimeSync);
+      window.removeEventListener('focus', onForegroundResume);
+      window.removeEventListener('online', onForegroundResume);
+      document.removeEventListener('visibilitychange', onForegroundResume);
       if (debounceTimer !== null) {
         window.clearTimeout(debounceTimer);
       }
@@ -2888,14 +2929,19 @@ export function PengurusPortal({
                     santriAll={santri}
                     canManage={rbac.canKeamanan}
                     selectedDate={selectedLiburanDate || liburanData.tanggalTerpilih}
+                    isManualDate={isManualLiburanDate}
                     onChangeDate={(tgl) => {
+                      const todayWib = getJakartaTimePartsFromEpoch(Date.now()).date;
+                      const isManual = Boolean(tgl && tgl !== todayWib);
+                      hasManualLiburanDateRef.current = isManual;
+                      setIsManualLiburanDate(isManual);
                       setSelectedLiburanDate(tgl);
-                      const dateSnap = readLiburanSnapshot(tgl);
+                      const dateSnap = tgl ? readLiburanSnapshot(tgl) : null;
                       if (dateSnap) {
                         latestLiburanDataRef.current = dateSnap.data;
                         setLiburanData(dateSnap.data);
                       }
-                      void reloadLiburan(tgl);
+                      void reloadLiburan(tgl || undefined);
                     }}
                     onReload={reloadLiburan}
                   />

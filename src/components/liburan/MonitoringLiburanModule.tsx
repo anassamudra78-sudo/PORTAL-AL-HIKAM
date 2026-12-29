@@ -56,6 +56,7 @@ export function MonitoringLiburanModule({
   santriAll,
   canManage,
   selectedDate,
+  isManualDate = false,
   onChangeDate,
   onReload,
 }: {
@@ -63,6 +64,7 @@ export function MonitoringLiburanModule({
   santriAll: SantriRecord[];
   canManage: boolean;
   selectedDate: string;
+  isManualDate?: boolean;
   onChangeDate: (tgl: string) => void;
   onReload: (tgl?: string) => Promise<void>;
 }) {
@@ -213,7 +215,7 @@ export function MonitoringLiburanModule({
     setRefreshingReport(true);
     setErrorMsg(null);
     try {
-      await onReload(activeDate || undefined);
+      await onReload(isManualDate ? activeDate || undefined : undefined);
     } catch (err) {
       setErrorMsg(
         err instanceof Error

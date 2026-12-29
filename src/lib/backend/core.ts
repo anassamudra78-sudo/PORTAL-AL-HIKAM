@@ -88,7 +88,7 @@ const lastRealtimeDispatchAtByKey = new Map<string, number>();
 
 export function dispatchRealtimeSyncEvent(
   key: string,
-  options?: { force?: boolean }
+  options?: { force?: boolean; freshFromRemote?: boolean }
 ): void {
   if (typeof window === 'undefined') return;
   const now = Date.now();
@@ -97,7 +97,11 @@ export function dispatchRealtimeSyncEvent(
     return;
   }
   lastRealtimeDispatchAtByKey.set(key, now);
-  window.dispatchEvent(new CustomEvent(REALTIME_SYNC_EVENT, { detail: { key } }));
+  window.dispatchEvent(
+    new CustomEvent(REALTIME_SYNC_EVENT, {
+      detail: { key, freshFromRemote: Boolean(options?.freshFromRemote) },
+    })
+  );
 }
 
 export const TOKEN_TTL_MS = 1000 * 60 * 60 * 8; // 8 hours
@@ -1490,7 +1494,9 @@ export async function fetchAllCollectionsFromSupabase(
   supabaseReadStatus = null;
   if (epochAtStart === storeSessionEpoch) {
     const now = Date.now();
-    if (usersRes?.ok && usersRes.users.length > 0 && !inFlightWriteKeys.has('users')) {
+    const hadFreshUsers = Boolean(usersRes?.ok && usersRes.users.length > 0 && !inFlightWriteKeys.has('users'));
+    let hadFreshRows = false;
+    if (hadFreshUsers && usersRes) {
       mergeD1UsersIntoState(state, usersRes.users, true);
       lastKeySyncAt.set('users', now);
     }
@@ -1506,18 +1512,23 @@ export async function fetchAllCollectionsFromSupabase(
             lastKeySyncAt.set(r.key, now);
           }
         }
-        const dispatchNow = Date.now();
-        if (
-          typeof window !== 'undefined' &&
-          (lastFullSyncAt === 0 || dispatchNow - lastFullSyncAt >= REALTIME_SYNC_COOLDOWN_MS)
-        ) {
-          dispatchRealtimeSyncEvent('all');
-        }
+        hadFreshRows = true;
       }
-    } else if (usersRes?.ok && usersRes.users.length > 0) {
+    } else if (hadFreshUsers) {
       writeStateToLocalStorage(state);
     }
+    const prevFullSyncAt = lastFullSyncAt;
     lastFullSyncAt = Date.now();
+    if (
+      typeof window !== 'undefined' &&
+      (hadFreshRows || hadFreshUsers) &&
+      (prevFullSyncAt === 0 || lastFullSyncAt - prevFullSyncAt >= REALTIME_SYNC_COOLDOWN_MS)
+    ) {
+      dispatchRealtimeSyncEvent('all', {
+        force: prevFullSyncAt === 0,
+        freshFromRemote: true,
+      });
+    }
   }
   return { ok: true, rowCount: res.rows.length, status: res.status };
 }
