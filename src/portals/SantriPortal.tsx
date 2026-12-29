@@ -959,6 +959,14 @@ export function SantriPortal({
   const isPesertaLiburan = Boolean(
     profil && config?.pesertaSantriIds?.includes(profil.id)
   );
+  const isModeLiburanUnsynced = Boolean(
+    config &&
+      (config.statusEfektif === 'belum_tersinkron' ||
+        (config.configSynced !== true &&
+          config.id === 'lib-default' &&
+          !config.aktif &&
+          !String(config.namaPeriode ?? '').trim()))
+  );
   const isModeLiburanAktif = Boolean(
     config && config.aktif && config.statusEfektif === 'aktif' && isPesertaLiburan
   );
@@ -967,14 +975,16 @@ export function SantriPortal({
   const isTodaySelected = Boolean(
     liburanData && selectedDate && effectiveTodayWib && selectedDate === effectiveTodayWib
   );
-  // Hanya tanggal hari ini (WIB server) yang boleh dicentang; tanggal lampau/depan otomatis terkunci
+  // Hanya tanggal hari ini (WIB server) yang boleh dicentang; tanggal lampau/depan otomatis terkunci.
+  // Saat konfigurasi modeLiburan belum tersinkron dari D1, jangan kunci entri sah hari ini.
   const canFillSelectedDate = Boolean(
-    isModeLiburanAktif &&
-      config &&
+    config &&
       liburanData &&
       isTodaySelected &&
-      selectedDate >= config.tanggalMulai &&
-      selectedDate <= config.tanggalBerakhir
+      ((isModeLiburanAktif &&
+        selectedDate >= config.tanggalMulai &&
+        selectedDate <= config.tanggalBerakhir) ||
+        isModeLiburanUnsynced)
   );
 
   const {
@@ -2058,7 +2068,19 @@ export function SantriPortal({
               />
 
               {/* Mode Liburan Status Banner */}
-              {!isModeLiburanAktif ? (
+              {!isModeLiburanAktif && isModeLiburanUnsynced ? (
+                <div className="p-4 rounded-lg bg-[#F3FAF6] dark:bg-[#10261F] border border-[#CFE4D8] dark:border-emerald-800/70 flex items-start gap-3 text-xs text-[#1F352D] dark:text-slate-100 leading-relaxed">
+                  <Info className="w-4 h-4 text-[#0C3B2E] dark:text-emerald-200 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold text-[#0C3B2E] dark:text-emerald-200">
+                      Status Mode Liburan Sedang Disinkronkan:
+                    </span>{' '}
+                    Konfigurasi periode liburan belum terkonfirmasi dari server. Anda tetap dapat
+                    melihat dan mencatat kegiatan hari ini ({formatDateId(effectiveTodayWib || selectedDate)})
+                    sementara sinkronisasi berjalan.
+                  </div>
+                </div>
+              ) : !isModeLiburanAktif ? (
                 <div className="p-4 rounded-lg bg-[#FDF9EE] dark:bg-amber-950/40 border border-[#E7D8B0] dark:border-amber-800/60 flex items-start gap-3 text-xs text-[#5A4312] dark:text-amber-200 leading-relaxed">
                   <Lock className="w-4 h-4 text-[#9A6700] dark:text-amber-300 shrink-0 mt-0.5" />
                   <div>

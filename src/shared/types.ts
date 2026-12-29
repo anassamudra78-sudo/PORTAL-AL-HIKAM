@@ -824,8 +824,9 @@ export interface ModeLiburanConfig {
   diperbaruiOleh: string;
   diperbaruiPada: string;
   // Computed server-side fields:
-  statusEfektif?: 'aktif' | 'terjadwal' | 'berakhir' | 'nonaktif';
+  statusEfektif?: 'aktif' | 'terjadwal' | 'berakhir' | 'nonaktif' | 'belum_tersinkron';
   autoNonaktifKarenaBerakhir?: boolean;
+  configSynced?: boolean;
   pesertaSantriIds?: string[];
 }
 

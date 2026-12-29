@@ -76,6 +76,8 @@ export function updatePersistedSessionPortal(portal: UserRole, updatedUser?: Use
 
 export function clearPersistedSession(): void {
   clearPortalSwrCache();
+  // clearLocalPortalStore() menyimpan & mempertahankan cache modeLiburan terakhir
+  // agar login ulang tidak langsung mengunci status ke aktif: false sebelum cek D1.
   clearLocalPortalStore();
   if (typeof window === 'undefined') return;
   try {
@@ -576,6 +578,8 @@ export async function completeStaffOnboarding(payload: {
 
 export async function logoutSession() {
   clearPortalSwrCache();
+  // clearLocalPortalStore() mempertahankan cache modeLiburan terakhir lintas logout
+  // tanpa mengubah alur sesi/logout tablet SA-001 yang sudah berjalan.
   if (!authToken) {
     setAuthToken(null);
     clearLocalPortalStore();

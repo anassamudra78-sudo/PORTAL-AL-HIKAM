@@ -74,6 +74,7 @@ export const REALTIME_SYNC_COOLDOWN_MS = 15_000;
 export const LOCAL_STORAGE_STORE_KEY = 'alhikam_portal_store_v1';
 export const PORTAL_LOCAL_STORAGE_KEY = LOCAL_STORAGE_STORE_KEY;
 export const LOCAL_STORAGE_STORE_OWNER_KEY = 'alhikam_portal_store_owner_v1';
+export const MODE_LIBURAN_CACHE_KEY = 'alhikam_mode_liburan_cache_v1';
 
 export const SUPABASE_READ_TIMEOUT_MS = 4_000; // 4 detik timeout D1 proxy
 export const SUPABASE_SWR_TTL_MS = 60_000; // 1 menit SWR TTL
@@ -548,6 +549,69 @@ export const lastKeySyncAt = new Map<string, number>();
 let storeSessionEpoch = 0;
 let activeStoreOwnerId: string | null = null;
 let laporanConfirmedCommitSeq = 0;
+let modeLiburanHydratedFromD1 = false;
+
+export function isModeLiburanHydratedFromD1(): boolean {
+  return modeLiburanHydratedFromD1;
+}
+
+export function setModeLiburanHydratedFromD1(value: boolean): void {
+  modeLiburanHydratedFromD1 = Boolean(value);
+}
+
+export function isDefaultUnsyncedModeLiburan(
+  cfg: ModeLiburanConfig | null | undefined
+): boolean {
+  if (!cfg || typeof cfg !== 'object') return true;
+  return (
+    cfg.id === 'lib-default' &&
+    !cfg.aktif &&
+    !String(cfg.namaPeriode ?? '').trim()
+  );
+}
+
+export function readModeLiburanCache(): ModeLiburanConfig | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(MODE_LIBURAN_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ModeLiburanConfig>;
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.id !== 'string') {
+      return null;
+    }
+    if (isDefaultUnsyncedModeLiburan(parsed as ModeLiburanConfig)) {
+      return null;
+    }
+    return parsed as ModeLiburanConfig;
+  } catch {
+    return null;
+  }
+}
+
+export function writeModeLiburanCache(cfg: ModeLiburanConfig | null | undefined): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  if (!cfg || typeof cfg !== 'object' || typeof cfg.id !== 'string') return;
+  if (isDefaultUnsyncedModeLiburan(cfg)) return;
+  try {
+    const {
+      statusEfektif: _s,
+      autoNonaktifKarenaBerakhir: _a,
+      configSynced: _c,
+      pesertaSantriIds: _p,
+      ...persisted
+    } = cfg;
+    window.localStorage.setItem(MODE_LIBURAN_CACHE_KEY, JSON.stringify(persisted));
+  } catch {
+    // Abaikan jika penyimpanan lokal dibatasi
+  }
+}
+
+export function preserveModeLiburanCache(): void {
+  const current = storeState?.modeLiburan;
+  if (current && !isDefaultUnsyncedModeLiburan(current)) {
+    writeModeLiburanCache(current);
+  }
+}
 
 export function getStoreState(): PortalStoreState | null {
   return storeState;
@@ -600,6 +664,7 @@ export function setActivePortalStoreOwner(ownerId: string | null): void {
 }
 
 export function clearLocalPortalStore(): void {
+  preserveModeLiburanCache();
   const preserveSnapshot = Boolean(supabaseReadError);
   storeSessionEpoch += 1;
   storeState = null;
@@ -613,6 +678,7 @@ export function clearLocalPortalStore(): void {
   activeFullSyncResultPromise = null;
   inFlightWriteKeys.clear();
   activeStoreOwnerId = null;
+  modeLiburanHydratedFromD1 = false;
   if (typeof window === 'undefined' || !window.localStorage) return;
   try {
     window.localStorage.removeItem(LOCAL_STORAGE_STORE_OWNER_KEY);
@@ -620,6 +686,8 @@ export function clearLocalPortalStore(): void {
     if (isD1ProxyConfigured() && !preserveSnapshot) {
       window.localStorage.removeItem(LOCAL_STORAGE_STORE_KEY);
     }
+    // MODE_LIBURAN_CACHE_KEY sengaja dipertahankan lintas logout agar login ulang
+    // tidak langsung mengunci modeLiburan ke aktif: false sebelum status D1 dicek.
   } catch {
     // Abaikan jika penyimpanan lokal dibatasi
   }
@@ -649,6 +717,12 @@ export function readStateFromLocalStorage(): PortalStoreState | null {
     for (const key of COLLECTION_KEYS) {
       if (parsed[key] !== undefined && parsed[key] !== null) {
         (merged as unknown as Record<string, unknown>)[key] = parsed[key];
+      }
+    }
+    if (isDefaultUnsyncedModeLiburan(merged.modeLiburan)) {
+      const cachedModeLiburan = readModeLiburanCache();
+      if (cachedModeLiburan) {
+        merged.modeLiburan = cachedModeLiburan;
       }
     }
     normalizeLegacyUsers(merged);
@@ -1194,12 +1268,24 @@ export function applyRowsToStoreState(
       }
     } else if (key === 'laporanKegiatanRumah' && parsedData != null) {
       state.laporanKegiatanRumah = mergePendingLaporanQueueIntoRows(parsedData);
+    } else if (key === 'modeLiburan' && parsedData && typeof parsedData === 'object') {
+      state.modeLiburan = parsedData as ModeLiburanConfig;
+      modeLiburanHydratedFromD1 = true;
+      writeModeLiburanCache(state.modeLiburan);
     } else if ((COLLECTION_KEYS as readonly string[]).includes(key) && parsedData != null) {
       (state as unknown as Record<string, unknown>)[key] = parsedData;
     } else if (key === 'spp' && !seenKeys.has('tagihan') && Array.isArray(parsedData)) {
       if (!(skipInFlight && inFlightWriteKeys.has('tagihan'))) {
         state.tagihan = parsedData as TagihanRecord[];
       }
+    }
+  }
+
+  // Bila D1 belum memiliki key modeLiburan, jangan timpa state/cache terakhir dengan default aktif: false
+  if (!seenKeys.has('modeLiburan') && isDefaultUnsyncedModeLiburan(state.modeLiburan)) {
+    const cachedModeLiburan = readModeLiburanCache();
+    if (cachedModeLiburan) {
+      state.modeLiburan = cachedModeLiburan;
     }
   }
 
@@ -1444,12 +1530,19 @@ export async function refreshAllFromSupabaseIfStale(
 export async function initializeStore(): Promise<PortalStoreState> {
   const localCached = readStateFromLocalStorage();
   const base = createDefaultSeedData();
+  const cachedModeLiburan = readModeLiburanCache();
+  if (cachedModeLiburan) {
+    base.modeLiburan = cachedModeLiburan;
+  }
   supabaseReadError = null;
   supabaseReadStatus = null;
 
   // Pola SWR instan: bila cache localStorage sudah tersedia, langsung tampilkan (~0 ms)
   // lalu sinkronkan data terbaru dari Cloudflare D1 di latar belakang (timeout 5 detik).
   if (localCached) {
+    if (isDefaultUnsyncedModeLiburan(localCached.modeLiburan) && cachedModeLiburan) {
+      localCached.modeLiburan = cachedModeLiburan;
+    }
     ensureSuperadminExists(localCached);
     storeState = localCached;
     triggerBackgroundSupabaseRefresh(localCached, true);
@@ -1588,6 +1681,13 @@ export function syncStoreFromLocalStorage(rawValue?: string | null): boolean {
     for (const key of COLLECTION_KEYS) {
       if (inFlightWriteKeys.has(key)) continue;
       if (parsed[key] !== undefined && parsed[key] !== null) {
+        if (
+          key === 'modeLiburan' &&
+          isDefaultUnsyncedModeLiburan(parsed.modeLiburan as ModeLiburanConfig) &&
+          !isDefaultUnsyncedModeLiburan(storeState.modeLiburan)
+        ) {
+          continue;
+        }
         (storeState as unknown as Record<string, unknown>)[key] = parsed[key];
       }
     }
@@ -1813,9 +1913,15 @@ export function getEvaluatedModeLiburan(
     todayOverride && /^\d{4}-\d{2}-\d{2}$/.test(todayOverride)
       ? todayOverride
       : getJakartaTodayDate();
+  const isUnsyncedDefault =
+    !modeLiburanHydratedFromD1 && isDefaultUnsyncedModeLiburan(state.modeLiburan);
   let autoDisabled = false;
 
-  if (state.modeLiburan.aktif && today > state.modeLiburan.tanggalBerakhir) {
+  if (
+    !isUnsyncedDefault &&
+    state.modeLiburan.aktif &&
+    today > state.modeLiburan.tanggalBerakhir
+  ) {
     state.modeLiburan.aktif = false;
     autoDisabled = true;
   }
@@ -1843,7 +1949,9 @@ export function getEvaluatedModeLiburan(
   }
 
   let statusEfektif: ModeLiburanConfig['statusEfektif'] = 'nonaktif';
-  if (autoDisabled || today > state.modeLiburan.tanggalBerakhir) {
+  if (isUnsyncedDefault) {
+    statusEfektif = 'belum_tersinkron';
+  } else if (autoDisabled || today > state.modeLiburan.tanggalBerakhir) {
     statusEfektif = 'berakhir';
   } else if (state.modeLiburan.aktif) {
     statusEfektif = today < state.modeLiburan.tanggalMulai ? 'terjadwal' : 'aktif';
@@ -1854,7 +1962,9 @@ export function getEvaluatedModeLiburan(
     config: {
       ...state.modeLiburan,
       statusEfektif,
-      autoNonaktifKarenaBerakhir: autoDisabled || today > state.modeLiburan.tanggalBerakhir,
+      autoNonaktifKarenaBerakhir:
+        !isUnsyncedDefault && (autoDisabled || today > state.modeLiburan.tanggalBerakhir),
+      configSynced: modeLiburanHydratedFromD1,
       pesertaSantriIds: peserta.map((s) => s.id),
     },
   };

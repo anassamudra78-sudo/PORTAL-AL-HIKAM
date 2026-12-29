@@ -449,8 +449,13 @@ export function MonitoringLiburanModule({
     setErrorMsg(null);
     setNotice(null);
     let savedOk = false;
+    let syncWarning: string | null = null;
     try {
-      await apiRequest('/api/liburan/config', {
+      const saveRes = await apiRequest<{
+        data?: unknown;
+        syncedToD1?: boolean;
+        syncWarning?: string;
+      }>('/api/liburan/config', {
         method: 'PATCH',
         body: {
           aktif: cfgAktif,
@@ -464,6 +469,11 @@ export function MonitoringLiburanModule({
           catatanKebijakan: cfgCatatan,
         },
       });
+      if (saveRes && saveRes.syncedToD1 === false) {
+        syncWarning =
+          saveRes.syncWarning ||
+          'Konfigurasi tersimpan di perangkat lokal, namun belum tersinkron ke server D1.';
+      }
       savedOk = true;
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan.');
@@ -474,13 +484,19 @@ export function MonitoringLiburanModule({
       setConfigModalOpen(false);
       try {
         await onReload(selectedDate);
-        setNotice('Pengaturan Mode Liburan / Pulangan Pesantren berhasil diperbarui.');
+        if (syncWarning) {
+          setNotice('Pengaturan Mode Liburan disimpan di perangkat lokal.');
+          setErrorMsg(syncWarning);
+        } else {
+          setNotice('Pengaturan Mode Liburan / Pulangan Pesantren berhasil diperbarui.');
+        }
       } catch (reloadErr) {
         setNotice('Pengaturan Mode Liburan berhasil disimpan.');
         setErrorMsg(
-          `Data tersimpan, namun gagal memuat ulang daftar: ${
-            reloadErr instanceof Error ? reloadErr.message : 'silakan muat ulang halaman.'
-          }`
+          syncWarning ||
+            `Data tersimpan, namun gagal memuat ulang daftar: ${
+              reloadErr instanceof Error ? reloadErr.message : 'silakan muat ulang halaman.'
+            }`
         );
       }
     }
@@ -592,6 +608,8 @@ export function MonitoringLiburanModule({
   const statusConfigLabel =
     safeData.config.statusEfektif === 'aktif'
       ? { label: 'Mode Liburan Aktif', tone: 'success' as const }
+      : safeData.config.statusEfektif === 'belum_tersinkron'
+      ? { label: 'Menyinkronkan Status Mode Liburan', tone: 'info' as const }
       : safeData.config.statusEfektif === 'berakhir'
       ? { label: 'Otomatis Nonaktif · Masa Liburan Berakhir', tone: 'warning' as const }
       : safeData.config.statusEfektif === 'terjadwal'

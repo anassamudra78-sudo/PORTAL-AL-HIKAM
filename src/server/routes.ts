@@ -7814,8 +7814,13 @@ export function createApiRouter(): Router {
           )
         : store.modeLiburan.santriIdsPilihan;
 
+      const resolvedConfigId =
+        !store.modeLiburan.id || store.modeLiburan.id === 'lib-default'
+          ? `lib-${nextStart}`
+          : store.modeLiburan.id;
       store.modeLiburan = {
         ...store.modeLiburan,
+        id: resolvedConfigId,
         aktif,
         namaPeriode: namaPeriode || store.modeLiburan.namaPeriode,
         tanggalMulai: nextStart,
@@ -8018,8 +8023,17 @@ export function createApiRouter(): Router {
       const serverNow = getJakartaTimePartsFromEpoch(Date.now());
       const today = serverNow.date;
       const config = store.getEvaluatedModeLiburan(today);
+      const isUnsyncedDefault =
+        config.id === 'lib-default' &&
+        !config.aktif &&
+        !String(config.namaPeriode ?? '').trim() &&
+        config.tanggalMulai === today &&
+        config.tanggalBerakhir === today;
 
-      if (config.statusEfektif === 'berakhir' || today > config.tanggalBerakhir) {
+      if (
+        !isUnsyncedDefault &&
+        (config.statusEfektif === 'berakhir' || today > config.tanggalBerakhir)
+      ) {
         if (!isAuthorizedCorrection) {
           res.status(403).json({
             error:
@@ -8029,7 +8043,7 @@ export function createApiRouter(): Router {
         }
       }
 
-      if (!config.aktif || config.statusEfektif !== 'aktif') {
+      if (!isUnsyncedDefault && (!config.aktif || config.statusEfektif !== 'aktif')) {
         if (!isAuthorizedCorrection) {
           res.status(403).json({
             error:
@@ -8039,7 +8053,11 @@ export function createApiRouter(): Router {
         }
       }
 
-      if (!(config.pesertaSantriIds ?? []).includes(santri.id) && !isAuthorizedCorrection) {
+      if (
+        !isUnsyncedDefault &&
+        !(config.pesertaSantriIds ?? []).includes(santri.id) &&
+        !isAuthorizedCorrection
+      ) {
         res.status(403).json({
           error:
             'Anda tidak termasuk dalam kelompok santri masa liburan resmi saat ini. Fitur ini tidak berlaku untuk izin keluar biasa, izin berobat, atau izin singkat.',
@@ -8064,7 +8082,10 @@ export function createApiRouter(): Router {
         return;
       }
 
-      if (tanggal < config.tanggalMulai || tanggal > config.tanggalBerakhir) {
+      if (
+        !isUnsyncedDefault &&
+        (tanggal < config.tanggalMulai || tanggal > config.tanggalBerakhir)
+      ) {
         if (!isAuthorizedCorrection) {
           res.status(403).json({
             error: `Laporan hanya dapat diisi untuk rentang masa liburan (${config.tanggalMulai} s.d. ${config.tanggalBerakhir}).`,

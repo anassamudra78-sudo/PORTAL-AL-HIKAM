@@ -124,6 +124,7 @@ import {
   inFlightWriteKeys,
   isAllowedFotoUrl,
   isLastServerWibTimeVerified,
+  isModeLiburanHydratedFromD1,
   isPaymentRequiredError,
   isSupabaseConfigured,
   isSupabasePaymentBlocked,
@@ -146,7 +147,9 @@ import {
   requireRole,
   restoreCollectionSnapshot,
   revokeAllUserSessions,
+  setModeLiburanHydratedFromD1,
   tripSupabasePaymentBlock,
+  writeModeLiburanCache,
   writePendingLaporanQueue,
   writeStateToLocalStorage,
 } from './core';
@@ -3034,7 +3037,12 @@ export async function handleSantriRoutes<T>(
     const activeWibNow = verifiedServerNow ?? fallbackNow;
     const today = activeWibNow.date;
     const { config, autoDisabled } = getEvaluatedModeLiburan(store, today);
-    if (autoDisabled && verifiedServerNow) {
+    if (
+      autoDisabled &&
+      verifiedServerNow &&
+      isModeLiburanHydratedFromD1() &&
+      store.modeLiburan.id !== 'lib-default'
+    ) {
       await persistChanges(store, ['modeLiburan']);
     }
     const rawTanggal = cleanStr(query.get('tanggal'), 10);
@@ -3338,8 +3346,13 @@ export async function handleSantriRoutes<T>(
       : store.modeLiburan.santriIdsPilihan;
 
     const snapshotLibConfig = captureCollectionSnapshot(store, ['modeLiburan', 'auditLogs']);
+    const resolvedConfigId =
+      !store.modeLiburan.id || store.modeLiburan.id === 'lib-default'
+        ? `lib-${nextStart}`
+        : store.modeLiburan.id;
     store.modeLiburan = {
       ...store.modeLiburan,
+      id: resolvedConfigId,
       aktif,
       namaPeriode: namaPeriode || store.modeLiburan.namaPeriode,
       tanggalMulai: nextStart,
@@ -3360,6 +3373,7 @@ export async function handleSantriRoutes<T>(
       diperbaruiOleh: user.nama,
       diperbaruiPada: getJakartaNowIso(),
     };
+    writeModeLiburanCache(store.modeLiburan);
 
     const { config: evaluated } = getEvaluatedModeLiburan(store);
     const jamInfo =
@@ -3376,13 +3390,30 @@ export async function handleSantriRoutes<T>(
       detail: `Status: ${evaluated.statusEfektif}, Periode: ${evaluated.tanggalMulai} s.d. ${evaluated.tanggalBerakhir}${jamInfo}, Kelompok: ${evaluated.kelompokTipe}.`,
       status: 'berhasil',
     });
-    await persistOrLocalFallbackOn402(
+    const persistRes = await persistOrLocalFallbackOn402(
       store,
       ['modeLiburan', 'auditLogs'],
       snapshotLibConfig,
       'Menyimpan konfigurasi mode liburan'
     );
-    return { data: evaluated } as T;
+    const syncedToD1 = isD1ProxyConfigured() && !persistRes.savedLocallyOn402;
+    if (syncedToD1) {
+      setModeLiburanHydratedFromD1(true);
+    }
+    return {
+      data: {
+        ...evaluated,
+        configSynced: syncedToD1 || evaluated.configSynced,
+      },
+      syncedToD1,
+      ...(!syncedToD1
+        ? {
+            syncWarning:
+              persistRes.error ||
+              'Konfigurasi tersimpan di perangkat lokal, namun belum tersinkron ke D1.',
+          }
+        : {}),
+    } as T;
   }
 
   if (method === 'POST' && route === '/liburan/kegiatan') {
@@ -3578,22 +3609,35 @@ export async function handleSantriRoutes<T>(
 
     const today = verifiedServerNow.date;
     const { config } = getEvaluatedModeLiburan(store, today);
+    const isConfigUnsynced = config.statusEfektif === 'belum_tersinkron';
 
-    if ((config.statusEfektif === 'berakhir' || today > config.tanggalBerakhir) && !isAuthorizedCorrection) {
+    if (
+      !isConfigUnsynced &&
+      (config.statusEfektif === 'berakhir' || today > config.tanggalBerakhir) &&
+      !isAuthorizedCorrection
+    ) {
       throw new BackendHttpError(
         'Masa liburan resmi telah berakhir. Pengisian laporan kegiatan otomatis ditutup; riwayat Anda tetap tersimpan.',
         403
       );
     }
 
-    if ((!config.aktif || config.statusEfektif !== 'aktif') && !isAuthorizedCorrection) {
+    if (
+      !isConfigUnsynced &&
+      (!config.aktif || config.statusEfektif !== 'aktif') &&
+      !isAuthorizedCorrection
+    ) {
       throw new BackendHttpError(
         'Mode Liburan / Pulangan Pesantren saat ini tidak aktif. Fitur ini hanya berlaku pada masa liburan resmi ponpes.',
         403
       );
     }
 
-    if (!(config.pesertaSantriIds ?? []).includes(santri.id) && !isAuthorizedCorrection) {
+    if (
+      !isConfigUnsynced &&
+      !(config.pesertaSantriIds ?? []).includes(santri.id) &&
+      !isAuthorizedCorrection
+    ) {
       throw new BackendHttpError(
         'Anda tidak termasuk dalam kelompok santri masa liburan resmi saat ini. Fitur ini tidak berlaku untuk izin keluar biasa, izin berobat, atau izin singkat.',
         403
@@ -3616,7 +3660,11 @@ export async function handleSantriRoutes<T>(
       );
     }
 
-    if ((tanggal < config.tanggalMulai || tanggal > config.tanggalBerakhir) && !isAuthorizedCorrection) {
+    if (
+      !isConfigUnsynced &&
+      (tanggal < config.tanggalMulai || tanggal > config.tanggalBerakhir) &&
+      !isAuthorizedCorrection
+    ) {
       throw new BackendHttpError(
         `Laporan hanya dapat diisi untuk rentang masa liburan (${config.tanggalMulai} s.d. ${config.tanggalBerakhir}).`,
         403
