@@ -67,6 +67,7 @@ import {
   UZUR_SENTINEL_KEGIATAN_ID,
   type TidakDilaksanakanReason,
 } from '../components/liburan/liburanTimeValidation.ts';
+import { buildUsersBackfillPlan } from '../lib/backend/usersMigration.ts';
 
 function normalizeServerRaporConfig(raw: unknown): RaporConfig {
   const nowIso = store.getJakartaNowIso();
@@ -9834,6 +9835,104 @@ export function createApiRouter(): Router {
       });
       await store.flushNow();
       res.json({ deleted: removed });
+    }
+  );
+
+  // =========================================================================
+  // MIGRASI AMAN TAHAP 1: BACKFILL TABEL `users` PENUH D1 (SUPERADMIN ONLY)
+  // Tidak mengubah atau mematikan alur login `portal_collections/users`
+  // serta tidak menyentuh `system_meta` (`claimedPasscodeHash`).
+  // =========================================================================
+  router.post(
+    '/admin/migrations/users-backfill',
+    requireAuth,
+    requireRole(['superadmin']),
+    async (req: AuthenticatedRequest, res) => {
+      if (!isTrueSuperadminAccount(req.user!)) {
+        res.status(403).json({
+          error: 'Akses ditolak: Hanya Superadmin utama yang dapat menjalankan backfill tabel users.',
+        });
+        return;
+      }
+
+      const dryRun = req.body?.dryRun !== false;
+      const plan = buildUsersBackfillPlan(store.users, {
+        santriList: store.santri.map((s) => ({ id: s.id, nis: s.nis })),
+        nowIso: store.getJakartaNowIso(),
+      });
+      const systemMetaPresent = store.hasClaimedPasscodeHash();
+
+      if (dryRun) {
+        res.json({
+          ok: true,
+          mode: 'dry-run',
+          sourceCount: plan.sourceCount,
+          preparedCount: plan.preparedCount,
+          upsertedCount: 0,
+          skippedCount: plan.skippedCount,
+          failedCount: 0,
+          migratedAdminPutriCount: plan.migratedAdminPutriCount,
+          duplicateUsernames: plan.duplicateUsernames,
+          issues: plan.issues,
+          systemMetaPresent,
+          systemMetaPreserved: true,
+          message:
+            'Dry-run selesai. Tidak ada perubahan pada database, portal_collections, maupun system_meta.',
+        });
+        return;
+      }
+
+      const result = await store.postD1UsersBackfill(plan.rows);
+
+      store.addAuditLog({
+        aksi: 'BACKFILL_TABEL_USERS_D1',
+        kategori: 'Manajemen Akun',
+        aktorId: req.user!.id,
+        aktorNama: `${req.user!.nama} (${req.user!.kodeIdentitas})`,
+        aktorRole: req.user!.role,
+        target: 'D1:users',
+        detail: result.ok
+          ? `Backfill non-destructive selesai: ${result.upsertedCount}/${plan.sourceCount} akun masuk tabel users (migrasi admin_putri: ${plan.migratedAdminPutriCount}, system_meta utuh).`
+          : `Backfill gagal dikirim ke Worker /api/users/backfill (HTTP ${result.status || 0}): ${result.error || 'unknown'}.`,
+        status: result.ok ? 'berhasil' : 'peringatan',
+      });
+
+      if (!result.ok) {
+        res.status(result.status === 404 ? 501 : 502).json({
+          ok: false,
+          mode: 'apply',
+          sourceCount: plan.sourceCount,
+          preparedCount: plan.preparedCount,
+          upsertedCount: 0,
+          skippedCount: plan.skippedCount,
+          failedCount: plan.preparedCount,
+          migratedAdminPutriCount: plan.migratedAdminPutriCount,
+          duplicateUsernames: plan.duplicateUsernames,
+          issues: plan.issues,
+          systemMetaPresent,
+          systemMetaPreserved: true,
+          error:
+            result.error ||
+            'Worker alhikam-d1-proxy belum menyediakan endpoint POST /api/users/backfill. Jalankan skrip scripts/backfill-users-d1.ts --sql-out untuk backfill via wrangler.',
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        mode: 'apply',
+        sourceCount: plan.sourceCount,
+        preparedCount: plan.preparedCount,
+        upsertedCount: result.upsertedCount,
+        skippedCount: plan.skippedCount,
+        failedCount: result.failedCount,
+        migratedAdminPutriCount: plan.migratedAdminPutriCount,
+        duplicateUsernames: plan.duplicateUsernames,
+        issues: plan.issues,
+        systemMetaPresent,
+        systemMetaPreserved: true,
+        message: `Backfill selesai: ${result.upsertedCount} dari ${plan.sourceCount} akun disinkronkan ke tabel users (portal_collections dan system_meta tetap utuh).`,
+      });
     }
   );
 

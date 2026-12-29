@@ -15,6 +15,11 @@ import {
   saveD1Collection,
 } from '../../services/d1Client';
 import {
+  isD1UsersAvailable,
+  listD1Users,
+  mergeD1UsersIntoState,
+} from './d1Users';
+import {
   SUPABASE_ANON_KEY,
   SUPABASE_PAYMENT_BLOCK_EVENT,
   SUPABASE_PAYMENT_BLOCK_MESSAGE,
@@ -220,28 +225,6 @@ export async function fetchVerifiedServerWibTime(): Promise<JakartaTimeParts | n
     // Endpoint utama timeout/gagal -> langsung fallback Date.now() (belum terverifikasi)
     lastServerWibTimeVerified = false;
     return getJakartaTimePartsFromEpoch(Date.now());
-  }
-
-  // Non-browser fallback: hindari ping Supabase saat memakai Cloudflare D1 proxy.
-  if (!isD1ProxyConfigured() && SUPABASE_REST_URL && SUPABASE_API_KEY && !isSupabasePaymentBlocked()) {
-    const sbHeaders: Record<string, string> = { apikey: SUPABASE_API_KEY };
-    if (SUPABASE_API_KEY.startsWith('eyJ')) {
-      sbHeaders['Authorization'] = `Bearer ${SUPABASE_API_KEY}`;
-    }
-    const sbRes = await fetchWithShortTimeout(
-      `${SUPABASE_REST_URL}?select=key&limit=1`,
-      { method: 'HEAD', headers: sbHeaders },
-      SERVER_TIME_FAST_TIMEOUT_MS
-    );
-    if (sbRes && sbRes.status === 402) {
-      tripSupabasePaymentBlock('HTTP 402 pada pemeriksaan waktu server Supabase.');
-      lastServerWibTimeVerified = false;
-      return getJakartaTimePartsFromEpoch(Date.now());
-    }
-    const sbEpoch = extractHttpDateEpochMs(sbRes);
-    if (sbEpoch !== null) {
-      return recordServerWibEpoch(sbEpoch);
-    }
   }
 
   lastServerWibTimeVerified = false;
@@ -873,9 +856,13 @@ export async function syncKeysToSupabase(
   keys: Iterable<string>,
   options?: { timeoutMs?: number }
 ): Promise<{ ok: boolean; error?: string; status?: number }> {
-  const uniqueKeys = Array.from(new Set(keys)).filter(
-    (key) => !SUPABASE_DISABLED_LOG_KEYS.has(key)
-  );
+  const uniqueKeys = Array.from(new Set(keys)).filter((key) => {
+    if (SUPABASE_DISABLED_LOG_KEYS.has(key)) return false;
+    // Tahap 2 cutover: `users` disimpan langsung ke tabel D1 `users` (/api/users),
+    // bukan lagi ke blob JSON `portal_collections.users`.
+    if (key === 'users' && isD1UsersAvailable()) return false;
+    return true;
+  });
   if (uniqueKeys.length === 0) return { ok: true };
 
   if (!isD1ProxyConfigured()) {
@@ -1199,6 +1186,12 @@ export function applyRowsToStoreState(
       if (meta.claimedPasscodeHash) {
         state.claimedPasscodeHash = meta.claimedPasscodeHash;
       }
+    } else if (key === 'users') {
+      // Tahap 2 cutover: jangan timpa `state.users` dari blob `portal_collections.users`
+      // ketika tabel D1 `users` aktif.
+      if (!isD1UsersAvailable() && parsedData != null) {
+        state.users = parsedData as StoredUserRecord[];
+      }
     } else if (key === 'laporanKegiatanRumah' && parsedData != null) {
       state.laporanKegiatanRumah = mergePendingLaporanQueueIntoRows(parsedData);
     } else if ((COLLECTION_KEYS as readonly string[]).includes(key) && parsedData != null) {
@@ -1260,19 +1253,52 @@ export async function refreshCollectionsFromSupabase(
     return { ok: true, rowCount: 0 };
   }
 
+  const wantsUsers = keysToFetch.includes('users') && isD1UsersAvailable();
+  const collectionKeysToFetch = wantsUsers
+    ? keysToFetch.filter((k) => k !== 'users')
+    : keysToFetch;
+
   const epochAtStart = storeSessionEpoch;
   const laporanSeqAtStart = laporanConfirmedCommitSeq;
-  const res = await fetchSupabaseCollectionRowsByKeys(keysToFetch);
-  if (!res.ok) {
-    supabaseReadStatus = res.status ?? null;
-    supabaseReadError = res.error || 'Koneksi Cloudflare D1 proxy tidak tersedia.';
+
+  const [usersRes, res] = await Promise.all([
+    wantsUsers
+      ? listD1Users({ forceRefresh })
+      : Promise.resolve(null),
+    collectionKeysToFetch.length > 0
+      ? fetchSupabaseCollectionRowsByKeys(collectionKeysToFetch)
+      : Promise.resolve<{
+          ok: boolean;
+          rows: Array<{ key?: unknown; data?: unknown; updated_at?: unknown }>;
+          error?: string;
+          status?: number;
+        }>({ ok: true, rows: [], status: 200 }),
+  ]);
+
+  if (wantsUsers && usersRes && !usersRes.ok && collectionKeysToFetch.length === 0) {
+    const errMsg = usersRes.error || 'Gagal membaca tabel users dari Cloudflare D1.';
+    supabaseReadStatus = usersRes.status ?? null;
+    supabaseReadError = errMsg;
     if (throwOnError) {
       throw new BackendHttpError(
-        `Gagal membaca data dari D1: ${supabaseReadError}`,
+        `Gagal membaca tabel users dari Cloudflare D1: ${errMsg}`,
         502
       );
     }
-    return { ok: false, rowCount: 0, status: res.status, error: supabaseReadError };
+    return { ok: false, rowCount: 0, status: usersRes.status, error: errMsg };
+  }
+
+  if (!res.ok) {
+    const errMsg = res.error || 'Koneksi Cloudflare D1 proxy tidak tersedia.';
+    supabaseReadStatus = res.status ?? null;
+    supabaseReadError = errMsg;
+    if (throwOnError) {
+      throw new BackendHttpError(
+        `Gagal membaca data dari D1: ${errMsg}`,
+        502
+      );
+    }
+    return { ok: false, rowCount: 0, status: res.status, error: errMsg };
   }
 
   if (epochAtStart !== storeSessionEpoch) {
@@ -1284,18 +1310,35 @@ export async function refreshCollectionsFromSupabase(
       ? res.rows.filter((r) => r.key !== 'laporanKegiatanRumah')
       : res.rows;
 
-  supabaseReadError = null;
-  supabaseReadStatus = null;
+  let appliedCount = 0;
+  if (wantsUsers && usersRes?.ok && usersRes.users.length > 0 && !inFlightWriteKeys.has('users')) {
+    mergeD1UsersIntoState(state, usersRes.users, true);
+    lastKeySyncAt.set('users', Date.now());
+    appliedCount += usersRes.users.length;
+  }
+
   if (rowsToApply.length > 0) {
-    applyRowsToStoreState(state, rowsToApply, keysToFetch.includes('users'), true);
+    applyRowsToStoreState(state, rowsToApply, false, true);
     const now = Date.now();
     for (const r of rowsToApply) {
-      if (typeof r.key === 'string' && r.key && !inFlightWriteKeys.has(r.key)) {
+      if (typeof r.key === 'string' && r.key && r.key !== 'users' && !inFlightWriteKeys.has(r.key)) {
         lastKeySyncAt.set(r.key, now);
       }
     }
+    appliedCount += rowsToApply.length;
+  } else if (wantsUsers && usersRes?.ok && usersRes.users.length > 0) {
+    writeStateToLocalStorage(state);
   }
-  return { ok: true, rowCount: rowsToApply.length, status: res.status };
+
+  if (wantsUsers && usersRes && !usersRes.ok) {
+    supabaseReadStatus = usersRes.status ?? null;
+    supabaseReadError = usersRes.error || 'Gagal membaca tabel users dari Cloudflare D1.';
+    return { ok: false, rowCount: appliedCount, status: usersRes.status, error: supabaseReadError };
+  }
+
+  supabaseReadError = null;
+  supabaseReadStatus = null;
+  return { ok: true, rowCount: appliedCount, status: res.status ?? usersRes?.status };
 }
 
 export async function fetchAllCollectionsFromSupabase(
@@ -1308,7 +1351,10 @@ export async function fetchAllCollectionsFromSupabase(
 
   const epochAtStart = storeSessionEpoch;
   const laporanSeqAtStart = laporanConfirmedCommitSeq;
-  const res = await fetchSupabaseCollectionRowsResilient();
+  const [res, usersRes] = await Promise.all([
+    fetchSupabaseCollectionRowsResilient(),
+    isD1UsersAvailable() ? listD1Users({ forceRefresh: false }) : Promise.resolve(null),
+  ]);
   if (!res.ok) {
     lastFullSyncFailureAt = Date.now();
     supabaseReadStatus = res.status ?? null;
@@ -1325,26 +1371,34 @@ export async function fetchAllCollectionsFromSupabase(
   lastFullSyncFailureAt = 0;
   supabaseReadError = null;
   supabaseReadStatus = null;
-  if (res.rows.length > 0 && epochAtStart === storeSessionEpoch) {
-    const rowsToApply =
-      laporanConfirmedCommitSeq !== laporanSeqAtStart
-        ? res.rows.filter((r) => r.key !== 'laporanKegiatanRumah')
-        : res.rows;
-    if (rowsToApply.length > 0) {
-      applyRowsToStoreState(state, rowsToApply, true, true);
-      const now = Date.now();
-      for (const r of rowsToApply) {
-        if (typeof r.key === 'string' && r.key && !inFlightWriteKeys.has(r.key)) {
-          lastKeySyncAt.set(r.key, now);
+  if (epochAtStart === storeSessionEpoch) {
+    const now = Date.now();
+    if (usersRes?.ok && usersRes.users.length > 0 && !inFlightWriteKeys.has('users')) {
+      mergeD1UsersIntoState(state, usersRes.users, true);
+      lastKeySyncAt.set('users', now);
+    }
+    if (res.rows.length > 0) {
+      const rowsToApply =
+        laporanConfirmedCommitSeq !== laporanSeqAtStart
+          ? res.rows.filter((r) => r.key !== 'laporanKegiatanRumah')
+          : res.rows;
+      if (rowsToApply.length > 0) {
+        applyRowsToStoreState(state, rowsToApply, !isD1UsersAvailable(), true);
+        for (const r of rowsToApply) {
+          if (typeof r.key === 'string' && r.key && r.key !== 'users' && !inFlightWriteKeys.has(r.key)) {
+            lastKeySyncAt.set(r.key, now);
+          }
+        }
+        const dispatchNow = Date.now();
+        if (
+          typeof window !== 'undefined' &&
+          (lastFullSyncAt === 0 || dispatchNow - lastFullSyncAt >= REALTIME_SYNC_COOLDOWN_MS)
+        ) {
+          dispatchRealtimeSyncEvent('all');
         }
       }
-      const dispatchNow = Date.now();
-      if (
-        typeof window !== 'undefined' &&
-        (lastFullSyncAt === 0 || dispatchNow - lastFullSyncAt >= REALTIME_SYNC_COOLDOWN_MS)
-      ) {
-        dispatchRealtimeSyncEvent('all');
-      }
+    } else if (usersRes?.ok && usersRes.users.length > 0) {
+      writeStateToLocalStorage(state);
     }
     lastFullSyncAt = Date.now();
   }
@@ -1402,12 +1456,19 @@ export async function initializeStore(): Promise<PortalStoreState> {
     return localCached;
   }
 
-  // Perangkat baru tanpa cache localStorage: lakukan hydrate pertama dari D1 proxy (timeout 5 detik).
-  const res = await fetchSupabaseCollectionRowsResilient();
+  // Perangkat baru tanpa cache localStorage: lakukan hydrate pertama dari D1 proxy & tabel users D1 (timeout 4 detik).
+  const [res, usersRes] = await Promise.all([
+    fetchSupabaseCollectionRowsResilient(),
+    isD1UsersAvailable() ? listD1Users({ forceRefresh: false }) : Promise.resolve(null),
+  ]);
   if (!res.ok) {
     lastFullSyncFailureAt = Date.now();
     supabaseReadStatus = res.status ?? null;
     supabaseReadError = res.error || 'Koneksi Cloudflare D1 proxy tidak tersedia.';
+    if (usersRes?.ok && usersRes.users.length > 0) {
+      mergeD1UsersIntoState(base, usersRes.users, true);
+      lastKeySyncAt.set('users', Date.now());
+    }
     ensureSuperadminExists(base);
     storeState = base;
     writeStateToLocalStorage(base);
@@ -1417,12 +1478,16 @@ export async function initializeStore(): Promise<PortalStoreState> {
   lastFullSyncFailureAt = 0;
   supabaseReadError = null;
   supabaseReadStatus = null;
-  if (res.rows.length > 0) {
+  if (res.rows.length > 0 || (usersRes?.ok && usersRes.users.length > 0)) {
     const hydrated: PortalStoreState = { ...base };
-    const modifiedSa = applyRowsToStoreState(hydrated, res.rows, true);
+    if (usersRes?.ok && usersRes.users.length > 0) {
+      mergeD1UsersIntoState(hydrated, usersRes.users, true);
+      lastKeySyncAt.set('users', Date.now());
+    }
+    const modifiedSa = applyRowsToStoreState(hydrated, res.rows, !isD1UsersAvailable());
     storeState = hydrated;
     lastFullSyncAt = Date.now();
-    if (modifiedSa) {
+    if (modifiedSa && !isD1UsersAvailable()) {
       void syncKeysToSupabase(hydrated, ['users']);
     }
     return hydrated;

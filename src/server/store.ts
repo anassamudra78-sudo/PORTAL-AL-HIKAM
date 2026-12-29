@@ -38,6 +38,7 @@ import {
   type TickerConfig,
 } from '../shared/types.ts';
 import { hashPassword } from './auth.ts';
+import type { UsersFullD1Row } from '../lib/backend/usersMigration.ts';
 
 export interface StoredUserRecord extends UserAccount {
   passwordHash: string;
@@ -1039,6 +1040,75 @@ export class PesantrenStore {
     this.markDirty('users');
     this.markDirty('system_meta');
     return true;
+  }
+
+  public hasClaimedPasscodeHash(): boolean {
+    return Boolean(this.claimedPasscodeHash && this.claimedPasscodeHash.trim());
+  }
+
+  /**
+   * Meneruskan batch backfill non-destructive ke endpoint Worker `/api/users/backfill` jika tersedia.
+   * Tidak pernah menulis atau menghapus `portal_collections` maupun `system_meta`.
+   */
+  public async postD1UsersBackfill(rows: UsersFullD1Row[]): Promise<{
+    ok: boolean;
+    status: number;
+    upsertedCount: number;
+    failedCount: number;
+    error?: string;
+  }> {
+    if (!this.isSupabaseEnabled()) {
+      return {
+        ok: false,
+        status: 0,
+        upsertedCount: 0,
+        failedCount: 0,
+        error: 'D1_PROXY_URL / D1_PROXY_KEY belum dikonfigurasi pada server.',
+      };
+    }
+
+    const url = `${this.d1ProxyUrl}/api/users/backfill`;
+    try {
+      const res = await this.fetchD1WithTimeout(url, {
+        method: 'POST',
+        headers: this.getD1Headers(true),
+        body: JSON.stringify({ rows }),
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        return {
+          ok: false,
+          status: res.status,
+          upsertedCount: 0,
+          failedCount: 0,
+          error:
+            text.slice(0, 200) ||
+            `Endpoint Worker /api/users/backfill mengembalikan HTTP ${res.status}.`,
+        };
+      }
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      const upsertedCount =
+        typeof data.upsertedCount === 'number'
+          ? data.upsertedCount
+          : typeof data.count === 'number'
+            ? data.count
+            : rows.length;
+      const failedCount = typeof data.failedCount === 'number' ? data.failedCount : 0;
+      return {
+        ok: true,
+        status: res.status,
+        upsertedCount,
+        failedCount,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        status: 0,
+        upsertedCount: 0,
+        failedCount: 0,
+        error: err instanceof Error ? err.message : 'Gagal menghubungi D1 proxy.',
+      };
+    }
   }
 
   public getEffectivePasscodeHash(u: StoredUserRecord): string {

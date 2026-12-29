@@ -91,11 +91,18 @@ import {
   type UserAccount,
   type UserRole,
 } from '../../shared/types';
+import { isD1ProxyConfigured } from '../../services/d1Client';
 import {
-  fetchD1CollectionByKey,
-  isD1ProxyConfigured,
-  saveD1Collection,
-} from '../../services/d1Client';
+  buildSantriNisMap,
+  checkD1UsersHealth,
+  deleteD1User,
+  findD1UsersByQuery,
+  isD1UsersAvailable,
+  mergeD1UsersIntoState,
+  patchD1User,
+  upsertD1User,
+  type D1UsersQuery,
+} from './d1Users';
 import {
   BackendHttpError,
   ROUTE_NOT_HANDLED,
@@ -325,12 +332,26 @@ function parseTimestampEpochSafe(iso?: string | null): number {
 // CAS PERSISTENCE & AUTH MUTATION HELPERS
 // =========================================================================
 
+async function lookupAndMergeD1Users(
+  state: PortalStoreState,
+  query: D1UsersQuery
+): Promise<{ ok: boolean; users: StoredUserRecord[]; status?: number; error?: string }> {
+  if (!isD1UsersAvailable()) {
+    return { ok: false, users: [], error: 'Worker D1 /api/users belum dikonfigurasi.' };
+  }
+  const res = await findD1UsersByQuery(query);
+  if (res.ok && res.users.length > 0) {
+    mergeD1UsersIntoState(state, res.users, false);
+    lastKeySyncAt.set('users', Date.now());
+  }
+  return { ok: res.ok, users: res.users, status: res.status, error: res.error };
+}
+
 export async function persistUsersPatchCas(
   state: PortalStoreState,
   patches: Array<{ id: string } & Partial<StoredUserRecord>>,
   options: { maxAttempts?: number; actionLabel?: string } = {}
 ): Promise<StoredUserRecord[]> {
-  const maxAttempts = options.maxAttempts ?? 5;
   const actionLabel = options.actionLabel ?? 'Menyimpan perubahan akun';
 
   const applyPatchesLocally = (): StoredUserRecord[] => {
@@ -351,53 +372,48 @@ export async function persistUsersPatchCas(
     return updatedList;
   };
 
-  if (!isD1ProxyConfigured()) {
+  if (!isD1UsersAvailable()) {
     return applyPatchesLocally();
   }
 
   const epochAtStart = getStoreSessionEpoch();
+  const santriNisMap = buildSantriNisMap(state);
   inFlightWriteKeys.add('users');
   try {
-    const fetchRes = await fetchD1CollectionByKey('users');
-    const serverData =
-      fetchRes.ok && fetchRes.exists && fetchRes.row
-        ? parseRowDataValue(fetchRes.row.data)
-        : state.users;
-    const serverUsers = Array.isArray(serverData)
-      ? (serverData as StoredUserRecord[])
-      : state.users;
-
-    const mergedUsers = serverUsers.map((u) => cloneCollectionValue(u));
     const updatedTargets: StoredUserRecord[] = [];
     for (const patch of patches) {
-      let idx = mergedUsers.findIndex((u) => u && u.id === patch.id);
-      if (idx < 0) {
-        const localUser = state.users.find((u) => u && u.id === patch.id);
-        if (!localUser) {
-          throw new BackendHttpError('Akun pengguna tidak ditemukan di server.', 404);
+      let existing = state.users.find((u) => u && u.id === patch.id);
+      if (!existing) {
+        const fetched = await findD1UsersByQuery({ id: patch.id });
+        if (fetched.ok && fetched.users.length > 0) {
+          existing = fetched.users[0];
         }
-        mergedUsers.push(cloneCollectionValue(localUser));
-        idx = mergedUsers.length - 1;
+      }
+      if (!existing) {
+        throw new BackendHttpError('Akun pengguna tidak ditemukan di tabel users D1.', 404);
       }
       const mergedRecord: StoredUserRecord = {
-        ...mergedUsers[idx],
+        ...cloneCollectionValue(existing),
         ...cloneCollectionValue(patch),
       };
-      mergedUsers[idx] = mergedRecord;
-      updatedTargets.push(mergedRecord);
-    }
-
-    const saveRes = await saveD1Collection('users', mergedUsers);
-    if (!saveRes.ok) {
-      console.warn(
-        `[Auth D1] ${actionLabel} disimpan ke snapshot lokal:`,
-        saveRes.error || saveRes.status
+      const saveRes = await patchD1User(
+        patch.id,
+        patch,
+        mergedRecord,
+        santriNisMap
       );
-      return applyPatchesLocally();
+      if (!saveRes.ok) {
+        console.warn(
+          `[Auth D1 users] ${actionLabel} gagal di server, disimpan sementara lokal:`,
+          saveRes.error || saveRes.status
+        );
+        return applyPatchesLocally();
+      }
+      updatedTargets.push(saveRes.user ?? mergedRecord);
     }
 
     if (epochAtStart === getStoreSessionEpoch()) {
-      state.users = mergedUsers;
+      mergeD1UsersIntoState(state, updatedTargets, false);
       lastKeySyncAt.set('users', Date.now());
       writeStateToLocalStorage(state);
     }
@@ -419,39 +435,44 @@ export async function commitAuthUserMutation(
     actionLabel: string;
   }
 ): Promise<void> {
-  const keys: string[] = ['users'];
-  if (options.mutatedStaff && options.mutatedStaff.length > 0) {
-    keys.push('staff');
-  }
+  const staffChanged = Boolean(options.mutatedStaff && options.mutatedStaff.length > 0);
+  const santriNisMap = buildSantriNisMap(state);
 
   try {
-    if (isD1ProxyConfigured()) {
-      const readRes = await refreshCollectionsFromSupabase(state, keys, false);
+    if (staffChanged && isD1ProxyConfigured()) {
+      const readRes = await refreshCollectionsFromSupabase(state, ['staff'], false);
       if (!readRes.ok) {
         console.warn(
-          `[Auth D1] Refresh pra-simpan (${keys.join(',')}) gagal, memakai snapshot lokal:`,
+          '[Auth D1] Refresh pra-simpan (staff) gagal, memakai snapshot lokal:',
           readRes.error || readRes.status
         );
       }
     }
 
+    const usersToUpsert: StoredUserRecord[] = [];
+    const patchesToSave: Array<{ id: string; patch: Partial<StoredUserRecord>; full: StoredUserRecord }> = [];
+
     if (options.mutatedUsers) {
       for (const rawUser of options.mutatedUsers) {
         const cloned = cloneCollectionValue(rawUser);
         const idx = state.users.findIndex((u) => u.id === cloned.id);
+        let mergedUser: StoredUserRecord;
         if (idx >= 0) {
           const existing = state.users[idx];
           const mergedAnakIds = mergeArrayIds(existing.anakIds, cloned.anakIds);
           const mergedSantriIds = mergeArrayIds(existing.santriIds, cloned.santriIds);
-          state.users[idx] = {
+          mergedUser = {
             ...existing,
             ...cloned,
             ...(mergedAnakIds ? { anakIds: mergedAnakIds } : {}),
             ...(mergedSantriIds ? { santriIds: mergedSantriIds } : {}),
           };
+          state.users[idx] = mergedUser;
         } else {
-          state.users.unshift(cloned);
+          mergedUser = cloned;
+          state.users.unshift(mergedUser);
         }
+        usersToUpsert.push(mergedUser);
       }
     }
 
@@ -459,10 +480,12 @@ export async function commitAuthUserMutation(
       for (const patch of options.userPatches) {
         const idx = state.users.findIndex((u) => u.id === patch.id);
         if (idx >= 0) {
-          state.users[idx] = {
+          const mergedUser: StoredUserRecord = {
             ...state.users[idx],
             ...cloneCollectionValue(patch),
           };
+          state.users[idx] = mergedUser;
+          patchesToSave.push({ id: patch.id, patch, full: mergedUser });
         }
       }
     }
@@ -492,14 +515,45 @@ export async function commitAuthUserMutation(
       }
     }
 
-    const syncRes = await persistChanges(state, keys);
-    if (isD1ProxyConfigured() && !syncRes.ok) {
-      writeStateToLocalStorage(state);
-      console.warn(
-        `[Auth D1] ${options.actionLabel} gagal disinkronkan ke D1, tersimpan lokal:`,
-        syncRes.error || syncRes.status
-      );
+    // Tahap 2 cutover: tulis setiap mutasi akun langsung ke tabel D1 `users` (/api/users).
+    if (isD1UsersAvailable()) {
+      inFlightWriteKeys.add('users');
+      try {
+        for (const u of usersToUpsert) {
+          const res = await upsertD1User(u, santriNisMap);
+          if (!res.ok) {
+            console.warn(
+              `[Auth D1 users] ${options.actionLabel} gagal upsert user ${u.id}, tersimpan lokal:`,
+              res.error || res.status
+            );
+          }
+        }
+        for (const p of patchesToSave) {
+          const res = await patchD1User(p.id, p.patch, p.full, santriNisMap);
+          if (!res.ok) {
+            console.warn(
+              `[Auth D1 users] ${options.actionLabel} gagal patch user ${p.id}, tersimpan lokal:`,
+              res.error || res.status
+            );
+          }
+        }
+        lastKeySyncAt.set('users', Date.now());
+      } finally {
+        inFlightWriteKeys.delete('users');
+      }
     }
+
+    if (staffChanged) {
+      const syncRes = await persistChanges(state, ['staff']);
+      if (isD1ProxyConfigured() && !syncRes.ok) {
+        console.warn(
+          `[Auth D1] ${options.actionLabel} (staff) gagal disinkronkan ke D1, tersimpan lokal:`,
+          syncRes.error || syncRes.status
+        );
+      }
+    }
+
+    writeStateToLocalStorage(state);
 
     if (options.newAuditEntries && options.newAuditEntries.length > 0) {
       for (const auditEntry of options.newAuditEntries) {
@@ -622,10 +676,18 @@ export function findStoredSantriUser(
   const cleanNama = namaLengkap.trim().replace(/\s+/g, ' ').toLowerCase();
   const cleanNis = nis.trim();
   const santri = state.santri.find(
-    (s) => s.nis === cleanNis && s.nama.trim().replace(/\s+/g, ' ').toLowerCase() === cleanNama
+    (s) => s.nis.trim() === cleanNis && s.nama.trim().replace(/\s+/g, ' ').toLowerCase() === cleanNama
   );
-  if (!santri) return undefined;
-  return state.users.find((u) => u.role === 'santri' && u.santriId === santri.id);
+  if (santri) {
+    const bySantriId = state.users.find((u) => u.role === 'santri' && u.santriId === santri.id);
+    if (bySantriId) return bySantriId;
+  }
+  return state.users.find(
+    (u) =>
+      u.role === 'santri' &&
+      ((u.nis || '').trim() === cleanNis || u.kodeIdentitas.trim() === cleanNis) &&
+      u.nama.trim().replace(/\s+/g, ' ').toLowerCase() === cleanNama
+  );
 }
 
 export function findStoredWaliUser(
@@ -833,14 +895,15 @@ export async function handleAuthPublicRoutes<T>(
   const { store, method, route, query, body } = ctx;
 
   if (method === 'GET' && route === '/auth/config') {
-    const readError = getSupabaseReadError();
-    const dbVerified = readError === null;
+    const health = await checkD1UsersHealth();
+    const dbVerified = health.ok || !isD1UsersAvailable();
     const configured = dbVerified ? isPasscodeConfigured(store) : true;
     return {
       passcodeConfigured: configured,
       superadminConfigured: configured,
       dbVerified,
-      dbError: readError,
+      dbError: health.ok ? null : (health.error ?? null),
+      d1UsersTable: true,
       supabaseConfigured: isD1ProxyConfigured(),
       simulationMode: false,
     } as T;
@@ -848,9 +911,9 @@ export async function handleAuthPublicRoutes<T>(
 
   if (method === 'POST' && route === '/auth/setup-passcode') {
     const readError = getSupabaseReadError();
-    if (readError !== null && isSupabaseConfigured()) {
+    if (readError !== null && isD1UsersAvailable()) {
       throw new BackendHttpError(
-        `Gagal membaca database Supabase: ${readError}`,
+        `Gagal membaca tabel users Cloudflare D1: ${readError}`,
         503
       );
     }
@@ -870,11 +933,13 @@ export async function handleAuthPublicRoutes<T>(
 
     store.claimedPasscodeHash = hashed;
     ensureSuperadminExists(store);
+    const updatedUsers: StoredUserRecord[] = [];
     for (const u of store.users) {
       if (u.role === 'superadmin' || u.kodeIdentitas === 'SA-001' || (u.isActivated && !u.passwordHash)) {
         u.passwordHash = hashed;
         u.isActivated = true;
         u.isActive = true;
+        updatedUsers.push(u);
       }
     }
     addAuditLog(store, {
@@ -887,13 +952,30 @@ export async function handleAuthPublicRoutes<T>(
       detail: 'Kata sandi awal sistem di-hash menggunakan PBKDF2-SHA256.',
       status: 'berhasil',
     });
-    const syncRes = await persistChanges(store, ['users', 'system_meta', 'auditLogs']);
-    if (isSupabaseConfigured() && !syncRes.ok) {
+
+    if (isD1UsersAvailable()) {
+      const santriNisMap = buildSantriNisMap(store);
+      for (const u of updatedUsers) {
+        const upRes = await upsertD1User(u, santriNisMap);
+        if (!upRes.ok) {
+          store.claimedPasscodeHash = prevClaimed;
+          store.users = prevUsersSnapshot;
+          writeStateToLocalStorage(store);
+          throw new BackendHttpError(
+            `Gagal menyimpan kata sandi SA-001 ke tabel users Cloudflare D1: ${upRes.error || 'Upsert ditolak.'}`,
+            502
+          );
+        }
+      }
+    }
+
+    const syncRes = await persistChanges(store, ['system_meta', 'auditLogs']);
+    if (isD1ProxyConfigured() && !syncRes.ok) {
       store.claimedPasscodeHash = prevClaimed;
       store.users = prevUsersSnapshot;
       writeStateToLocalStorage(store);
       throw new BackendHttpError(
-        `Gagal menyimpan kata sandi SA-001 ke database Supabase: ${syncRes.error || 'Upsert ditolak.'}`,
+        `Gagal menyimpan system_meta ke Cloudflare D1: ${syncRes.error || 'Upsert ditolak.'}`,
         502
       );
     }
@@ -947,10 +1029,19 @@ export async function handleAuthPublicRoutes<T>(
 
     let didRefreshUsers = false;
     const tryRefreshUsersOnce = async (): Promise<boolean> => {
-      if (didRefreshUsers || !isD1ProxyConfigured()) {
+      if (didRefreshUsers || !isD1UsersAvailable()) {
         return false;
       }
       didRefreshUsers = true;
+      const lookupRes = await lookupAndMergeD1Users(
+        store,
+        hasLegacyPair
+          ? { username, kode_akun: kodeIdentitas }
+          : { q: identifier }
+      );
+      if (lookupRes.ok && lookupRes.users.length > 0) {
+        return true;
+      }
       const readRes = await refreshCollectionsFromSupabase(store, ['users'], false, true);
       return readRes.ok;
     };
@@ -1004,9 +1095,9 @@ export async function handleAuthPublicRoutes<T>(
     }
     if (!effectiveHash) {
       const readError = getSupabaseReadError();
-      if (readError !== null && isSupabaseConfigured()) {
+      if (readError !== null && isD1UsersAvailable()) {
         throw new BackendHttpError(
-          `Koneksi ke database Supabase gagal: ${readError}`,
+          `Koneksi ke tabel users Cloudflare D1 gagal: ${readError}`,
           503
         );
       }
@@ -1068,7 +1159,11 @@ export async function handleAuthPublicRoutes<T>(
       detail: `Login staf terverifikasi melalui ${found.kodeIdentitas} (${found.username}).`,
       status: 'berhasil',
     });
-    await persistChanges(store, ['users', 'auditLogs']);
+    if (isD1UsersAvailable()) {
+      void patchD1User(found.id, { lastLoginAt: found.lastLoginAt }, found, buildSantriNisMap(store));
+    }
+    writeStateToLocalStorage(store);
+    await persistChanges(store, ['auditLogs']);
     return { token: nextToken, user: publicUser } as T;
   };
 
@@ -1175,8 +1270,21 @@ export async function handleAuthPublicRoutes<T>(
         detail: `Login wali (${matchedByPassword.username}) berhasil via NIS anak.`,
         status: 'berhasil',
       });
-      await persistChanges(store, ['users', 'auditLogs']);
+      if (isD1UsersAvailable()) {
+        void patchD1User(
+          matchedByPassword.id,
+          { lastLoginAt: matchedByPassword.lastLoginAt },
+          matchedByPassword,
+          buildSantriNisMap(store)
+        );
+      }
+      writeStateToLocalStorage(store);
+      await persistChanges(store, ['auditLogs']);
       return { token: nextToken, user: publicUser } as T;
+    }
+
+    if (isD1UsersAvailable()) {
+      await lookupAndMergeD1Users(store, { q: identifier, role: 'wali_santri' });
     }
 
     const found = store.users.find(
@@ -1259,7 +1367,11 @@ export async function handleAuthPublicRoutes<T>(
       detail: `Login wali (${found.hubunganWali ?? 'Wali'}) berhasil diverifikasi.`,
       status: 'berhasil',
     });
-    await persistChanges(store, ['users', 'auditLogs']);
+    if (isD1UsersAvailable()) {
+      void patchD1User(found.id, { lastLoginAt: found.lastLoginAt }, found, buildSantriNisMap(store));
+    }
+    writeStateToLocalStorage(store);
+    await persistChanges(store, ['auditLogs']);
     return { token: nextToken, user: publicUser } as T;
   };
 
@@ -1305,13 +1417,20 @@ export async function handleAuthPublicRoutes<T>(
       );
     }
 
-    if (isD1ProxyConfigured()) {
-      const readRes = await refreshCollectionsFromSupabase(store, ['users', 'santri'], false);
-      if (!readRes.ok) {
+    // Tahap 2 cutover: lookup langsung ke tabel D1 `users` (menjaga leading zero NIS sebagai string).
+    if (isD1UsersAvailable()) {
+      const directRes = await lookupAndMergeD1Users(store, {
+        q: identifier,
+        role: 'santri',
+      });
+      if (!directRes.ok && store.users.length === 0) {
         throw new BackendHttpError(
-          `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
+          `Gagal membaca tabel users Cloudflare D1: ${directRes.error || 'Koneksi terputus.'}`,
           502
         );
+      }
+      if (store.santri.length === 0) {
+        await refreshCollectionsFromSupabase(store, ['santri'], false);
       }
     }
 
@@ -1322,6 +1441,7 @@ export async function handleAuthPublicRoutes<T>(
       (u) =>
         u.role === 'santri' &&
         (u.username.trim().toLowerCase() === cleanIdentifier ||
+          (u.nis || '').trim().toLowerCase() === cleanIdentifier ||
           u.kodeIdentitas.trim().toLowerCase() === cleanIdentifier ||
           (matchedSantri ? u.santriId === matchedSantri.id : false))
     );
@@ -1578,7 +1698,7 @@ export async function handleAuthPublicRoutes<T>(
       const readRes = await refreshCollectionsFromSupabase(store, ['users', 'santri'], false);
       if (!readRes.ok) {
         throw new BackendHttpError(
-          `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
+          `Gagal membaca Cloudflare D1 (tabel users/santri): ${readRes.error || 'Koneksi terputus.'}`,
           502
         );
       }
@@ -1808,7 +1928,7 @@ export async function handleAuthPublicRoutes<T>(
       const readRes = await refreshCollectionsFromSupabase(store, ['staff', 'users'], false);
       if (!readRes.ok) {
         throw new BackendHttpError(
-          `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
+          `Gagal membaca Cloudflare D1 (tabel users/staff): ${readRes.error || 'Koneksi terputus.'}`,
           502
         );
       }
@@ -2066,7 +2186,7 @@ export async function handleAuthPublicRoutes<T>(
       const readRes = await refreshCollectionsFromSupabase(store, ['users', 'santri'], false);
       if (!readRes.ok) {
         throw new BackendHttpError(
-          `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
+          `Gagal membaca Cloudflare D1 (tabel users/santri): ${readRes.error || 'Koneksi terputus.'}`,
           502
         );
       }
@@ -2311,11 +2431,15 @@ export async function handleAuthPublicRoutes<T>(
       );
     }
 
-    if (isD1ProxyConfigured()) {
+    if (isD1UsersAvailable()) {
+      const nisCandidate = cleanStr(body.nis || body.nisAnak, 40);
+      if (nisCandidate) {
+        await lookupAndMergeD1Users(store, { nis: nisCandidate });
+      }
       const readRes = await refreshCollectionsFromSupabase(store, ['users', 'santri'], false);
-      if (!readRes.ok) {
+      if (!readRes.ok && store.users.length === 0) {
         throw new BackendHttpError(
-          `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
+          `Gagal membaca tabel users Cloudflare D1: ${readRes.error || 'Koneksi terputus.'}`,
           502
         );
       }
@@ -2424,6 +2548,7 @@ export async function handleAuthPublicRoutes<T>(
           u.role === 'santri' &&
           u.isActive &&
           ((matchedSantri && u.santriId === matchedSantri.id) ||
+            (u.nis || '').trim().toLowerCase() === nisClean ||
             u.kodeIdentitas.trim().toLowerCase() === nisClean ||
             u.username.trim().toLowerCase() === nisClean)
       );
@@ -2469,7 +2594,8 @@ export async function handleAuthPublicRoutes<T>(
       );
     }
 
-    if (isSupabaseConfigured()) {
+    if (isD1UsersAvailable()) {
+      await lookupAndMergeD1Users(store, { nis, role: targetRole });
       await refreshCollectionsFromSupabase(store, ['users', 'santri'], true);
     }
 
@@ -2585,7 +2711,8 @@ export async function handleAuthPublicRoutes<T>(
       throw new BackendHttpError('Terlalu banyak pengecekan status. Tunggu sebentar.', 429);
     }
 
-    if (isSupabaseConfigured()) {
+    if (isD1UsersAvailable()) {
+      await lookupAndMergeD1Users(store, { nis, role: targetRole });
       await refreshCollectionsFromSupabase(store, ['users', 'santri'], true);
     }
 
@@ -2679,7 +2806,8 @@ export async function handleAuthPublicRoutes<T>(
       );
     }
 
-    if (isSupabaseConfigured()) {
+    if (isD1UsersAvailable()) {
+      await lookupAndMergeD1Users(store, { nis, role: targetRole });
       await refreshCollectionsFromSupabase(store, ['users', 'santri'], true);
     }
 
@@ -2917,7 +3045,16 @@ export async function handleAuthProtectedRoutes<T>(
       status: 'berhasil',
     });
 
-    await persistChanges(store, ['users', 'auditLogs']);
+    if (isD1UsersAvailable()) {
+      await patchD1User(
+        targetUser.id,
+        { anakIds: mergedIds, santriIds: mergedIds, linkedSantriIds: mergedIds },
+        targetUser,
+        buildSantriNisMap(store)
+      );
+    }
+    writeStateToLocalStorage(store);
+    await persistChanges(store, ['auditLogs']);
     return {
       user: publicUser,
       santri: {
@@ -2974,13 +3111,28 @@ export async function handleAuthProtectedRoutes<T>(
     });
 
     const photoDirtyKeys = touchedSantri
-      ? ['users', 'santri', 'auditLogs']
-      : ['users', 'auditLogs'];
+      ? ['santri', 'auditLogs']
+      : ['auditLogs'];
+    let userSyncOk = true;
+    let userSyncErr: string | undefined;
+    if (isD1UsersAvailable()) {
+      const uRes = await patchD1User(
+        userRecord.id,
+        { fotoUrl: userRecord.fotoUrl },
+        userRecord,
+        buildSantriNisMap(store),
+        { timeoutMs: PHOTO_SAVE_D1_TIMEOUT_MS }
+      );
+      userSyncOk = uRes.ok;
+      userSyncErr = uRes.error;
+    }
     const syncRes = await persistChanges(store, photoDirtyKeys, {
       timeoutMs: PHOTO_SAVE_D1_TIMEOUT_MS,
     });
-    if (isD1ProxyConfigured() && !syncRes.ok) {
-      if (isRetryableNetworkFailure(syncRes.error) || isAbortOrTimeoutError(syncRes.error)) {
+    const combinedOk = userSyncOk && syncRes.ok;
+    const combinedErr = userSyncErr || syncRes.error;
+    if (isD1ProxyConfigured() && !combinedOk) {
+      if (isRetryableNetworkFailure(combinedErr) || isAbortOrTimeoutError(combinedErr)) {
         return {
           user: toPublicUser(userRecord, store),
           queued: true,
@@ -2990,7 +3142,7 @@ export async function handleAuthProtectedRoutes<T>(
       }
       restoreCollectionSnapshot(store, snapshot);
       throw new BackendHttpError(
-        `Menyimpan foto profil gagal: ${syncRes.error || 'Permintaan ditolak server.'}`,
+        `Menyimpan foto profil gagal: ${combinedErr || 'Permintaan ditolak server.'}`,
         502
       );
     }
@@ -3028,7 +3180,23 @@ export async function handleAuthProtectedRoutes<T>(
       status: 'berhasil',
     });
 
-    await persistOrThrow(store, ['users', 'auditLogs'], snapshot, 'Menyimpan daftar kitab');
+    if (isD1UsersAvailable()) {
+      const uRes = await patchD1User(
+        userRecord.id,
+        { kitabDiampuIds: deduped },
+        userRecord,
+        buildSantriNisMap(store)
+      );
+      if (!uRes.ok) {
+        restoreCollectionSnapshot(store, snapshot);
+        throw new BackendHttpError(
+          `Menyimpan daftar kitab ke tabel users D1 gagal: ${uRes.error || 'Ditolak server.'}`,
+          502
+        );
+      }
+    }
+    writeStateToLocalStorage(store);
+    await persistChanges(store, ['auditLogs']);
     return { user: toPublicUser(userRecord, store) } as T;
   }
 
@@ -3625,7 +3793,7 @@ export async function handleAuthProtectedRoutes<T>(
       const readRes = await refreshCollectionsFromSupabase(store, ['santri', 'users'], false);
       if (!readRes.ok) {
         throw new BackendHttpError(
-          `Gagal membaca database Supabase: ${readRes.error || 'Koneksi terputus.'}`,
+          `Gagal membaca Cloudflare D1 (santri/users): ${readRes.error || 'Koneksi terputus.'}`,
           502
         );
       }
@@ -4165,7 +4333,18 @@ export async function handleAuthProtectedRoutes<T>(
       status: 'peringatan',
     });
 
-    await persistOrThrow(store, ['users', 'auditLogs'], snapshotDelAcc, 'Menghapus akun pengguna');
+    if (isD1UsersAvailable()) {
+      const delRes = await deleteD1User(target.id);
+      if (!delRes.ok) {
+        restoreCollectionSnapshot(store, snapshotDelAcc);
+        throw new BackendHttpError(
+          `Gagal menghapus akun dari tabel users Cloudflare D1: ${delRes.error || 'Ditolak server.'}`,
+          502
+        );
+      }
+    }
+    writeStateToLocalStorage(store);
+    await persistChanges(store, ['auditLogs']);
     revokeAllUserSessions(target.id);
     return { ok: true } as T;
   }
@@ -4191,9 +4370,10 @@ export async function handleAuthProtectedRoutes<T>(
     const prevMustChange = userRecord.mustChangePassword;
     const prevClaimed = store.claimedPasscodeHash;
 
+    const isSaAccount = userRecord.role === 'superadmin' || userRecord.kodeIdentitas === 'SA-001';
     userRecord.passwordHash = await hashPasswordBrowser(newPassword);
     userRecord.mustChangePassword = false;
-    if (userRecord.role === 'superadmin' || userRecord.kodeIdentitas === 'SA-001') {
+    if (isSaAccount) {
       store.claimedPasscodeHash = userRecord.passwordHash;
     }
 
@@ -4208,14 +4388,34 @@ export async function handleAuthProtectedRoutes<T>(
       status: 'berhasil',
     });
 
-    const syncRes = await persistChanges(store, ['users', 'system_meta', 'auditLogs']);
-    if (isSupabaseConfigured() && !syncRes.ok) {
+    if (isD1UsersAvailable()) {
+      const uRes = await patchD1User(
+        userRecord.id,
+        { passwordHash: userRecord.passwordHash, mustChangePassword: false },
+        userRecord,
+        buildSantriNisMap(store)
+      );
+      if (!uRes.ok) {
+        userRecord.passwordHash = prevHash;
+        userRecord.mustChangePassword = prevMustChange;
+        store.claimedPasscodeHash = prevClaimed;
+        writeStateToLocalStorage(store);
+        throw new BackendHttpError(
+          `Gagal menyinkronkan kata sandi baru ke tabel users Cloudflare D1: ${uRes.error || 'Upsert ditolak.'}`,
+          502
+        );
+      }
+    }
+
+    const keysToSync = isSaAccount ? ['system_meta', 'auditLogs'] : ['auditLogs'];
+    const syncRes = await persistChanges(store, keysToSync);
+    if (isD1ProxyConfigured() && !syncRes.ok) {
       userRecord.passwordHash = prevHash;
       userRecord.mustChangePassword = prevMustChange;
       store.claimedPasscodeHash = prevClaimed;
       writeStateToLocalStorage(store);
       throw new BackendHttpError(
-        `Gagal menyinkronkan kata sandi baru ke database Supabase: ${syncRes.error || 'Upsert ditolak.'}`,
+        `Gagal menyinkronkan system_meta ke Cloudflare D1: ${syncRes.error || 'Upsert ditolak.'}`,
         502
       );
     }
@@ -4466,9 +4666,9 @@ export async function handleAuthProtectedRoutes<T>(
       store.auditLogs = prevAuditSnapshot;
       writeStateToLocalStorage(store);
       throw new BackendHttpError(
-        `Gagal menyimpan SDM "${created.nama}" ke database Supabase${
+        `Gagal menyimpan SDM "${created.nama}" ke Cloudflare D1${
           syncRes.error ? ` (${syncRes.error})` : ''
-        }. Silakan periksa koneksi atau izin tabel Supabase.`,
+        }. Silakan periksa koneksi atau izin tabel D1.`,
         502
       );
     }
@@ -4828,7 +5028,7 @@ export async function handleAuthProtectedRoutes<T>(
       store.auditLogs = prevAuditSnapshot;
       writeStateToLocalStorage(store);
       throw new BackendHttpError(
-        `Gagal memperbarui data SDM di database Supabase${
+        `Gagal memperbarui data SDM di Cloudflare D1${
           syncRes.error ? ` (${syncRes.error})` : ''
         }. Silakan coba lagi.`,
         502
@@ -4910,7 +5110,7 @@ export async function handleAuthProtectedRoutes<T>(
       store.auditLogs = prevAuditSnapshot;
       writeStateToLocalStorage(store);
       throw new BackendHttpError(
-        `Gagal menghapus data SDM di database Supabase${
+        `Gagal menghapus data SDM di Cloudflare D1${
           syncRes.error ? ` (${syncRes.error})` : ''
         }. Silakan coba lagi.`,
         502

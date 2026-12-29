@@ -253,6 +253,7 @@ export function PortalLogin({
       superadminConfigured?: boolean;
       dbVerified?: boolean;
       dbError?: string | null;
+      d1UsersTable?: boolean;
       supabaseConfigured?: boolean;
     }>('/api/auth/config')
       .then((res) => {
@@ -265,7 +266,7 @@ export function PortalLogin({
             : true
         );
         if (!verified && res.dbError) {
-          setError(`Koneksi Supabase gagal: ${res.dbError}`);
+          setError(`Koneksi Cloudflare D1 (tabel users) gagal: ${res.dbError}`);
         }
       })
       .catch((err) => {
@@ -273,7 +274,7 @@ export function PortalLogin({
         setDbVerified(false);
         setPasscodeConfigured(true);
         if (err instanceof Error && err.message) {
-          setError(`Koneksi Supabase gagal: ${err.message}`);
+          setError(`Koneksi Cloudflare D1 (tabel users) gagal: ${err.message}`);
         }
       })
       .finally(() => {
