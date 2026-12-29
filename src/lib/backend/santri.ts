@@ -266,13 +266,28 @@ export function pickPreferredLaporanRow(
   existing: LaporanKegiatanRow,
   candidate: LaporanKegiatanRow
 ): LaporanKegiatanRow {
-  if (existing.status === 'sudah' && candidate.status !== 'sudah') return existing;
-  if (candidate.status === 'sudah' && existing.status !== 'sudah') return candidate;
+  const existingNote = typeof existing.catatan === 'string' && existing.catatan.trim() ? existing.catatan.trim() : null;
+  const candidateNote = typeof candidate.catatan === 'string' && candidate.catatan.trim() ? candidate.catatan.trim() : null;
+  if (existing.status === 'sudah' && candidate.status !== 'sudah') {
+    return existingNote || !candidateNote ? existing : { ...existing, catatan: candidateNote };
+  }
+  if (candidate.status === 'sudah' && existing.status !== 'sudah') {
+    return candidateNote || !existingNote ? candidate : { ...candidate, catatan: existingNote };
+  }
   const existingTs = parseTimestampEpochSafe(existing.waktuPengisian);
   const candidateTs = parseTimestampEpochSafe(candidate.waktuPengisian);
-  if (candidateTs > existingTs) return candidate;
-  if (existingTs > candidateTs) return existing;
-  if (!existing.catatan && candidate.catatan) return candidate;
+  const isUzurSentinel =
+    existing.kegiatanId === UZUR_SENTINEL_KEGIATAN_ID ||
+    candidate.kegiatanId === UZUR_SENTINEL_KEGIATAN_ID;
+  if (candidateTs > existingTs) {
+    const keptNote = isUzurSentinel ? candidateNote ?? existingNote : candidateNote || existingNote;
+    return keptNote !== candidate.catatan ? { ...candidate, catatan: keptNote } : candidate;
+  }
+  if (existingTs > candidateTs) {
+    const keptNote = isUzurSentinel ? existingNote ?? candidateNote : existingNote || candidateNote;
+    return keptNote !== existing.catatan ? { ...existing, catatan: keptNote } : existing;
+  }
+  if (!existingNote && candidateNote) return { ...existing, catatan: candidateNote };
   return existing;
 }
 
@@ -2828,18 +2843,39 @@ export async function handleSantriRoutes<T>(
         const normTanggal = String(d1Row.tanggal ?? '').trim().slice(0, 10);
         const key = `${normSantriId}::${normTanggal}::${normKegiatanId}`;
         const prev = mergedMap.get(key);
+        const d1Catatan =
+          typeof d1Row.catatan === 'string' && d1Row.catatan.trim()
+            ? d1Row.catatan.trim()
+            : null;
+        const prevCatatan =
+          typeof prev?.catatan === 'string' && prev.catatan.trim()
+            ? prev.catatan.trim()
+            : null;
+        const isUzurRow = normKegiatanId === UZUR_SENTINEL_KEGIATAN_ID;
         // Aturan mutlak: status 'sudah' tidak boleh diturunkan menjadi 'belum' oleh sumber lain
         if (
-          normKegiatanId !== UZUR_SENTINEL_KEGIATAN_ID &&
+          !isUzurRow &&
           prev?.status === 'sudah' &&
           d1Row.status !== 'sudah'
         ) {
+          if (!prevCatatan && d1Catatan) {
+            mergedMap.set(key, { ...prev, catatan: d1Catatan });
+          }
           continue;
         }
         const prevMs = prev?.waktuPengisian ? parseTimestampEpochSafe(prev.waktuPengisian) : 0;
         const d1Ms = parseTimestampEpochSafe(d1Row.updated_at);
         const d1IsNewer = !prev || (d1Ms > 0 && d1Ms >= prevMs);
         if (d1IsNewer || (d1Row.status === 'sudah' && prev?.status !== 'sudah')) {
+          const preservedCatatan = isUzurRow
+            ? d1Catatan ?? prevCatatan ?? null
+            : prevCatatan || d1Catatan || null;
+          const preservedWaktu =
+            d1Row.status === 'sudah'
+              ? prev?.waktuPengisian || d1Row.updated_at
+              : isUzurRow && prev?.waktuPengisian
+              ? prev.waktuPengisian
+              : null;
           mergedMap.set(key, {
             id: prev?.id || d1Row.id,
             periodeLiburanId: prev?.periodeLiburanId || store.modeLiburan?.id || '',
@@ -2850,10 +2886,11 @@ export async function handleSantriRoutes<T>(
             namaKegiatan:
               prev?.namaKegiatan || kegiatanNameLookup.get(normKegiatanId) || normKegiatanId,
             status: d1Row.status,
-            waktuPengisian:
-              d1Row.status === 'sudah' ? prev?.waktuPengisian || d1Row.updated_at : null,
-            catatan: prev?.catatan ?? null,
+            waktuPengisian: preservedWaktu,
+            catatan: preservedCatatan,
           });
+        } else if (prev && !prevCatatan && d1Catatan) {
+          mergedMap.set(key, { ...prev, catatan: d1Catatan });
         }
       }
       store.laporanKegiatanRumah = Array.from(mergedMap.values());
@@ -2931,10 +2968,18 @@ export async function handleSantriRoutes<T>(
           (sRow.status === prev.status && sheetMs > 0 && sheetMs >= prevMs);
 
         if (shouldReplace) {
+          const prevNonEmptyNote =
+            typeof prev?.catatan === 'string' && prev.catatan.trim()
+              ? prev.catatan.trim()
+              : null;
+          const sheetNonEmptyNote =
+            typeof sRow.catatan === 'string' && sRow.catatan.trim()
+              ? sRow.catatan.trim()
+              : null;
           const nextCatatan =
             sRow.status === 'belum' && sRow.alasan
-              ? formatTidakDilaksanakanCatatan(sRow.alasan, sRow.catatan)
-              : prev?.catatan ?? sRow.catatan ?? null;
+              ? formatTidakDilaksanakanCatatan(sRow.alasan, sheetNonEmptyNote)
+              : prevNonEmptyNote || sheetNonEmptyNote || null;
           mergedMap.set(key, {
             id: prev?.id || sRow.id,
             periodeLiburanId: prev?.periodeLiburanId || store.modeLiburan?.id || '',

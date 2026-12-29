@@ -111,6 +111,9 @@ function mergeDetailHarianItemMaxWins(
   const ex = existing as SantriKegiatanDetailRow;
   const inc = incoming as SantriKegiatanDetailRow;
 
+  const exNote = typeof ex.catatan === 'string' && ex.catatan.trim() ? ex.catatan.trim() : null;
+  const incNote = typeof inc.catatan === 'string' && inc.catatan.trim() ? inc.catatan.trim() : null;
+
   // Aturan mutlak max-wins: status "sudah" tidak pernah boleh diturunkan ke "belum"
   if (ex.status === 'sudah' && inc.status !== 'sudah') {
     return {
@@ -118,7 +121,7 @@ function mergeDetailHarianItemMaxWins(
         ...inc,
         status: 'sudah',
         waktuPengisian: ex.waktuPengisian ?? inc.waktuPengisian ?? null,
-        catatan: ex.catatan ?? inc.catatan ?? null,
+        catatan: exNote || incNote || null,
         tidakDilaksanakan: false,
         alasanSingkat: null,
         uzurExempt: false,
@@ -128,7 +131,14 @@ function mergeDetailHarianItemMaxWins(
     };
   }
   if (inc.status === 'sudah' && ex.status !== 'sudah') {
-    return { row: inc, tookIncoming: true, preventedRegression: false };
+    return {
+      row: {
+        ...inc,
+        catatan: incNote || exNote || null,
+      },
+      tookIncoming: true,
+      preventedRegression: false,
+    };
   }
   if (ex.status === 'sudah' && inc.status === 'sudah') {
     const exMs = parseEpochSafe(ex.waktuPengisian);
@@ -141,22 +151,42 @@ function mergeDetailHarianItemMaxWins(
             : inc.waktuPengisian
           : ex.waktuPengisian
         : ex.waktuPengisian || inc.waktuPengisian || null;
+    const mergedNote = incNote || exNote || null;
     return {
       row: {
         ...inc,
         status: 'sudah',
         waktuPengisian: bestTime,
-        catatan: inc.catatan ?? ex.catatan ?? null,
+        catatan: mergedNote,
         tidakDilaksanakan: false,
         alasanSingkat: null,
         uzurExempt: false,
       },
-      tookIncoming: bestTime !== ex.waktuPengisian || inc.catatan !== ex.catatan,
+      tookIncoming: bestTime !== ex.waktuPengisian || mergedNote !== exNote,
       preventedRegression: false,
     };
   }
 
-  return { row: inc, tookIncoming: true, preventedRegression: false };
+  // Keduanya "belum": pertahankan catatan alasan (mis. "Sakit") & penanda uzur bila incoming kosong
+  const mergedNote = incNote || exNote || null;
+  const mergedTidakDilaksanakan = Boolean(inc.tidakDilaksanakan || ex.tidakDilaksanakan);
+  const mergedAlasan = inc.alasanSingkat || ex.alasanSingkat || null;
+  const mergedUzurExempt = Boolean(inc.uzurExempt || ex.uzurExempt);
+  return {
+    row: {
+      ...inc,
+      catatan: mergedNote,
+      tidakDilaksanakan: mergedTidakDilaksanakan,
+      alasanSingkat: mergedAlasan,
+      uzurExempt: mergedUzurExempt,
+    },
+    tookIncoming: Boolean(incNote && !exNote),
+    preventedRegression: Boolean(
+      (exNote && !incNote) ||
+        (ex.tidakDilaksanakan && !inc.tidakDilaksanakan) ||
+        (ex.uzurExempt && !inc.uzurExempt)
+    ),
+  };
 }
 
 function mergeRiwayatPerTanggal(
@@ -274,7 +304,10 @@ function mergeSantriReportMaxWins(
       sudahMengisiTanggalIni: sudahSelesai > 0 || Boolean(ex.sudahMengisiTanggalIni) || Boolean(inc.sudahMengisiTanggalIni),
       waktuPengisianTerakhir,
       uzurHariIni: Boolean(inc.uzurHariIni || ex.uzurHariIni),
-      uzurCatatan: inc.uzurCatatan ?? ex.uzurCatatan ?? null,
+      uzurCatatan:
+        (typeof inc.uzurCatatan === 'string' && inc.uzurCatatan.trim() ? inc.uzurCatatan.trim() : null) ||
+        (typeof ex.uzurCatatan === 'string' && ex.uzurCatatan.trim() ? ex.uzurCatatan.trim() : null) ||
+        null,
       jumlahUzur,
       jumlahTidakDilaksanakan,
       detailHarian: mergedDetail,
@@ -675,8 +708,12 @@ export function reconcileIncomingLiburanData(
   );
 
   const incLen = Array.isArray(incoming.santriReports) ? incoming.santriReports.length : 0;
-  // Bila payload jaringan lebih kecil/kosong/mundur & tidak membawa perbaikan baru, pertahankan snapshot lama apa adanya
-  if (stored && preventedRegression && !improved && incLen <= stored.santriReports.length) {
+  // Bila payload jaringan kosong/parsial lebih sedikit dari snapshot valid & tidak membawa perbaikan baru, pertahankan snapshot lama apa adanya
+  if (
+    stored &&
+    stored.santriReports.length > 0 &&
+    (incLen === 0 || (incLen < stored.santriReports.length && !improved) || (preventedRegression && !improved && incLen <= stored.santriReports.length))
+  ) {
     return {
       data: stored.data,
       snapshot: stored,

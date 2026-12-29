@@ -32,6 +32,7 @@ export interface D1LaporanLiburanRow {
   status: 'sudah' | 'belum';
   updated_at: string;
   source: string;
+  catatan?: string | null;
 }
 
 export interface D1ReadResult<T> {
@@ -208,7 +209,21 @@ function normalizeD1Row(raw: unknown): D1LaporanLiburanRow | null {
   }
   const rawId = stringifyPreservingLeadingZeros(r.id);
   const id = rawId || `${santri_id}::${tanggal}::${item_key}`;
-  return { id, santri_id, tanggal, item_key, status, updated_at, source };
+  const rawCatatan = r.catatan ?? r.note ?? r.keterangan;
+  const catatan =
+    typeof rawCatatan === 'string' && rawCatatan.trim()
+      ? rawCatatan.trim()
+      : null;
+  return {
+    id,
+    santri_id,
+    tanggal,
+    item_key,
+    status,
+    updated_at,
+    source,
+    ...(catatan ? { catatan } : {}),
+  };
 }
 
 export function isD1Available(): boolean {

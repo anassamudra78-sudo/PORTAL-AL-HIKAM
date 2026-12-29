@@ -25,6 +25,7 @@ import {
   type MataPelajaranRecord,
   type ModeLiburanConfig,
   type NilaiRecord,
+  type PasswordResetRequestInfo,
   type PengumumanRecord,
   type PerizinanRecord,
   type RaporConfig,
@@ -45,6 +46,7 @@ export interface StoredUserRecord extends UserAccount {
   isActive: boolean;
   mustChangePassword: boolean;
   lastLoginAt: string | null;
+  passwordResetRequest?: (PasswordResetRequestInfo & { resetCodeHash?: string | null }) | null;
 }
 
 const COLLECTION_KEYS = [

@@ -4,7 +4,12 @@
  * sehingga kuota database PostgreSQL 500 MB tetap bersih dari data biner/base64.
  */
 
-import { getSupabaseClient } from './supabaseClient';
+import {
+  getSupabaseClient,
+  isPaymentRequiredError,
+  isSupabasePaymentBlocked,
+  tripSupabasePaymentBlock,
+} from './supabaseClient';
 
 const SANTRI_BUCKET = 'foto-santri';
 
@@ -61,6 +66,11 @@ export async function uploadSantriPhoto(
   const { blob, dataUrl } = await compressImageToJpegBlob(file, 200, 0.75);
   const sizeKb = Math.max(1, Math.round(blob.size / 1024));
 
+  // Jika Supabase sedang diblokir HTTP 402 / kuota, langsung fallback ke base64 inline JPEG
+  if (isSupabasePaymentBlocked()) {
+    return { url: dataUrl, storageMode: 'inline-compressed', sizeKb };
+  }
+
   // Jika kredensial Supabase tersedia, unggah ke Storage (kuota 1 GB terpisah dari DB 500 MB)
   const supabase = getSupabaseClient();
   if (supabase) {
@@ -82,8 +92,13 @@ export async function uploadSantriPhoto(
         if (data?.publicUrl) {
           return { url: data.publicUrl, storageMode: 'supabase', sizeKb };
         }
+      } else if (isPaymentRequiredError(undefined, error)) {
+        tripSupabasePaymentBlock('HTTP 402 saat unggah foto santri ke Supabase Storage.');
       }
-    } catch {
+    } catch (err) {
+      if (isPaymentRequiredError(undefined, err)) {
+        tripSupabasePaymentBlock('HTTP 402 saat unggah foto santri ke Supabase Storage.');
+      }
       // Jatuh ke mode terkompresi lokal jika bucket belum dibuat / offline
     }
   }
@@ -258,6 +273,11 @@ export async function uploadCroppedProfileAvatar(
   const { blob, dataUrl } = compacted;
   const sizeKb = Math.max(1, Math.round(blob.size / 1024));
 
+  // Jika Supabase sedang diblokir HTTP 402 / kuota, langsung fallback ke base64 inline JPEG
+  if (isSupabasePaymentBlocked()) {
+    return { url: dataUrl, storageMode: 'inline-compressed', sizeKb };
+  }
+
   const supabase = getSupabaseClient();
   if (supabase) {
     const safePrefix = (identifierHint || 'profil')
@@ -278,8 +298,13 @@ export async function uploadCroppedProfileAvatar(
         if (data?.publicUrl) {
           return { url: data.publicUrl, storageMode: 'supabase', sizeKb };
         }
+      } else if (isPaymentRequiredError(undefined, error)) {
+        tripSupabasePaymentBlock('HTTP 402 saat unggah foto profil ke Supabase Storage.');
       }
-    } catch {
+    } catch (err) {
+      if (isPaymentRequiredError(undefined, err)) {
+        tripSupabasePaymentBlock('HTTP 402 saat unggah foto profil ke Supabase Storage.');
+      }
       // Jatuh ke data URL terkompresi jika storage offline/belum dikonfigurasi
     }
   }
