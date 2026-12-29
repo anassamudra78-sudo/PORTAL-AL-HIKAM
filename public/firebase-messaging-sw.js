@@ -25,31 +25,37 @@ self.addEventListener('activate', (event) => {
 });
 
 messaging.onBackgroundMessage((payload) => {
-  const notification = (payload && payload.notification) || {};
+  // Hindari double-render bila browser/FCM sudah menampilkan field notification secara otomatis.
+  if (payload && payload.notification) {
+    return undefined;
+  }
+
   const data = (payload && payload.data) || {};
 
-  const title =
-    notification.title ||
-    data.title ||
-    'Portal Al-Hikam Kemayoran';
+  const title = data.title || 'Portal Al-Hikam Kemayoran';
   const body =
-    notification.body ||
     data.body ||
     'Ada pemberitahuan terbaru dari Pondok Pesantren Al-Hikam Kemayoran.';
   const targetUrl =
     (payload && payload.fcmOptions && payload.fcmOptions.link) ||
     data.url ||
     PORTAL_TARGET_URL;
+  const deterministicTag =
+    data.tag ||
+    (data.kodeIzin
+      ? `alhikam-izin-${data.kodeIzin}-${data.event || 'update'}`
+      : 'alhikam-fcm-notification');
 
   const options = {
     body,
     icon: '/logo.png',
     badge: '/logo.png',
     vibrate: [200, 100, 200],
-    tag: data.tag || 'alhikam-fcm-notification',
-    renotify: true,
+    tag: deterministicTag,
+    renotify: false,
     data: Object.assign({}, data, {
       url: targetUrl,
+      tag: deterministicTag,
     }),
   };
 

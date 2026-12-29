@@ -46,6 +46,33 @@ const VALID_ROLES = new Set([
   'santri',
   'wali_santri',
 ]);
+const STAFF_BROADCAST_ROLES = new Set([
+  'superadmin',
+  'dewan_pengasuh',
+  'pengurus',
+  'asatidz',
+]);
+const PRIVATE_SCOPED_ROLES = new Set(['santri', 'wali_santri']);
+
+const DEDUP_TTL_MS = 60_000;
+const recentNotificationDedupKeys = new Map<string, number>();
+
+function claimServerDedupKey(key: string): boolean {
+  const cleanKey = key.trim();
+  if (!cleanKey) return true;
+  const now = Date.now();
+  for (const [k, ts] of recentNotificationDedupKeys.entries()) {
+    if (now - ts > DEDUP_TTL_MS) {
+      recentNotificationDedupKeys.delete(k);
+    }
+  }
+  const existing = recentNotificationDedupKeys.get(cleanKey);
+  if (existing && now - existing < DEDUP_TTL_MS) {
+    return false;
+  }
+  recentNotificationDedupKeys.set(cleanKey, now);
+  return true;
+}
 
 function cleanText(value: unknown, maxLen: number): string {
   if (typeof value !== 'string') return '';
@@ -298,10 +325,38 @@ export default async function handler(
     const targetUserIds = normalizeTargetIds(bodyObj.targetUserId, bodyObj.targetUserIds);
     const hasPrivateTarget = targetSantriIds.length > 0 || targetUserIds.length > 0;
     const targetUrl = sanitizePortalUrl(bodyObj.url);
+    const kodeIzin = cleanText(bodyObj.kodeIzin, 64);
+    const eventName = cleanText(bodyObj.event, 48);
+    const rawTag = cleanText(bodyObj.tag, 120);
+    const effectiveTag =
+      rawTag ||
+      (kodeIzin ? `alhikam-izin-${kodeIzin}-${eventName || 'update'}` : 'alhikam-fcm-notification');
+    const dedupKey = cleanText(bodyObj.dedupKey, 160) || rawTag || (kodeIzin ? effectiveTag : '');
+    const isIzinScoped = Boolean(kodeIzin) || effectiveTag.startsWith('alhikam-izin-');
     const fallbackBodyTokens = extractTokensFromBody(bodyObj.tokens);
 
     if (!title || !messageBody) {
       res.status(400).json({ success: false, error: 'Judul dan isi notifikasi wajib diisi.' });
+      return;
+    }
+
+    if (dedupKey && !claimServerDedupKey(dedupKey)) {
+      console.log('[FCM] Permintaan notifikasi duplikat dilewati (dedupKey TTL):', {
+        dedupKey,
+        tag: effectiveTag,
+      });
+      res.status(200).json({
+        success: true,
+        ok: true,
+        skipped: true,
+        deduplicated: true,
+        reason: 'duplicate_dedup_key',
+        tag: effectiveTag,
+        tokenCount: 0,
+        successCount: 0,
+        sentCount: 0,
+        failureCount: 0,
+      });
       return;
     }
 
@@ -316,25 +371,38 @@ export default async function handler(
     let dbTokens: string[] = [];
     let dbReadFailed = false;
     let privateTargetNoMatch = false;
-    let privateTargetFallbackToRoles = false;
+    const privateTargetFallbackToRoles = false;
     const fcmTokensUrl = `${d1ProxyUrl}/api/fcm-tokens`;
 
-    const matchEntriesByRoles = (list: Array<DeviceTokenEntry | string>) =>
+    const extractNormalizedEntryRoles = (entry: DeviceTokenEntry | string): string[] => {
+      if (!entry || typeof entry === 'string' || typeof entry !== 'object') {
+        return [];
+      }
+      const entryRole =
+        typeof entry?.role === 'string' ? entry.role.trim().toLowerCase() : '';
+      const entryRoles = Array.isArray(entry?.roles)
+        ? entry.roles
+            .filter((r): r is string => typeof r === 'string')
+            .map((r) => r.trim().toLowerCase())
+            .filter(Boolean)
+        : [];
+      return Array.from(
+        new Set([...(entryRole ? [entryRole] : []), ...entryRoles])
+      ).filter((r) => VALID_ROLES.has(r));
+    };
+
+    const matchEntriesByRoles = (
+      list: Array<DeviceTokenEntry | string>,
+      allowedRoles: string[]
+    ) =>
       list.filter((entry) => {
-        if (typeof entry === 'string') {
-          return false;
+        const roles = extractNormalizedEntryRoles(entry);
+        // Tolak token tanpa role / role kosong atau null.
+        if (roles.length === 0) return false;
+        if (allowedRoles.length === 0) {
+          return isIzinScoped ? roles.some((r) => STAFF_BROADCAST_ROLES.has(r)) : true;
         }
-        const entryRole =
-          typeof entry?.role === 'string' ? entry.role.trim().toLowerCase() : '';
-        const entryRoles = Array.isArray(entry?.roles)
-          ? entry.roles
-              .filter((r): r is string => typeof r === 'string')
-              .map((r) => r.trim().toLowerCase())
-          : [];
-        return (
-          (Boolean(entryRole) && targetRoles.includes(entryRole)) ||
-          entryRoles.some((r) => targetRoles.includes(r))
-        );
+        return roles.some((r) => allowedRoles.includes(r));
       });
 
     if (d1ProxyUrl && d1ProxyKey) {
@@ -399,8 +467,33 @@ export default async function handler(
 
         let matchedEntries: Array<DeviceTokenEntry | string> = [];
         if (hasPrivateTarget) {
-          matchedEntries = entries.filter((entry) => {
-            if (!entry || typeof entry !== 'object') return false;
+          const staffRolesRequested = targetRoles.filter((r) => STAFF_BROADCAST_ROLES.has(r));
+          const privateRolesRequested =
+            targetRoles.length === 0
+              ? isIzinScoped
+                ? []
+                : Array.from(PRIVATE_SCOPED_ROLES)
+              : targetRoles.filter((r) => PRIVATE_SCOPED_ROLES.has(r));
+
+          const staffMatched =
+            staffRolesRequested.length > 0
+              ? matchEntriesByRoles(entries, staffRolesRequested)
+              : [];
+
+          const privateMatched = entries.filter((entry) => {
+            const roles = extractNormalizedEntryRoles(entry);
+            // Tolak token tanpa role / role kosong atau null.
+            if (roles.length === 0) return false;
+            if (
+              privateRolesRequested.length > 0 &&
+              !roles.some((r) => privateRolesRequested.includes(r))
+            ) {
+              return false;
+            }
+            if (privateRolesRequested.length === 0 && targetRoles.length > 0) {
+              return false;
+            }
+            if (typeof entry !== 'object' || !entry) return false;
             const entryUserId =
               typeof entry.userId === 'string' ? entry.userId.trim() : '';
             if (entryUserId && targetUserIds.includes(entryUserId)) {
@@ -414,26 +507,25 @@ export default async function handler(
             return entryLinked.some((id) => targetSantriIds.includes(id));
           });
 
-          if (matchedEntries.length === 0) {
+          if (privateMatched.length === 0) {
             privateTargetNoMatch = true;
-            console.warn('[FCM] Pencocokan target privat pada D1 /api/fcm-tokens menghasilkan 0 token:', {
+            console.warn('[FCM] Target privat menghasilkan 0 token (fallback broadcast dinonaktifkan):', {
               targetUserIds,
               targetSantriIds,
               targetRoles,
               dbEntryCount: entries.length,
             });
-            if (targetRoles.length > 0) {
-              const roleFallbackEntries = matchEntriesByRoles(entries);
-              if (roleFallbackEntries.length > 0) {
-                matchedEntries = roleFallbackEntries;
-                privateTargetFallbackToRoles = true;
-              }
-            }
           }
+
+          matchedEntries = [...staffMatched, ...privateMatched];
         } else if (targetRoles.length > 0) {
-          matchedEntries = matchEntriesByRoles(entries);
+          const safeRoles = isIzinScoped
+            ? targetRoles.filter((r) => STAFF_BROADCAST_ROLES.has(r))
+            : targetRoles;
+          matchedEntries =
+            safeRoles.length > 0 ? matchEntriesByRoles(entries, safeRoles) : [];
         } else {
-          matchedEntries = entries;
+          matchedEntries = matchEntriesByRoles(entries, []);
         }
 
         dbTokens = Array.from(new Set(matchedEntries.map(extractEntryToken).filter(Boolean)));
@@ -441,9 +533,9 @@ export default async function handler(
     }
 
     const dbReadOk = Boolean(d1ProxyUrl && d1ProxyKey && !dbReadFailed);
+    // Jangan fallback ke body.tokens bila pembacaan D1 berhasil pada event privat atau IZN-*
     const allowBodyFallback =
-      fallbackBodyTokens.length > 0 &&
-      (!hasPrivateTarget || !dbReadOk || entries.length === 0 || targetRoles.length > 0);
+      fallbackBodyTokens.length > 0 && (!dbReadOk || (!hasPrivateTarget && !isIzinScoped));
 
     let tokens: string[] = [];
     let tokenSource: 'db' | 'fcm_tokens' | 'request_body' | 'none' = 'none';
@@ -519,21 +611,21 @@ export default async function handler(
       const chunk = tokens.slice(i, i + 500);
       const batchResult = await messaging.sendEachForMulticast({
         tokens: chunk,
-        notification: {
-          title,
-          body: messageBody,
-        },
         data: {
           title,
           body: messageBody,
           url: targetUrl,
           channelId: ANDROID_NOTIFICATION_CHANNEL_ID,
+          tag: effectiveTag,
+          ...(kodeIzin ? { kodeIzin } : {}),
+          ...(eventName ? { event: eventName } : {}),
         },
         android: {
           priority: 'high',
           notification: {
             title,
             body: messageBody,
+            tag: effectiveTag,
             channelId: ANDROID_NOTIFICATION_CHANNEL_ID,
             sound: 'default',
             defaultSound: true,
@@ -545,12 +637,6 @@ export default async function handler(
         webpush: {
           headers: {
             Urgency: 'high',
-          },
-          notification: {
-            title,
-            body: messageBody,
-            icon: `${appUrl}/logo-alhikam.png`,
-            badge: `${appUrl}/logo-alhikam.png`,
           },
           fcmOptions: {
             link: targetUrl,

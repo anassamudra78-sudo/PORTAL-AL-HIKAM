@@ -52,7 +52,11 @@
  * and ../../shared/types.
  */
 
-import { hashPasswordBrowser, verifyPasswordBrowser } from '../clientCrypto';
+import {
+  detectPasswordHashFormat,
+  hashPasswordBrowser,
+  verifyPasswordBrowser,
+} from '../clientCrypto';
 import {
   appendAuditLogToSheets,
   fetchAuditLogsFromSheets,
@@ -1028,6 +1032,8 @@ export async function handleAuthPublicRoutes<T>(
         : findStoredStaffByIdentifier(store, identifier);
 
     let didRefreshUsers = false;
+    let lastRefreshError: string | null = null;
+    let lastRefreshStatus: number | undefined;
     const tryRefreshUsersOnce = async (): Promise<boolean> => {
       if (didRefreshUsers || !isD1UsersAvailable()) {
         return false;
@@ -1040,10 +1046,36 @@ export async function handleAuthPublicRoutes<T>(
           : { q: identifier }
       );
       if (lookupRes.ok && lookupRes.users.length > 0) {
+        lastRefreshError = null;
+        lastRefreshStatus = lookupRes.status;
         return true;
       }
+      const lookupErr = !lookupRes.ok
+        ? lookupRes.error || `HTTP ${lookupRes.status ?? 'error'} pada lookup /api/users`
+        : null;
       const readRes = await refreshCollectionsFromSupabase(store, ['users'], false, true);
-      return readRes.ok;
+      if (readRes.ok) {
+        lastRefreshError = null;
+        lastRefreshStatus = undefined;
+        return true;
+      }
+      lastRefreshError =
+        lookupErr || readRes.error || 'Gagal menyegarkan data akun dari Cloudflare D1.';
+      lastRefreshStatus = lookupRes.status;
+      return false;
+    };
+
+    const throwD1RefreshError = (reason: string): never => {
+      const statusCode =
+        lastRefreshStatus && lastRefreshStatus >= 500
+          ? 503
+          : lastRefreshStatus && lastRefreshStatus >= 400
+          ? 502
+          : 503;
+      throw new BackendHttpError(
+        `Koneksi atau query tabel users Cloudflare D1 gagal: ${reason}`,
+        statusCode
+      );
     };
 
     let found = findStaffCandidate();
@@ -1052,6 +1084,13 @@ export async function handleAuthPublicRoutes<T>(
     }
 
     if (!found) {
+      if (lastRefreshError) {
+        throwD1RefreshError(lastRefreshError);
+      }
+      const readError = getSupabaseReadError();
+      if (readError !== null && isD1UsersAvailable() && store.users.length <= 1) {
+        throwD1RefreshError(readError);
+      }
       const fail = recordFailedLogin(rateKey);
       addAuditLog(store, {
         aksi: 'LOGIN_GAGAL',
@@ -1094,33 +1133,81 @@ export async function handleAuthPublicRoutes<T>(
       }
     }
     if (!effectiveHash) {
-      const readError = getSupabaseReadError();
+      const readError = lastRefreshError ?? getSupabaseReadError();
       if (readError !== null && isD1UsersAvailable()) {
-        throw new BackendHttpError(
-          `Koneksi ke tabel users Cloudflare D1 gagal: ${readError}`,
-          503
-        );
+        throwD1RefreshError(readError);
       }
       throw new BackendHttpError(
-        'Kata sandi akun ini belum diatur di database. Silakan hubungi administrator.',
+        'Kata sandi akun ini belum diatur di database (password_hash kosong). Silakan hubungi administrator.',
         400
       );
     }
 
-    let matched = await verifyPasswordBrowser(password, effectiveHash);
-    if (!matched && (await tryRefreshUsersOnce())) {
+    let hashFormat = detectPasswordHashFormat(effectiveHash);
+    if (hashFormat === 'unsupported') {
+      const refreshedOk = await tryRefreshUsersOnce();
+      if (!refreshedOk && lastRefreshError) {
+        throwD1RefreshError(lastRefreshError);
+      }
       const refreshedFound = findStaffCandidate();
       if (refreshedFound) {
-        if (!refreshedFound.isActive) {
+        found = refreshedFound;
+        if (!found.isActive) {
           throw new BackendHttpError(
             'Akun ini sedang dinonaktifkan oleh administrator pesantren.',
             403
           );
         }
-        const refreshedHash = getEffectivePasscodeHash(store, refreshedFound);
-        if (refreshedHash && (await verifyPasswordBrowser(password, refreshedHash))) {
-          found = refreshedFound;
-          matched = true;
+        effectiveHash = getEffectivePasscodeHash(store, found);
+        hashFormat = detectPasswordHashFormat(effectiveHash);
+      }
+      if (hashFormat === 'empty') {
+        throw new BackendHttpError(
+          'Kata sandi akun ini belum diatur di database (password_hash kosong). Silakan hubungi administrator.',
+          400
+        );
+      }
+      if (hashFormat === 'unsupported') {
+        throw new BackendHttpError(
+          'Format hash kata sandi akun ini tidak didukung sistem (mis. bcrypt/argon2 atau hash rusak). Hubungi administrator untuk reset sandi.',
+          422
+        );
+      }
+    }
+
+    let matched = await verifyPasswordBrowser(password, effectiveHash);
+    if (!matched) {
+      const refreshedOk = await tryRefreshUsersOnce();
+      if (!refreshedOk && lastRefreshError) {
+        throwD1RefreshError(lastRefreshError);
+      }
+      if (refreshedOk) {
+        const refreshedFound = findStaffCandidate();
+        if (refreshedFound) {
+          if (!refreshedFound.isActive) {
+            throw new BackendHttpError(
+              'Akun ini sedang dinonaktifkan oleh administrator pesantren.',
+              403
+            );
+          }
+          const refreshedHash = getEffectivePasscodeHash(store, refreshedFound);
+          const refreshedFormat = detectPasswordHashFormat(refreshedHash);
+          if (refreshedFormat === 'empty') {
+            throw new BackendHttpError(
+              'Kata sandi akun ini belum diatur di database (password_hash kosong). Silakan hubungi administrator.',
+              400
+            );
+          }
+          if (refreshedFormat === 'unsupported') {
+            throw new BackendHttpError(
+              'Format hash kata sandi akun ini tidak didukung sistem (mis. bcrypt/argon2 atau hash rusak). Hubungi administrator untuk reset sandi.',
+              422
+            );
+          }
+          if (await verifyPasswordBrowser(password, refreshedHash)) {
+            found = refreshedFound;
+            matched = true;
+          }
         }
       }
     }

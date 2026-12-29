@@ -28,6 +28,7 @@ import {
   markD1LaporanSynced,
   readD1RetryQueue,
 } from '../liburanWriteRetryQueue';
+import { readLiburanSnapshot } from '../liburanSnapshotStorage';
 import {
   getByTanggalAndSantri,
   isD1Available,
@@ -3103,7 +3104,69 @@ export async function handleSantriRoutes<T>(
       return canonicalPesertaSet.has(s.id);
     });
 
-    const masterSorted = [...store.kegiatanRumahMaster].sort((a, b) => a.urutan - b.urutan);
+    const masterSorted: KegiatanRumahItem[] = (() => {
+      if (store.kegiatanRumahMaster.length > 0) {
+        return [...store.kegiatanRumahMaster].sort((a, b) => a.urutan - b.urutan);
+      }
+      // Fallback read-only di memori bila key `kegiatanRumahMaster` tidak ada di D1:
+      // 1) Pertahankan daftar kegiatan dari snapshot lokal bila masih ada di perangkat.
+      // 2) Union item_key/kegiatanId nyata dari laporan_liburan & laporanKegiatanRumah
+      //    agar login ulang di HP tanpa cache tidak jatuh ke 0/0. Tidak menulis ke D1.
+      const fallbackMap = new Map<string, KegiatanRumahItem>();
+      const snapByLowerId = new Map<string, string>();
+      const snapByLowerNama = new Map<string, string>();
+      const snapMaster =
+        readLiburanSnapshot(tanggalTerpilih)?.data?.kegiatanMaster ??
+        readLiburanSnapshot()?.data?.kegiatanMaster ??
+        [];
+      for (const item of snapMaster) {
+        if (!item || typeof item.id !== 'string' || !item.id.trim()) continue;
+        if (item.id === UZUR_SENTINEL_KEGIATAN_ID) continue;
+        fallbackMap.set(item.id, item);
+        snapByLowerId.set(item.id.toLowerCase(), item.id);
+        const nm = String(item.nama ?? '').trim().toLowerCase();
+        if (nm && !snapByLowerNama.has(nm)) {
+          snapByLowerNama.set(nm, item.id);
+        }
+      }
+      const existingRowsOrdered = [
+        ...store.laporanKegiatanRumah.filter(
+          (l) => String(l.tanggal ?? '').trim().slice(0, 10) === tanggalTerpilih
+        ),
+        ...store.laporanKegiatanRumah.filter(
+          (l) => String(l.tanggal ?? '').trim().slice(0, 10) !== tanggalTerpilih
+        ),
+      ];
+      let nextOrder =
+        Array.from(fallbackMap.values()).reduce((max, it) => Math.max(max, it.urutan || 0), 0) + 1;
+      for (const row of existingRowsOrdered) {
+        const rawKey = String(row?.kegiatanId ?? '').trim();
+        if (!rawKey || rawKey === UZUR_SENTINEL_KEGIATAN_ID) continue;
+        const rawLower = rawKey.toLowerCase();
+        if (
+          fallbackMap.has(rawKey) ||
+          snapByLowerId.has(rawLower) ||
+          snapByLowerNama.has(rawLower)
+        ) {
+          continue;
+        }
+        const label =
+          typeof row.namaKegiatan === 'string' && row.namaKegiatan.trim()
+            ? row.namaKegiatan.trim()
+            : rawKey;
+        fallbackMap.set(rawKey, {
+          id: rawKey,
+          nama: label,
+          jadwalWaktu: 'Fleksibel Harian',
+          target: 'Sesuai catatan kegiatan',
+          kategori: 'Ibadah Wajib',
+          wajib: true,
+          urutan: nextOrder,
+        });
+        nextOrder += 1;
+      }
+      return Array.from(fallbackMap.values()).sort((a, b) => a.urutan - b.urutan);
+    })();
     const totalMaster = masterSorted.length;
     const kegiatanNameById = new Map<string, string>(
       masterSorted.map((item) => [item.id, item.nama])

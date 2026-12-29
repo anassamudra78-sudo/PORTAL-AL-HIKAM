@@ -365,6 +365,11 @@ export async function handlePerizinanRoutes<T>(
         batasKembali: record.batasKembali,
       },
     });
+    const createEvent = autoApproved ? 'auto_approved' : 'submitted';
+    const createPrivateIds = autoApproved
+      ? Array.from(new Set([record.santriId, record.nisSantri].filter(Boolean)))
+      : [];
+    const createTag = `alhikam-izin-${record.kodeIzin}-${createEvent}`;
     fireAndForgetPushNotification({
       title: autoApproved
         ? `Izin Santri Dicatat: ${record.namaSantri}`
@@ -372,10 +377,20 @@ export async function handlePerizinanRoutes<T>(
       body: autoApproved
         ? `${record.jenisIzin} (${record.kodeIzin}) ke ${record.tujuan} telah dicatat dengan status disetujui.`
         : `${record.jenisIzin} (${record.kodeIzin}) ke ${record.tujuan} · Penjemput: ${record.penjemput} menunggu persetujuan pengurus.`,
-      targetRoles: autoApproved
-        ? ['wali_santri', 'santri', 'dewan_pengasuh']
-        : ['pengurus', 'dewan_pengasuh'],
-      targetSantriId: autoApproved ? record.santriId : undefined,
+      targetRoles:
+        createPrivateIds.length > 0
+          ? ['pengurus', 'dewan_pengasuh', 'asatidz', 'santri', 'wali_santri']
+          : ['pengurus', 'dewan_pengasuh', 'asatidz'],
+      ...(createPrivateIds.length > 0
+        ? {
+            targetSantriId: record.santriId || undefined,
+            targetSantriIds: createPrivateIds,
+          }
+        : {}),
+      kodeIzin: record.kodeIzin,
+      event: createEvent,
+      tag: createTag,
+      dedupKey: createTag,
     });
     return { data: record } as T;
   }
@@ -467,6 +482,10 @@ export async function handlePerizinanRoutes<T>(
         catatanPetugas: catatan || null,
       },
     });
+    const decisionPrivateIds = Array.from(
+      new Set([izin.santriId, izin.nisSantri].filter(Boolean))
+    );
+    const decisionTag = `alhikam-izin-${izin.kodeIzin}-${decision}`;
     fireAndForgetPushNotification({
       title:
         decision === 'disetujui'
@@ -476,8 +495,20 @@ export async function handlePerizinanRoutes<T>(
         decision === 'disetujui'
           ? `${izin.jenisIzin} (${izin.kodeIzin}) telah disetujui oleh ${approverIdentity}. Ananda siap dijemput.`
           : `${izin.jenisIzin} (${izin.kodeIzin}) ditolak oleh ${approverIdentity}.${catatan ? ` Catatan: ${catatan}` : ''}`,
-      targetRoles: ['wali_santri', 'santri', 'pengurus'],
-      targetSantriId: izin.santriId,
+      targetRoles:
+        decisionPrivateIds.length > 0
+          ? ['pengurus', 'dewan_pengasuh', 'asatidz', 'santri', 'wali_santri']
+          : ['pengurus', 'dewan_pengasuh', 'asatidz'],
+      ...(decisionPrivateIds.length > 0
+        ? {
+            targetSantriId: izin.santriId || undefined,
+            targetSantriIds: decisionPrivateIds,
+          }
+        : {}),
+      kodeIzin: izin.kodeIzin,
+      event: decision,
+      tag: decisionTag,
+      dedupKey: decisionTag,
     });
     return { data: izin } as T;
   }
@@ -688,11 +719,27 @@ export async function handlePerizinanRoutes<T>(
         isLiburanMode,
       },
     });
+    const gateOutPrivateIds = Array.from(
+      new Set([record.santriId, record.nisSantri].filter(Boolean))
+    );
+    const gateOutTag = `alhikam-izin-${record.kodeIzin}-checkout`;
     fireAndForgetPushNotification({
       title: `Santri Keluar Pondok: ${record.namaSantri}`,
       body: `${record.alasan} (${record.kodeIzin}) — tercatat keluar pada ${waktuAktual}. Batas kembali ${batasKembali}.`,
-      targetRoles: ['wali_santri', 'santri', 'dewan_pengasuh'],
-      targetSantriId: record.santriId,
+      targetRoles:
+        gateOutPrivateIds.length > 0
+          ? ['pengurus', 'dewan_pengasuh', 'asatidz', 'santri', 'wali_santri']
+          : ['pengurus', 'dewan_pengasuh', 'asatidz'],
+      ...(gateOutPrivateIds.length > 0
+        ? {
+            targetSantriId: record.santriId || undefined,
+            targetSantriIds: gateOutPrivateIds,
+          }
+        : {}),
+      kodeIzin: record.kodeIzin,
+      event: 'checkout',
+      tag: gateOutTag,
+      dedupKey: gateOutTag,
     });
     return { data: record } as T;
   }
@@ -822,10 +869,27 @@ export async function handlePerizinanRoutes<T>(
         status: izin.status,
       },
     });
+    const checkoutPrivateIds = Array.from(
+      new Set([izin.santriId, izin.nisSantri].filter(Boolean))
+    );
+    const checkoutTag = `alhikam-izin-${izin.kodeIzin}-checkout`;
     fireAndForgetPushNotification({
       title: `Santri Keluar Pondok: ${izin.namaSantri}`,
       body: `${izin.jenisIzin} (${izin.kodeIzin}) telah diverifikasi keluar gerbang pada ${waktuAktual}.`,
-      targetRoles: ['wali_santri', 'santri', 'dewan_pengasuh'],
+      targetRoles:
+        checkoutPrivateIds.length > 0
+          ? ['pengurus', 'dewan_pengasuh', 'asatidz', 'santri', 'wali_santri']
+          : ['pengurus', 'dewan_pengasuh', 'asatidz'],
+      ...(checkoutPrivateIds.length > 0
+        ? {
+            targetSantriId: izin.santriId || undefined,
+            targetSantriIds: checkoutPrivateIds,
+          }
+        : {}),
+      kodeIzin: izin.kodeIzin,
+      event: 'checkout',
+      tag: checkoutTag,
+      dedupKey: checkoutTag,
     });
     return { data: izin } as T;
   }
@@ -1001,13 +1065,30 @@ export async function handlePerizinanRoutes<T>(
         status: izin.status,
       },
     });
+    const checkinPrivateIds = Array.from(
+      new Set([izin.santriId, izin.nisSantri].filter(Boolean))
+    );
+    const checkinTag = `alhikam-izin-${izin.kodeIzin}-checkin`;
     fireAndForgetPushNotification({
       title: `Santri Kembali ke Pondok: ${izin.namaSantri}`,
       body:
         lateMinutes > 0
           ? `${izin.namaSantri} (${izin.kodeIzin}) tercatat kembali dengan keterlambatan ${lateMinutes} menit.`
           : `${izin.namaSantri} (${izin.kodeIzin}) telah kembali ke pondok tepat waktu.`,
-      targetRoles: ['wali_santri', 'santri', 'dewan_pengasuh'],
+      targetRoles:
+        checkinPrivateIds.length > 0
+          ? ['pengurus', 'dewan_pengasuh', 'asatidz', 'santri', 'wali_santri']
+          : ['pengurus', 'dewan_pengasuh', 'asatidz'],
+      ...(checkinPrivateIds.length > 0
+        ? {
+            targetSantriId: izin.santriId || undefined,
+            targetSantriIds: checkinPrivateIds,
+          }
+        : {}),
+      kodeIzin: izin.kodeIzin,
+      event: 'checkin',
+      tag: checkinTag,
+      dedupKey: checkinTag,
     });
     return { data: izin } as T;
   }

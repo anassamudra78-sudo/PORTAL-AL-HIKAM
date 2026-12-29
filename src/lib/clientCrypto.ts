@@ -231,20 +231,52 @@ export async function hashPasswordBrowser(plain: string): Promise<string> {
   return `pbkdf2:${PBKDF2_ITERATIONS}:${salt}:${bytesToHex(derived)}`;
 }
 
-export async function verifyPasswordBrowser(plain: string, storedHash: string): Promise<boolean> {
-  if (!plain || !storedHash) return false;
-  const parts = storedHash.split(':');
+export type PasswordHashFormat = 'empty' | 'pbkdf2' | 'scrypt' | 'unsupported';
+
+export function detectPasswordHashFormat(storedHash: string | null | undefined): PasswordHashFormat {
+  if (typeof storedHash !== 'string' || !storedHash.trim()) return 'empty';
+  const trimmed = storedHash.trim();
+  const parts = trimmed.split(':');
 
   // Browser PBKDF2 format: pbkdf2:<iterations>:<salt>:<hex>
   if (parts.length === 4 && parts[0] === 'pbkdf2') {
     const iterations = Number.parseInt(parts[1], 10);
     const salt = parts[2];
     const expectedHex = parts[3];
-    if (!Number.isFinite(iterations) || iterations < 1000 || !salt || !expectedHex) {
-      return false;
+    if (
+      Number.isFinite(iterations) &&
+      iterations >= 1000 &&
+      Boolean(salt) &&
+      Boolean(expectedHex) &&
+      hexToBytes(expectedHex).length > 0
+    ) {
+      return 'pbkdf2';
     }
-    const expectedBytes = hexToBytes(expectedHex);
-    if (expectedBytes.length === 0) return false;
+    return 'unsupported';
+  }
+
+  // Legacy Node.js scrypt format: <saltHex>:<scryptHex>
+  if (parts.length === 2 && parts[0] && parts[1]) {
+    const isHex = (s: string) => /^[0-9a-fA-F]+$/.test(s) && s.length % 2 === 0;
+    if (isHex(parts[0]) && isHex(parts[1])) {
+      return 'scrypt';
+    }
+    return 'unsupported';
+  }
+
+  // Explicitly catches bcrypt ($2a$/$2b$/$2y$), argon2 ($argon2...), or corrupted hashes
+  return 'unsupported';
+}
+
+export async function verifyPasswordBrowser(plain: string, storedHash: string): Promise<boolean> {
+  if (!plain || !storedHash) return false;
+  const format = detectPasswordHashFormat(storedHash);
+  const parts = storedHash.trim().split(':');
+
+  if (format === 'pbkdf2') {
+    const iterations = Number.parseInt(parts[1], 10);
+    const salt = parts[2];
+    const expectedBytes = hexToBytes(parts[3]);
     const derived = await pbkdf2Sha256(
       textEncoder.encode(plain),
       textEncoder.encode(salt),
@@ -254,8 +286,7 @@ export async function verifyPasswordBrowser(plain: string, storedHash: string): 
     return timingSafeEqual(derived, expectedBytes);
   }
 
-  // Legacy Node.js scrypt format: <saltHex>:<scryptHex>
-  if (parts.length === 2) {
+  if (format === 'scrypt') {
     const [salt, keyHex] = parts;
     return verifyNodeScrypt(plain, salt, keyHex);
   }

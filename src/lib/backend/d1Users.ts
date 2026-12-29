@@ -638,8 +638,12 @@ export async function findD1UsersByQuery(query: D1UsersQuery): Promise<D1UsersLi
         binds.push(asStringKeepLeadingZeros(query.username));
       }
       if (query.kode_akun) {
-        clauses.push('LOWER(kode_akun) = LOWER(?)');
-        binds.push(asStringKeepLeadingZeros(query.kode_akun));
+        const kodeStr = asStringKeepLeadingZeros(query.kode_akun);
+        const compactKode = kodeStr.toLowerCase().replace(/[\s-]+/g, '');
+        clauses.push(
+          "(LOWER(kode_akun) = LOWER(?) OR LOWER(REPLACE(REPLACE(COALESCE(kode_akun, ''), ' ', ''), '-', '')) = ?)"
+        );
+        binds.push(kodeStr, compactKode);
       }
       if (query.nis) {
         const nisStr = asStringKeepLeadingZeros(query.nis);
@@ -656,10 +660,11 @@ export async function findD1UsersByQuery(query: D1UsersQuery): Promise<D1UsersLi
       }
       if (query.q) {
         const qStr = asStringKeepLeadingZeros(query.q);
+        const compactQ = qStr.toLowerCase().replace(/[\s-]+/g, '');
         clauses.push(
-          '(LOWER(username) = LOWER(?) OR LOWER(kode_akun) = LOWER(?) OR LOWER(nis) = LOWER(?) OR id = ?)'
+          "(LOWER(username) = LOWER(?) OR LOWER(kode_akun) = LOWER(?) OR LOWER(REPLACE(REPLACE(COALESCE(kode_akun, ''), ' ', ''), '-', '')) = ? OR LOWER(nis) = LOWER(?) OR id = ?)"
         );
-        binds.push(qStr, qStr, qStr, qStr);
+        binds.push(qStr, qStr, compactQ, qStr, qStr);
       }
       const sql = clauses.length > 0 ? `SELECT * FROM users WHERE ${clauses.join(' AND ')}` : SQL_SELECT_ALL_USERS;
       const stmt = nativeDb.prepare(sql);
@@ -856,11 +861,19 @@ export async function patchD1User(
   }
 
   // Bangun payload kolom D1 hanya untuk field yang diubah (atau full row bila tersedia).
+  const explicitNextHash =
+    typeof patch.passwordHash === 'string' ? patch.passwordHash.trim() : '';
   const patchPayload: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
   };
   if (fullRow) {
     Object.assign(patchPayload, fullRow);
+    // Guard: jangan pernah menimpa password_hash D1 menjadi NULL/kosong atau saat field sandi tidak diubah.
+    if (!explicitNextHash || !patchPayload.password_hash) {
+      delete patchPayload.password_hash;
+    } else {
+      patchPayload.password_hash = explicitNextHash;
+    }
   } else {
     if (patch.username !== undefined) patchPayload.username = asStringKeepLeadingZeros(patch.username) || null;
     if (patch.kodeIdentitas !== undefined) patchPayload.kode_akun = asStringKeepLeadingZeros(patch.kodeIdentitas) || null;
@@ -868,7 +881,7 @@ export async function patchD1User(
     if (patch.nama !== undefined) patchPayload.nama = asStringKeepLeadingZeros(patch.nama) || null;
     if (patch.role !== undefined) patchPayload.role = patch.role;
     if (patch.roles !== undefined) patchPayload.roles_json = JSON.stringify(patch.roles);
-    if (patch.passwordHash !== undefined) patchPayload.password_hash = patch.passwordHash || null;
+    if (explicitNextHash) patchPayload.password_hash = explicitNextHash;
     if (patch.activationCode !== undefined) patchPayload.activation_code = patch.activationCode || null;
     if (patch.isActivated !== undefined) patchPayload.is_activated = patch.isActivated ? 1 : 0;
     if (patch.isActive !== undefined) patchPayload.is_active = patch.isActive ? 1 : 0;
@@ -996,15 +1009,32 @@ export function mergeD1UsersIntoState(
   if (!Array.isArray(incomingUsers) || incomingUsers.length === 0) {
     return;
   }
+  const prevHashById = new Map<string, string>();
+  for (const existing of state.users) {
+    if (existing?.id && typeof existing.passwordHash === 'string' && existing.passwordHash.trim()) {
+      prevHashById.set(existing.id, existing.passwordHash.trim());
+    }
+  }
+  const preserveNonEmptyHash = (next: StoredUserRecord): StoredUserRecord => {
+    const incomingHash = typeof next.passwordHash === 'string' ? next.passwordHash.trim() : '';
+    if (!incomingHash) {
+      const prevHash = prevHashById.get(next.id);
+      if (prevHash) {
+        return { ...next, passwordHash: prevHash };
+      }
+    }
+    return { ...next };
+  };
+
   if (replaceAll) {
-    state.users = incomingUsers.map((u) => ({ ...u }));
+    state.users = incomingUsers.map(preserveNonEmptyHash);
   } else {
     const byId = new Map<string, StoredUserRecord>();
     for (const existing of state.users) {
       if (existing?.id) byId.set(existing.id, existing);
     }
     for (const next of incomingUsers) {
-      if (next?.id) byId.set(next.id, next);
+      if (next?.id) byId.set(next.id, preserveNonEmptyHash(next));
     }
     state.users = Array.from(byId.values());
   }

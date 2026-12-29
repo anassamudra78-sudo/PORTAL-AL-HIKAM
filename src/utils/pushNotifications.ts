@@ -265,12 +265,17 @@ async function saveDeviceTokenToSupabase(record: DeviceTokenRecord): Promise<boo
   return true;
 }
 
+const STAFF_BROADCAST_ROLES = new Set(['superadmin', 'pengurus', 'dewan_pengasuh', 'asatidz']);
+const PRIVATE_SCOPED_ROLES = new Set(['santri', 'wali_santri']);
+
 export async function fetchMatchedDeviceTokensForRoles(
   targetRoles?: string[] | 'semua' | 'ALL',
   privateTarget?: {
     targetSantriId?: string;
     targetSantriIds?: string[];
     targetUserIds?: string[];
+    tag?: string;
+    kodeIzin?: string;
   }
 ): Promise<string[]> {
   try {
@@ -294,6 +299,9 @@ export async function fetchMatchedDeviceTokensForRoles(
       }
     }
     const hasPrivateTarget = targetSantriSet.size > 0 || targetUserSet.size > 0;
+    const isIzinScoped =
+      Boolean(privateTarget?.kodeIzin && privateTarget.kodeIzin.trim()) ||
+      Boolean(privateTarget?.tag && privateTarget.tag.trim().startsWith('alhikam-izin-'));
 
     const rawRoles = Array.isArray(targetRoles)
       ? targetRoles
@@ -311,8 +319,32 @@ export async function fetchMatchedDeviceTokensForRoles(
           .filter((r) => r && r !== 'semua' && r !== 'all');
 
     const matchesEntry = (item: DeviceTokenRecord | string): boolean => {
+      if (typeof item === 'string') return false;
+
+      const itemRole = typeof item.role === 'string' ? item.role.trim().toLowerCase() : '';
+      const itemRoles = Array.isArray(item.roles)
+        ? item.roles
+            .filter((r): r is string => typeof r === 'string')
+            .map((r) => r.trim().toLowerCase())
+            .filter(Boolean)
+        : [];
+      const effectiveRoles = Array.from(
+        new Set([...(itemRole ? [itemRole] : []), ...itemRoles])
+      );
+      // Tolak token tanpa role / role kosong atau null.
+      if (effectiveRoles.length === 0) return false;
+
+      const isStaffMatch =
+        normalizedTargets.length > 0 &&
+        effectiveRoles.some((r) => STAFF_BROADCAST_ROLES.has(r) && normalizedTargets.includes(r));
+      const isPrivateRoleAllowed =
+        normalizedTargets.length === 0
+          ? !isIzinScoped
+          : effectiveRoles.some((r) => PRIVATE_SCOPED_ROLES.has(r) && normalizedTargets.includes(r));
+
       if (hasPrivateTarget) {
-        if (typeof item === 'string') return false;
+        if (isStaffMatch) return true;
+        if (!isPrivateRoleAllowed) return false;
         const itemUserId = typeof item.userId === 'string' ? item.userId.trim() : '';
         if (itemUserId && targetUserSet.has(itemUserId)) return true;
         const itemLinked = Array.isArray(item.linkedSantriIds)
@@ -323,19 +355,16 @@ export async function fetchMatchedDeviceTokensForRoles(
         return itemLinked.some((sid) => targetSantriSet.has(sid));
       }
 
-      if (normalizedTargets.length === 0) return true;
-      if (typeof item === 'string') return false;
+      if (normalizedTargets.length === 0) {
+        if (isIzinScoped) {
+          return effectiveRoles.some((r) => STAFF_BROADCAST_ROLES.has(r));
+        }
+        return true;
+      }
 
-      const itemRole = typeof item.role === 'string' ? item.role.trim().toLowerCase() : '';
-      const itemRoles = Array.isArray(item.roles)
-        ? item.roles
-            .filter((r): r is string => typeof r === 'string')
-            .map((r) => r.trim().toLowerCase())
-        : [];
-      return (
-        (Boolean(itemRole) && normalizedTargets.includes(itemRole)) ||
-        itemRoles.some((r) => normalizedTargets.includes(r))
-      );
+      if (isStaffMatch) return true;
+      if (isIzinScoped) return false;
+      return effectiveRoles.some((r) => normalizedTargets.includes(r));
     };
 
     const existing = await fetchExistingDeviceTokens();
@@ -715,6 +744,7 @@ export async function showPortalDeviceNotification(options: {
   body: string;
   tag?: string;
   url?: string;
+  skipDedupeClaim?: boolean;
 }): Promise<boolean> {
   if (
     typeof window === 'undefined' ||
@@ -730,7 +760,7 @@ export async function showPortalDeviceNotification(options: {
   const tag = (options.tag || `alhikam-notif-${Date.now()}`).trim();
   const url = (options.url || '/').trim();
 
-  if (!claimDeviceNotificationTag(tag)) {
+  if (!options.skipDedupeClaim && !claimDeviceNotificationTag(tag)) {
     return false;
   }
 
@@ -742,7 +772,7 @@ export async function showPortalDeviceNotification(options: {
     icon: '/logo-alhikam.png',
     badge: '/logo-alhikam.png',
     tag,
-    renotify: true,
+    renotify: false,
     vibrate: [200, 100, 200],
     data: { url },
   };

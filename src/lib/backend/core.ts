@@ -232,6 +232,26 @@ export async function fetchVerifiedServerWibTime(): Promise<JakartaTimeParts | n
   return getJakartaTimePartsFromEpoch(Date.now());
 }
 
+const recentClientPushDedupKeys = new Map<string, number>();
+const CLIENT_PUSH_DEDUP_TTL_MS = 60_000;
+
+function claimClientPushDedupKey(dedupKey: string): boolean {
+  const cleanKey = dedupKey.trim();
+  if (!cleanKey) return true;
+  const now = Date.now();
+  for (const [k, ts] of recentClientPushDedupKeys.entries()) {
+    if (now - ts > CLIENT_PUSH_DEDUP_TTL_MS) {
+      recentClientPushDedupKeys.delete(k);
+    }
+  }
+  const existing = recentClientPushDedupKeys.get(cleanKey);
+  if (existing && now - existing < CLIENT_PUSH_DEDUP_TTL_MS) {
+    return false;
+  }
+  recentClientPushDedupKeys.set(cleanKey, now);
+  return true;
+}
+
 export function fireAndForgetPushNotification(payload: {
   title: string;
   body: string;
@@ -240,22 +260,33 @@ export function fireAndForgetPushNotification(payload: {
   targetSantriIds?: string[];
   targetUserIds?: string[];
   url?: string;
+  tag?: string;
+  dedupKey?: string;
+  kodeIzin?: string;
+  event?: string;
 }): void {
   if (typeof window === 'undefined' || typeof fetch !== 'function') {
     return;
   }
   try {
+    const dedupKey = (payload.dedupKey || payload.tag || '').trim();
+    if (dedupKey && !claimClientPushDedupKey(dedupKey)) {
+      return;
+    }
     void (async () => {
       const tokens = await fetchMatchedDeviceTokensForRoles(payload.targetRoles, {
         targetSantriId: payload.targetSantriId,
         targetSantriIds: payload.targetSantriIds,
         targetUserIds: payload.targetUserIds,
+        tag: payload.tag,
+        kodeIzin: payload.kodeIzin,
       });
       const res = await fetch('/api/send-notification', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...payload,
+          ...(dedupKey ? { dedupKey } : {}),
           tokens,
         }),
       });

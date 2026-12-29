@@ -497,8 +497,11 @@ export async function handleUsersRoute(
       binds.push(usernameParam);
     }
     if (kodeAkunParam) {
-      clauses.push('LOWER(kode_akun) = LOWER(?)');
-      binds.push(kodeAkunParam);
+      const compactKode = kodeAkunParam.toLowerCase().replace(/[\s-]+/g, '');
+      clauses.push(
+        "(LOWER(kode_akun) = LOWER(?) OR LOWER(REPLACE(REPLACE(COALESCE(kode_akun, ''), ' ', ''), '-', '')) = ?)"
+      );
+      binds.push(kodeAkunParam, compactKode);
     }
     if (nisParam) {
       // Pertahankan leading zero dengan membandingkan sebagai TEXT string.
@@ -516,10 +519,11 @@ export async function handleUsersRoute(
       binds.push(normalizedRole, `%"${normalizedRole}"%`);
     }
     if (qParam) {
+      const compactQ = qParam.toLowerCase().replace(/[\s-]+/g, '');
       clauses.push(
-        '(id = ? OR LOWER(username) = LOWER(?) OR LOWER(kode_akun) = LOWER(?) OR LOWER(nis) = LOWER(?))'
+        "(id = ? OR LOWER(username) = LOWER(?) OR LOWER(kode_akun) = LOWER(?) OR LOWER(REPLACE(REPLACE(COALESCE(kode_akun, ''), ' ', ''), '-', '')) = ? OR LOWER(nis) = LOWER(?))"
       );
-      binds.push(qParam, qParam, qParam, qParam);
+      binds.push(qParam, qParam, qParam, compactQ, qParam);
     }
 
     const whereSql = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
@@ -668,7 +672,11 @@ export async function handleUsersRoute(
     if ('nis' in body) copyAllowed('nis', toTextOrNull(body.nis));
     if ('nama' in body) copyAllowed('nama', toTextOrNull(body.nama));
     if ('password_hash' in body || 'passwordHash' in body) {
-      copyAllowed('password_hash', toTextOrNull(body.password_hash ?? body.passwordHash));
+      const nextHash = toTextOrNull(body.password_hash ?? body.passwordHash);
+      // Guard: jangan pernah menimpa password_hash valid di D1 menjadi NULL atau string kosong.
+      if (nextHash) {
+        copyAllowed('password_hash', nextHash);
+      }
     }
     if ('activation_code' in body || 'activationCode' in body) {
       copyAllowed('activation_code', toTextOrNull(body.activation_code ?? body.activationCode));

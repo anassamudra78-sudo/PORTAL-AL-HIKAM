@@ -21,6 +21,7 @@ import { useBackLayer, useBackSectionSync } from '../../lib/backNavigation';
 import { filterPengumumanForUser } from '../../lib/notificationsRead';
 import { startPortalRealtimeSubscription } from '../../lib/supabaseRealtime';
 import {
+  claimDeviceNotificationTag,
   FCM_FOREGROUND_MESSAGE_EVENT,
   FCM_TOKEN_UPDATED_EVENT,
   initAndRegisterPushNotifications,
@@ -190,13 +191,26 @@ export function PortalShell({
         payload.notification?.body ||
         payload.data?.body ||
         'Ada informasi terbaru dari Pondok Pesantren Al-Hikam.';
+      const deterministicTag =
+        payload.data?.tag ||
+        (payload.data?.kodeIzin
+          ? `alhikam-izin-${payload.data.kodeIzin}-${payload.data.event || 'update'}`
+          : 'alhikam-fcm-foreground');
+      if (!claimDeviceNotificationTag(deterministicTag)) {
+        return;
+      }
       setForegroundToast({ title, body });
       playForegroundNotificationChime();
+      // Lewati pemanggilan showPortalDeviceNotification ganda bila pesan sudah menampilkan notification browser
+      if (payload.notification) {
+        return;
+      }
       void showPortalDeviceNotification({
         title,
         body,
-        tag: payload.data?.tag || 'alhikam-fcm-foreground',
+        tag: deterministicTag,
         url: payload.data?.url || '/',
+        skipDedupeClaim: true,
       });
     }).then((unsub) => {
       if (active) {
@@ -261,6 +275,20 @@ export function PortalShell({
             linkedSantriSet.has(izin.santriId) || linkedSantriSet.has(izin.nisSantri);
 
           if (isSantriOrWali && belongsToUser && izin.status !== 'menunggu_persetujuan') {
+            const eventSuffix =
+              izin.status === 'disetujui'
+                ? 'disetujui'
+                : izin.status === 'ditolak'
+                ? 'ditolak'
+                : izin.status === 'sedang_keluar'
+                ? 'checkout'
+                : izin.status === 'kembali_tepat_waktu' || izin.status === 'kembali_terlambat'
+                ? 'checkin'
+                : izin.status;
+            const izinTag = `alhikam-izin-${izin.kodeIzin || izin.id}-${eventSuffix}`;
+            if (!claimDeviceNotificationTag(izinTag)) {
+              continue;
+            }
             const statusText =
               izin.status === 'disetujui'
                 ? 'telah disetujui'
@@ -280,12 +308,17 @@ export function PortalShell({
             void showPortalDeviceNotification({
               title,
               body,
-              tag: `alhikam-izin-${izin.id}-${izin.status}`,
+              tag: izinTag,
+              skipDedupeClaim: true,
             });
             break;
           }
 
           if (isApprover && izin.status === 'menunggu_persetujuan') {
+            const izinTag = `alhikam-izin-${izin.kodeIzin || izin.id}-submitted`;
+            if (!claimDeviceNotificationTag(izinTag)) {
+              continue;
+            }
             const title = `Permohonan Izin Baru: ${izin.namaSantri}`;
             const body = `${izin.jenisIzin} (${izin.kodeIzin}) ke ${izin.tujuan} menunggu persetujuan.`;
             setForegroundToast({ title, body });
@@ -293,7 +326,8 @@ export function PortalShell({
             void showPortalDeviceNotification({
               title,
               body,
-              tag: `alhikam-izin-baru-${izin.id}`,
+              tag: izinTag,
+              skipDedupeClaim: true,
             });
             break;
           }
