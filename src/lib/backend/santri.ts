@@ -13,12 +13,21 @@
  */
 
 import {
+  appendHolidayLogToSheetsWithRetry,
   appendLogToSheets,
   fetchHolidayLogsByDateFromSheets,
   isSheetFallbackEnabled,
   isSheetsLoggingEnabled,
+  sendHolidaySheetRetryPayload,
   type NormalizedHolidaySheetRow,
 } from '../sheetsAdapter';
+import {
+  enqueueD1LaporanRetry,
+  flushLiburanWriteRetryQueues,
+  hasPendingLiburanWrites,
+  markD1LaporanSynced,
+  readD1RetryQueue,
+} from '../liburanWriteRetryQueue';
 import {
   getByTanggalAndSantri,
   isD1Available,
@@ -2952,6 +2961,27 @@ export async function handleSantriRoutes<T>(
       mergeD1RowsIntoStore(d1Res.rows);
     }
 
+    // Gabungkan antrean retry D1 lokal (yang belum sempat terkirim saat sinyal lemah)
+    const pendingD1QueueRows = readD1RetryQueue().map((e) => e.row);
+    if (pendingD1QueueRows.length > 0) {
+      const filteredPendingD1 = d1SantriFilter
+        ? pendingD1QueueRows.filter(
+            (r) => resolveCanonicalSantriId(r.santri_id) === resolveCanonicalSantriId(d1SantriFilter)
+          )
+        : pendingD1QueueRows;
+      if (filteredPendingD1.length > 0) {
+        mergeD1RowsIntoStore(filteredPendingD1);
+      }
+    }
+
+    // Picu retry background bila ada item liburan yang tertunda (tanpa memblokir UI)
+    if (hasPendingLiburanWrites()) {
+      void flushLiburanWriteRetryQueues({
+        sendD1: isD1Available() ? upsertLaporanItem : undefined,
+        sendSheet: isSheetsLoggingEnabled() ? sendHolidaySheetRetryPayload : undefined,
+      });
+    }
+
     // Pastikan antrean offline perangkat ini selalu tergabung sebelum buildLiburanLogMap
     store.laporanKegiatanRumah = mergePendingLaporanQueueIntoRows(store.laporanKegiatanRumah);
     const verifiedServerNow = await fetchVerifiedServerWibTime();
@@ -3590,24 +3620,33 @@ export async function handleSantriRoutes<T>(
         catatan: nextCatatan,
       };
 
-      const [savedUzur] = await Promise.all([
+      const uzurD1Row: D1LaporanLiburanRow = {
+        id: uzurDelta.id,
+        santri_id: uzurDelta.santriId,
+        tanggal: uzurDelta.tanggal,
+        item_key: uzurDelta.kegiatanId,
+        status: uzurDelta.status,
+        updated_at: uzurDelta.waktuPengisian || nowIso,
+        source: isAuthorizedCorrection ? 'koreksi_admin' : 'portal',
+      };
+      const [savedUzur, uzurD1WriteRes] = await Promise.all([
         persistLaporanKegiatanRumahCas(store, uzurDelta, {
           isAuthorizedCorrection,
           isUzurToggle: true,
           preferLocalFallback: preSaveRefreshFailed,
         }),
         isD1Available()
-          ? upsertLaporanItem({
-              id: uzurDelta.id,
-              santri_id: uzurDelta.santriId,
-              tanggal: uzurDelta.tanggal,
-              item_key: uzurDelta.kegiatanId,
-              status: uzurDelta.status,
-              updated_at: uzurDelta.waktuPengisian || nowIso,
-              source: isAuthorizedCorrection ? 'koreksi_admin' : 'portal',
-            })
-          : Promise.resolve({ ok: true, available: false }),
+          ? upsertLaporanItem(uzurD1Row)
+          : Promise.resolve({ ok: false, available: false, error: 'D1 tidak tersedia.' }),
       ]);
+      if (uzurD1WriteRes.ok) {
+        markD1LaporanSynced(uzurD1Row.santri_id, uzurD1Row.tanggal, uzurD1Row.item_key);
+      } else if (uzurD1WriteRes.available) {
+        enqueueD1LaporanRetry(uzurD1Row, uzurD1WriteRes.error);
+        console.warn(
+          `[D1 RETRY] ${uzurD1Row.santri_id}|${uzurD1Row.tanggal}|${uzurD1Row.item_key} diantrekan (${uzurD1WriteRes.error || 'gagal'})`
+        );
+      }
       lastKeySyncAt.delete('laporanKegiatanRumah');
       dispatchRealtimeSyncEvent('laporanKegiatanRumah', { force: true });
 
@@ -3616,7 +3655,7 @@ export async function handleSantriRoutes<T>(
           ? 'OVERRIDE_CHECKLIST_LIBURAN'
           : 'KOREKSI_CHECKLIST_LIBURAN'
         : 'CHECKLIST_LIBURAN_UZUR';
-      appendLogToSheets('holiday_logs', {
+      void appendHolidayLogToSheetsWithRetry({
         id: genId('hol'),
         ts: nowIso,
         actor: user.nama || user.id || 'sistem',
@@ -3779,24 +3818,33 @@ export async function handleSantriRoutes<T>(
       catatan: finalCatatan,
     };
 
-    const [savedItem] = await Promise.all([
+    const itemD1Row: D1LaporanLiburanRow = {
+      id: itemDelta.id,
+      santri_id: itemDelta.santriId,
+      tanggal: itemDelta.tanggal,
+      item_key: itemDelta.kegiatanId,
+      status: itemDelta.status,
+      updated_at: itemDelta.waktuPengisian || nowIso,
+      source: isAuthorizedCorrection ? 'koreksi_admin' : 'portal',
+    };
+    const [savedItem, itemD1WriteRes] = await Promise.all([
       persistLaporanKegiatanRumahCas(store, itemDelta, {
         isAuthorizedCorrection,
         isUzurToggle: false,
         preferLocalFallback: preSaveRefreshFailed,
       }),
       isD1Available()
-        ? upsertLaporanItem({
-            id: itemDelta.id,
-            santri_id: itemDelta.santriId,
-            tanggal: itemDelta.tanggal,
-            item_key: itemDelta.kegiatanId,
-            status: itemDelta.status,
-            updated_at: itemDelta.waktuPengisian || nowIso,
-            source: isAuthorizedCorrection ? 'koreksi_admin' : 'portal',
-          })
-        : Promise.resolve({ ok: true, available: false }),
+        ? upsertLaporanItem(itemD1Row)
+        : Promise.resolve({ ok: false, available: false, error: 'D1 tidak tersedia.' }),
     ]);
+    if (itemD1WriteRes.ok) {
+      markD1LaporanSynced(itemD1Row.santri_id, itemD1Row.tanggal, itemD1Row.item_key);
+    } else if (itemD1WriteRes.available) {
+      enqueueD1LaporanRetry(itemD1Row, itemD1WriteRes.error);
+      console.warn(
+        `[D1 RETRY] ${itemD1Row.santri_id}|${itemD1Row.tanggal}|${itemD1Row.item_key} diantrekan (${itemD1WriteRes.error || 'gagal'})`
+      );
+    }
     lastKeySyncAt.delete('laporanKegiatanRumah');
     dispatchRealtimeSyncEvent('laporanKegiatanRumah', { force: true });
 
@@ -3805,7 +3853,7 @@ export async function handleSantriRoutes<T>(
         ? 'OVERRIDE_CHECKLIST_LIBURAN'
         : 'KOREKSI_CHECKLIST_LIBURAN'
       : 'CHECKLIST_LIBURAN';
-    appendLogToSheets('holiday_logs', {
+    void appendHolidayLogToSheetsWithRetry({
       id: genId('hol'),
       ts: nowIso,
       actor: user.nama || user.id || 'sistem',

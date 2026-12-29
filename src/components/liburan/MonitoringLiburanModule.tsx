@@ -21,6 +21,7 @@ import type {
 import { apiRequest } from '../../lib/api';
 import { formatDateId, formatDateTimeId } from '../../lib/format';
 import {
+  mergeLiburanMonitoringResponses,
   readLiburanSnapshot,
   updateLiburanSnapshotUiState,
 } from '../../lib/liburanSnapshotStorage';
@@ -67,7 +68,21 @@ export function MonitoringLiburanModule({
 }) {
   const safeSantriAll = useMemo(() => (Array.isArray(santriAll) ? santriAll : []), [santriAll]);
   const safeData: MonitoringLiburanResponse = useMemo(() => {
-    const reports = Array.isArray(data?.santriReports) ? data.santriReports : [];
+    const activeDate = selectedDate || data?.tanggalTerpilih || '';
+    const storedSnap = readLiburanSnapshot(activeDate || undefined)?.data ?? null;
+    const sameDateSnap =
+      storedSnap &&
+      activeDate &&
+      (storedSnap.tanggalTerpilih ?? '').trim().slice(0, 10) === activeDate.trim().slice(0, 10)
+        ? storedSnap
+        : !data && storedSnap
+        ? storedSnap
+        : null;
+    const unified =
+      sameDateSnap && data
+        ? mergeLiburanMonitoringResponses(sameDateSnap, data).merged
+        : data ?? sameDateSnap;
+    const reports = Array.isArray(unified?.santriReports) ? unified.santriReports : [];
     const totalChecked = reports.reduce(
       (acc, r) => acc + (typeof r?.sudahSelesai === 'number' ? r.sudahSelesai : 0),
       0
@@ -89,39 +104,39 @@ export function MonitoringLiburanModule({
             persentasePelaksanaan: computeLiburanPercentage(totalChecked, totalScheduled),
           }
         : {
-            totalSantriLiburan: data?.ringkasan?.totalSantriLiburan ?? 0,
-            santriSudahMengisi: data?.ringkasan?.santriSudahMengisi ?? 0,
-            santriBelumMengisi: data?.ringkasan?.santriBelumMengisi ?? 0,
-            persentasePelaksanaan: data?.ringkasan?.persentasePelaksanaan ?? 0,
+            totalSantriLiburan: unified?.ringkasan?.totalSantriLiburan ?? 0,
+            santriSudahMengisi: unified?.ringkasan?.santriSudahMengisi ?? 0,
+            santriBelumMengisi: unified?.ringkasan?.santriBelumMengisi ?? 0,
+            persentasePelaksanaan: unified?.ringkasan?.persentasePelaksanaan ?? 0,
           };
 
     return {
       config: {
-        id: data?.config?.id ?? 'liburan-default',
-        aktif: data?.config?.aktif ?? false,
-        namaPeriode: data?.config?.namaPeriode ?? 'Mode Liburan Resmi',
-        tanggalMulai: data?.config?.tanggalMulai ?? '',
-        tanggalBerakhir: data?.config?.tanggalBerakhir ?? '',
-        kelompokTipe: data?.config?.kelompokTipe ?? 'semua_aktif',
-        asramaTarget: data?.config?.asramaTarget ?? null,
-        santriIdsPilihan: Array.isArray(data?.config?.santriIdsPilihan)
-          ? data.config.santriIdsPilihan
+        id: unified?.config?.id ?? 'liburan-default',
+        aktif: unified?.config?.aktif ?? false,
+        namaPeriode: unified?.config?.namaPeriode ?? 'Mode Liburan Resmi',
+        tanggalMulai: unified?.config?.tanggalMulai ?? '',
+        tanggalBerakhir: unified?.config?.tanggalBerakhir ?? '',
+        kelompokTipe: unified?.config?.kelompokTipe ?? 'semua_aktif',
+        asramaTarget: unified?.config?.asramaTarget ?? null,
+        santriIdsPilihan: Array.isArray(unified?.config?.santriIdsPilihan)
+          ? unified.config.santriIdsPilihan
           : [],
-        targetHarianPersen: data?.config?.targetHarianPersen ?? 75,
-        catatanKebijakan: data?.config?.catatanKebijakan ?? '',
-        diperbaruiOleh: data?.config?.diperbaruiOleh ?? '',
-        diperbaruiPada: data?.config?.diperbaruiPada ?? '',
-        statusEfektif: data?.config?.statusEfektif ?? 'nonaktif',
-        autoNonaktifKarenaBerakhir: data?.config?.autoNonaktifKarenaBerakhir ?? false,
-        pesertaSantriIds: Array.isArray(data?.config?.pesertaSantriIds)
-          ? data.config.pesertaSantriIds
+        targetHarianPersen: unified?.config?.targetHarianPersen ?? 75,
+        catatanKebijakan: unified?.config?.catatanKebijakan ?? '',
+        diperbaruiOleh: unified?.config?.diperbaruiOleh ?? '',
+        diperbaruiPada: unified?.config?.diperbaruiPada ?? '',
+        statusEfektif: unified?.config?.statusEfektif ?? 'nonaktif',
+        autoNonaktifKarenaBerakhir: unified?.config?.autoNonaktifKarenaBerakhir ?? false,
+        pesertaSantriIds: Array.isArray(unified?.config?.pesertaSantriIds)
+          ? unified.config.pesertaSantriIds
           : [],
       },
-      kegiatanMaster: Array.isArray(data?.kegiatanMaster) ? data.kegiatanMaster : [],
-      tanggalTerpilih: data?.tanggalTerpilih ?? selectedDate ?? '',
-      hariIni: data?.hariIni ?? selectedDate ?? '',
-      serverNowIso: data?.serverNowIso,
-      serverTimeVerified: data?.serverTimeVerified,
+      kegiatanMaster: Array.isArray(unified?.kegiatanMaster) ? unified.kegiatanMaster : [],
+      tanggalTerpilih: unified?.tanggalTerpilih ?? selectedDate ?? '',
+      hariIni: unified?.hariIni ?? selectedDate ?? '',
+      serverNowIso: unified?.serverNowIso,
+      serverTimeVerified: unified?.serverTimeVerified,
       ringkasan: derivedRingkasan,
       santriReports: reports,
     };
@@ -225,11 +240,6 @@ export function MonitoringLiburanModule({
   const openDetailModal = (row: SantriKegiatanMonitorRow) => {
     resetKoreksiState();
     setDetailSantriId(row.santriId);
-    if (safeData.tanggalTerpilih) {
-      void onReload(safeData.tanggalTerpilih).catch(() => {
-        // Pertahankan snapshot lokal saat koneksi lambat
-      });
-    }
   };
 
   const isAnyKoreksiBusy = koreksiSaving || uzurSaving;

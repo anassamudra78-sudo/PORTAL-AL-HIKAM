@@ -1,4 +1,9 @@
 import type { AuditLogRecord } from '../shared/types';
+import {
+  enqueueSheetHolidayRetry,
+  markSheetHolidaySynced,
+  type SheetRetryPayload,
+} from './liburanWriteRetryQueue';
 
 export type SheetsLogCollection =
   | 'audit_logs'
@@ -391,6 +396,121 @@ export function appendSheetLog(
         globalThis.clearTimeout(timeoutId);
       }
     });
+}
+
+export async function appendSheetLogWithResult(
+  collection: SheetsLogCollection,
+  payload: Record<string, unknown>
+): Promise<{ ok: boolean; error?: string }> {
+  const config = getSheetsConfig();
+  if (!config || typeof fetch !== 'function') {
+    return { ok: false, error: 'VITE_SHEETS_WEBAPP_URL belum terkonfigurasi.' };
+  }
+
+  const sanitizedPayload = sanitizePayloadValue(payload) as Record<string, unknown>;
+  if ('meta_json' in sanitizedPayload) {
+    sanitizedPayload.meta_json = safeStringifyMeta(payload.meta_json);
+  } else if ('meta' in sanitizedPayload) {
+    sanitizedPayload.meta_json = safeStringifyMeta(payload.meta);
+    delete sanitizedPayload.meta;
+  }
+
+  const bodyObject: Record<string, unknown> = {
+    action: 'append',
+    collection,
+    payload: sanitizedPayload,
+  };
+  if (config.token) {
+    bodyObject.token = config.token;
+  }
+
+  let body: string;
+  try {
+    body = JSON.stringify(bodyObject);
+  } catch {
+    return { ok: false, error: 'Payload log tidak dapat diserialisasi.' };
+  }
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId =
+    controller !== null
+      ? globalThis.setTimeout(() => {
+          controller.abort();
+        }, SHEETS_REQUEST_TIMEOUT_MS)
+      : null;
+
+  try {
+    const res = await fetch(config.url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body,
+      cache: 'no-store',
+      keepalive: false,
+      signal: controller ? controller.signal : undefined,
+    });
+    if (res.ok || res.type === 'opaque') {
+      return { ok: true };
+    }
+    return { ok: false, error: `Sheets HTTP ${res.status}` };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Koneksi Google Sheets gagal.',
+    };
+  } finally {
+    if (timeoutId !== null) {
+      globalThis.clearTimeout(timeoutId);
+    }
+  }
+}
+
+export async function sendHolidaySheetRetryPayload(
+  payload: SheetRetryPayload
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isSheetsLoggingEnabled()) {
+    return { ok: false, error: 'VITE_SHEETS_WEBAPP_URL belum terkonfigurasi.' };
+  }
+  const canonicalPayload = mapCanonicalSheetPayload(payload);
+  const res = await appendSheetLogWithResult(
+    'holiday_logs',
+    canonicalPayload as unknown as Record<string, unknown>
+  );
+  if (res.ok) {
+    recordSentLogId('holiday_logs', payload.id);
+    markSheetHolidaySynced(payload.key || payload.id);
+  }
+  return res;
+}
+
+/**
+ * Mengirim log kegiatan liburan ke Google Sheets `holiday_logs`.
+ * Bila gagal akibat sinyal lemah / timeout, payload disimpan di antrean retry lokal
+ * agar tidak hilang dan dikirim ulang otomatis saat koneksi kembali stabil.
+ */
+export function appendHolidayLogToSheetsWithRetry(
+  payload: SheetsCanonicalLogInput
+): Promise<{ ok: boolean; queued: boolean; error?: string }> {
+  if (!isSheetsLoggingEnabled() || !payload || typeof payload.id !== 'string') {
+    return Promise.resolve({ ok: false, queued: false });
+  }
+  const canonicalPayload = mapCanonicalSheetPayload(payload);
+  return appendSheetLogWithResult(
+    'holiday_logs',
+    canonicalPayload as unknown as Record<string, unknown>
+  ).then((res) => {
+    if (res.ok) {
+      recordSentLogId('holiday_logs', payload.id);
+      markSheetHolidaySynced(payload.key || payload.id);
+      return { ok: true, queued: false };
+    }
+    enqueueSheetHolidayRetry(payload, res.error);
+    console.warn(
+      `[SHEETS RETRY] holiday_logs ${payload.key} diantrekan (${res.error || 'gagal kirim'})`
+    );
+    return { ok: false, queued: true, error: res.error };
+  });
 }
 
 export function appendLogToSheets(
