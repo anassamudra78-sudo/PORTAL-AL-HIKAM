@@ -338,12 +338,13 @@ function parseTimestampEpochSafe(iso?: string | null): number {
 
 async function lookupAndMergeD1Users(
   state: PortalStoreState,
-  query: D1UsersQuery
+  query: D1UsersQuery,
+  options?: { disableAbortSignal?: boolean; caller?: string }
 ): Promise<{ ok: boolean; users: StoredUserRecord[]; status?: number; error?: string }> {
   if (!isD1UsersAvailable()) {
     return { ok: false, users: [], error: 'Worker D1 /api/users belum dikonfigurasi.' };
   }
-  const res = await findD1UsersByQuery(query);
+  const res = await findD1UsersByQuery(query, options);
   if (res.ok && res.users.length > 0) {
     mergeD1UsersIntoState(state, res.users, false);
     lastKeySyncAt.set('users', Date.now());
@@ -1043,7 +1044,8 @@ export async function handleAuthPublicRoutes<T>(
         store,
         hasLegacyPair
           ? { username, kode_akun: kodeIdentitas }
-          : { q: identifier }
+          : { q: identifier },
+        { disableAbortSignal: true, caller: 'handleStafLogin:lookup' }
       );
       if (lookupRes.ok && lookupRes.users.length > 0) {
         lastRefreshError = null;
@@ -1053,15 +1055,29 @@ export async function handleAuthPublicRoutes<T>(
       const lookupErr = !lookupRes.ok
         ? lookupRes.error || `HTTP ${lookupRes.status ?? 'error'} pada lookup /api/users`
         : null;
-      const readRes = await refreshCollectionsFromSupabase(store, ['users'], false, true);
+      const readRes = await refreshCollectionsFromSupabase(
+        store,
+        ['users'],
+        false,
+        true,
+        { disableAbortSignal: true, caller: 'handleStafLogin:refreshUsers' }
+      );
       if (readRes.ok) {
         lastRefreshError = null;
         lastRefreshStatus = undefined;
         return true;
       }
+      const fallbackErr = readRes.error || 'Gagal menyegarkan data akun dari Cloudflare D1.';
       lastRefreshError =
-        lookupErr || readRes.error || 'Gagal menyegarkan data akun dari Cloudflare D1.';
-      lastRefreshStatus = lookupRes.status;
+        lookupErr && fallbackErr !== lookupErr
+          ? `${lookupErr} | fallback=${fallbackErr}`
+          : lookupErr || fallbackErr;
+      lastRefreshStatus = lookupRes.status ?? readRes.status;
+      console.error('[Staf Login D1 Refresh]', {
+        identifier,
+        status: lastRefreshStatus,
+        reason: lastRefreshError,
+      });
       return false;
     };
 
@@ -1072,10 +1088,9 @@ export async function handleAuthPublicRoutes<T>(
           : lastRefreshStatus && lastRefreshStatus >= 400
           ? 502
           : 503;
-      throw new BackendHttpError(
-        `Koneksi atau query tabel users Cloudflare D1 gagal: ${reason}`,
-        statusCode
-      );
+      const message = `Koneksi atau query tabel users Cloudflare D1 gagal: ${reason}`;
+      console.error('[Staf Login D1 Error]', { identifier, statusCode, message });
+      throw new BackendHttpError(message, statusCode);
     };
 
     let found = findStaffCandidate();
@@ -1089,6 +1104,11 @@ export async function handleAuthPublicRoutes<T>(
       }
       const readError = getSupabaseReadError();
       if (readError !== null && isD1UsersAvailable() && store.users.length <= 1) {
+        console.warn('[Staf Login D1] Memakai supabaseReadError dari request sebelumnya:', {
+          identifier,
+          readError,
+          storeUsersCount: store.users.length,
+        });
         throwD1RefreshError(readError);
       }
       const fail = recordFailedLogin(rateKey);
@@ -1135,6 +1155,10 @@ export async function handleAuthPublicRoutes<T>(
     if (!effectiveHash) {
       const readError = lastRefreshError ?? getSupabaseReadError();
       if (readError !== null && isD1UsersAvailable()) {
+        console.warn('[Staf Login D1] effectiveHash kosong; error dari:', {
+          source: lastRefreshError ? 'lastRefreshError' : 'supabaseReadError',
+          readError,
+        });
         throwD1RefreshError(readError);
       }
       throw new BackendHttpError(

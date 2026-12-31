@@ -140,7 +140,19 @@ export async function fetchWithShortTimeout(
 ): Promise<Response | null> {
   if (typeof fetch !== 'function') return null;
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  const originStack = new Error('core.fetchWithShortTimeout origin').stack;
+  const timer = controller
+    ? setTimeout(() => {
+        console.warn('[CORE ABORT]', {
+          method: (init.method ?? 'GET').toUpperCase(),
+          url,
+          timeoutMs,
+          originStack,
+          abortStack: new Error('core.controller.abort').stack,
+        });
+        controller.abort();
+      }, timeoutMs)
+    : null;
   try {
     return await fetch(url, {
       ...init,
@@ -1354,7 +1366,8 @@ export async function refreshCollectionsFromSupabase(
   state: PortalStoreState,
   keys: string[],
   throwOnError = false,
-  forceRefresh = false
+  forceRefresh = false,
+  options?: { disableAbortSignal?: boolean; caller?: string }
 ): Promise<{ ok: boolean; rowCount: number; error?: string; status?: number }> {
   const uniqueKeys = Array.from(new Set(keys.filter(Boolean)));
   if (uniqueKeys.length === 0) return { ok: true, rowCount: 0 };
@@ -1384,7 +1397,11 @@ export async function refreshCollectionsFromSupabase(
 
   const [usersRes, res] = await Promise.all([
     wantsUsers
-      ? listD1Users({ forceRefresh })
+      ? listD1Users({
+          forceRefresh,
+          disableAbortSignal: options?.disableAbortSignal,
+          caller: options?.caller ?? 'refreshCollectionsFromSupabase',
+        })
       : Promise.resolve(null),
     collectionKeysToFetch.length > 0
       ? fetchSupabaseCollectionRowsByKeys(collectionKeysToFetch)

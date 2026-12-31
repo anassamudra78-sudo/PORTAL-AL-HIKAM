@@ -959,6 +959,11 @@ export function PortalLogin({
       const user = await loginStaf(stafIdentifier, stafPassword);
       onAuthenticated(user);
     } catch (err) {
+      const message = err instanceof Error ? err.message : 'Autentikasi staf gagal.';
+      console.error('[PortalLogin] Login staf gagal:', {
+        identifier: stafIdentifier.trim(),
+        error: message,
+      });
       const normId = stafIdentifier.trim().toLowerCase().replace(/[\s-]+/g, '');
       const isSuperadminAttempt = normId === 'superadmin' || normId === 'sa001';
       if (
@@ -969,7 +974,7 @@ export function PortalLogin({
       ) {
         setShowSuperadminInit(true);
       }
-      setError(err instanceof Error ? err.message : 'Autentikasi staf gagal.');
+      setError(message);
     } finally {
       setSubmitting(false);
     }

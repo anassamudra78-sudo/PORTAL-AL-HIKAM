@@ -151,7 +151,10 @@ function buildCorsHeaders(request: Request, env: UsersWorkerEnv): Headers {
   }
 
   headers.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
-  headers.set('Access-Control-Allow-Headers', 'Content-Type, Accept, x-proxy-key, Authorization');
+  headers.set(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Accept, x-proxy-key, Authorization, Cache-Control, Pragma'
+  );
   headers.set('Access-Control-Max-Age', '86400');
   headers.set('Cache-Control', 'no-store');
   headers.set('Content-Type', 'application/json; charset=utf-8');

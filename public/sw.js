@@ -1,4 +1,4 @@
-const CACHE_NAME = 'alhikam-pwa-v13-__SW_BUILD_VERSION__';
+const CACHE_NAME = 'alhikam-pwa-v14-__SW_BUILD_VERSION__';
 const APP_SHELL_URLS = [
   '/',
   '/index.html',
@@ -23,7 +23,9 @@ function isSupabaseOrExternalBypassRaw(rawUrl) {
     rawUrl.includes('/storage/v1/') ||
     rawUrl.includes('/auth/v1/') ||
     rawUrl.includes('firebase') ||
-    rawUrl.includes('googleapis.com')
+    rawUrl.includes('googleapis.com') ||
+    rawUrl.includes('workers.dev') ||
+    rawUrl.includes('alhikam-d1-proxy')
   );
 }
 
@@ -45,7 +47,9 @@ function isBypassRequest(url) {
     url.hostname.includes('supabase.co') ||
     url.hostname.includes('supabase.in') ||
     url.hostname.includes('firebase') ||
-    url.hostname.includes('googleapis.com')
+    url.hostname.includes('googleapis.com') ||
+    url.hostname.endsWith('.workers.dev') ||
+    url.hostname.includes('alhikam-d1-proxy')
   ) {
     return true;
   }

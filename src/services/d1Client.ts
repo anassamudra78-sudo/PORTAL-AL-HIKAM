@@ -105,7 +105,13 @@ export function getD1ProxyBaseUrl(): string {
     try {
       const parsed = new URL(raw);
       if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-        return raw;
+        const isPageHttps =
+          typeof window !== 'undefined' && window.location?.protocol === 'https:';
+        const isWorkersHost = parsed.hostname.toLowerCase().endsWith('.workers.dev');
+        if (parsed.protocol === 'http:' && (isPageHttps || isWorkersHost)) {
+          parsed.protocol = 'https:';
+        }
+        return parsed.origin.replace(/\/+$/, '');
       }
     } catch {
       // Fall back to default worker URL
@@ -144,9 +150,7 @@ export function clampD1Offset(rawOffset?: number): number {
 }
 
 function buildHeaders(hasJsonBody = false): Record<string, string> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-  };
+  const headers: Record<string, string> = {};
   const proxyKey = getD1ProxyKey();
   if (proxyKey) {
     headers['x-proxy-key'] = proxyKey;
@@ -304,11 +308,22 @@ async function fetchWithTimeout(
   timeoutMs = D1_PROXY_TIMEOUT_MS
 ): Promise<Response> {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  const originStack = new Error('d1Client.fetchWithTimeout origin').stack;
+  const timer = controller
+    ? setTimeout(() => {
+        console.warn('[d1Client ABORT]', {
+          method: (init.method ?? 'GET').toUpperCase(),
+          url,
+          timeoutMs,
+          originStack,
+          abortStack: new Error('d1Client.controller.abort').stack,
+        });
+        controller.abort();
+      }, timeoutMs)
+    : null;
   try {
     return await fetch(url, {
       ...init,
-      cache: 'no-store',
       ...(controller ? { signal: controller.signal } : {}),
     });
   } finally {

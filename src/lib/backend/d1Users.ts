@@ -79,7 +79,7 @@ export interface D1UsersQuery {
   q?: string;
 }
 
-const D1_USERS_TIMEOUT_MS = 4_000;
+const D1_USERS_TIMEOUT_MS = 10_000;
 const D1_USERS_PAGE_LIMIT = 200;
 const D1_USERS_MAX_PAGES = 20;
 const D1_USERS_CACHE_TTL_MS = 60_000;
@@ -118,8 +118,46 @@ function isSuccessStatus(status: number): boolean {
   return status === 200 || status === 201 || status === 204;
 }
 
+function buildD1UsersUrl(endpoint: string): string {
+  const base = getD1ProxyBaseUrl().replace(/\/+$/, '');
+  const normalizedPath = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  return `${base}${normalizedPath}`;
+}
+
+function formatD1UsersFetchError(
+  method: string,
+  url: string,
+  err: unknown,
+  hasProxyKey: boolean
+): string {
+  const errName =
+    err && typeof err === 'object' && 'name' in err && typeof (err as { name?: unknown }).name === 'string'
+      ? (err as { name: string }).name
+      : 'Error';
+  const rawMsg =
+    err instanceof Error && err.message
+      ? err.message
+      : String(err || 'Koneksi gagal');
+  const isAbort = errName === 'AbortError' || /abort|timeout|timed out/i.test(rawMsg);
+  const isMixedContent =
+    typeof window !== 'undefined' &&
+    window.location?.protocol === 'https:' &&
+    /^http:\/\//i.test(url);
+  const keyState = hasProxyKey ? 'terisi' : 'kosong';
+  if (isAbort) {
+    return `${method} ${url} — Timeout (>${Math.round(D1_USERS_TIMEOUT_MS / 1000)} detik) saat menghubungi Worker D1 (x-proxy-key=${keyState}).`;
+  }
+  if (isMixedContent) {
+    return `${method} ${url} — ${rawMsg} (diblokir mixed-content HTTP di halaman HTTPS; wajib HTTPS; x-proxy-key=${keyState}).`;
+  }
+  if (/failed to fetch|networkerror|load failed/i.test(rawMsg)) {
+    return `${method} ${url} — ${rawMsg} (kemungkinan preflight CORS/header ditolak Worker, offline/DNS, atau diblokir browser/ekstensi; x-proxy-key=${keyState}).`;
+  }
+  return `${method} ${url} — ${errName}: ${rawMsg} (x-proxy-key=${keyState}).`;
+}
+
 function buildHeaders(hasJsonBody = false): Record<string, string> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const headers: Record<string, string> = {};
   const proxyKey = getD1ProxyKey();
   if (proxyKey) {
     headers['x-proxy-key'] = proxyKey;
@@ -136,14 +174,37 @@ function buildHeaders(hasJsonBody = false): Record<string, string> {
 async function fetchWithTimeout(
   url: string,
   init: RequestInit,
-  timeoutMs = D1_USERS_TIMEOUT_MS
+  timeoutMs = D1_USERS_TIMEOUT_MS,
+  options?: { disableAbortSignal?: boolean; caller?: string }
 ): Promise<Response> {
+  const caller = options?.caller ?? 'd1Users';
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (options?.disableAbortSignal) {
+    console.info('[D1 USERS FETCH] signal dinonaktifkan sementara untuk diagnostik', {
+      method,
+      url,
+      caller,
+    });
+    return await fetch(url, init);
+  }
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  const originStack = new Error(`d1Users.fetchWithTimeout origin (${caller})`).stack;
+  const timer = controller
+    ? setTimeout(() => {
+        console.warn('[D1 USERS ABORT]', {
+          method,
+          url,
+          timeoutMs,
+          caller,
+          originStack,
+          abortStack: new Error('d1Users.controller.abort').stack,
+        });
+        controller.abort();
+      }, timeoutMs)
+    : null;
   try {
     return await fetch(url, {
       ...init,
-      cache: 'no-store',
       ...(controller ? { signal: controller.signal } : {}),
     });
   } finally {
@@ -451,9 +512,11 @@ export async function checkD1UsersHealth(): Promise<D1UsersHealthResult> {
     };
   }
 
-  const url = `${getD1ProxyBaseUrl()}/api/users?limit=1&offset=0`;
+  const url = buildD1UsersUrl('/api/users?limit=1&offset=0');
+  const reqHeaders = buildHeaders(false);
+  const hasProxyKey = Boolean(reqHeaders['x-proxy-key']);
   try {
-    const res = await fetchWithTimeout(url, { method: 'GET', headers: buildHeaders(false) });
+    const res = await fetchWithTimeout(url, { method: 'GET', headers: reqHeaders });
     if (!isSuccessStatus(res.status)) {
       const errText = await res.text().catch(() => res.statusText);
       return {
@@ -461,18 +524,20 @@ export async function checkD1UsersHealth(): Promise<D1UsersHealthResult> {
         available: true,
         hasUsers: false,
         status: res.status,
-        error: `Worker D1 /api/users HTTP ${res.status}: ${(errText || res.statusText).slice(0, 140)}`,
+        error: `GET ${url} HTTP ${res.status}: ${(errText || res.statusText).slice(0, 140)}`,
       };
     }
     const json = await res.json().catch(() => null);
     const list = extractRowsArray(json);
     return { ok: true, available: true, hasUsers: list.length > 0, status: res.status };
   } catch (err) {
+    const detail = formatD1UsersFetchError('GET', url, err, hasProxyKey);
+    console.error(`[D1 USERS HEALTH] ${detail}`);
     return {
       ok: false,
       available: true,
       hasUsers: false,
-      error: err instanceof Error ? err.message : 'Gagal terhubung ke Worker D1 /api/users.',
+      error: detail,
     };
   }
 }
@@ -481,7 +546,9 @@ export async function checkD1UsersHealth(): Promise<D1UsersHealthResult> {
  * Mengambil seluruh baris dari tabel D1 `users` (terpaginasi, cache TTL 60 detik, dedup in-flight).
  * Tidak pernah fallback ke Supabase maupun blob `portal_collections.users`.
  */
-export async function listD1Users(options: { forceRefresh?: boolean } = {}): Promise<D1UsersListResult> {
+export async function listD1Users(
+  options: { forceRefresh?: boolean; disableAbortSignal?: boolean; caller?: string } = {}
+): Promise<D1UsersListResult> {
   const forceRefresh = Boolean(options.forceRefresh);
   if (
     !forceRefresh &&
@@ -537,14 +604,26 @@ export async function listD1Users(options: { forceRefresh?: boolean } = {}): Pro
     let lastStatus = 200;
     let usePagination = true;
 
+    let lastRequestUrl = buildD1UsersUrl('/api/users');
+    const reqHeaders = buildHeaders(false);
+    const hasProxyKey = Boolean(reqHeaders['x-proxy-key']);
     try {
       for (let page = 0; page < D1_USERS_MAX_PAGES; page += 1) {
         const qs = usePagination
           ? `?limit=${D1_USERS_PAGE_LIMIT}&offset=${offset}`
           : '';
         const endpoint = `/api/users${qs}`;
-        const url = `${getD1ProxyBaseUrl()}${endpoint}`;
-        const res = await fetchWithTimeout(url, { method: 'GET', headers: buildHeaders(false) });
+        const url = buildD1UsersUrl(endpoint);
+        lastRequestUrl = url;
+        const res = await fetchWithTimeout(
+          url,
+          { method: 'GET', headers: reqHeaders },
+          D1_USERS_TIMEOUT_MS,
+          {
+            disableAbortSignal: options.disableAbortSignal,
+            caller: options.caller ?? 'listD1Users',
+          }
+        );
         lastStatus = res.status;
 
         if (page === 0 && res.status === 400 && usePagination) {
@@ -556,7 +635,7 @@ export async function listD1Users(options: { forceRefresh?: boolean } = {}): Pro
         if (!isSuccessStatus(res.status)) {
           const errText = await res.text().catch(() => res.statusText);
           const shortErr = (errText || res.statusText || 'HTTP error').replace(/\s+/g, ' ').slice(0, 140);
-          console.warn(`[D1 USERS GET] ${endpoint} | status=${res.status} | err=${shortErr}`);
+          console.warn(`[D1 USERS GET] ${url} | status=${res.status} | err=${shortErr}`);
           if (deduped.size > 0) break;
           return {
             ok: false,
@@ -564,7 +643,7 @@ export async function listD1Users(options: { forceRefresh?: boolean } = {}): Pro
             users: cachedUsersList?.users ?? [],
             fromCache: Boolean(cachedUsersList),
             status: res.status,
-            error: `Worker D1 /api/users HTTP ${res.status}: ${shortErr}`,
+            error: `GET ${url} HTTP ${res.status}: ${shortErr}`,
           };
         }
 
@@ -600,7 +679,8 @@ export async function listD1Users(options: { forceRefresh?: boolean } = {}): Pro
       cachedUsersList = { ts: Date.now(), users };
       return { ok: true, available: true, users, fromCache: false, status: lastStatus };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Koneksi ke tabel D1 users gagal.';
+      const msg = formatD1UsersFetchError('GET', lastRequestUrl, err, hasProxyKey);
+      console.error(`[D1 USERS GET] ${msg}`);
       return {
         ok: false,
         available: true,
@@ -623,7 +703,10 @@ export async function listD1Users(options: { forceRefresh?: boolean } = {}): Pro
  * Lookup terindeks langsung ke tabel D1 `users` (username / kode_akun / nis / santri_id / id).
  * Leading zero pada `nis` dan `kode_akun` selalu dikirim dan dibandingkan sebagai string.
  */
-export async function findD1UsersByQuery(query: D1UsersQuery): Promise<D1UsersListResult> {
+export async function findD1UsersByQuery(
+  query: D1UsersQuery,
+  options?: { disableAbortSignal?: boolean; caller?: string }
+): Promise<D1UsersListResult> {
   const nativeDb = resolveNativeD1Binding();
   if (nativeDb) {
     try {
@@ -706,23 +789,34 @@ export async function findD1UsersByQuery(query: D1UsersQuery): Promise<D1UsersLi
     query.id && params.size === 0
       ? `/api/users/${encodeURIComponent(asStringKeepLeadingZeros(query.id))}`
       : `/api/users${params.size > 0 ? `?${params.toString()}` : ''}`;
-  const url = `${getD1ProxyBaseUrl()}${endpoint}`;
+  const url = buildD1UsersUrl(endpoint);
+  const reqHeaders = buildHeaders(false);
+  const hasProxyKey = Boolean(reqHeaders['x-proxy-key']);
 
   try {
-    const res = await fetchWithTimeout(url, { method: 'GET', headers: buildHeaders(false) });
+    const res = await fetchWithTimeout(
+      url,
+      { method: 'GET', headers: reqHeaders },
+      D1_USERS_TIMEOUT_MS,
+      {
+        disableAbortSignal: options?.disableAbortSignal,
+        caller: options?.caller ?? 'findD1UsersByQuery',
+      }
+    );
     if (res.status === 404) {
       return { ok: true, available: true, users: [], fromCache: false, status: 404 };
     }
     if (!isSuccessStatus(res.status)) {
       const errText = await res.text().catch(() => res.statusText);
       const shortErr = (errText || res.statusText || 'HTTP error').replace(/\s+/g, ' ').slice(0, 140);
+      console.warn(`[D1 USERS LOOKUP] ${url} | status=${res.status} | err=${shortErr}`);
       return {
         ok: false,
         available: true,
         users: [],
         fromCache: false,
         status: res.status,
-        error: `Worker D1 ${endpoint} HTTP ${res.status}: ${shortErr}`,
+        error: `GET ${url} HTTP ${res.status}: ${shortErr}`,
       };
     }
     const json = await res.json().catch(() => null);
@@ -732,12 +826,14 @@ export async function findD1UsersByQuery(query: D1UsersQuery): Promise<D1UsersLi
     const filtered = parsed.filter((u) => matchesQueryClientSide(u, query));
     return { ok: true, available: true, users: filtered, fromCache: false, status: res.status };
   } catch (err) {
+    const detail = formatD1UsersFetchError('GET', url, err, hasProxyKey);
+    console.error(`[D1 USERS LOOKUP] ${detail}`);
     return {
       ok: false,
       available: true,
       users: [],
       fromCache: false,
-      error: err instanceof Error ? err.message : 'Gagal menghubungi Worker D1 /api/users.',
+      error: detail,
     };
   }
 }
@@ -781,13 +877,15 @@ export async function upsertD1User(
     };
   }
 
-  const url = `${getD1ProxyBaseUrl()}/api/users`;
+  const url = buildD1UsersUrl('/api/users');
+  const reqHeaders = buildHeaders(true);
+  const hasProxyKey = Boolean(reqHeaders['x-proxy-key']);
   try {
     const res = await fetchWithTimeout(
       url,
       {
         method: 'POST',
-        headers: buildHeaders(true),
+        headers: reqHeaders,
         body: JSON.stringify(row),
       },
       options?.timeoutMs ?? D1_USERS_TIMEOUT_MS
@@ -799,7 +897,7 @@ export async function upsertD1User(
         ok: false,
         available: true,
         status: res.status,
-        error: `Worker D1 POST /api/users HTTP ${res.status}: ${shortErr}`,
+        error: `POST ${url} HTTP ${res.status}: ${shortErr}`,
       };
     }
     invalidateD1UsersCache();
@@ -807,10 +905,12 @@ export async function upsertD1User(
     const returned = extractRowsArray(json).map(fromD1UserRow).find(Boolean) ?? fromD1UserRow(row) ?? user;
     return { ok: true, available: true, user: returned, status: res.status };
   } catch (err) {
+    const detail = formatD1UsersFetchError('POST', url, err, hasProxyKey);
+    console.error(`[D1 USERS POST] ${detail}`);
     return {
       ok: false,
       available: true,
-      error: err instanceof Error ? err.message : 'Gagal menyimpan akun ke Worker D1 /api/users.',
+      error: detail,
     };
   }
 }
@@ -901,13 +1001,15 @@ export async function patchD1User(
     if (patch.lastLoginAt !== undefined) patchPayload.last_login_at = patch.lastLoginAt || null;
   }
 
-  const url = `${getD1ProxyBaseUrl()}/api/users/${encodeURIComponent(cleanId)}`;
+  const url = buildD1UsersUrl(`/api/users/${encodeURIComponent(cleanId)}`);
+  const reqHeaders = buildHeaders(true);
+  const hasProxyKey = Boolean(reqHeaders['x-proxy-key']);
   try {
     const res = await fetchWithTimeout(
       url,
       {
         method: 'PATCH',
-        headers: buildHeaders(true),
+        headers: reqHeaders,
         body: JSON.stringify(patchPayload),
       },
       options?.timeoutMs ?? D1_USERS_TIMEOUT_MS
@@ -922,7 +1024,7 @@ export async function patchD1User(
         ok: false,
         available: true,
         status: res.status,
-        error: `Worker D1 PATCH /api/users/${cleanId} HTTP ${res.status}: ${shortErr}`,
+        error: `PATCH ${url} HTTP ${res.status}: ${shortErr}`,
       };
     }
     invalidateD1UsersCache();
@@ -930,10 +1032,12 @@ export async function patchD1User(
     const returned = extractRowsArray(json).map(fromD1UserRow).find(Boolean) ?? mergedSource ?? undefined;
     return { ok: true, available: true, user: returned, status: res.status };
   } catch (err) {
+    const detail = formatD1UsersFetchError('PATCH', url, err, hasProxyKey);
+    console.error(`[D1 USERS PATCH] ${detail}`);
     return {
       ok: false,
       available: true,
-      error: err instanceof Error ? err.message : 'Gagal memperbarui akun di Worker D1 /api/users.',
+      error: detail,
     };
   }
 }
@@ -970,11 +1074,13 @@ export async function deleteD1User(userId: string): Promise<D1UserWriteResult> {
     };
   }
 
-  const url = `${getD1ProxyBaseUrl()}/api/users/${encodeURIComponent(cleanId)}`;
+  const url = buildD1UsersUrl(`/api/users/${encodeURIComponent(cleanId)}`);
+  const reqHeaders = buildHeaders(false);
+  const hasProxyKey = Boolean(reqHeaders['x-proxy-key']);
   try {
     const res = await fetchWithTimeout(url, {
       method: 'DELETE',
-      headers: buildHeaders(false),
+      headers: reqHeaders,
     });
     if (!isSuccessStatus(res.status)) {
       const errText = await res.text().catch(() => res.statusText);
@@ -983,16 +1089,18 @@ export async function deleteD1User(userId: string): Promise<D1UserWriteResult> {
         ok: false,
         available: true,
         status: res.status,
-        error: `Worker D1 DELETE /api/users/${cleanId} HTTP ${res.status}: ${shortErr}`,
+        error: `DELETE ${url} HTTP ${res.status}: ${shortErr}`,
       };
     }
     invalidateD1UsersCache();
     return { ok: true, available: true, status: res.status };
   } catch (err) {
+    const detail = formatD1UsersFetchError('DELETE', url, err, hasProxyKey);
+    console.error(`[D1 USERS DELETE] ${detail}`);
     return {
       ok: false,
       available: true,
-      error: err instanceof Error ? err.message : 'Gagal menghapus akun di Worker D1 /api/users.',
+      error: detail,
     };
   }
 }
