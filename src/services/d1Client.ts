@@ -13,7 +13,7 @@
 export const DEFAULT_D1_PROXY_URL = 'https://alhikam-d1-proxy.anassamudra78.workers.dev';
 export const D1_PROXY_DEFAULT_LIMIT = 50;
 export const D1_PROXY_MAX_LIMIT = 100;
-export const D1_PROXY_TIMEOUT_MS = 4_000;
+export const D1_PROXY_TIMEOUT_MS = 10_000;
 export const D1_PHOTO_SAVE_TIMEOUT_MS = 20_000;
 export const D1_CACHE_TTL_MS = 60_000; // 1 menit TTL singkat
 
@@ -1002,8 +1002,15 @@ export async function fetchD1Collections(keys?: string[]): Promise<D1Collections
     );
     return { ok: true, rows, status: res.status };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Koneksi D1 collections gagal.';
-    const shortErr = msg.replace(/\s+/g, ' ').slice(0, 120);
+    const isAbort =
+      (err && typeof err === 'object' && 'name' in err && (err as { name?: unknown }).name === 'AbortError') ||
+      (err instanceof Error && /abort|timeout|timed out/i.test(err.message));
+    const msg = isAbort
+      ? `Timeout (>${Math.round(D1_PROXY_TIMEOUT_MS / 1000)} detik) saat GET ${diagEndpoint}`
+      : err instanceof Error
+      ? err.message
+      : 'Koneksi D1 collections gagal.';
+    const shortErr = msg.replace(/\s+/g, ' ').slice(0, 140);
     console.warn(
       `[D1 GET] ${diagEndpoint} | status=ERR | rows=0 | proxyKey=${hasProxyKey ? 'yes' : 'no'} | err=${shortErr}`
     );
@@ -1096,8 +1103,15 @@ export async function fetchD1CollectionByKey(key: string): Promise<D1CollectionS
       status: res.status,
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Koneksi D1 collection gagal.';
-    const shortErr = msg.replace(/\s+/g, ' ').slice(0, 120);
+    const isAbort =
+      (err && typeof err === 'object' && 'name' in err && (err as { name?: unknown }).name === 'AbortError') ||
+      (err instanceof Error && /abort|timeout|timed out/i.test(err.message));
+    const msg = isAbort
+      ? `Timeout (>${Math.round(D1_PROXY_TIMEOUT_MS / 1000)} detik) saat GET ${diagEndpoint}`
+      : err instanceof Error
+      ? err.message
+      : 'Koneksi D1 collection gagal.';
+    const shortErr = msg.replace(/\s+/g, ' ').slice(0, 140);
     console.warn(
       `[D1 GET] ${diagEndpoint} | status=ERR | rows=0 | proxyKey=${hasProxyKey ? 'yes' : 'no'} | err=${shortErr}`
     );

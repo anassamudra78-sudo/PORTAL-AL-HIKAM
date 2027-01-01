@@ -13,6 +13,14 @@ import {
 
 const SANTRI_BUCKET = 'foto-santri';
 
+function isSupabaseStorageEnabled(): boolean {
+  const flag =
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? String(import.meta.env.VITE_ENABLE_SUPABASE_STORAGE ?? '')
+      : '';
+  return flag.trim().toLowerCase() === 'true';
+}
+
 export async function compressImageToJpegBlob(
   file: File,
   maxSide = 220,
@@ -66,8 +74,8 @@ export async function uploadSantriPhoto(
   const { blob, dataUrl } = await compressImageToJpegBlob(file, 200, 0.75);
   const sizeKb = Math.max(1, Math.round(blob.size / 1024));
 
-  // Jika Supabase sedang diblokir HTTP 402 / kuota, langsung fallback ke base64 inline JPEG
-  if (isSupabasePaymentBlocked()) {
+  // Default satu pintu D1: jangan hubungi Supabase Storage kecuali opt-in eksplisit.
+  if (!isSupabaseStorageEnabled() || isSupabasePaymentBlocked()) {
     return { url: dataUrl, storageMode: 'inline-compressed', sizeKb };
   }
 
@@ -273,8 +281,8 @@ export async function uploadCroppedProfileAvatar(
   const { blob, dataUrl } = compacted;
   const sizeKb = Math.max(1, Math.round(blob.size / 1024));
 
-  // Jika Supabase sedang diblokir HTTP 402 / kuota, langsung fallback ke base64 inline JPEG
-  if (isSupabasePaymentBlocked()) {
+  // Default satu pintu D1: jangan hubungi Supabase Storage kecuali opt-in eksplisit.
+  if (!isSupabaseStorageEnabled() || isSupabasePaymentBlocked()) {
     return { url: dataUrl, storageMode: 'inline-compressed', sizeKb };
   }
 

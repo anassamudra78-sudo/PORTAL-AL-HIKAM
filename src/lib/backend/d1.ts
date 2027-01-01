@@ -50,7 +50,7 @@ export interface D1WriteResult {
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const D1_TIMEOUT_MS = 4_000;
+const D1_TIMEOUT_MS = 10_000;
 const D1_LAPORAN_PAGE_LIMIT = 1_000;
 const D1_LAPORAN_MAX_PAGES = 20;
 const D1_SUSPECTED_DEFAULT_LIMITS = new Set([50, 100, 200, 250, 500, D1_LAPORAN_PAGE_LIMIT]);

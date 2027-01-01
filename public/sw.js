@@ -1,8 +1,7 @@
-const CACHE_NAME = 'alhikam-pwa-v14-__SW_BUILD_VERSION__';
+const CACHE_NAME = 'alhikam-pwa-v15-__SW_BUILD_VERSION__';
 const APP_SHELL_URLS = [
   '/',
   '/index.html',
-  '/manifest.json',
   '/logo-alhikam.png',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
@@ -122,12 +121,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Jangan pernah cache file Service Worker itu sendiri maupun Service Worker FCM
+  // Jangan pernah cache file Service Worker maupun manifest agar perubahan orientasi/PWA langsung terbaca
   if (
     url.pathname === '/sw.js' ||
     url.pathname.endsWith('/sw.js') ||
     url.pathname === '/firebase-messaging-sw.js' ||
-    url.pathname.endsWith('/firebase-messaging-sw.js')
+    url.pathname.endsWith('/firebase-messaging-sw.js') ||
+    url.pathname === '/manifest.json' ||
+    url.pathname.endsWith('/manifest.json')
   ) {
     return;
   }

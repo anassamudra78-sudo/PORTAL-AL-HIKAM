@@ -125,7 +125,6 @@ import {
   generateSantriUsername,
   getStore,
   getStoreSessionEpoch,
-  getSupabaseReadError,
   getSupabaseReadStatus,
   hasPengurusCapability,
   inFlightWriteKeys,
@@ -915,10 +914,10 @@ export async function handleAuthPublicRoutes<T>(
   }
 
   if (method === 'POST' && route === '/auth/setup-passcode') {
-    const readError = getSupabaseReadError();
-    if (readError !== null && isD1UsersAvailable()) {
+    const health = await checkD1UsersHealth();
+    if (!health.ok && isD1UsersAvailable()) {
       throw new BackendHttpError(
-        `Gagal membaca tabel users Cloudflare D1: ${readError}`,
+        `Gagal membaca tabel users Cloudflare D1: ${health.error || 'Koneksi tidak tersedia.'}`,
         503
       );
     }
@@ -1102,15 +1101,6 @@ export async function handleAuthPublicRoutes<T>(
       if (lastRefreshError) {
         throwD1RefreshError(lastRefreshError);
       }
-      const readError = getSupabaseReadError();
-      if (readError !== null && isD1UsersAvailable() && store.users.length <= 1) {
-        console.warn('[Staf Login D1] Memakai supabaseReadError dari request sebelumnya:', {
-          identifier,
-          readError,
-          storeUsersCount: store.users.length,
-        });
-        throwD1RefreshError(readError);
-      }
       const fail = recordFailedLogin(rateKey);
       addAuditLog(store, {
         aksi: 'LOGIN_GAGAL',
@@ -1153,13 +1143,8 @@ export async function handleAuthPublicRoutes<T>(
       }
     }
     if (!effectiveHash) {
-      const readError = lastRefreshError ?? getSupabaseReadError();
-      if (readError !== null && isD1UsersAvailable()) {
-        console.warn('[Staf Login D1] effectiveHash kosong; error dari:', {
-          source: lastRefreshError ? 'lastRefreshError' : 'supabaseReadError',
-          readError,
-        });
-        throwD1RefreshError(readError);
+      if (lastRefreshError !== null && isD1UsersAvailable()) {
+        throwD1RefreshError(lastRefreshError);
       }
       throw new BackendHttpError(
         'Kata sandi akun ini belum diatur di database (password_hash kosong). Silakan hubungi administrator.',
