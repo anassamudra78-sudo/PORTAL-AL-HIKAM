@@ -29,6 +29,8 @@ import type {
   UserAccount,
 } from '../../shared/types';
 import { apiRequest, deleteSantriFaceByStaff, enrollSantriFaceByStaff } from '../../lib/api';
+import { invalidateD1Cache, verifyPulanganReturnedInD1 } from '../../services/d1Client';
+import { triggerBackgroundSync } from '../../lib/syncVersions';
 import {
   extractFaceCaptureFromVideo,
   getNormalizedSamplesForSantri,
@@ -1555,16 +1557,33 @@ export function PosGerbangTerminal({
           return [nextEntry, ...prev].slice(0, 5);
         });
 
+        invalidateD1Cache('pulangan');
         void onReload().catch(() => undefined);
+        void triggerBackgroundSync('verify-checkin');
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Gagal memproses pencatatan kembali.';
-        // Jika tiket sudah selesai di server, kunci lokal supaya tidak memicu ulang terus-menerus
+        // Jangan langsung mengunci tiket saat 409 ("sudah selesai"/"terkunci"):
+        // verifikasi langsung ke D1 terlebih dahulu agar retry tetap bisa berjalan bila D1 belum kembali.
         if (msg.toLowerCase().includes('sudah selesai') || msg.toLowerCase().includes('terkunci')) {
-          closedPermitIdsRef.current.add(permit.id);
-          recordDailyDedupKey(dedupStorageKey, dedupKey);
-          setClosedPermitIds((prev) => (prev.includes(permit.id) ? prev : [...prev, permit.id]));
-          santriCooldownUntilRef.current.set(permit.santriId, Date.now() + 10000);
-          void onReload().catch(() => undefined);
+          const d1Check = await verifyPulanganReturnedInD1(permit.id);
+          if (d1Check.checked && d1Check.returned) {
+            closedPermitIdsRef.current.add(permit.id);
+            recordDailyDedupKey(dedupStorageKey, dedupKey);
+            setClosedPermitIds((prev) => (prev.includes(permit.id) ? prev : [...prev, permit.id]));
+            santriCooldownUntilRef.current.set(permit.santriId, Date.now() + 10000);
+            invalidateD1Cache('pulangan');
+            void onReload().catch(() => undefined);
+          } else {
+            playGateTone('error');
+            setScanBanner({
+              tone: 'error',
+              text: d1Check.checked
+                ? `Status ${permit.namaSantri} di server D1 belum tercatat kembali. Cache lokal telah disegarkan — silakan tekan Konfirmasi Kembali ulang.`
+                : `Status kembali ${permit.namaSantri} belum dapat diverifikasi di D1 (${d1Check.error || 'koneksi gagal'}). Silakan coba ulang.`,
+            });
+            invalidateD1Cache('pulangan');
+            void onReload().catch(() => undefined);
+          }
         } else if (isRetryableNetworkError(err)) {
           const currentQueue = readRetryQueue(retryQueueKey);
           if (!currentQueue.some((q) => q.dedupKey === dedupKey)) {
@@ -3414,7 +3433,11 @@ export function PosGerbangTerminal({
                     </span>
                   </h2>
                   <span className="text-[11px] font-mono text-[#F4D87A] tabular-nums">
-                    {displayedActivePermits.length} santri
+                    {gateMode === 'liburan'
+                      ? displayedActivePermits.length !== liburanCounters.belumKembali
+                        ? `${liburanCounters.belumKembali} santri · ${displayedActivePermits.length} tiket`
+                        : `${liburanCounters.belumKembali} santri`
+                      : `${displayedActivePermits.length} santri`}
                   </span>
                 </div>
 

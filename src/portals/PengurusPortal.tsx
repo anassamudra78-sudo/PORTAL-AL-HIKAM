@@ -814,7 +814,8 @@ export function PengurusPortal({
     return () => window.clearTimeout(capTimer);
   }, [loading]);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (options?: { forceRefresh?: boolean }) => {
+    const forceRefreshGate = Boolean(options?.forceRefresh);
     if (isLoadingDataRef.current) return;
     isLoadingDataRef.current = true;
     if (!hasLoadedRef.current) {
@@ -828,7 +829,9 @@ export function PengurusPortal({
         apiRequest<{ daerah: DaerahAsramaRecord[]; kamar: KamarAsramaRecord[] }>(
           '/api/asrama-kamar'
         ),
-        apiRequest<{ data: PerizinanRecord[] }>('/api/perizinan'),
+        apiRequest<{ data: PerizinanRecord[] }>(
+          forceRefreshGate ? '/api/perizinan?refresh=1' : '/api/perizinan'
+        ),
         apiRequest<{ data: KedisiplinanRecord[] }>('/api/kedisiplinan'),
         apiRequest<{
           tagihan: TagihanRecord[];
@@ -839,7 +842,9 @@ export function PengurusPortal({
           `/api/kas-santri?periode=${encodeURIComponent(kasSantriPeriode)}`
         ),
         apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman?portalRole=pengurus'),
-        apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang'),
+        apiRequest<PemantauanPulangSummary>(
+          forceRefreshGate ? '/api/pemantauan-pulang?refresh=1' : '/api/pemantauan-pulang'
+        ),
         apiRequest<MonitoringLiburanResponse>(
           `/api/liburan/monitoring?${new URLSearchParams({
             refresh: '1',
@@ -1147,6 +1152,8 @@ export function PengurusPortal({
       }
     }
   }, [kasSantriPeriode, cacheKey, swrCache]);
+
+  const handleReloadAfterGate = useCallback(() => loadData({ forceRefresh: true }), [loadData]);
 
   useEffect(() => {
     void loadData();
@@ -2974,7 +2981,7 @@ export function PengurusPortal({
                 }
                 compactLayout
                 flowMode="pengurus"
-                onReload={loadData}
+                onReload={handleReloadAfterGate}
               />
             </div>
           )}

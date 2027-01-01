@@ -1319,6 +1319,11 @@ export function applyRowsToStoreState(
       state.modeLiburan = parsedData as ModeLiburanConfig;
       modeLiburanHydratedFromD1 = true;
       writeModeLiburanCache(state.modeLiburan);
+    } else if (key === 'perizinan') {
+      // Cegah dual-source overwrite: saat D1 proxy aktif, sumber utama perizinan adalah tabel `pulangan` D1.
+      if (!isD1ProxyConfigured() && parsedData != null) {
+        state.perizinan = parsedData as PerizinanRecord[];
+      }
     } else if ((COLLECTION_KEYS as readonly string[]).includes(key) && parsedData != null) {
       (state as unknown as Record<string, unknown>)[key] = parsedData;
     } else if (key === 'spp' && !seenKeys.has('tagihan') && Array.isArray(parsedData)) {
@@ -1688,6 +1693,34 @@ export async function syncPortalCollectionsFromSupabase(
   activeFullSyncResultPromise = syncPromise;
   activeFullSyncPromise = syncPromise;
   return syncPromise;
+}
+
+export function isModuleWriteInFlight(moduleName: string): boolean {
+  const key = (moduleName || '').trim();
+  if (!key) return false;
+  if (inFlightWriteKeys.has(key)) return true;
+  if (key === 'pulangan') return inFlightWriteKeys.has('perizinan');
+  if (key === 'perizinan') return inFlightWriteKeys.has('pulangan');
+  if (key === 'keuangan') {
+    return (
+      inFlightWriteKeys.has('tagihan') ||
+      inFlightWriteKeys.has('kas') ||
+      inFlightWriteKeys.has('kasSantri')
+    );
+  }
+  if (key === 'laporan_liburan') return inFlightWriteKeys.has('laporanKegiatanRumah');
+  if (key === 'mode_liburan') return inFlightWriteKeys.has('modeLiburan');
+  return false;
+}
+
+export async function refreshPortalModulesFromD1(
+  keys: string[],
+  forceRefresh = true
+): Promise<{ ok: boolean; rowCount: number; error?: string; status?: number }> {
+  const state = await getStore();
+  return refreshCollectionsFromSupabase(state, keys, false, forceRefresh, {
+    caller: 'syncVersions',
+  });
 }
 
 export async function getRealtimeCollectionSnapshot(): Promise<{

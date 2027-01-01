@@ -8,6 +8,11 @@ import {
   syncStoreFromLocalStorage,
 } from './portalBackend';
 import { notifyPortalDataMutated } from './portalSwrCache';
+import {
+  isSyncVersionsSupported,
+  startSyncVersionsPolling,
+  triggerBackgroundSync,
+} from './syncVersions';
 
 export interface PortalRealtimeCallbacks {
   onNewPengumuman?: (items: PengumumanRecord[]) => void;
@@ -132,11 +137,17 @@ export function startPortalRealtimeSubscription(
   const triggerBackgroundD1Sync = () => {
     if (disposed || !isD1ProxyConfigured()) return;
     if (document.visibilityState !== 'visible') return;
+    if (isSyncVersionsSupported()) {
+      void triggerBackgroundSync('realtime-event');
+      return;
+    }
     const now = Date.now();
     if (now - lastBgSyncAt < BACKGROUND_D1_SYNC_COOLDOWN_MS) return;
     lastBgSyncAt = now;
     void syncPortalCollectionsFromSupabase(false);
   };
+
+  const stopSyncPolling = startSyncVersionsPolling();
 
   window.addEventListener('storage', onStorageSync);
   window.addEventListener('online', triggerBackgroundD1Sync);
@@ -144,6 +155,7 @@ export function startPortalRealtimeSubscription(
 
   return () => {
     disposed = true;
+    stopSyncPolling();
     window.removeEventListener('storage', onStorageSync);
     window.removeEventListener('online', triggerBackgroundD1Sync);
     document.removeEventListener('visibilitychange', triggerBackgroundD1Sync);

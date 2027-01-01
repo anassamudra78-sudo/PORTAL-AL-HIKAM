@@ -37,6 +37,8 @@ export {
   getRealtimeCollectionSnapshot,
   applyRealtimeCollectionRow,
   syncStoreFromLocalStorage,
+  isModuleWriteInFlight,
+  refreshPortalModulesFromD1,
 } from './backend/core';
 
 export async function dispatchPortalRequest<T>(

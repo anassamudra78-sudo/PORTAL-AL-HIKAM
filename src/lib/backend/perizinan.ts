@@ -16,9 +16,11 @@ import {
   createPulanganD1,
   fetchAllPulanganD1Pages,
   flushD1PendingQueue,
+  invalidateD1Cache,
   isD1ProxyConfigured,
   listPulanganD1,
   updatePulanganD1,
+  verifyPulanganReturnedInD1,
 } from '../../services/d1Client';
 import { getJakartaNowIso, type PortalStoreState } from '../defaultSeedData';
 import { normalizeRefId } from '../../shared/relations';
@@ -45,6 +47,7 @@ import {
   persistOrLocalFallbackOn402,
   refreshAllFromSupabaseIfStale,
   requireRole,
+  restoreCollectionSnapshot,
   syncStoreFromLocalStorage,
   writeStateToLocalStorage,
 } from './core';
@@ -908,15 +911,44 @@ export async function handlePerizinanRoutes<T>(
         403
       );
     }
-    if (
+    const localLooksReturned =
       izin.status === 'kembali_tepat_waktu' ||
       izin.status === 'kembali_terlambat' ||
-      izin.waktuKembaliAktual
-    ) {
-      throw new BackendHttpError(
-        'Izin ini sudah selesai dicatat kembali. Waktu kembali pertama terkunci.',
-        409
-      );
+      Boolean(izin.waktuKembaliAktual);
+    if (localLooksReturned) {
+      if (isD1ProxyConfigured()) {
+        const d1Check = await verifyPulanganReturnedInD1(id);
+        if (d1Check.checked && !d1Check.returned) {
+          // Data lokal stale: di D1 belum tercatat kembali, izinkan retry check-in!
+          izin.status = 'sedang_keluar';
+          izin.waktuKembaliAktual = null;
+          izin.keterlambatanMenit = 0;
+          izin.metodeVerifikasiKembali = null;
+          izin.petugasKembali = null;
+          izin.alasanManualKembali = null;
+          writeStateToLocalStorage(store);
+        } else {
+          if (d1Check.checked && d1Check.returned && d1Check.waktuKembaliAktual) {
+            izin.waktuKembaliAktual = d1Check.waktuKembaliAktual;
+            if (
+              d1Check.status === 'kembali_tepat_waktu' ||
+              d1Check.status === 'kembali_terlambat'
+            ) {
+              izin.status = d1Check.status;
+            }
+            writeStateToLocalStorage(store);
+          }
+          throw new BackendHttpError(
+            'Izin ini sudah selesai dicatat kembali. Waktu kembali pertama terkunci.',
+            409
+          );
+        }
+      } else {
+        throw new BackendHttpError(
+          'Izin ini sudah selesai dicatat kembali. Waktu kembali pertama terkunci.',
+          409
+        );
+      }
     }
     if (izin.status !== 'sedang_keluar') {
       throw new BackendHttpError(
@@ -1028,8 +1060,17 @@ export async function handlePerizinanRoutes<T>(
     });
 
     if (isD1ProxyConfigured()) {
+      const d1Write = await updatePulanganD1(izin as unknown as Record<string, unknown>);
+      if (!d1Write.ok) {
+        restoreCollectionSnapshot(store, snapshotCheckin);
+        writeStateToLocalStorage(store);
+        throw new BackendHttpError(
+          `Gagal menyimpan status kembali ke Cloudflare D1: ${d1Write.error || 'koneksi gagal'}. Silakan coba lagi.`,
+          d1Write.queued ? 503 : 502
+        );
+      }
+      invalidateD1Cache('pulangan');
       writeStateToLocalStorage(store);
-      void updatePulanganD1(izin as unknown as Record<string, unknown>);
     } else {
       await persistOrLocalFallbackOn402(
         store,

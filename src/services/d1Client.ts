@@ -1411,3 +1411,151 @@ export async function deleteD1FcmToken(
   }
 }
 
+// =========================================================================
+// PUBLIC API — SYNC VERSIONS & LIVE RETURN VERIFICATION
+// =========================================================================
+
+export interface D1SyncVersionEntry {
+  version: number;
+  updated_at: string;
+}
+
+export interface D1SyncVersionsResult {
+  ok: boolean;
+  supported: boolean;
+  versions: Record<string, D1SyncVersionEntry>;
+  serverTime?: string;
+  status?: number;
+  error?: string;
+}
+
+/**
+ * GET /api/sync/versions
+ * Mengecek versi modul secara ringan agar perangkat lain hanya menarik ulang modul yang berubah.
+ * Fail-safe: bila Worker eksternal belum memasang route ini (HTTP 404/405), mengembalikan `supported: false` tanpa error.
+ */
+export async function fetchD1SyncVersions(): Promise<D1SyncVersionsResult> {
+  if (!isD1ProxyConfigured()) {
+    return { ok: false, supported: false, versions: {}, error: 'VITE_PROXY_KEY belum dikonfigurasi.' };
+  }
+  const url = `${getD1ProxyBaseUrl()}/api/sync/versions`;
+  try {
+    const res = await fetchWithTimeout(url, {
+      method: 'GET',
+      headers: buildHeaders(false),
+    });
+    if (res.status === 404 || res.status === 405) {
+      return { ok: false, supported: false, versions: {}, status: res.status };
+    }
+    if (!isSuccessHttpStatus(res.status)) {
+      return {
+        ok: false,
+        supported: true,
+        versions: {},
+        status: res.status,
+        error: `HTTP ${res.status}`,
+      };
+    }
+    const json = (await res.json().catch(() => null)) as
+      | { ok?: boolean; server_time?: string; versions?: Record<string, unknown> }
+      | null;
+    const rawVersions = json && typeof json === 'object' && json.versions && typeof json.versions === 'object'
+      ? json.versions
+      : {};
+    const versions: Record<string, D1SyncVersionEntry> = {};
+    for (const [mod, entry] of Object.entries(rawVersions)) {
+      if (entry && typeof entry === 'object') {
+        const rec = entry as { version?: unknown; updated_at?: unknown };
+        versions[mod] = {
+          version: Number(rec.version) || 0,
+          updated_at: typeof rec.updated_at === 'string' ? rec.updated_at : '',
+        };
+      } else if (typeof entry === 'number' || typeof entry === 'string') {
+        versions[mod] = {
+          version: Number(entry) || 0,
+          updated_at: typeof entry === 'string' ? entry : '',
+        };
+      }
+    }
+    return {
+      ok: true,
+      supported: true,
+      versions,
+      serverTime: typeof json?.server_time === 'string' ? json.server_time : undefined,
+      status: res.status,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Gagal memeriksa versi sinkronisasi D1.';
+    return { ok: false, supported: true, versions: {}, error: msg };
+  }
+}
+
+export interface D1PulanganReturnCheckResult {
+  checked: boolean;
+  found: boolean;
+  returned: boolean;
+  status?: string;
+  waktuKembaliAktual?: string | null;
+  row?: Record<string, unknown>;
+  error?: string;
+}
+
+/**
+ * Memverifikasi langsung ke Cloudflare D1 (`GET /api/pulangan` dengan forceRefresh=true)
+ * apakah tiket izin benar-benar sudah berstatus kembali sebelum mengunci HTTP 409 / UI.
+ */
+export async function verifyPulanganReturnedInD1(
+  permitId: string
+): Promise<D1PulanganReturnCheckResult> {
+  const cleanId = (permitId || '').trim();
+  if (!cleanId || !isD1ProxyConfigured()) {
+    return { checked: false, found: false, returned: false, error: 'D1 tidak aktif atau ID kosong.' };
+  }
+  try {
+    const res = await fetchAllPulanganD1Pages<Record<string, unknown>>({
+      forceRefresh: true,
+    });
+    if (!res.ok) {
+      return {
+        checked: false,
+        found: false,
+        returned: false,
+        error: res.error || 'Gagal membaca data pulangan dari D1.',
+      };
+    }
+    const row = res.data.find((item) => {
+      const id = String(item.id ?? '').trim();
+      const kode = String(item.kodeIzin ?? item.kode_izin ?? '').trim();
+      return id === cleanId || (kode && kode === cleanId);
+    });
+    if (!row) {
+      return { checked: true, found: false, returned: false };
+    }
+    const status = String(row.status ?? '').trim().toLowerCase();
+    const waktuKembaliRaw = row.waktuKembaliAktual ?? row.waktu_kembali_aktual ?? null;
+    const waktuKembaliAktual =
+      typeof waktuKembaliRaw === 'string' && waktuKembaliRaw.trim()
+        ? waktuKembaliRaw.trim()
+        : null;
+    const returned =
+      status === 'kembali_tepat_waktu' ||
+      status === 'kembali_terlambat' ||
+      status === 'kembali' ||
+      Boolean(waktuKembaliAktual);
+    return {
+      checked: true,
+      found: true,
+      returned,
+      status,
+      waktuKembaliAktual,
+      row,
+    };
+  } catch (err) {
+    return {
+      checked: false,
+      found: false,
+      returned: false,
+      error: err instanceof Error ? err.message : 'Gagal memverifikasi status kembali di D1.',
+    };
+  }
+}
