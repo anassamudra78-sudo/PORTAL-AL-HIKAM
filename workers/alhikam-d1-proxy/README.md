@@ -8,6 +8,8 @@ Di file utama Worker (`src/index.ts`), panggil `handleUsersRoute` sebelum fallba
 
 ```ts
 import { handleUsersRoute, type UsersWorkerEnv } from './usersRoutes';
+import { handleSantriPulanganRoute } from './santriPulanganRoutes';
+import { handleSyncVersionsRoute } from './syncVersionsRoutes';
 
 export default {
   async fetch(request: Request, env: UsersWorkerEnv): Promise<Response> {
@@ -16,7 +18,13 @@ export default {
     const usersResponse = await handleUsersRoute(request, env, url);
     if (usersResponse) return usersResponse;
 
-    // ... route existing (/api/collections, /api/laporan-liburan, /api/santri, /api/pulangan, /api/fcm-tokens)
+    const santriPulanganResponse = await handleSantriPulanganRoute(request, env, url);
+    if (santriPulanganResponse) return santriPulanganResponse;
+
+    const syncVersionsResponse = await handleSyncVersionsRoute(request, env, url);
+    if (syncVersionsResponse) return syncVersionsResponse;
+
+    // ... route existing (/api/collections, /api/laporan-liburan, /api/fcm-tokens)
     return new Response(JSON.stringify({ error: 'Not Found' }), {
       status: 404,
       headers: { 'Content-Type': 'application/json' },
