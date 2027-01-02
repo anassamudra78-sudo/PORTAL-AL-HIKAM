@@ -115,14 +115,22 @@ export function clearOperationalCachesKeepSession(): void {
 export interface ReleaseSyncResult {
   ok: boolean;
   skipped?: boolean;
+  warning?: string;
   error?: string;
+}
+
+function isMissingD1TableError(message?: string): boolean {
+  if (!message) return false;
+  return /no such table:/i.test(message);
 }
 
 let inFlightReleaseSyncPromise: Promise<ReleaseSyncResult> | null = null;
 
 /**
  * Menjalankan sinkronisasi rilis satu kali dari Cloudflare D1.
- * Hanya menandai `APP_BUILD_VERSION` selesai jika fetch pertama ke D1 benar-benar berhasil.
+ * - `portal_collections` wajib sukses agar data rilis terbaru benar-benar terambil.
+ * - Bila tabel relasional `santri`/`pulangan` belum dibuat di D1 (`no such table:`),
+ *   rilis tidak mengunci seluruh aplikasi dan mengembalikan `warning` non-blocking.
  */
 export async function performInitialReleaseSyncFromD1(): Promise<ReleaseSyncResult> {
   if (typeof window === 'undefined' || !isD1ProxyConfigured()) {
@@ -136,35 +144,74 @@ export async function performInitialReleaseSyncFromD1(): Promise<ReleaseSyncResu
   inFlightReleaseSyncPromise = (async (): Promise<ReleaseSyncResult> => {
     clearOperationalCachesKeepSession();
 
-    try {
-      const [santriRes, pulanganRes, collectionsRes] = await Promise.all([
+    const runOnce = async () =>
+      Promise.all([
         fetchAllSantriD1Pages({ forceRefresh: true }),
         fetchAllPulanganD1Pages({ forceRefresh: true }),
         syncPortalCollectionsFromSupabase(true),
       ]);
 
-      const failures: string[] = [];
-      if (!santriRes.ok) {
-        failures.push(`santri (${santriRes.error || 'gagal'})`);
-      }
-      if (!pulanganRes.ok) {
-        failures.push(`pulangan (${pulanganRes.error || 'gagal'})`);
-      }
-      if (!collectionsRes.ok) {
-        failures.push(`koleksi (${collectionsRes.error || 'gagal'})`);
+    try {
+      let [santriRes, pulanganRes, collectionsRes] = await runOnce();
+
+      // 1x retry otomatis hanya bila kegagalan bersifat jaringan/sementara (bukan missing table)
+      const hasTransientError =
+        (!collectionsRes.ok && !isMissingD1TableError(collectionsRes.error)) ||
+        (!santriRes.ok && !isMissingD1TableError(santriRes.error)) ||
+        (!pulanganRes.ok && !isMissingD1TableError(pulanganRes.error));
+
+      if (hasTransientError) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1_200));
+        [santriRes, pulanganRes, collectionsRes] = await runOnce();
       }
 
-      if (failures.length > 0) {
+      const blockingFailures: string[] = [];
+      const schemaWarnings: string[] = [];
+
+      if (!collectionsRes.ok) {
+        blockingFailures.push(`koleksi (${collectionsRes.error || 'gagal'})`);
+      }
+
+      if (!santriRes.ok) {
+        if (isMissingD1TableError(santriRes.error)) {
+          schemaWarnings.push(`santri (${santriRes.error})`);
+        } else {
+          blockingFailures.push(`santri (${santriRes.error || 'gagal'})`);
+        }
+      }
+
+      if (!pulanganRes.ok) {
+        if (isMissingD1TableError(pulanganRes.error)) {
+          schemaWarnings.push(`pulangan (${pulanganRes.error})`);
+        } else {
+          blockingFailures.push(`pulangan (${pulanganRes.error || 'gagal'})`);
+        }
+      }
+
+      if (blockingFailures.length > 0) {
         return {
           ok: false,
-          error: `Gagal menyinkronkan data terbaru dari Cloudflare D1: ${failures.join(', ')}.`,
+          error: `Gagal menyinkronkan data terbaru dari Cloudflare D1: ${blockingFailures.join(', ')}.`,
         };
+      }
+
+      if (schemaWarnings.length > 0) {
+        console.warn(
+          '[ReleaseSync] Tabel D1 belum tersedia, lanjut memakai portal_collections:',
+          schemaWarnings.join('; ')
+        );
       }
 
       markReleaseSyncCompleted();
       // Ambil baseline versi modul terbaru di latar belakang agar sync berikutnya tetap hemat D1
       void triggerBackgroundSync('release-sync-complete', { forceCheck: true });
-      return { ok: true };
+      return {
+        ok: true,
+        warning:
+          schemaWarnings.length > 0
+            ? `Tabel D1 belum dimigrasi (${schemaWarnings.join(', ')}). Jalankan migrasi 002_safe_resync_schema.sql di Cloudflare D1.`
+            : undefined,
+      };
     } catch (err) {
       return {
         ok: false,
