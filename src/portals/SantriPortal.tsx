@@ -708,7 +708,7 @@ export function SantriPortal({
     const seq = ++liburanReqSeqRef.current;
     try {
       let liburanLoadErr: string | null = null;
-      const [snt, jdw, jpl, abs, nil, hfl, pgm, dsp, izn, keu, lib, tck, kls, jnj] = await Promise.all([
+      const settled = await Promise.allSettled([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
         apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian'),
         apiRequest<{ data: JadwalPelajaranItem[] }>('/api/jadwal-pelajaran'),
@@ -718,26 +718,37 @@ export function SantriPortal({
         apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman?portalRole=santri'),
         apiRequest<{ data: KedisiplinanRecord[] }>('/api/kedisiplinan'),
         apiRequest<{ data: PerizinanRecord[] }>('/api/perizinan'),
-        apiRequest<{ tagihan: TagihanRecord[] }>('/api/keuangan').catch(() => ({
-          tagihan: [] as TagihanRecord[],
-        })),
-        apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring?refresh=1&sheet=0').catch((err) => {
-          liburanLoadErr =
-            err instanceof Error
-              ? err.message
-              : 'Gagal memuat data laporan liburan terbaru dari server.';
-          return null;
-        }),
-        apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({
-          data: null as TickerConfig | null,
-        })),
-        apiRequest<{ data: KelasRecord[] }>('/api/kelas').catch(() => ({
-          data: [] as KelasRecord[],
-        })),
-        apiRequest<{ data: JenjangRecord[] }>('/api/jenjang').catch(() => ({
-          data: [] as JenjangRecord[],
-        })),
+        apiRequest<{ tagihan: TagihanRecord[] }>('/api/keuangan'),
+        apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring?refresh=1&sheet=0'),
+        apiRequest<{ data: TickerConfig }>('/api/ticker-config'),
+        apiRequest<{ data: KelasRecord[] }>('/api/kelas'),
+        apiRequest<{ data: JenjangRecord[] }>('/api/jenjang'),
       ]);
+      const pickVal = <T,>(idx: number, fallback: T): T => {
+        const entry = settled[idx];
+        return entry && entry.status === 'fulfilled' ? (entry.value as T) : fallback;
+      };
+      const libEntry = settled[10];
+      if (libEntry && libEntry.status === 'rejected') {
+        liburanLoadErr =
+          libEntry.reason instanceof Error
+            ? libEntry.reason.message
+            : 'Gagal memuat data laporan liburan terbaru dari server.';
+      }
+      const snt = pickVal<{ data: SantriRecord[] }>(0, { data: [] });
+      const jdw = pickVal<{ data: JadwalHarianItem[] }>(1, { data: [] });
+      const jpl = pickVal<{ data: JadwalPelajaranItem[] }>(2, { data: [] });
+      const abs = pickVal<{ data: AbsensiRecord[] }>(3, { data: [] });
+      const nil = pickVal<{ data: NilaiRecord[] }>(4, { data: [] });
+      const hfl = pickVal<{ data: HafalanRecord[] }>(5, { data: [] });
+      const pgm = pickVal<{ data: PengumumanRecord[] }>(6, { data: [] });
+      const dsp = pickVal<{ data: KedisiplinanRecord[] }>(7, { data: [] });
+      const izn = pickVal<{ data: PerizinanRecord[] }>(8, { data: [] });
+      const keu = pickVal<{ tagihan: TagihanRecord[] }>(9, { tagihan: [] });
+      const lib = pickVal<MonitoringLiburanResponse | null>(10, null);
+      const tck = pickVal<{ data: TickerConfig | null }>(11, { data: null });
+      const kls = pickVal<{ data: KelasRecord[] }>(12, { data: [] });
+      const jnj = pickVal<{ data: JenjangRecord[] }>(13, { data: [] });
       const nextSantriList = Array.isArray(snt?.data) ? snt.data : [];
       const nextJadwal = Array.isArray(jdw?.data) ? jdw.data : [];
       const nextJadwalPelajaran = Array.isArray(jpl?.data) ? jpl.data : [];
@@ -1413,6 +1424,30 @@ export function SantriPortal({
                 setSection('beranda');
               }}
             />
+          )}
+          {/* Fallback aman saat data profil santri belum tersedia atau salah satu modul D1 kosong */}
+          {!profil && (section === 'beranda' || section === 'profil' || section === 'riwayat') && (
+            <DataPanel title="Data Santri Sedang Disinkronkan">
+              <div className="space-y-3 text-xs text-[#4C635A] dark:text-slate-300">
+                <p>
+                  Profil santri{' '}
+                  <strong className="text-[#0B3D2E] dark:text-emerald-200">
+                    {user.nama}
+                    {user.nis || user.kodeIdentitas ? ` (${user.nis || user.kodeIdentitas})` : ''}
+                  </strong>{' '}
+                  belum ditemukan pada respons data saat ini atau sebagian modul D1 masih dimuat.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void loadData()}
+                    className="px-3.5 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer hover:brightness-110"
+                  >
+                    Muat Ulang Data
+                  </button>
+                </div>
+              </div>
+            </DataPanel>
           )}
           {/* 1. DASHBOARD SANTRI */}
           {section === 'beranda' && profil && (

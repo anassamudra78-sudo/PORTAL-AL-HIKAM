@@ -19,6 +19,7 @@ import type {
   TickerConfig,
   UserRole,
 } from '../../shared/types';
+import { computeActiveOutsidePermitStats } from '../../shared/relations';
 import {
   formatTickerJam,
   getJakartaNowParts,
@@ -165,19 +166,14 @@ export const JadwalHariIniTickerCard: React.FC<JadwalHariIniTickerCardProps> = (
 
     // 3. Status Perizinan & Gerbang Live (Hanya Portal Dewan Pengasuh, Pengurus & Asatidz)
     if (portalRole && STAFF_ROLES.includes(portalRole) && safePerizinanList.length > 0) {
-      const sedangKeluar = safePerizinanList.filter((p) => p?.status === 'sedang_keluar');
-      const menunggu = safePerizinanList.filter((p) => p?.status === 'menunggu_persetujuan');
       const minuteMs = Math.floor(Date.now() / 60_000) * 60_000;
-      const terlambat = sedangKeluar.filter((p) => {
-        const deadlineMs = p.batasKembali ? new Date(p.batasKembali).getTime() : NaN;
-        return Number.isFinite(deadlineMs) && deadlineMs < minuteMs;
-      });
-      if (sedangKeluar.length > 0 || menunggu.length > 0 || terlambat.length > 0) {
+      const stats = computeActiveOutsidePermitStats(safePerizinanList, { nowMs: minuteMs });
+      if (stats.aktifCount > 0 || stats.menungguCount > 0 || stats.terlambatCount > 0) {
         const parts: string[] = [];
-        parts.push(`${sedangKeluar.length} santri sedang di luar`);
-        parts.push(`${menunggu.length} menunggu persetujuan`);
-        if (terlambat.length > 0) {
-          parts.push(`${terlambat.length} melewati batas kembali`);
+        parts.push(`${stats.aktifCount} santri sedang di luar`);
+        parts.push(`${stats.menungguCount} menunggu persetujuan`);
+        if (stats.terlambatCount > 0) {
+          parts.push(`${stats.terlambatCount} melewati batas kembali`);
         }
         items.push({
           kind: 'perizinan',

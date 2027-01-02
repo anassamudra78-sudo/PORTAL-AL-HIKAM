@@ -740,6 +740,32 @@ export function clearLocalPortalStore(): void {
   }
 }
 
+/**
+ * Membersihkan cache operasional in-memory & localStorage saat rilis baru terdeteksi
+ * tanpa menghapus sesi login (`alhikam_auth_session_v1`) ataupun antrean tulis offline.
+ */
+export function resetOperationalStoreForReleaseSync(): void {
+  storeSessionEpoch += 1;
+  storeState = null;
+  initPromise = null;
+  supabaseReadError = null;
+  supabaseReadStatus = null;
+  lastFullSyncAt = 0;
+  lastFullSyncFailureAt = 0;
+  lastKeySyncAt.clear();
+  activeFullSyncPromise = null;
+  activeFullSyncResultPromise = null;
+  inFlightWriteKeys.clear();
+  modeLiburanHydratedFromD1 = false;
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(LOCAL_STORAGE_STORE_KEY);
+    window.localStorage.removeItem(MODE_LIBURAN_CACHE_KEY);
+  } catch {
+    // Abaikan jika penyimpanan lokal dibatasi
+  }
+}
+
 // =========================================================================
 // LOCALSTORAGE & SUPABASE REST HELPERS
 // =========================================================================

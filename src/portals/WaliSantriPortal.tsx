@@ -337,7 +337,7 @@ export function WaliSantriPortal({
       setLoading(true);
     }
     try {
-      const [snt, abs, hfl, nil, keu, izn, pgm, dsp, kls, jnj, jpl, jhr, pem, lib, tck] = await Promise.all([
+      const settled = await Promise.allSettled([
         apiRequest<{ data: SantriRecord[] }>('/api/santri'),
         apiRequest<{ data: AbsensiRecord[] }>('/api/absensi'),
         apiRequest<{ data: HafalanRecord[] }>('/api/hafalan'),
@@ -346,22 +346,33 @@ export function WaliSantriPortal({
         apiRequest<{ data: PerizinanRecord[] }>('/api/perizinan'),
         apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman?portalRole=wali_santri'),
         apiRequest<{ data: KedisiplinanRecord[] }>('/api/kedisiplinan'),
-        apiRequest<{ data: KelasRecord[] }>('/api/kelas').catch(() => ({
-          data: [] as KelasRecord[],
-        })),
-        apiRequest<{ data: JenjangRecord[] }>('/api/jenjang').catch(() => ({
-          data: [] as JenjangRecord[],
-        })),
-        apiRequest<{ data: JadwalPelajaranItem[] }>('/api/jadwal-pelajaran').catch(() => ({
-          data: [] as JadwalPelajaranItem[],
-        })),
-        apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian').catch(() => null),
-        apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang').catch(() => null),
-        apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring?refresh=1&sheet=0').catch(() => null),
-        apiRequest<{ data: TickerConfig }>('/api/ticker-config').catch(() => ({
-          data: null as TickerConfig | null,
-        })),
+        apiRequest<{ data: KelasRecord[] }>('/api/kelas'),
+        apiRequest<{ data: JenjangRecord[] }>('/api/jenjang'),
+        apiRequest<{ data: JadwalPelajaranItem[] }>('/api/jadwal-pelajaran'),
+        apiRequest<{ data: JadwalHarianItem[] }>('/api/jadwal-harian'),
+        apiRequest<PemantauanPulangSummary>('/api/pemantauan-pulang'),
+        apiRequest<MonitoringLiburanResponse>('/api/liburan/monitoring?refresh=1&sheet=0'),
+        apiRequest<{ data: TickerConfig }>('/api/ticker-config'),
       ]);
+      const pickVal = <T,>(idx: number, fallback: T): T => {
+        const entry = settled[idx];
+        return entry && entry.status === 'fulfilled' ? (entry.value as T) : fallback;
+      };
+      const snt = pickVal<{ data: SantriRecord[] }>(0, { data: [] });
+      const abs = pickVal<{ data: AbsensiRecord[] }>(1, { data: [] });
+      const hfl = pickVal<{ data: HafalanRecord[] }>(2, { data: [] });
+      const nil = pickVal<{ data: NilaiRecord[] }>(3, { data: [] });
+      const keu = pickVal<{ tagihan: TagihanRecord[] }>(4, { tagihan: [] });
+      const izn = pickVal<{ data: PerizinanRecord[] }>(5, { data: [] });
+      const pgm = pickVal<{ data: PengumumanRecord[] }>(6, { data: [] });
+      const dsp = pickVal<{ data: KedisiplinanRecord[] }>(7, { data: [] });
+      const kls = pickVal<{ data: KelasRecord[] }>(8, { data: [] });
+      const jnj = pickVal<{ data: JenjangRecord[] }>(9, { data: [] });
+      const jpl = pickVal<{ data: JadwalPelajaranItem[] }>(10, { data: [] });
+      const jhr = pickVal<{ data: JadwalHarianItem[] } | null>(11, null);
+      const pem = pickVal<PemantauanPulangSummary | null>(12, null);
+      const lib = pickVal<MonitoringLiburanResponse | null>(13, null);
+      const tck = pickVal<{ data: TickerConfig | null }>(14, { data: null });
       const nextAnakList = Array.isArray(snt?.data) ? snt.data : [];
       const nextAbsensi = Array.isArray(abs?.data) ? abs.data : [];
       const nextHafalan = Array.isArray(hfl?.data) ? hfl.data : [];
@@ -984,6 +995,34 @@ export function WaliSantriPortal({
             </div>
           )}
 
+          {/* Fallback aman saat data anak belum tersedia atau salah satu modul D1 kosong */}
+          {!activeChild &&
+            (section === 'perkembangan' ||
+              section === 'profil_ananda' ||
+              section === 'absensi' ||
+              section === 'hafalan_nilai') && (
+              <DataPanel title="Data Ananda Sedang Disinkronkan">
+                <div className="space-y-3 text-xs text-[#4C635A] dark:text-slate-300">
+                  <p>
+                    Data santri{' '}
+                    <strong className="text-[#0B3D2E] dark:text-emerald-200">
+                      {user.nama}
+                      {user.nis ? ` (${user.nis})` : ''}
+                    </strong>{' '}
+                    belum muncul pada respons saat ini atau sebagian modul D1 masih dimuat.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void loadData()}
+                      className="px-3.5 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer hover:brightness-110"
+                    >
+                      Muat Ulang Data
+                    </button>
+                  </div>
+                </div>
+              </DataPanel>
+            )}
           {/* 1. PERKEMBANGAN ANANDA (BERANDA RINGKAS) */}
           {section === 'perkembangan' && activeChild && (
             <div className="space-y-3.5 sm:space-y-4">

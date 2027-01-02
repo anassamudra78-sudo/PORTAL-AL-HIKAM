@@ -39,6 +39,7 @@ export {
   syncStoreFromLocalStorage,
   isModuleWriteInFlight,
   refreshPortalModulesFromD1,
+  resetOperationalStoreForReleaseSync,
 } from './backend/core';
 
 export async function dispatchPortalRequest<T>(

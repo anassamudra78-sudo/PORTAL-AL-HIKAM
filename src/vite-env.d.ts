@@ -8,8 +8,11 @@ interface ImportMetaEnv {
   readonly VITE_SUPABASE_ANON_KEY?: string;
   readonly VITE_SHEETS_WEBAPP_URL?: string;
   readonly VITE_SHEETS_TOKEN?: string;
+  readonly VITE_APP_BUILD_VERSION?: string;
   readonly [key: string]: string | boolean | undefined;
 }
+
+declare const __APP_BUILD_VERSION__: string;
 
 interface ImportMeta {
   readonly url: string;

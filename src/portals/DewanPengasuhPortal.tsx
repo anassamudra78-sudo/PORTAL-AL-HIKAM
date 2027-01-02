@@ -53,6 +53,7 @@ import {
   getStaffRanahList,
   resolveSantriTargetJuz,
 } from '../shared/types';
+import { computeActiveOutsidePermitStats } from '../shared/relations';
 import { apiRequest } from '../lib/api';
 import {
   mergeLiburanMonitoringResponses,
@@ -1811,7 +1812,7 @@ export function DewanPengasuhPortal({
                   <div className={threeCardGridClass}>
                     <MetricTile
                       label="Santri Sedang Di Luar"
-                      value={scopedPerizinan.filter((p) => p.status === 'sedang_keluar').length}
+                      value={computeActiveOutsidePermitStats(scopedPerizinan).aktifCount}
                       detail="Buka pemantauan pulang"
                       accent="amber"
                       onClick={() => setSection('pemantauan_pulang')}

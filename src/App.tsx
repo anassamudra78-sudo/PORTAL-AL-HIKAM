@@ -39,6 +39,11 @@ import { PortalLogin } from './components/auth/PortalLogin';
 import { WelcomeScreen } from './components/auth/WelcomeScreen';
 import { PortalAlarmMonitor } from './components/shared/PortalAlarmMonitor';
 import { PortalEntranceTransition } from './components/shared/PortalEntranceTransition';
+import {
+  APP_BUILD_VERSION,
+  needsReleaseSync,
+  performInitialReleaseSyncFromD1,
+} from './lib/releaseSync';
 
 const DewanPengasuhPortal = lazyWithRetry(
   () => import('./portals/DewanPengasuhPortal').then((m) => ({ default: m.DewanPengasuhPortal })),
@@ -308,6 +313,11 @@ function AppContent() {
     () => initialPersistedSession?.user ?? null
   );
   const [accessWarning, setAccessWarning] = useState<string | null>(null);
+  const [releaseSyncState, setReleaseSyncState] = useState<'ready' | 'syncing' | 'error'>(() =>
+    needsReleaseSync() ? 'syncing' : 'ready'
+  );
+  const [releaseSyncError, setReleaseSyncError] = useState<string | null>(null);
+  const releaseSyncStartedRef = useRef(false);
   const [showEntrance, setShowEntrance] = useState(true);
   const handleEntranceComplete = useCallback(() => {
     setShowEntrance(false);
@@ -390,9 +400,33 @@ function AppContent() {
     };
   }, []);
 
+  const runReleaseSync = useCallback(async () => {
+    setReleaseSyncState('syncing');
+    setReleaseSyncError(null);
+    const result = await performInitialReleaseSyncFromD1();
+    if (!result.ok) {
+      setReleaseSyncError(
+        result.error || 'Gagal menyinkronkan data operasional terbaru dari Cloudflare D1.'
+      );
+      setReleaseSyncState('error');
+      return;
+    }
+    setReleaseSyncState('ready');
+    if (user?.role === 'superadmin') {
+      void loadSantriForSuperadmin(true);
+    }
+  }, [user?.role, loadSantriForSuperadmin]);
+
   useEffect(() => {
+    if (releaseSyncState !== 'syncing' || releaseSyncStartedRef.current) return;
+    releaseSyncStartedRef.current = true;
+    void runReleaseSync();
+  }, [releaseSyncState, runReleaseSync]);
+
+  useEffect(() => {
+    if (releaseSyncState !== 'ready') return;
     void syncAllCollections(false);
-  }, []);
+  }, [releaseSyncState]);
 
   useEffect(() => {
     if (!user) {
@@ -434,10 +468,11 @@ function AppContent() {
   }, [user, activeRealm]);
 
   useEffect(() => {
+    if (releaseSyncState !== 'ready') return;
     if (user?.role === 'superadmin') {
       void loadSantriForSuperadmin(false);
     }
-  }, [user?.id, user?.role, loadSantriForSuperadmin]);
+  }, [releaseSyncState, user?.id, user?.role, loadSantriForSuperadmin]);
 
   useEffect(() => {
     if (!user) return;
@@ -563,6 +598,73 @@ function AppContent() {
     },
     'superadmin-realm'
   );
+
+  if (releaseSyncState === 'syncing') {
+    return (
+      <div
+        className="min-h-[100dvh] w-full flex items-center justify-center p-4 bg-[#E7EFEA] dark:bg-[#071410] text-[#14241E] dark:text-slate-100"
+        role="status"
+        aria-live="polite"
+      >
+        <div className="w-full max-w-md rounded-2xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-xl text-center space-y-4">
+          <div className="mx-auto w-11 h-11 rounded-full border-[3px] border-[#0B3D2E]/20 dark:border-emerald-200/20 border-t-[#0B3D2E] dark:border-t-[#D4AF37] animate-spin" />
+          <div className="space-y-1.5">
+            <h2 className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] dark:text-emerald-100">
+              Menyelaraskan Data Rilis Terbaru
+            </h2>
+            <p className="text-xs text-[#4C635A] dark:text-slate-300 leading-relaxed">
+              Mengambil data operasional terbaru dari Cloudflare D1 untuk pertama kali pada versi{' '}
+              <span className="font-mono font-semibold text-[#0B3D2E] dark:text-[#E8C55A]">
+                {APP_BUILD_VERSION}
+              </span>
+              . Sesi login Anda tetap aman.
+            </p>
+          </div>
+          <div className="space-y-2 pt-1" aria-hidden="true">
+            <div className="h-3 rounded-full bg-[#E5EEE9] dark:bg-[#143027] animate-pulse w-4/5 mx-auto" />
+            <div className="h-3 rounded-full bg-[#E5EEE9] dark:bg-[#143027] animate-pulse w-3/5 mx-auto" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (releaseSyncState === 'error') {
+    return (
+      <div className="min-h-[100dvh] w-full flex items-center justify-center p-4 bg-[#E7EFEA] dark:bg-[#071410] text-[#14241E] dark:text-slate-100">
+        <div className="w-full max-w-md rounded-2xl border border-[#D3E2DA] dark:border-[#1E3B31] bg-white dark:bg-[#0D201A] p-6 shadow-xl text-center space-y-4">
+          <div className="mx-auto w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 flex items-center justify-center font-display text-lg font-bold">
+            !
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="font-display text-base sm:text-lg font-bold text-[#0B3D2E] dark:text-emerald-100">
+              Sinkronisasi Awal D1 Belum Berhasil
+            </h2>
+            <p className="text-xs text-[#4C635A] dark:text-slate-300 leading-relaxed">
+              Demi mencegah angka lama tampil setelah pembaruan aplikasi, Portal menunggu data terbaru dari Cloudflare D1.
+            </p>
+            {releaseSyncError && (
+              <p className="text-[11px] font-mono text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 rounded-lg px-2.5 py-1.5 break-words">
+                {releaseSyncError}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                releaseSyncStartedRef.current = true;
+                void runReleaseSync();
+              }}
+              className="px-4 py-2 rounded-xl bg-[#0B3D2E] dark:bg-[#14533E] text-white text-xs font-semibold cursor-pointer hover:brightness-110"
+            >
+              Coba Lagi
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!user) {
     return (
@@ -690,11 +792,11 @@ function AppContent() {
       case 'dewan_pengasuh':
         return <DewanPengasuhPortal {...portalProps} />;
       case 'wali_santri':
-        return <WaliSantriPortal key={selectedSantriId} {...portalProps} />;
+        return <WaliSantriPortal key={selectedSantriId || 'wali-default'} {...portalProps} />;
       case 'santri':
         return (
           <SantriPortal
-            key={effectiveUser.santriId || selectedSantriId}
+            key={effectiveUser.santriId || selectedSantriId || 'santri-default'}
             {...portalProps}
           />
         );

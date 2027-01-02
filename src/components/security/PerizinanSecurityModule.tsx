@@ -23,6 +23,7 @@ import {
   ModalSuspenseFallback,
   PortalSuspenseFallback,
 } from '../../lib/portalSwrCache';
+import { computeActiveOutsidePermitStats } from '../../shared/relations';
 
 const FaceGatewayPanel = lazy(() =>
   import('./FaceGatewayPanel').then((m) => ({ default: m.FaceGatewayPanel }))
@@ -256,29 +257,19 @@ export function PerizinanSecurityModule({
     [perizinanList]
   );
 
-  const liburanCounters = useMemo(() => {
-    const aktifSet = new Set<string>();
-    const kembaliSet = new Set<string>();
-    for (const item of liburanList) {
-      if (item.status === 'sedang_keluar') {
-        aktifSet.add(item.santriId);
-      } else if (
-        item.status === 'kembali_tepat_waktu' ||
-        item.status === 'kembali_terlambat' ||
-        Boolean(item.waktuKembaliAktual)
-      ) {
-        kembaliSet.add(item.santriId);
-      }
-    }
-    for (const id of aktifSet) {
-      kembaliSet.delete(id);
-    }
-    return {
-      liburan: aktifSet.size + kembaliSet.size,
-      sudahKembali: kembaliSet.size,
-      belumKembali: aktifSet.size,
-    };
-  }, [liburanList]);
+  const permitStats = useMemo(
+    () => computeActiveOutsidePermitStats(perizinanList),
+    [perizinanList]
+  );
+
+  const liburanCounters = useMemo(
+    () => ({
+      liburan: permitStats.liburanTotalSantriCount,
+      sudahKembali: permitStats.liburanSudahKembaliCount,
+      belumKembali: permitStats.liburanSantriCount,
+    }),
+    [permitStats]
+  );
 
   const terlambatList = useMemo(
     () => perizinanList.filter((i) => i.keterlambatanMenit > 0),
@@ -528,8 +519,8 @@ export function PerizinanSecurityModule({
     ? santriList.find((s) => s.id === verifyModal.izin.santriId)
     : null;
 
-  const keluarSedangDiLuar = izinKeluarList.filter((i) => i.status === 'sedang_keluar').length;
-  const pulangSedangDiRumah = izinPulangList.filter((i) => i.status === 'sedang_keluar').length;
+  const keluarSedangDiLuar = permitStats.keluarSantriCount;
+  const pulangSedangDiRumah = permitStats.pulangSantriCount;
 
   return (
     <div className={compactLayout ? 'space-y-4' : 'space-y-6'}>
@@ -631,7 +622,7 @@ export function PerizinanSecurityModule({
                   {perizinanList.length}
                 </span>
                 <span className="text-[11px] opacity-85">
-                  {keluarSedangDiLuar + pulangSedangDiRumah} sedang di luar
+                  {permitStats.aktifCount} sedang di luar
                 </span>
               </div>
             </button>
@@ -953,7 +944,7 @@ export function PerizinanSecurityModule({
                   {perizinanList.length}
                 </span>
                 <span className="text-[11px] opacity-85">
-                  {keluarSedangDiLuar + pulangSedangDiRumah + liburanCounters.belumKembali} aktif di luar
+                  {permitStats.aktifCount} aktif di luar
                 </span>
               </div>
             </button>

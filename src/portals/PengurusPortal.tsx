@@ -28,6 +28,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
+import { computeActiveOutsidePermitStats } from '../shared/relations';
 import {
   PENGURUS_BIDANG_OPTIONS,
   PENGURUS_TASK_DESCRIPTIONS,
@@ -1282,9 +1283,11 @@ export function PengurusPortal({
     return tagihan.filter((t) => scopedSantriIds.has(t.santriId));
   }, [tagihan, scopedSantriIds, selectedKomplek]);
 
-  const waitingIzinCount = scopedPerizinan.filter(
-    (p) => p.status === 'menunggu_persetujuan' || p.status === 'sedang_keluar'
-  ).length;
+  const permitStats = useMemo(
+    () => computeActiveOutsidePermitStats(scopedPerizinan),
+    [scopedPerizinan]
+  );
+  const waitingIzinCount = permitStats.waitingOrActiveCount;
   const waitingPayCount = scopedTagihan.filter((t) => t.status === 'menunggu_verifikasi').length;
   const pendingActivationCount = accounts.filter((a) => !a.isActivated).length;
 
@@ -2773,7 +2776,7 @@ export function PengurusPortal({
                   <MetricTile
                     label="Izin Aktif & Antrean"
                     value={waitingIzinCount}
-                    detail={`${scopedPerizinan.filter((p) => p.status === 'sedang_keluar').length} di luar`}
+                    detail={`${permitStats.aktifCount} di luar`}
                     accent="amber"
                     icon={DoorOpen}
                     onClick={() => setSection('perizinan')}

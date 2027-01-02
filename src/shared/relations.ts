@@ -237,3 +237,135 @@ export function mapelBelongsToKelas(
   if (!targetNameKey) return false;
   return getMapelKelasNames(mapel).some((n) => normalizeTextKey(n) === targetNameKey);
 }
+
+// =========================================================================
+// SINGLE CANONICAL FORMULA — ACTIVE / OUTSIDE PERMIT COUNTS
+// =========================================================================
+
+export interface PermitCountable {
+  id?: string;
+  santriId?: string;
+  jenisIzin?: string;
+  status?: string;
+  batasKembali?: string | null;
+  waktuKembaliAktual?: string | null;
+}
+
+export interface ActiveOutsidePermitStats {
+  aktifSantriIds: Set<string>;
+  aktifCount: number;
+  aktifTicketCount: number;
+  keluarSantriCount: number;
+  pulangSantriCount: number;
+  liburanSantriCount: number;
+  liburanSudahKembaliCount: number;
+  liburanTotalSantriCount: number;
+  menungguCount: number;
+  terlambatCount: number;
+  waitingOrActiveCount: number;
+}
+
+/**
+ * Satu rumus baku untuk menghitung jumlah santri aktif di luar pondok,
+ * menunggu persetujuan, dan keterlambatan pada kartu, header, badge, serta ticker.
+ * Semua hitungan "santri sedang di luar" memakai Set<santriId> unik agar tidak ganda
+ * bila satu santri memiliki lebih dari satu tiket izin aktif.
+ */
+export function computeActiveOutsidePermitStats(
+  list: ReadonlyArray<PermitCountable | null | undefined>,
+  options?: {
+    closedPermitIds?: ReadonlySet<string> | ReadonlyArray<string>;
+    nowMs?: number;
+  }
+): ActiveOutsidePermitStats {
+  const closedSet =
+    options?.closedPermitIds instanceof Set
+      ? options.closedPermitIds
+      : Array.isArray(options?.closedPermitIds)
+      ? new Set(options.closedPermitIds)
+      : null;
+  const nowMs =
+    typeof options?.nowMs === 'number' && Number.isFinite(options.nowMs)
+      ? options.nowMs
+      : Date.now();
+
+  const aktifSantriIds = new Set<string>();
+  const keluarIds = new Set<string>();
+  const pulangIds = new Set<string>();
+  const liburanAktifIds = new Set<string>();
+  const liburanKembaliIds = new Set<string>();
+
+  let aktifTicketCount = 0;
+  let menungguCount = 0;
+  let terlambatCount = 0;
+
+  for (const item of Array.isArray(list) ? list : []) {
+    if (!item) continue;
+    const id = typeof item.id === 'string' ? item.id.trim() : '';
+    const isClosedLocal = Boolean(closedSet && id && closedSet.has(id));
+    const santriKey =
+      (typeof item.santriId === 'string' && item.santriId.trim()) ||
+      (id ? `ticket:${id}` : '');
+    const status = item.status ?? '';
+    const jenis = item.jenisIzin ?? '';
+
+    if (status === 'menunggu_persetujuan') {
+      menungguCount += 1;
+      continue;
+    }
+
+    if (status === 'sedang_keluar' && !isClosedLocal) {
+      aktifTicketCount += 1;
+      if (santriKey) {
+        aktifSantriIds.add(santriKey);
+        if (jenis === 'Liburan Resmi') {
+          liburanAktifIds.add(santriKey);
+        } else if (jenis === 'Izin Pulang') {
+          pulangIds.add(santriKey);
+        } else {
+          keluarIds.add(santriKey);
+        }
+      }
+      if (item.batasKembali) {
+        const raw = item.batasKembali.trim();
+        const iso =
+          raw.includes('+') || raw.endsWith('Z') ? raw : `${raw}+07:00`;
+        const deadlineMs = Date.parse(iso);
+        if (Number.isFinite(deadlineMs) && nowMs > deadlineMs) {
+          terlambatCount += 1;
+        }
+      }
+      continue;
+    }
+
+    if (
+      jenis === 'Liburan Resmi' &&
+      santriKey &&
+      (isClosedLocal ||
+        status === 'kembali_tepat_waktu' ||
+        status === 'kembali_terlambat' ||
+        Boolean(item.waktuKembaliAktual))
+    ) {
+      liburanKembaliIds.add(santriKey);
+    }
+  }
+
+  for (const sid of liburanAktifIds) {
+    liburanKembaliIds.delete(sid);
+  }
+
+  return {
+    aktifSantriIds,
+    aktifCount: aktifSantriIds.size,
+    aktifTicketCount,
+    keluarSantriCount: keluarIds.size,
+    pulangSantriCount: pulangIds.size,
+    liburanSantriCount: liburanAktifIds.size,
+    liburanSudahKembaliCount: liburanKembaliIds.size,
+    liburanTotalSantriCount: liburanAktifIds.size + liburanKembaliIds.size,
+    menungguCount,
+    terlambatCount,
+    waitingOrActiveCount: menungguCount + aktifSantriIds.size,
+  };
+}
+

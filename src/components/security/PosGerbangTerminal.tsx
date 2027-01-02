@@ -31,6 +31,7 @@ import type {
 import { apiRequest, deleteSantriFaceByStaff, enrollSantriFaceByStaff } from '../../lib/api';
 import { invalidateD1Cache, verifyPulanganReturnedInD1 } from '../../services/d1Client';
 import { triggerBackgroundSync } from '../../lib/syncVersions';
+import { computeActiveOutsidePermitStats } from '../../shared/relations';
 import {
   extractFaceCaptureFromVideo,
   getNormalizedSamplesForSantri,
@@ -971,43 +972,30 @@ export function PosGerbangTerminal({
 
   const liburanCounters = useMemo(() => {
     const closedSet = new Set(closedPermitIds);
-    const aktifSet = new Set<string>();
-    const kembaliSet = new Set<string>();
+    const mergedList: PerizinanRecord[] = [...perizinanList];
+    const seenIds = new Set(perizinanList.map((p) => p.id));
+    for (const opt of optimisticActivePermits) {
+      if (!seenIds.has(opt.id)) {
+        mergedList.push(opt);
+      }
+    }
+    const stats = computeActiveOutsidePermitStats(mergedList, {
+      closedPermitIds: closedSet,
+    });
     let terlambatCount = 0;
-
-    for (const p of perizinanList) {
+    for (const p of mergedList) {
       if (p.jenisIzin !== 'Liburan Resmi') continue;
       if (p.status === 'sedang_keluar' && !closedSet.has(p.id)) {
-        aktifSet.add(p.santriId);
         if (computeOverdueMinutesNow(p.batasKembali) > 0) {
           terlambatCount += 1;
         }
-      } else if (
-        closedSet.has(p.id) ||
-        p.status === 'kembali_tepat_waktu' ||
-        p.status === 'kembali_terlambat' ||
-        Boolean(p.waktuKembaliAktual)
-      ) {
-        kembaliSet.add(p.santriId);
       }
     }
-
-    for (const opt of optimisticActivePermits) {
-      if (opt.jenisIzin !== 'Liburan Resmi') continue;
-      if (opt.status === 'sedang_keluar' && !closedSet.has(opt.id)) {
-        aktifSet.add(opt.santriId);
-      }
-    }
-
-    for (const id of aktifSet) {
-      kembaliSet.delete(id);
-    }
-
     const pesertaCount = liburanMonitoring?.config?.pesertaSantriIds?.length ?? 0;
     return {
-      liburan: aktifSet.size + kembaliSet.size,
-      sudahKembali: kembaliSet.size,
-      belumKembali: aktifSet.size,
+      liburan: stats.liburanTotalSantriCount,
+      sudahKembali: stats.liburanSudahKembaliCount,
+      belumKembali: stats.liburanSantriCount,
       terlambatCount,
       pesertaCount,
     };

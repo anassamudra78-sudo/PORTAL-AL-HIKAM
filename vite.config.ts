@@ -4,9 +4,18 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({command}) => {
+  const buildStamp =
+    process.env.VITE_APP_BUILD_VERSION ||
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    process.env.CF_PAGES_COMMIT_SHA ||
+    (command === 'build' ? String(Date.now()) : 'dev');
+
   return {
     base: '/',
+    define: {
+      __APP_BUILD_VERSION__: JSON.stringify(buildStamp),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -37,7 +46,6 @@ export default defineConfig(() => {
           }
           const swOutPath = path.resolve(__dirname, 'dist', 'sw.js');
           if (fs.existsSync(swOutPath)) {
-            const buildStamp = String(Date.now());
             const content = fs.readFileSync(swOutPath, 'utf8');
             fs.writeFileSync(
               swOutPath,

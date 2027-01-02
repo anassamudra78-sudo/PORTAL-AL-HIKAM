@@ -78,6 +78,18 @@ function writeStoredVersions(map: Record<string, string>): void {
   }
 }
 
+export function resetSyncVersionsBaseline(): void {
+  lastKnownVersions = {};
+  lastCheckAt = 0;
+  endpointUnsupported = false;
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(SYNC_VERSIONS_STORAGE_KEY);
+  } catch {
+    // Abaikan bila penyimpanan lokal dibatasi
+  }
+}
+
 function makeVersionToken(entry: D1SyncVersionEntry): string {
   return `${Number(entry.version) || 0}|${entry.updated_at || ''}`;
 }
