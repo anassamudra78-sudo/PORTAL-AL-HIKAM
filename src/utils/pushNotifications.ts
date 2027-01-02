@@ -11,6 +11,11 @@ import {
   isD1ProxyConfigured,
   upsertD1FcmToken,
 } from '../services/d1Client';
+import {
+  isAllAudienceToken,
+  normalizeRoleAlias,
+  normalizeRoleAliasList,
+} from '../shared/types';
 
 const FCM_TOKEN_CACHE_STORAGE_KEY = 'alhikam_fcm_device_token';
 export const FCM_TOKEN_UPDATED_EVENT = 'alhikam:fcm-token-updated';
@@ -238,6 +243,15 @@ async function saveDeviceTokenToSupabase(record: DeviceTokenRecord): Promise<boo
       )
     : [];
 
+  const normalizedRolesList = normalizeRoleAliasList([
+    ...(record.role ? [record.role] : []),
+    ...(Array.isArray(record.roles) ? record.roles : []),
+  ]);
+  const normalizedRole =
+    normalizeRoleAlias(record.role) ??
+    normalizedRolesList[0] ??
+    (record.role || '').trim().toLowerCase();
+
   const normalizedRecord: DeviceTokenRecord = {
     token: normalizedToken,
     fcm_token: normalizedToken,
@@ -245,8 +259,13 @@ async function saveDeviceTokenToSupabase(record: DeviceTokenRecord): Promise<boo
     userName: displayName,
     nama: displayName,
     name: displayName,
-    role: record.role,
-    ...(Array.isArray(record.roles) && record.roles.length > 0 ? { roles: record.roles } : {}),
+    role: normalizedRole,
+    roles:
+      normalizedRolesList.length > 0
+        ? normalizedRolesList
+        : normalizedRole
+        ? [normalizedRole]
+        : [],
     linkedSantriIds: normalizedLinkedSantriIds,
     platform: record.platform,
     updatedAt: nowIso,
@@ -276,6 +295,7 @@ export async function fetchMatchedDeviceTokensForRoles(
     targetUserIds?: string[];
     tag?: string;
     kodeIzin?: string;
+    includeSuperadmin?: boolean;
   }
 ): Promise<string[]> {
   try {
@@ -302,45 +322,41 @@ export async function fetchMatchedDeviceTokensForRoles(
     const isIzinScoped =
       Boolean(privateTarget?.kodeIzin && privateTarget.kodeIzin.trim()) ||
       Boolean(privateTarget?.tag && privateTarget.tag.trim().startsWith('alhikam-izin-'));
+    const includeSuperadmin = privateTarget?.includeSuperadmin !== false;
 
     const rawRoles = Array.isArray(targetRoles)
       ? targetRoles
       : typeof targetRoles === 'string'
       ? [targetRoles]
       : [];
-    const includesAll = rawRoles.some(
-      (r) => typeof r === 'string' && (r.trim().toLowerCase() === 'semua' || r.trim().toUpperCase() === 'ALL')
-    );
-    const normalizedTargets = includesAll
-      ? []
-      : rawRoles
-          .filter((r): r is string => typeof r === 'string')
-          .map((r) => r.trim().toLowerCase())
-          .filter((r) => r && r !== 'semua' && r !== 'all');
+    const broadcastAll =
+      rawRoles.length === 0 || rawRoles.some((r) => isAllAudienceToken(r));
+    const normalizedTargets = broadcastAll ? [] : normalizeRoleAliasList(rawRoles);
+    if (!broadcastAll && normalizedTargets.length === 0) {
+      return [];
+    }
+    const effectiveBroadcastTargets =
+      !broadcastAll && !hasPrivateTarget && !isIzinScoped && includeSuperadmin
+        ? Array.from(new Set([...normalizedTargets, 'superadmin']))
+        : normalizedTargets;
 
     const matchesEntry = (item: DeviceTokenRecord | string): boolean => {
       if (typeof item === 'string') return false;
 
-      const itemRole = typeof item.role === 'string' ? item.role.trim().toLowerCase() : '';
-      const itemRoles = Array.isArray(item.roles)
-        ? item.roles
-            .filter((r): r is string => typeof r === 'string')
-            .map((r) => r.trim().toLowerCase())
-            .filter(Boolean)
-        : [];
-      const effectiveRoles = Array.from(
-        new Set([...(itemRole ? [itemRole] : []), ...itemRoles])
-      );
+      const effectiveRoles = normalizeRoleAliasList([
+        ...(typeof item.role === 'string' && item.role.trim() ? [item.role] : []),
+        ...(Array.isArray(item.roles) ? item.roles : []),
+      ]);
       // Tolak token tanpa role / role kosong atau null.
       if (effectiveRoles.length === 0) return false;
 
       const isStaffMatch =
+        !broadcastAll &&
         normalizedTargets.length > 0 &&
         effectiveRoles.some((r) => STAFF_BROADCAST_ROLES.has(r) && normalizedTargets.includes(r));
-      const isPrivateRoleAllowed =
-        normalizedTargets.length === 0
-          ? !isIzinScoped
-          : effectiveRoles.some((r) => PRIVATE_SCOPED_ROLES.has(r) && normalizedTargets.includes(r));
+      const isPrivateRoleAllowed = broadcastAll
+        ? !isIzinScoped
+        : effectiveRoles.some((r) => PRIVATE_SCOPED_ROLES.has(r) && normalizedTargets.includes(r));
 
       if (hasPrivateTarget) {
         if (isStaffMatch) return true;
@@ -355,7 +371,7 @@ export async function fetchMatchedDeviceTokensForRoles(
         return itemLinked.some((sid) => targetSantriSet.has(sid));
       }
 
-      if (normalizedTargets.length === 0) {
+      if (broadcastAll) {
         if (isIzinScoped) {
           return effectiveRoles.some((r) => STAFF_BROADCAST_ROLES.has(r));
         }
@@ -364,7 +380,7 @@ export async function fetchMatchedDeviceTokensForRoles(
 
       if (isStaffMatch) return true;
       if (isIzinScoped) return false;
-      return effectiveRoles.some((r) => normalizedTargets.includes(r));
+      return effectiveRoles.some((r) => effectiveBroadcastTargets.includes(r));
     };
 
     const existing = await fetchExistingDeviceTokens();

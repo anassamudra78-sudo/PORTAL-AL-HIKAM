@@ -169,23 +169,104 @@ export function getStaffRanahList(
   return normalizeStaffRanahList(undefined, staff.kategori);
 }
 
+export const VALID_USER_ROLES: readonly UserRole[] = [
+  'superadmin',
+  'dewan_pengasuh',
+  'pengurus',
+  'asatidz',
+  'santri',
+  'wali_santri',
+] as const;
+
+export function isAllAudienceToken(input: unknown): boolean {
+  if (typeof input !== 'string') return false;
+  const slug = input
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  return (
+    slug === 'all' ||
+    slug === 'semua' ||
+    slug === 'umum' ||
+    slug === 'semua_lini' ||
+    slug === 'all_roles'
+  );
+}
+
+export function normalizeRoleAlias(input: unknown): UserRole | null {
+  if (typeof input !== 'string') return null;
+  const slug = input
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  if (!slug) return null;
+  if (slug === 'superadmin' || slug === 'super_admin' || slug === 'admin_utama') {
+    return 'superadmin';
+  }
+  if (slug === 'dewan_pengasuh' || slug === 'pengasuh' || slug === 'kyai' || slug === 'bu_nyai') {
+    return 'dewan_pengasuh';
+  }
+  if (
+    slug === 'pengurus' ||
+    slug === 'admin_putri' ||
+    slug === 'admin_putra' ||
+    slug === 'admin_pembantu' ||
+    slug === 'staf' ||
+    slug === 'staff' ||
+    slug === 'bendahara' ||
+    slug === 'keamanan'
+  ) {
+    return 'pengurus';
+  }
+  if (
+    slug === 'asatidz' ||
+    slug === 'ustaz' ||
+    slug === 'ustadz' ||
+    slug === 'ustadzah' ||
+    slug === 'guru' ||
+    slug === 'pengajar'
+  ) {
+    return 'asatidz';
+  }
+  if (slug === 'santri' || slug === 'siswa' || slug === 'murid') {
+    return 'santri';
+  }
+  if (slug === 'wali_santri' || slug === 'wali' || slug === 'orang_tua' || slug === 'ortu') {
+    return 'wali_santri';
+  }
+  return null;
+}
+
+export function normalizeRoleAliasList(input: unknown): UserRole[] {
+  const rawList: string[] = Array.isArray(input)
+    ? input.filter((item): item is string => typeof item === 'string')
+    : typeof input === 'string' && input.trim()
+    ? input
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+
+  const deduped: UserRole[] = [];
+  for (const item of rawList) {
+    const normalized = normalizeRoleAlias(item);
+    if (normalized && !deduped.includes(normalized)) {
+      deduped.push(normalized);
+    }
+  }
+  return deduped;
+}
+
 export function getUserRoles(
   user?: Partial<Pick<UserAccount, 'role' | 'roles'>> | null
 ): UserRole[] {
-  const validAll: UserRole[] = [
-    'superadmin',
-    'dewan_pengasuh',
-    'pengurus',
-    'asatidz',
-    'santri',
-    'wali_santri',
-  ];
-  const primaryRole = user?.role && validAll.includes(user.role) ? user.role : 'santri';
+  const primaryRole: UserRole = normalizeRoleAlias(user?.role) ?? 'santri';
   if (Array.isArray(user?.roles) && user.roles.length > 0) {
     const deduped: UserRole[] = [];
     for (const r of user.roles) {
-      if (validAll.includes(r) && !deduped.includes(r)) {
-        deduped.push(r);
+      const norm = normalizeRoleAlias(r);
+      if (norm && !deduped.includes(norm)) {
+        deduped.push(norm);
       }
     }
     if (deduped.length > 0) {

@@ -842,7 +842,9 @@ export function PengurusPortal({
         apiRequest<KasSantriApiResponse>(
           `/api/kas-santri?periode=${encodeURIComponent(kasSantriPeriode)}`
         ),
-        apiRequest<{ data: PengumumanRecord[] }>('/api/pengumuman?portalRole=pengurus'),
+        apiRequest<{ data: PengumumanRecord[] }>(
+          `/api/pengumuman?portalRole=${isTrueSuperadminAccount(user) ? 'superadmin' : 'pengurus'}`
+        ),
         apiRequest<PemantauanPulangSummary>(
           forceRefreshGate ? '/api/pemantauan-pulang?refresh=1' : '/api/pemantauan-pulang'
         ),
@@ -1304,7 +1306,7 @@ export function PengurusPortal({
     if (section !== 'pengumuman') return;
     let active = true;
     const params = new URLSearchParams();
-    params.set('portalRole', 'pengurus');
+    params.set('portalRole', isTrueSuperadminAccount(user) ? 'superadmin' : 'pengurus');
     if (pgmAudienceFilter !== 'all') params.set('audience', pgmAudienceFilter);
     if (pgmTtlFilter !== 'all') params.set('ttl', pgmTtlFilter);
     if (pgmStatusFilter !== 'all') params.set('status', pgmStatusFilter);
@@ -2273,14 +2275,11 @@ export function PengurusPortal({
     setPgmJudul(p.judul);
     setPgmKategori(p.kategori);
     setPgmPrioritas(p.prioritas);
+    const resolvedTargets = resolveAnnouncementTargetRoles(p);
     setPgmTargetRoles(
-      Array.isArray(p.targetRoles) && p.targetRoles.length > 0
-        ? p.targetRoles
-        : p.targetPeran === 'semua'
+      resolvedTargets === 'ALL' || resolvedTargets.length === 0
         ? ['ALL']
-        : Array.isArray(p.targetPeran) && p.targetPeran.length > 0
-        ? p.targetPeran
-        : ['ALL']
+        : resolvedTargets
     );
     setPgmIsi(p.isi);
     setPgmShowInTicker(p.showInTicker === true);
@@ -2302,7 +2301,9 @@ export function PengurusPortal({
       targetPeran: targetPayload.includes('ALL') ? 'semua' : (targetPayload as UserAccount['role'][]),
     });
     const sentOutsidePengurus =
-      !targetPayload.includes('ALL') && !targetPayload.includes(user.role);
+      !isTrueSuperadminAccount(user) &&
+      !targetPayload.includes('ALL') &&
+      !targetPayload.includes(user.role);
     try {
       const bodyPayload = {
         judul: pgmJudul,
@@ -2675,7 +2676,7 @@ export function PengurusPortal({
                 pengumumanList={pengumuman}
                 perizinanList={perizinan}
                 tickerConfig={tickerConfig}
-                portalRole="pengurus"
+                portalRole={isTrueSuperadminAccount(user) ? 'superadmin' : 'pengurus'}
                 onManageTicker={
                   canUserManageTicker(user)
                     ? () => setTickerManagerOpen(true)

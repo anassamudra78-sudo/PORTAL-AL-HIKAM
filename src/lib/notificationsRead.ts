@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   getUserRoles,
+  isAllAudienceToken,
+  isTrueSuperadminAccount,
+  normalizeRoleAlias,
   type PengumumanRecord,
   type UserAccount,
   type UserRole,
@@ -70,53 +73,35 @@ const ROLE_DISPLAY_SHORT: Record<UserRole, string> = {
 export function resolveAnnouncementTargetRoles(
   item: Pick<PengumumanRecord, 'targetPeran' | 'targetRoles'>
 ): 'ALL' | UserRole[] {
-  const validSet = new Set<UserRole>([
-    'superadmin',
-    'dewan_pengasuh',
-    'pengurus',
-    'asatidz',
-    'santri',
-    'wali_santri',
-  ]);
-
-  if (Array.isArray(item.targetRoles) && item.targetRoles.length > 0) {
-    if (
-      item.targetRoles.some(
-        (entry) =>
-          typeof entry === 'string' &&
-          (entry.trim().toUpperCase() === 'ALL' || entry.trim().toLowerCase() === 'semua')
-      )
-    ) {
+  const resolveList = (rawList: unknown[]): 'ALL' | UserRole[] => {
+    if (rawList.length === 0) return 'ALL';
+    if (rawList.some((entry) => isAllAudienceToken(entry))) {
       return 'ALL';
     }
-    const roles = item.targetRoles.filter((r): r is UserRole => validSet.has(r as UserRole));
-    return roles.length > 0 ? Array.from(new Set(roles)) : 'ALL';
+    const roles: UserRole[] = [];
+    for (const entry of rawList) {
+      const normalized = normalizeRoleAlias(entry);
+      if (normalized && !roles.includes(normalized)) {
+        roles.push(normalized);
+      }
+    }
+    return roles;
+  };
+
+  if (Array.isArray(item.targetRoles) && item.targetRoles.length > 0) {
+    return resolveList(item.targetRoles);
   }
 
   const target = item.targetPeran as unknown;
-  if (
-    !target ||
-    (typeof target === 'string' &&
-      (target.trim().toLowerCase() === 'semua' || target.trim().toUpperCase() === 'ALL'))
-  ) {
+  if (!target || isAllAudienceToken(target)) {
     return 'ALL';
   }
   if (Array.isArray(target)) {
-    if (
-      target.length === 0 ||
-      target.some(
-        (entry) =>
-          typeof entry === 'string' &&
-          (entry.trim().toLowerCase() === 'semua' || entry.trim().toUpperCase() === 'ALL')
-      )
-    ) {
-      return 'ALL';
-    }
-    const roles = target.filter((r): r is UserRole => validSet.has(r as UserRole));
-    return roles.length > 0 ? Array.from(new Set(roles)) : 'ALL';
+    return resolveList(target);
   }
-  if (typeof target === 'string' && validSet.has(target as UserRole)) {
-    return [target as UserRole];
+  if (typeof target === 'string') {
+    const normalized = normalizeRoleAlias(target);
+    return normalized ? [normalized] : [];
   }
   return 'ALL';
 }
@@ -240,16 +225,20 @@ export function isAnnouncementOutsideActiveWindow(
 
 export function isAnnouncementVisibleForRole(
   item: Pick<PengumumanRecord, 'targetPeran' | 'targetRoles'>,
-  effectiveRole: UserRole
+  effectiveRole: UserRole | string
 ): boolean {
-  if (effectiveRole === 'superadmin' || effectiveRole === 'dewan_pengasuh') {
+  const normalizedRole = normalizeRoleAlias(effectiveRole);
+  if (normalizedRole === 'superadmin') {
     return true;
+  }
+  if (!normalizedRole) {
+    return false;
   }
   const resolved = resolveAnnouncementTargetRoles(item);
   if (resolved === 'ALL') {
     return true;
   }
-  return resolved.includes(effectiveRole);
+  return resolved.includes(normalizedRole);
 }
 
 function getOrInitNewUserNotifCutoffMs(userId: string, nowMs: number = Date.now()): number | null {
@@ -279,6 +268,7 @@ export function filterPengumumanForUser(
   user: Pick<UserAccount, 'role' | 'roles' | 'authenticatedRole'> & {
     id?: string;
     nama?: string;
+    kodeIdentitas?: string;
     createdAt?: string;
   },
   options?: {
@@ -287,35 +277,35 @@ export function filterPengumumanForUser(
   }
 ): PengumumanRecord[] {
   const nowMs = options?.nowMs ?? Date.now();
-  // Gunakan role portal aktif (effectiveRole), BUKAN authenticatedRole / union user.roles
-  const effectiveRole: UserRole = user.role;
-  const isOversightMode =
-    effectiveRole === 'superadmin' || effectiveRole === 'dewan_pengasuh';
-  const isSuperadminPreviewing =
-    (user.authenticatedRole === 'superadmin' || getUserRoles(user).includes('superadmin')) &&
-    effectiveRole !== 'superadmin';
+  // Mode/akun superadmin WAJIB melihat semua pengumuman aktif tanpa terfilter audiens.
+  const isSuperadminAccount =
+    isTrueSuperadminAccount(user) ||
+    normalizeRoleAlias(user.role) === 'superadmin' ||
+    normalizeRoleAlias(user.authenticatedRole) === 'superadmin' ||
+    getUserRoles(user).includes('superadmin');
+  // Non-superadmin menggunakan role portal aktif (effectiveRole) yang sudah dinormalisasi
+  const effectiveRole: UserRole = normalizeRoleAlias(user.role) ?? 'santri';
 
   const accountCreatedMs =
     typeof user.createdAt === 'string' && user.createdAt.trim()
       ? new Date(user.createdAt).getTime()
       : NaN;
-  const baseCutoffMs =
-    isOversightMode || isSuperadminPreviewing
-      ? null
-      : Number.isFinite(accountCreatedMs)
-      ? Math.max(accountCreatedMs, options?.cutoffMs ?? 0)
-      : options?.cutoffMs ?? null;
+  const baseCutoffMs = isSuperadminAccount
+    ? null
+    : Number.isFinite(accountCreatedMs)
+    ? Math.max(accountCreatedMs, options?.cutoffMs ?? 0)
+    : options?.cutoffMs ?? null;
 
   return items.filter((item) => {
     if (!item) return false;
     // 1. Selalu buang pengumuman yang sudah melewati expiresAt
     if (isAnnouncementExpired(item, nowMs)) return false;
 
-    // 2. Isolasi audiens ketat berdasarkan effectiveRole portal aktif
-    if (!isAnnouncementVisibleForRole(item, effectiveRole)) return false;
+    // 2. Superadmin selalu bypass filter audiens, batas waktu 30 hari, & cutoff akun
+    if (isSuperadminAccount) return true;
 
-    // 3. Mode oversight (Superadmin / Dewan Pengasuh) tetap melihat semua pengumuman aktif
-    if (isOversightMode) return true;
+    // 3. Isolasi audiens ketat berdasarkan effectiveRole portal aktif
+    if (!isAnnouncementVisibleForRole(item, effectiveRole)) return false;
 
     // 4. Pengumuman aktif yang di-pin untuk umum (ALL) tetap terlihat oleh akun baru
     if (item.pinned === true && resolveAnnouncementTargetRoles(item) === 'ALL') return true;
@@ -347,11 +337,12 @@ export function useNotificationInbox(
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
 
   const userCutoffMs = useMemo(() => {
-    const isOversight = user.role === 'superadmin' || user.role === 'dewan_pengasuh';
-    const isSuperadminPreview =
-      (user.authenticatedRole === 'superadmin' || getUserRoles(user).includes('superadmin')) &&
-      user.role !== 'superadmin';
-    if (isOversight || isSuperadminPreview) return null;
+    const isSuperadminAccount =
+      isTrueSuperadminAccount(user) ||
+      normalizeRoleAlias(user.role) === 'superadmin' ||
+      normalizeRoleAlias(user.authenticatedRole) === 'superadmin' ||
+      getUserRoles(user).includes('superadmin');
+    if (isSuperadminAccount) return null;
     return getOrInitNewUserNotifCutoffMs(user.id);
   }, [user.id, user.role, user.authenticatedRole, user.roles]);
 

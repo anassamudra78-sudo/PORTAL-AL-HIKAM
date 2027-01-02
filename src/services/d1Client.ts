@@ -10,6 +10,8 @@
  * repeated tab-switch fetches/freezes, request deduplication, and offline queue fallback.
  */
 
+import { normalizeRoleAlias, normalizeRoleAliasList } from '../shared/types';
+
 export const DEFAULT_D1_PROXY_URL = 'https://alhikam-d1-proxy.anassamudra78.workers.dev';
 export const D1_PROXY_DEFAULT_LIMIT = 50;
 export const D1_PROXY_MAX_LIMIT = 100;
@@ -1271,44 +1273,54 @@ export async function fetchD1FcmTokens(): Promise<{
             : typeof r.updated_at === 'string' && r.updated_at.trim()
             ? r.updated_at.trim()
             : undefined;
-        const linked = Array.isArray(r.linkedSantriIds)
-          ? r.linkedSantriIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
-          : Array.isArray(r.linked_santri_ids)
-          ? r.linked_santri_ids.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
-          : typeof r.linked_santri_ids === 'string' && r.linked_santri_ids.trim()
+        const linkedRaw =
+          r.linkedSantriIds ?? r.linked_santri_ids ?? r.linked_santri_ids_json;
+        const linked = Array.isArray(linkedRaw)
+          ? linkedRaw.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+          : typeof linkedRaw === 'string' && linkedRaw.trim()
           ? (() => {
               try {
-                const parsed = JSON.parse(r.linked_santri_ids) as unknown;
+                const parsed = JSON.parse(linkedRaw) as unknown;
                 return Array.isArray(parsed)
                   ? parsed.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
                   : [];
               } catch {
-                return r.linked_santri_ids.split(',').map((s) => s.trim()).filter(Boolean);
+                return linkedRaw.split(',').map((s) => s.trim()).filter(Boolean);
               }
             })()
           : undefined;
-        const roles = Array.isArray(r.roles)
-          ? r.roles.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
-          : typeof r.roles === 'string' && r.roles.trim()
+        const rolesRaw = r.roles ?? r.roles_json;
+        const parsedRoles = Array.isArray(rolesRaw)
+          ? rolesRaw.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+          : typeof rolesRaw === 'string' && rolesRaw.trim()
           ? (() => {
               try {
-                const parsed = JSON.parse(r.roles) as unknown;
+                const parsed = JSON.parse(rolesRaw) as unknown;
                 return Array.isArray(parsed)
                   ? parsed.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
                   : [];
               } catch {
-                return r.roles.split(',').map((s) => s.trim()).filter(Boolean);
+                return rolesRaw.split(',').map((s) => s.trim()).filter(Boolean);
               }
             })()
-          : undefined;
+          : [];
+        const normalizedPrimaryRole =
+          normalizeRoleAlias(r.role) ??
+          normalizeRoleAliasList(parsedRoles)[0] ??
+          (typeof r.role === 'string' ? r.role.trim().toLowerCase() : '');
+        const normalizedRoles = normalizeRoleAliasList([
+          ...(normalizedPrimaryRole ? [normalizedPrimaryRole] : []),
+          ...parsedRoles,
+        ]);
         return {
           ...(r as unknown as D1FcmTokenRecord),
           token: tok,
           fcm_token: tok,
+          ...(normalizedPrimaryRole ? { role: normalizedPrimaryRole } : {}),
           ...(userId ? { userId, user_id: userId } : {}),
           ...(updatedAt ? { updatedAt, updated_at: updatedAt } : {}),
           ...(linked ? { linkedSantriIds: linked } : {}),
-          ...(roles ? { roles } : {}),
+          ...(normalizedRoles.length > 0 ? { roles: normalizedRoles } : {}),
         };
       })
       .filter((t): t is D1FcmTokenRecord => t !== null);
@@ -1333,6 +1345,20 @@ export async function upsertD1FcmToken(
   const url = `${getD1ProxyBaseUrl()}/api/fcm-tokens`;
   const userId = (record.userId || record.user_id || '').trim();
   const updatedAt = (record.updatedAt || record.updated_at || new Date().toISOString()).trim();
+  const normalizedRolesList = normalizeRoleAliasList([
+    ...(record.role ? [record.role] : []),
+    ...(Array.isArray(record.roles) ? record.roles : []),
+  ]);
+  const normalizedRole =
+    normalizeRoleAlias(record.role) ??
+    normalizedRolesList[0] ??
+    (record.role ?? '').trim().toLowerCase();
+  const finalRoles =
+    normalizedRolesList.length > 0
+      ? normalizedRolesList
+      : normalizedRole
+      ? [normalizedRole]
+      : [];
   const payload = {
     token: cleanToken,
     fcm_token: cleanToken,
@@ -1341,8 +1367,8 @@ export async function upsertD1FcmToken(
     userName: record.userName ?? record.nama ?? record.name ?? '',
     nama: record.nama ?? record.userName ?? record.name ?? '',
     name: record.name ?? record.userName ?? record.nama ?? '',
-    role: record.role ?? '',
-    roles: Array.isArray(record.roles) ? record.roles : record.role ? [record.role] : [],
+    role: normalizedRole,
+    roles: finalRoles,
     linkedSantriIds: Array.isArray(record.linkedSantriIds) ? record.linkedSantriIds : [],
     platform: record.platform ?? 'web-fcm',
     updatedAt,

@@ -145,20 +145,81 @@ function sanitizePortalUrl(value: unknown): string {
   return DEFAULT_PORTAL_URL;
 }
 
-function normalizeTargetRoles(raw: unknown): string[] {
-  if (!raw || raw === 'semua' || raw === 'ALL') return [];
+function isAllAudienceToken(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  const slug = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  return (
+    slug === 'all' ||
+    slug === 'semua' ||
+    slug === 'umum' ||
+    slug === 'semua_lini' ||
+    slug === 'all_roles'
+  );
+}
+
+function normalizeRoleAlias(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const slug = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  if (!slug) return null;
+  if (slug === 'superadmin' || slug === 'super_admin' || slug === 'admin_utama') {
+    return 'superadmin';
+  }
+  if (slug === 'dewan_pengasuh' || slug === 'pengasuh' || slug === 'kyai' || slug === 'bu_nyai') {
+    return 'dewan_pengasuh';
+  }
+  if (
+    slug === 'pengurus' ||
+    slug === 'admin_putri' ||
+    slug === 'admin_putra' ||
+    slug === 'admin_pembantu' ||
+    slug === 'staf' ||
+    slug === 'staff' ||
+    slug === 'bendahara' ||
+    slug === 'keamanan'
+  ) {
+    return 'pengurus';
+  }
+  if (
+    slug === 'asatidz' ||
+    slug === 'ustaz' ||
+    slug === 'ustadz' ||
+    slug === 'ustadzah' ||
+    slug === 'guru' ||
+    slug === 'pengajar'
+  ) {
+    return 'asatidz';
+  }
+  if (slug === 'santri' || slug === 'siswa' || slug === 'murid') {
+    return 'santri';
+  }
+  if (slug === 'wali_santri' || slug === 'wali' || slug === 'orang_tua' || slug === 'ortu') {
+    return 'wali_santri';
+  }
+  return null;
+}
+
+function normalizeTargetRoles(raw: unknown): { broadcastAll: boolean; roles: string[] } {
+  if (!raw || isAllAudienceToken(raw)) {
+    return { broadcastAll: true, roles: [] };
+  }
   const items = Array.isArray(raw) ? raw : [raw];
+  if (items.length === 0 || items.some((item) => isAllAudienceToken(item))) {
+    return { broadcastAll: true, roles: [] };
+  }
   const valid: string[] = [];
   for (const item of items) {
-    if (typeof item === 'string') {
-      const normalized = item.trim().toLowerCase();
-      if (normalized === 'semua' || normalized === 'all') return [];
-      if (VALID_ROLES.has(normalized) && !valid.includes(normalized)) {
-        valid.push(normalized);
-      }
+    const normalized = normalizeRoleAlias(item);
+    if (normalized && VALID_ROLES.has(normalized) && !valid.includes(normalized)) {
+      valid.push(normalized);
     }
   }
-  return valid;
+  return { broadcastAll: false, roles: valid };
 }
 
 function normalizeTargetIds(singleVal: unknown, listVal: unknown): string[] {
@@ -320,7 +381,10 @@ export default async function handler(
     const bodyObj = await readJsonBody(req);
     const title = cleanText(bodyObj.title, 160);
     const messageBody = cleanText(bodyObj.body, 600);
-    const targetRoles = normalizeTargetRoles(bodyObj.targetRoles);
+    const { broadcastAll: targetBroadcastAll, roles: targetRoles } = normalizeTargetRoles(
+      bodyObj.targetRoles ?? bodyObj.targetPeran
+    );
+    const includeSuperadmin = bodyObj.includeSuperadmin !== false;
     const targetSantriIds = normalizeTargetIds(bodyObj.targetSantriId, bodyObj.targetSantriIds);
     const targetUserIds = normalizeTargetIds(bodyObj.targetUserId, bodyObj.targetUserIds);
     const hasPrivateTarget = targetSantriIds.length > 0 || targetUserIds.length > 0;
@@ -378,17 +442,21 @@ export default async function handler(
       if (!entry || typeof entry === 'string' || typeof entry !== 'object') {
         return [];
       }
-      const entryRole =
-        typeof entry?.role === 'string' ? entry.role.trim().toLowerCase() : '';
-      const entryRoles = Array.isArray(entry?.roles)
-        ? entry.roles
-            .filter((r): r is string => typeof r === 'string')
-            .map((r) => r.trim().toLowerCase())
-            .filter(Boolean)
-        : [];
-      return Array.from(
-        new Set([...(entryRole ? [entryRole] : []), ...entryRoles])
-      ).filter((r) => VALID_ROLES.has(r));
+      const rawEntryRoles: unknown[] = [];
+      if (typeof entry.role === 'string' && entry.role.trim()) {
+        rawEntryRoles.push(entry.role);
+      }
+      if (Array.isArray(entry.roles)) {
+        rawEntryRoles.push(...entry.roles);
+      }
+      const normalized = new Set<string>();
+      for (const item of rawEntryRoles) {
+        const alias = normalizeRoleAlias(item);
+        if (alias && VALID_ROLES.has(alias)) {
+          normalized.add(alias);
+        }
+      }
+      return Array.from(normalized);
     };
 
     const matchEntriesByRoles = (
@@ -439,22 +507,23 @@ export default async function handler(
           if (typeof raw === 'string') return raw;
           if (!raw || typeof raw !== 'object') return {};
           const r = raw as Record<string, unknown>;
-          let linkedSantriIds = r.linkedSantriIds;
-          if (!Array.isArray(linkedSantriIds) && typeof r.linked_santri_ids === 'string') {
+          let linkedSantriIds: unknown =
+            r.linkedSantriIds ?? r.linked_santri_ids ?? r.linked_santri_ids_json;
+          if (!Array.isArray(linkedSantriIds) && typeof linkedSantriIds === 'string') {
+            const rawLinked = linkedSantriIds;
             try {
-              linkedSantriIds = JSON.parse(r.linked_santri_ids) as unknown;
+              linkedSantriIds = JSON.parse(rawLinked) as unknown;
             } catch {
-              linkedSantriIds = r.linked_santri_ids.split(',').map((s) => s.trim()).filter(Boolean);
+              linkedSantriIds = rawLinked.split(',').map((s) => s.trim()).filter(Boolean);
             }
-          } else if (!Array.isArray(linkedSantriIds) && Array.isArray(r.linked_santri_ids)) {
-            linkedSantriIds = r.linked_santri_ids;
           }
-          let roles = r.roles;
-          if (!Array.isArray(roles) && typeof r.roles === 'string') {
+          let roles: unknown = r.roles ?? r.roles_json;
+          if (!Array.isArray(roles) && typeof roles === 'string') {
+            const rawRoles = roles;
             try {
-              roles = JSON.parse(r.roles) as unknown;
+              roles = JSON.parse(rawRoles) as unknown;
             } catch {
-              roles = r.roles.split(',').map((s) => s.trim()).filter(Boolean);
+              roles = rawRoles.split(',').map((s) => s.trim()).filter(Boolean);
             }
           }
           return {
@@ -468,12 +537,11 @@ export default async function handler(
         let matchedEntries: Array<DeviceTokenEntry | string> = [];
         if (hasPrivateTarget) {
           const staffRolesRequested = targetRoles.filter((r) => STAFF_BROADCAST_ROLES.has(r));
-          const privateRolesRequested =
-            targetRoles.length === 0
-              ? isIzinScoped
-                ? []
-                : Array.from(PRIVATE_SCOPED_ROLES)
-              : targetRoles.filter((r) => PRIVATE_SCOPED_ROLES.has(r));
+          const privateRolesRequested = targetBroadcastAll
+            ? isIzinScoped
+              ? []
+              : Array.from(PRIVATE_SCOPED_ROLES)
+            : targetRoles.filter((r) => PRIVATE_SCOPED_ROLES.has(r));
 
           const staffMatched =
             staffRolesRequested.length > 0
@@ -490,7 +558,7 @@ export default async function handler(
             ) {
               return false;
             }
-            if (privateRolesRequested.length === 0 && targetRoles.length > 0) {
+            if (privateRolesRequested.length === 0 && !targetBroadcastAll) {
               return false;
             }
             if (typeof entry !== 'object' || !entry) return false;
@@ -518,9 +586,11 @@ export default async function handler(
           }
 
           matchedEntries = [...staffMatched, ...privateMatched];
-        } else if (targetRoles.length > 0) {
+        } else if (!targetBroadcastAll) {
           const safeRoles = isIzinScoped
             ? targetRoles.filter((r) => STAFF_BROADCAST_ROLES.has(r))
+            : targetRoles.length > 0 && includeSuperadmin
+            ? Array.from(new Set([...targetRoles, 'superadmin']))
             : targetRoles;
           matchedEntries =
             safeRoles.length > 0 ? matchEntriesByRoles(entries, safeRoles) : [];
@@ -558,7 +628,7 @@ export default async function handler(
         ? 'd1_read_failed'
         : hasPrivateTarget && privateTargetNoMatch
         ? 'private_target_no_match'
-        : targetRoles.length > 0
+        : !targetBroadcastAll
         ? 'role_target_no_match'
         : 'no_registered_tokens';
 

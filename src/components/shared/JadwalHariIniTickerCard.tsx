@@ -68,7 +68,7 @@ function isAnnouncementVisibleInPortal(
 ): boolean {
   if (!portalRole) return false;
   if (isAnnouncementExpired(item, nowMs)) return false;
-  if (portalRole === 'dewan_pengasuh' || portalRole === 'superadmin') return true;
+  if (portalRole === 'superadmin') return true;
   if (isAnnouncementOutsideActiveWindow(item, nowMs)) return false;
   const resolved = resolveAnnouncementTargetRoles(item);
   if (resolved === 'ALL') return true;

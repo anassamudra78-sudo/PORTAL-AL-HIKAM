@@ -280,6 +280,7 @@ export function fireAndForgetPushNotification(payload: {
   dedupKey?: string;
   kodeIzin?: string;
   event?: string;
+  includeSuperadmin?: boolean;
 }): void {
   if (typeof window === 'undefined' || typeof fetch !== 'function') {
     return;
@@ -296,6 +297,7 @@ export function fireAndForgetPushNotification(payload: {
         targetUserIds: payload.targetUserIds,
         tag: payload.tag,
         kodeIzin: payload.kodeIzin,
+        includeSuperadmin: payload.includeSuperadmin,
       });
       const res = await fetch('/api/send-notification', {
         method: 'POST',

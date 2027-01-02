@@ -67,7 +67,9 @@ import {
 import {
   getStaffRanahList,
   getUserRoles,
+  isAllAudienceToken,
   isTrueSuperadminAccount,
+  normalizeRoleAlias,
   normalizeTahfidzStatus,
   normalizeTargetJuzValue,
   userHasRole,
@@ -2020,19 +2022,20 @@ export async function handleSantriRoutes<T>(
       'santri',
       'wali_santri',
     ];
-    const requestedPortalRoleRaw = cleanStr(query.get('portalRole'), 30) as UserRole;
+    const requestedPortalRoleRaw = normalizeRoleAlias(cleanStr(query.get('portalRole'), 30));
+    const userPrimaryRole: UserRole = normalizeRoleAlias(user.role) ?? 'santri';
     const isRealSuperadmin =
-      user.role === 'superadmin' ||
-      user.authenticatedRole === 'superadmin' ||
+      isTrueSuperadminAccount(user) ||
+      normalizeRoleAlias(user.role) === 'superadmin' ||
+      normalizeRoleAlias(user.authenticatedRole) === 'superadmin' ||
       userRoles.includes('superadmin');
-    const effectiveRole: UserRole = validPortalRoles.includes(requestedPortalRoleRaw)
+    const effectiveRole: UserRole = requestedPortalRoleRaw
       ? isRealSuperadmin || userRoles.includes(requestedPortalRoleRaw)
         ? requestedPortalRoleRaw
-        : user.role
-      : user.role;
-    const isOversightMode =
-      effectiveRole === 'superadmin' || effectiveRole === 'dewan_pengasuh';
-    const isSuperadminPreviewing = isRealSuperadmin && effectiveRole !== 'superadmin';
+        : userPrimaryRole
+      : userPrimaryRole;
+    // Mode/akun superadmin WAJIB melihat semua pengumuman aktif tanpa terfilter audiens.
+    const bypassAudienceFilter = isRealSuperadmin;
     const legacyActiveWindowMs = 30 * 24 * 60 * 60 * 1000;
 
     // Optional server-side filters (only narrow results inside effectiveRole scope)
@@ -2045,8 +2048,7 @@ export async function handleSantriRoutes<T>(
       | (StoredUserRecord & { createdAt?: string })
       | undefined;
     const accountCreatedMs =
-      !isOversightMode &&
-      !isSuperadminPreviewing &&
+      !bypassAudienceFilter &&
       typeof storedUser?.createdAt === 'string' &&
       storedUser.createdAt.trim()
         ? new Date(storedUser.createdAt).getTime()
@@ -2055,33 +2057,35 @@ export async function handleSantriRoutes<T>(
     const list = store.pengumuman.filter((p) => {
       if (!p) return false;
 
-      // Resolve targetRoles once for both isolation and audience query filter
+      // Resolve & normalize targetRoles once for both isolation and audience query filter
       let targetsAll = false;
       let resolvedTargetList: UserRole[] = [];
-      if (Array.isArray(p.targetRoles) && p.targetRoles.length > 0) {
-        if (
-          p.targetRoles.some(
-            (r) => typeof r === 'string' && (r.toUpperCase() === 'ALL' || r.toLowerCase() === 'semua')
-          )
-        ) {
+      const resolveArr = (arr: unknown[]) => {
+        if (arr.length === 0 || arr.some((r) => isAllAudienceToken(r))) {
           targetsAll = true;
-        } else {
-          resolvedTargetList = p.targetRoles.filter((r): r is UserRole =>
-            validPortalRoles.includes(r as UserRole)
-          );
+          return;
         }
-      } else if (
-        p.targetPeran === 'semua' ||
-        (Array.isArray(p.targetPeran) && p.targetPeran.length === 0)
-      ) {
+        const deduped: UserRole[] = [];
+        for (const r of arr) {
+          const norm = normalizeRoleAlias(r);
+          if (norm && !deduped.includes(norm)) {
+            deduped.push(norm);
+          }
+        }
+        resolvedTargetList = deduped;
+      };
+      if (Array.isArray(p.targetRoles) && p.targetRoles.length > 0) {
+        resolveArr(p.targetRoles);
+      } else if (!p.targetPeran || isAllAudienceToken(p.targetPeran)) {
         targetsAll = true;
       } else if (Array.isArray(p.targetPeran)) {
-        resolvedTargetList = p.targetPeran.filter((r): r is UserRole =>
-          validPortalRoles.includes(r as UserRole)
-        );
+        resolveArr(p.targetPeran);
+      } else if (typeof p.targetPeran === 'string') {
+        const norm = normalizeRoleAlias(p.targetPeran);
+        resolvedTargetList = norm ? [norm] : [];
       }
 
-      if (!isOversightMode) {
+      if (!bypassAudienceFilter) {
         const allowedByAudience = targetsAll || resolvedTargetList.includes(effectiveRole);
         if (!allowedByAudience) return false;
 
@@ -2103,11 +2107,14 @@ export async function handleSantriRoutes<T>(
       }
 
       if (audienceFilter && audienceFilter !== 'all') {
-        if (audienceFilter === 'umum') {
+        if (isAllAudienceToken(audienceFilter)) {
           if (!targetsAll) return false;
-        } else if (validPortalRoles.includes(audienceFilter as UserRole)) {
-          if (!targetsAll && !resolvedTargetList.includes(audienceFilter as UserRole)) {
-            return false;
+        } else {
+          const normAudience = normalizeRoleAlias(audienceFilter);
+          if (normAudience) {
+            if (!targetsAll && !resolvedTargetList.includes(normAudience)) {
+              return false;
+            }
           }
         }
       }
@@ -2184,19 +2191,16 @@ export async function handleSantriRoutes<T>(
       ? [targetRaw.trim()]
       : [];
     const requestsAll =
-      targetRawArr.length === 0 ||
-      targetRawArr.some(
-        (r) =>
-          typeof r === 'string' &&
-          (r.trim().toUpperCase() === 'ALL' || r.trim().toLowerCase() === 'semua')
-      );
-    const filteredTargets = requestsAll
-      ? []
-      : Array.from(
-          new Set(
-            targetRawArr.filter((r): r is UserRole => validRoles.includes(r as UserRole))
-          )
-        );
+      targetRawArr.length === 0 || targetRawArr.some((r) => isAllAudienceToken(r));
+    const filteredTargets: UserRole[] = [];
+    if (!requestsAll) {
+      for (const r of targetRawArr) {
+        const norm = normalizeRoleAlias(r);
+        if (norm && norm !== 'superadmin' && !filteredTargets.includes(norm)) {
+          filteredTargets.push(norm);
+        }
+      }
+    }
     const targetPeran: PengumumanRecord['targetPeran'] =
       filteredTargets.length > 0 ? filteredTargets : 'semua';
     const targetRoles: PengumumanTargetRole[] =
@@ -2228,6 +2232,8 @@ export async function handleSantriRoutes<T>(
       title: `Pengumuman Pondok: ${record.judul}`,
       body: record.isi,
       targetRoles,
+      tag: `alhikam-pengumuman-${record.id}`,
+      dedupKey: `pengumuman-${record.id}`,
     });
     return { data: record } as T;
   }
@@ -2290,13 +2296,6 @@ export async function handleSantriRoutes<T>(
       target.expiresAt = new Date(expMs).toISOString();
     }
     if (body.targetRoles !== undefined || body.targetPeran !== undefined) {
-      const validRoles: UserRole[] = [
-        'dewan_pengasuh',
-        'wali_santri',
-        'santri',
-        'pengurus',
-        'asatidz',
-      ];
       const targetRaw = body.targetRoles ?? body.targetPeran;
       const targetRawArr = Array.isArray(targetRaw)
         ? targetRaw
@@ -2304,19 +2303,16 @@ export async function handleSantriRoutes<T>(
         ? [targetRaw.trim()]
         : [];
       const requestsAll =
-        targetRawArr.length === 0 ||
-        targetRawArr.some(
-          (r) =>
-            typeof r === 'string' &&
-            (r.trim().toUpperCase() === 'ALL' || r.trim().toLowerCase() === 'semua')
-        );
-      const filteredTargets = requestsAll
-        ? []
-        : Array.from(
-            new Set(
-              targetRawArr.filter((r): r is UserRole => validRoles.includes(r as UserRole))
-            )
-          );
+        targetRawArr.length === 0 || targetRawArr.some((r) => isAllAudienceToken(r));
+      const filteredTargets: UserRole[] = [];
+      if (!requestsAll) {
+        for (const r of targetRawArr) {
+          const norm = normalizeRoleAlias(r);
+          if (norm && norm !== 'superadmin' && !filteredTargets.includes(norm)) {
+            filteredTargets.push(norm);
+          }
+        }
+      }
       target.targetPeran = filteredTargets.length > 0 ? filteredTargets : 'semua';
       target.targetRoles = filteredTargets.length > 0 ? filteredTargets : ['ALL'];
     }
